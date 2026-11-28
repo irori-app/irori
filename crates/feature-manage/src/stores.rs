@@ -25,6 +25,7 @@ use crate::accounts::{ACCOUNT_STORES, StoreCard, store_cards, store_icon};
 use crate::common::{card, card_grid_capped};
 use crate::deals::DealsSection;
 use crate::login::open_login_dialog;
+use crate::news::NewsSection;
 use crate::recomps::RecompsSection;
 use crate::store_window::open_store_window;
 
@@ -86,6 +87,11 @@ fn deals_shown(cx: &gpui_kit::App) -> bool {
     models(cx).settings.read(cx).app.deals
 }
 
+/// Whether the user wants news on the Stores page (`iroriNews`).
+fn news_shown(cx: &gpui_kit::App) -> bool {
+    models(cx).settings.read(cx).app.news
+}
+
 /// Whether the user wants the Recomp tab on the Stores page (`iroriRecomps`).
 fn recomps_shown(cx: &gpui_kit::App) -> bool {
     models(cx).settings.read(cx).app.recomps
@@ -99,6 +105,7 @@ const MAX_STORE_COLUMNS: u16 = 4;
 enum StoresTab {
     Stores,
     Deals,
+    News,
     Recomp,
 }
 
@@ -107,6 +114,7 @@ impl StoresTab {
         match self {
             StoresTab::Stores => "stores",
             StoresTab::Deals => "deals",
+            StoresTab::News => "news",
             StoresTab::Recomp => "recomp",
         }
     }
@@ -115,6 +123,7 @@ impl StoresTab {
         match raw.to_ascii_lowercase().as_str() {
             "stores" => Some(StoresTab::Stores),
             "deals" => Some(StoresTab::Deals),
+            "news" => Some(StoresTab::News),
             "recomp" | "recomps" => Some(StoresTab::Recomp),
             _ => None,
         }
@@ -133,8 +142,8 @@ fn tab_signal(cx: &mut gpui_kit::App) -> Entity<Option<StoresTab>> {
     entity
 }
 
-/// Request that [`StoresView`] select a specific tab (`"stores"`, `"deals"`, or
-/// `"recomp"`), used by `irori://stores/<tab>` deep links.
+/// Request that [`StoresView`] select a specific tab (`"stores"`, `"deals"`,
+/// `"news"`, or `"recomp"`), used by `irori://stores/<tab>` deep links.
 pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
     let Some(parsed) = StoresTab::parse(tab) else {
         return;
@@ -146,7 +155,7 @@ pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
     });
 }
 
-/// Store websites, launchers, deals, and PC recompilations under underlined tabs.
+/// Store websites, launchers, deals, news, and PC recompilations under underlined tabs.
 pub struct StoresView {
     tab: StoresTab,
     cards: Vec<StoreCard>,
@@ -155,6 +164,8 @@ pub struct StoresView {
     /// Built only while `iroriDeals` is on, so nothing is asked for while
     /// the user has turned deals off.
     deals: Option<Entity<DealsSection>>,
+    /// Built lazily when the user opens the News tab while `iroriNews` is on.
+    news: Option<Entity<NewsSection>>,
     /// Built lazily only when the user clicks the Recomp tab while
     /// `iroriRecomps` is on, keeping startup and other tabs zero-network.
     recomps: Option<Entity<RecompsSection>>,
@@ -172,6 +183,7 @@ impl StoresView {
             cx.observe_in(&m.settings, window, |this, _, window, cx| {
                 this.rebuild(cx);
                 this.show_deals(window, cx);
+                this.show_news(cx);
                 this.sync_recomps(cx);
             }),
             cx.observe_in(&sig, window, |this, sig, window, cx| {
@@ -187,6 +199,7 @@ impl StoresView {
             cards: store_cards(cx),
             grid_width: Rc::new(Cell::new(px(0.))),
             deals,
+            news: None,
             recomps: None,
             launchers,
             _subscriptions: subscriptions,
@@ -201,6 +214,10 @@ impl StoresView {
         match tab {
             StoresTab::Stores => self.tab = StoresTab::Stores,
             StoresTab::Deals if self.deals.is_some() => self.tab = StoresTab::Deals,
+            StoresTab::News if news_shown(cx) => {
+                self.tab = StoresTab::News;
+                self.ensure_news(window, cx);
+            }
             StoresTab::Recomp if recomps_shown(cx) => {
                 self.tab = StoresTab::Recomp;
                 self.ensure_recomps(window, cx);
@@ -208,6 +225,12 @@ impl StoresView {
             _ => return,
         }
         cx.notify();
+    }
+
+    fn ensure_news(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if news_shown(cx) && self.news.is_none() {
+            self.news = Some(cx.new(|cx| NewsSection::new(window, cx)));
+        }
     }
 
     /// Drops the lazy Recomp section when `iroriRecomps` is turned off.
@@ -249,6 +272,17 @@ impl StoresView {
         }
     }
 
+    /// Drops the News section when `iroriNews` turns off and updates tabs.
+    fn show_news(&mut self, cx: &mut Context<Self>) {
+        if !news_shown(cx) {
+            self.news = None;
+            if self.tab == StoresTab::News {
+                self.tab = StoresTab::Stores;
+            }
+        }
+        cx.notify();
+    }
+
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         let cards = store_cards(cx);
         if cards != self.cards {
@@ -258,10 +292,13 @@ impl StoresView {
     }
 
     fn tabs(&self, cx: &gpui_kit::App) -> Vec<StoresTab> {
-        let mut tabs = Vec::with_capacity(3);
+        let mut tabs = Vec::with_capacity(4);
         tabs.push(StoresTab::Stores);
         if self.deals.is_some() {
             tabs.push(StoresTab::Deals);
+        }
+        if news_shown(cx) {
+            tabs.push(StoresTab::News);
         }
         if recomps_shown(cx) {
             tabs.push(StoresTab::Recomp);
@@ -424,6 +461,10 @@ impl Render for StoresView {
                 Some(deals) => deals.clone().into_any_element(),
                 None => div().into_any_element(),
             },
+            StoresTab::News => match &self.news {
+                Some(news) => news.clone().into_any_element(),
+                None => div().into_any_element(),
+            },
             StoresTab::Recomp => match &self.recomps {
                 Some(recomps) => recomps.clone().into_any_element(),
                 None => div().into_any_element(),
@@ -432,8 +473,62 @@ impl Render for StoresView {
         let description = match self.tab {
             StoresTab::Stores => t("manage.stores.description"),
             StoresTab::Deals => t("manage.stores.description.deals"),
+            StoresTab::News => t("manage.stores.description.news"),
             StoresTab::Recomp => t("manage.stores.description.recomp"),
         };
+
+        let tab_bar = h_flex()
+            .w_full()
+            .flex_shrink_0()
+            .gap_10()
+            .border_b_1()
+            .border_color(border)
+            .children(tabs.iter().map(|&tab| {
+                let active = self.tab == tab;
+                let label = match tab {
+                    StoresTab::Stores => t("manage.stores.tab.stores"),
+                    StoresTab::Deals => t("manage.stores.tab.deals"),
+                    StoresTab::News => t("manage.stores.tab.news"),
+                    StoresTab::Recomp => t("manage.stores.tab.recomp"),
+                };
+                v_flex()
+                    .id(ElementId::Name(format!("stores-tab-{}", tab.id()).into()))
+                    .debug_selector(move || format!("stores-tab-{}", tab.id()))
+                    .cursor_pointer()
+                    .gap_2p5()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.select_tab(tab, window, cx);
+                    }))
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_semibold()
+                            .text_color(if active { fg } else { muted })
+                            .hover(move |s| s.text_color(fg))
+                            .child(label),
+                    )
+                    .child(
+                        div()
+                            .h(px(3.5))
+                            .w_full()
+                            .rounded_full()
+                            .when(active, |b| b.bg(primary)),
+                    )
+            }));
+
+        if self.tab == StoresTab::News {
+            return v_flex()
+                .id("stores-page")
+                .size_full()
+                .min_h_0()
+                .px_6()
+                .py_6()
+                .gap_5()
+                .child(PageHeader::new(t("manage.stores.title")).description(description))
+                .child(tab_bar)
+                .child(div().flex_1().min_h_0().w_full().child(body))
+                .into_any_element();
+        }
 
         v_flex()
             .id("stores-page")
@@ -446,51 +541,9 @@ impl Render for StoresView {
                     .py_6()
                     .gap_5()
                     .child(PageHeader::new(t("manage.stores.title")).description(description))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap_10()
-                            .border_b_1()
-                            .border_color(border)
-                            .children(tabs.iter().map(|&tab| {
-                                let active = self.tab == tab;
-                                let label = match tab {
-                                    StoresTab::Stores => t("manage.stores.tab.stores"),
-                                    StoresTab::Deals => t("manage.stores.tab.deals"),
-                                    StoresTab::Recomp => t("manage.stores.tab.recomp"),
-                                };
-                                v_flex()
-                                    .id(ElementId::Name(format!("stores-tab-{}", tab.id()).into()))
-                                    .debug_selector(move || format!("stores-tab-{}", tab.id()))
-                                    .cursor_pointer()
-                                    .gap_2p5()
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        if this.tab != tab {
-                                            this.tab = tab;
-                                            if tab == StoresTab::Recomp {
-                                                this.ensure_recomps(window, cx);
-                                            }
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .child(
-                                        div()
-                                            .text_2xl()
-                                            .font_semibold()
-                                            .text_color(if active { fg } else { muted })
-                                            .hover(move |s| s.text_color(fg))
-                                            .child(label),
-                                    )
-                                    .child(
-                                        div()
-                                            .h(px(3.5))
-                                            .w_full()
-                                            .rounded_full()
-                                            .when(active, |b| b.bg(primary)),
-                                    )
-                            })),
-                    )
+                    .child(tab_bar)
                     .child(body),
             )
+            .into_any_element()
     }
 }

@@ -305,6 +305,10 @@ pub struct AppSettings {
     /// news is neither shown nor asked for. Irori-only.
     #[serde(rename = "iroriNews")]
     pub news: bool,
+    /// Hide promotional, sale, bundle, and award-voting posts on the Stores
+    /// News tab (`iroriNewsHidePromos`). Irori-only.
+    #[serde(rename = "iroriNewsHidePromos")]
+    pub news_hide_promos: bool,
     /// The user's own launch presets. Irori-only.
     #[serde(rename = "iroriLaunchPresets")]
     pub launch_presets: Vec<crate::launch_extras::LaunchPreset>,
@@ -402,6 +406,7 @@ impl Default for AppSettings {
             steam_title_match: false,
             steam_tag_limit: DEFAULT_STEAM_TAG_LIMIT,
             news: true,
+            news_hide_promos: false,
             launch_presets: Vec::new(),
             ludusavi_path: String::new(),
             ludusavi_backup_path: String::new(),
