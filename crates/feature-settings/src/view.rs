@@ -5,6 +5,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -19,7 +20,7 @@ use gpui_kit::{
 use irori_core::Paths;
 use irori_ui::components::{EmptyState, PageHeader};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{models, nav};
+use irori_ui::{backend, models, nav};
 
 use crate::about_system::AboutSystemPanel;
 use crate::appearance::AppearancePreview;
@@ -249,7 +250,7 @@ impl SettingsSection {
     pub fn search_keywords(self) -> &'static str {
         match self {
             SettingsSection::Accounts => {
-                "accounts login sign in logout store epic gog amazon zoom itch xbox steam friends"
+                "accounts login sign in logout store epic gog amazon zoom itch xbox steam friends hide show turn off region market country microsoft store"
             }
             SettingsSection::WineManager => {
                 "wine proton ge-proton umu runner prefix prefixes bottle download version rollback"
@@ -281,7 +282,9 @@ impl SettingsSection {
             SettingsSection::Advanced => {
                 "advanced helpers binaries caches reset logs import heroic lutris bottles faugus playnite igdb steamgriddb launchbox"
             }
-            SettingsSection::Logs => "logs log launcher debug report problem crash panic backtrace",
+            SettingsSection::Logs => {
+                "logs log launcher debug report problem crash panic backtrace show open launch game starts output console"
+            }
             SettingsSection::About => {
                 "about system information hardware cpu gpu memory driver vulkan os kernel display monitor hdr vrr version license credits update feedback bug issue tour report"
             }
@@ -357,7 +360,10 @@ impl SettingsView {
         let log =
             cx.new(|cx| LogViewer::new(Paths::get().launcher_log_file(), "Irori log", window, cx));
         let storage = cx.new(|cx| StoragePanel::new(window, cx));
-        let accounts = models(cx).accounts.clone();
+        let (accounts, settings_model) = {
+            let m = models(cx);
+            (m.accounts.clone(), m.settings.clone())
+        };
         let default_defaults_tab = crate::layout::supported_defaults_tabs()
             .first()
             .map(|tab| tab.id)
@@ -382,11 +388,13 @@ impl SettingsView {
             emulators_view: None,
             language: LanguageStamp::new(),
             // The header's Rescan button shows the measuring; accounts updates
-            // the expired-login indicator on the Accounts section row.
+            // the expired-login indicator on the Accounts section row; settings
+            // keeps the Logs page's "Show the log when a game starts" toggle live.
             _subscriptions: vec![
                 sub,
                 cx.observe(&storage, |_, _, cx| cx.notify()),
                 cx.observe(&accounts, |_, _, cx| cx.notify()),
+                cx.observe(&settings_model, |_, _, cx| cx.notify()),
             ],
         };
         this.open_route_id(&section, true, window, cx);
@@ -425,7 +433,7 @@ impl SettingsView {
             return;
         }
         if id == "downloads" {
-            self.general_tab = "integrations";
+            self.general_tab = "downloads";
             self.open(SettingsSection::General, false, window, cx);
             return;
         }
@@ -468,7 +476,14 @@ impl SettingsView {
     fn apply_subtab_id(&mut self, section: SettingsSection, tab: &str, cx: &mut Context<Self>) {
         match section {
             SettingsSection::General => {
-                if let Some(found) = crate::layout::GENERAL_TABS.iter().find(|t| t.id == tab) {
+                let normalized = match tab {
+                    "library" => "integrations",
+                    other => other,
+                };
+                if let Some(found) = crate::layout::GENERAL_TABS
+                    .iter()
+                    .find(|t| t.id == normalized)
+                {
                     self.general_tab = found.id;
                 }
             }
@@ -576,11 +591,25 @@ impl SettingsView {
 
     fn set_subtab(&mut self, tab: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         match self.section {
-            SettingsSection::General => self.general_tab = tab,
+            SettingsSection::General => {
+                self.general_tab = match tab {
+                    "library" => "integrations",
+                    other => other,
+                };
+            }
             SettingsSection::GameDefaults => self.defaults_tab = tab,
             _ => return,
         }
         self.open(self.section, false, window, cx);
+    }
+
+    pub(crate) fn open_section_from_footer(
+        &mut self,
+        section: SettingsSection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open(section, true, window, cx);
     }
 
     fn open(
@@ -1068,13 +1097,41 @@ impl Render for SettingsView {
                     .into_any_element(),
             }
         } else if !searching && section == SettingsSection::Logs {
+            let show_on_launch = models(cx).settings.read(cx).app.show_log_on_launch;
+            let show_label = t("settings.field.show_log_on_launch.label");
+            let show_toggle = h_flex()
+                .id("logs-show-on-launch")
+                .debug_selector(|| "logs-show-on-launch".into())
+                .gap_2()
+                .items_center()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(show_label.clone()),
+                )
+                .child(
+                    Switch::new("logs-show-on-launch-switch")
+                        .checked(show_on_launch)
+                        .accessibility_label(show_label)
+                        .on_change(|on: &bool, _, cx| {
+                            let on = *on;
+                            backend(cx)
+                                .settings
+                                .update_app(|s| s.show_log_on_launch = on);
+                        }),
+                );
             v_flex()
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
                 .gap_4()
                 .p_6()
-                .child(PageHeader::new(section.label()).description(section.description()))
+                .child(
+                    PageHeader::new(section.label())
+                        .description(section.description())
+                        .action(show_toggle),
+                )
                 .children(self.render_crash_reports(cx))
                 .child(div().flex_1().min_h_0().child(self.log.clone()))
                 .into_any_element()
@@ -1153,8 +1210,15 @@ impl Render for SettingsView {
                 self.render_search(cx)
             } else {
                 match section {
+                    SettingsSection::General => v_flex()
+                        .w_full()
+                        .child(self.app_form.clone())
+                        .children(crate::general_widgets::render_general_footer(
+                            self.general_tab,
+                            cx,
+                        ))
+                        .into_any_element(),
                     SettingsSection::Appearance
-                    | SettingsSection::General
                     | SettingsSection::Controller
                     | SettingsSection::Advanced => self.app_form.clone().into_any_element(),
                     SettingsSection::Storage => self.storage.clone().into_any_element(),
