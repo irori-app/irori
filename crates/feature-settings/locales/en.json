@@ -2120,6 +2120,8 @@
   "settings.field.idle_screen.label": "Idle screen",
   "settings.field.steam_tag_limit.help": "Strongest Steam tags kept per game (5 to 20).",
   "settings.field.steam_tag_limit.label": "Steam tags per game",
+  "settings.field.news.label": "Show news",
+  "settings.field.news.help": "Shows the News tab on the Stores page and on linked game pages. Turned off, Irori doesn’t fetch news.",
   "settings.field.steam_title_match.help": "Links non-Steam games to Steam for tags, store info, and ProtonDB.",
   "settings.field.steam_title_match.label": "Find games on Steam by their exact title",
   "settings.option.idle_screen.slideshow": "Your games’ art, one after another",
