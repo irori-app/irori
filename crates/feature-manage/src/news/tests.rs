@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 
 use irori_core::{GameId, Runner};
-use irori_services::{FeedArticle, GameNewsEntry, NewsKind, SteamNewsItem};
+use irori_services::{FeedArticle, GameNewsEntry, NewsKind, SteamNewsItem, StoreReleaseItem};
 
 use super::gaming_news::filter_articles;
 use super::my_games::{TimeBucket, filter_entries, group_rows};
+use super::releases::{PlatformFilter, filter_releases};
 
 fn sample_entry(
     game: &str,
@@ -196,4 +197,106 @@ fn filter_articles_matches_source_and_query() {
     assert_eq!(filter_articles(&articles, None, ""), vec![0, 1]);
     assert_eq!(filter_articles(&articles, Some("rps"), ""), vec![0]);
     assert_eq!(filter_articles(&articles, None, "steamos"), vec![1]);
+}
+
+#[test]
+fn filter_releases_matches_platform_genre_and_query() {
+    let items = vec![
+        StoreReleaseItem {
+            appid: 1,
+            name: "Starlight Tactics".into(),
+            developer: "Moon Dev".into(),
+            windows: true,
+            linux: true,
+            genres: vec!["Strategy".into(), "Indie".into()],
+            ..Default::default()
+        },
+        StoreReleaseItem {
+            appid: 2,
+            name: "Neon Drift".into(),
+            developer: "Turbo".into(),
+            windows: true,
+            linux: false,
+            genres: vec!["Racing".into()],
+            ..Default::default()
+        },
+    ];
+    assert_eq!(
+        filter_releases(&items, PlatformFilter::All, None, ""),
+        vec![0, 1]
+    );
+    assert_eq!(
+        filter_releases(&items, PlatformFilter::Linux, None, ""),
+        vec![0]
+    );
+    assert_eq!(
+        filter_releases(&items, PlatformFilter::All, Some("racing"), ""),
+        vec![1]
+    );
+    assert_eq!(
+        filter_releases(&items, PlatformFilter::All, None, "moon"),
+        vec![0]
+    );
+}
+
+#[test]
+fn calendar_week_buckets_releases_by_day_and_deduplicates_appids() {
+    use chrono::NaiveDate;
+
+    use super::releases::{build_calendar_week, monday_of_week};
+
+    // Wednesday 2026-11-25 -> Monday of week is 2026-11-23.
+    let today = NaiveDate::from_ymd_opt(2026, 11, 25).unwrap();
+    assert_eq!(
+        monday_of_week(today),
+        NaiveDate::from_ymd_opt(2026, 11, 23).unwrap()
+    );
+
+    let mon_ts = NaiveDate::from_ymd_opt(2026, 11, 23)
+        .unwrap()
+        .and_hms_opt(17, 0, 0)
+        .unwrap()
+        .and_utc()
+        .timestamp() as u64;
+    let wed_ts = today.and_hms_opt(17, 0, 0).unwrap().and_utc().timestamp() as u64;
+    let next_week_ts = NaiveDate::from_ymd_opt(2026, 12, 2)
+        .unwrap()
+        .and_hms_opt(17, 0, 0)
+        .unwrap()
+        .and_utc()
+        .timestamp() as u64;
+
+    let a = StoreReleaseItem {
+        appid: 100,
+        name: "Monday Game".into(),
+        release_date: Some(mon_ts),
+        ..Default::default()
+    };
+    let a_dup = a.clone();
+    let b = StoreReleaseItem {
+        appid: 200,
+        name: "Wednesday Game".into(),
+        release_date: Some(wed_ts),
+        ..Default::default()
+    };
+    let c = StoreReleaseItem {
+        appid: 300,
+        name: "Next Week Game".into(),
+        release_date: Some(next_week_ts),
+        ..Default::default()
+    };
+    let refs = vec![&a, &a_dup, &b, &c];
+
+    let this_week = build_calendar_week(&refs, today, 0);
+    assert_eq!(this_week.len(), 7);
+    assert_eq!(this_week[0].items.len(), 1);
+    assert_eq!(this_week[0].items[0].appid, 100);
+    assert!(!this_week[0].is_today);
+    assert!(this_week[2].is_today);
+    assert_eq!(this_week[2].items.len(), 1);
+    assert_eq!(this_week[2].items[0].appid, 200);
+
+    let next_week = build_calendar_week(&refs, today, 1);
+    assert_eq!(next_week[2].items.len(), 1);
+    assert_eq!(next_week[2].items[0].appid, 300);
 }
