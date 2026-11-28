@@ -181,20 +181,36 @@ impl AboutSystemPanel {
         .flex_wrap()
         .py_3p5();
 
+        let getting_started_btn = Button::new("about-getting-started")
+            .outline()
+            .xsmall()
+            .label(t("settings.about.getting_started"))
+            .on_click(|_, w, cx| irori_ui::hooks::open_getting_started(w, cx))
+            .into_any_element();
         let tour_btn = Button::new("about-tour")
             .outline()
             .xsmall()
             .label(t("settings.about.tour_start"))
             .on_click(|_, w, cx| irori_ui::tour::start(w, cx))
             .into_any_element();
-        let mut tiles = vec![feedback_item(
-            IconName::Compass,
-            false,
-            "settings.about.tour",
-            "settings.about.tour_help",
-            tour_btn,
-            cx,
-        )];
+        let mut tiles = vec![
+            feedback_item(
+                IconName::Sparkles,
+                false,
+                "settings.about.getting_started",
+                "settings.about.getting_started_help",
+                getting_started_btn,
+                cx,
+            ),
+            feedback_item(
+                IconName::Compass,
+                false,
+                "settings.about.tour",
+                "settings.about.tour_help",
+                tour_btn,
+                cx,
+            ),
+        ];
         for way in [Feedback::Idea, Feedback::Question, Feedback::KnownIssues] {
             let id = ElementId::Name(format!("feedback-{}", way.label_key()).into());
             let btn = Button::new(id)

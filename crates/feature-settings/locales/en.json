@@ -8,6 +8,8 @@
   "settings.about.system_section": "System & environment",
   "settings.about.copy_system_info": "Copy system info",
   "settings.about.view_logs": "View logs",
+  "settings.about.getting_started": "Getting started",
+  "settings.about.getting_started_help": "A short checklist to connect stores, pick a layout, and turn on gameplay tools.",
   "settings.about.tour_start": "Start tour",
   "settings.about.credits_count_other": "{count} components",
   "settings.about.tour_help": "Guided tour of the main window and shortcuts.",
