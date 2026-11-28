@@ -801,3 +801,36 @@ fn groupings_by_a_games_facts_are_offered_and_undone() {
     assert_eq!(grouped.len(), Grouping::BY_FACT.len());
     assert!(grouped.contains(&Grouping::None) && !grouped.contains(&Grouping::Year));
 }
+
+#[test]
+fn library_look_palette_entry_is_offered() {
+    let mut targets = Vec::new();
+    let library = LibraryCommands {
+        grouped: None,
+        grouped_by_mode: None,
+        grouped_by_genre: None,
+        grouped_by_category: None,
+        grouping: None,
+        categories: &[],
+        views: &[],
+        layout: LibraryLayout::Grid,
+        install: None,
+        favourites: None,
+        hidden_pin: None,
+    };
+    Palette::items(
+        None,
+        None,
+        library,
+        false,
+        &[],
+        (false, false),
+        &mut targets,
+    );
+    assert!(
+        targets
+            .iter()
+            .any(|t| matches!(t, PaletteTarget::LibraryLook)),
+        "palette should offer Customize library look"
+    );
+}

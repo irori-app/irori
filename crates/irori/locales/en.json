@@ -317,5 +317,7 @@
   "shell.palette.game_settings_keywords": "settings wine proton launch performance gpu tools options",
   "shell.palette.preview_open_setting": "Enter opens this setting",
   "shell.palette.preview_current_value": "Current: {value}",
-  "shell.palette.preview_enter_open_installed": "Enter opens the game’s page; Shift+Enter plays it; → lists its actions"
+  "shell.palette.preview_enter_open_installed": "Enter opens the game’s page; Shift+Enter plays it; → lists its actions",
+  "shell.palette.library_look": "Customize library look",
+  "shell.palette.library_look_keywords": "look layout grid list focus cover size shape corners badges caption star categories greeting columns"
 }

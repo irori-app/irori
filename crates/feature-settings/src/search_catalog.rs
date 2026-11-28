@@ -9,7 +9,7 @@ use irori_ui::models;
 use serde_json::Value;
 
 use crate::i18n::english;
-use crate::layout::{APPEARANCE_TABS, BACKUP_TABS, GENERAL_TABS, SubTab, subtab_of};
+use crate::layout::{BACKUP_TABS, GENERAL_TABS, SubTab, subtab_of};
 use crate::registry::{
     ActionKind, CustomKind, FIELDS, FieldKind, FieldSpec, PanelKind, Scope, TextKind, find,
 };
@@ -47,7 +47,6 @@ pub struct SubtabSearchEntry {
 fn subtab_label_key(section: SettingsSection, tab_id: &str) -> Option<&'static str> {
     let tabs: &[SubTab] = match section {
         SettingsSection::General => GENERAL_TABS,
-        SettingsSection::Appearance => APPEARANCE_TABS,
         SettingsSection::Backup => BACKUP_TABS,
         SettingsSection::GameDefaults => crate::layout::DEFAULTS_TABS,
         _ => return None,
@@ -181,24 +180,6 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "integrations downloads speed network offline discord sunshine gog comet",
     );
     push(
-        "appearance/theme",
-        SettingsSection::Appearance,
-        "settings.subtab.appearance.theme",
-        "theme dark light colors accent translucency font wallpaper",
-    );
-    push(
-        "appearance/library",
-        SettingsSection::Appearance,
-        "settings.subtab.appearance.library",
-        "library layout covers badges grid list focus background",
-    );
-    push(
-        "appearance/accessibility",
-        SettingsSection::Appearance,
-        "settings.subtab.appearance.accessibility",
-        "accessibility reduce motion animations middle click scroll",
-    );
-    push(
         "backup/sync",
         SettingsSection::Backup,
         "settings.subtab.backup.sync",
@@ -263,10 +244,6 @@ pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
                 CustomKind::FontSize => {
                     let v = val.and_then(Value::as_f64)?;
                     Some(format!("{:.0}%", v / 16.0 * 100.0).into())
-                }
-                CustomKind::TileSize => {
-                    let v = val.and_then(Value::as_f64)?;
-                    Some(format!("{v:.1} rem").into())
                 }
                 CustomKind::Percent => {
                     let v = val.and_then(Value::as_f64)?;
