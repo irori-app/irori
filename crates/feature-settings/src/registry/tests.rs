@@ -111,6 +111,7 @@ fn search_finds_actions() {
     crate::i18n::register();
     assert!(search("heroic").any(|f| f.path == "action.import-heroic"));
     assert!(search("cache").any(|f| f.path == "action.manage-caches"));
+    assert!(search("cache").any(|f| f.path == "iroriArtCacheLimit"));
 }
 
 #[test]
@@ -509,6 +510,7 @@ fn search_matches_tooltip_copy() {
     assert!(!speed.tooltip_text().is_empty());
     assert!(search("voice calls").any(|f| f.path == "maxDownloadSpeed"));
     assert!(search("stale metadata").any(|f| f.path == "action.manage-caches"));
+    assert!(search("community covers").any(|f| f.path == "steamGridDbApiKey"));
     assert_eq!(
         search("laptop fans").any(|f| f.path == "enableDXVKFpsLimit"),
         !cfg!(windows)
