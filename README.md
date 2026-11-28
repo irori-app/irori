@@ -75,7 +75,7 @@ Security and privacy guarantees: Irori collects zero telemetry, analytics, or re
 - Browse Stores and Deals with "Free to claim" games, multi-currency historical lows, ProtonDB ratings on deals, a toggle to hide games you own, and optional GG.deals integration.
 - Track active downloads, queued installs ("Download now" jumps any queued game to the front without losing progress), game updates, Wine/Proton/emulator updates, and Irori self-updates in a single unified Downloads view.
 - Manage Wine and Proton builds (`GE-Proton`, `Proton-CachyOS`, `UMU-Proton`, `DW-Proton`, `Proton-EM`, `Proton-Sarek`, Game Porting Toolkit, and more), register builds directly with Steam, auto-update `-latest` builds while keeping stable Steam compatibility names, and roll back to previous builds in one click.
-- Install managed emulators including RetroArch (with searchable core management), DuckStation, PCSX2, PPSSPP, DOSBox Staging, Flycast, melonDS, mGBA, Azahar, Gopher64, and DOOM (`IWAD` detection with built-in UZDoom and GZDoom), alongside per-game mods (Nexus Mods, Thunderstore, FOMOD), Ludusavi save backups, Linux `bubblewrap` sandboxing, personal stats dashboards, and Big Picture controller mode with an in-game overlay.
+- Install managed emulators including RetroArch (with searchable core management), DuckStation, PCSX2, PPSSPP, DOSBox Staging, Flycast, melonDS, mGBA, Azahar, Gopher64, and DOOM (`IWAD` detection with built-in UZDoom and GZDoom), alongside per-game mods (Nexus Mods, Thunderstore, FOMOD), Ludusavi save backups, Linux `bubblewrap` sandboxing, personal stats dashboards, and Big Picture controller mode (auto-activating in Steam Gaming Mode on Steam Deck and Bazzite) with an in-game overlay.
 
 <p align="center">
   <img src="docs/screenshots/deals.webp" width="100%" alt="Stores and Deals page showing Free to claim games, regional historical lows, hide-owned filter, GG.deals integration, and ProtonDB ratings"><br>
@@ -122,13 +122,13 @@ Ordered by package trust channel on each operating system (all files are on the 
 
 ### Linux
 
-1. Flatpak bundle (also Steam Deck Desktop Mode; Flathub submission is planned):
+1. Flatpak bundle (recommended on Steam Deck, Bazzite, and other immutable Linux desktops; Flathub submission is planned):
    ```bash
    flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
    flatpak install --user ./Irori-*-linux.flatpak
    ```
-2. AppImage: download `Irori-…-x86_64.AppImage` (or `-aarch64.AppImage`), `chmod +x`, and run.
-3. GPG-verified `packages.irori.app` repositories (Fedora COPR and AUR publishing are planned):
+2. AppImage: download `Irori-…-x86_64.AppImage` (or `-aarch64.AppImage`), `chmod +x`, and run (works with Gear Lever on Bazzite and other desktops for `.zsync` delta updates).
+3. GPG-verified `packages.irori.app` repositories for mutable distributions (Fedora COPR and AUR publishing are planned; on immutable Fedora Atomic desktops such as Bazzite, use the Flatpak or AppImage above):
    <details>
    <summary>Debian, Ubuntu, Mint, Pop!_OS / Fedora, openSUSE / Arch, CachyOS</summary>
 
