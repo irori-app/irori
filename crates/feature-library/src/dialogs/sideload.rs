@@ -23,6 +23,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
@@ -38,10 +39,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, ElementId, Entity, Focusable as _, Hsla,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task, Window,
-    div, rems, transparent_black,
+    Animation, AnimationExt as _, App, AppContext as _, BoxShadow, Context, ElementId, Entity,
+    Focusable as _, Hsla, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Subscription, Task, Window, div, point, px, rems, transparent_black,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{EnvVar, GameId, GameInfo, GameMode, Runner, Store as _};
@@ -111,6 +112,13 @@ fn active_accent(cx: &App) -> Hsla {
 enum ArtUrlTarget {
     Cover,
     Background,
+}
+
+const FIND_ONLINE_FLASH_DURATION: Duration = Duration::from_millis(1300);
+
+/// Smooth two-pulse curve in `0.0..=1.0` (peaks at `0.25` and `0.75`, `0.0` at `1.0`).
+fn double_flash_strength(t: f32) -> f32 {
+    (t.clamp(0.0, 1.0) * std::f32::consts::TAU).sin().powi(2)
 }
 
 /// Parse space- or newline-separated `KEY=VALUE` environment variable pairs.
@@ -264,6 +272,9 @@ pub struct SideloadDialog {
     /// One-click keyless Steam artwork fetch is currently running.
     fetching_art: bool,
     _fetch_art_task: Option<Task<()>>,
+    /// Active 2x border-flash generation on "Find online…" after a Steam miss.
+    find_online_flash: Option<u64>,
+    next_flash_seq: u64,
     /// The SteamGridDB picker, shown instead of the form while open.
     picker: Option<Entity<ArtPicker>>,
     _picker_subscription: Option<Subscription>,
@@ -571,6 +582,8 @@ impl SideloadDialog {
             art_url_editor: None,
             fetching_art: false,
             _fetch_art_task: None,
+            find_online_flash: None,
+            next_flash_seq: 0,
             picker: None,
             _picker_subscription: None,
             _subscriptions: subscriptions,
@@ -628,37 +641,51 @@ impl SideloadDialog {
         self._fetch_art_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.fetching_art = false;
-                match result {
-                    Ok(Some((name, cover_url, hero_url))) => {
-                        this.cover
-                            .update(cx, |s, cx| s.set_value(cover_url, window, cx));
-                        this.background
-                            .update(cx, |s, cx| s.set_value(hero_url, window, cx));
-                        window.push_notification(
-                            Notification::success(t_args(
-                                "library.sideload.fetch_art_found",
-                                &[("name", &name)],
-                            )),
-                            cx,
-                        );
-                    }
-                    Ok(None) => {
-                        window.push_notification(
-                            Notification::info(t_args(
-                                "library.sideload.fetch_art_none",
-                                &[("title", &title)],
-                            )),
-                            cx,
-                        );
-                    }
-                    Err(e) => {
-                        crate::notify_error(t("library.sideload.fetch_art_failed"), &e, window, cx);
-                    }
-                }
-                cx.notify();
+                this.apply_fetch_art_result(&title, result, window, cx);
             });
         }));
+    }
+
+    /// Apply the outcome of a keyless Steam artwork fetch to the dialog.
+    pub(crate) fn apply_fetch_art_result(
+        &mut self,
+        title: &str,
+        result: anyhow::Result<Option<(String, String, String)>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.fetching_art = false;
+        match result {
+            Ok(Some((name, cover_url, hero_url))) => {
+                self.cover
+                    .update(cx, |s, cx| s.set_value(cover_url, window, cx));
+                self.background
+                    .update(cx, |s, cx| s.set_value(hero_url, window, cx));
+                self.find_online_flash = None;
+                window.push_notification(
+                    Notification::success(t_args(
+                        "library.sideload.fetch_art_found",
+                        &[("name", &name)],
+                    )),
+                    cx,
+                );
+            }
+            Ok(None) => {
+                self.next_flash_seq = self.next_flash_seq.wrapping_add(1).max(1);
+                self.find_online_flash = Some(self.next_flash_seq);
+                window.push_notification(
+                    Notification::info(t_args(
+                        "library.sideload.fetch_art_none",
+                        &[("title", title)],
+                    )),
+                    cx,
+                );
+            }
+            Err(e) => {
+                crate::notify_error(t("library.sideload.fetch_art_failed"), &e, window, cx);
+            }
+        }
+        cx.notify();
     }
 
     /// Remove the entry created for an installer when the app was not saved.
@@ -684,8 +711,9 @@ impl SideloadDialog {
     }
 
     fn find_art(&mut self, kind: ArtKind, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_online_flash = None;
         let title = text(&self.title, cx);
-        let picker = cx.new(|cx| ArtPicker::new(kind, &title, window, cx));
+        let picker = cx.new(|cx| ArtPicker::for_sideload(kind, &title, window, cx));
         picker.update(cx, |p, cx| p.focus(window, cx));
         self._picker_subscription = Some(cx.subscribe_in(
             &picker,
@@ -2021,6 +2049,10 @@ impl SideloadDialog {
             ),
         };
 
+        let base_border = theme.input;
+        let accent = theme.ring;
+        let flash_seq = self.find_online_flash;
+
         let art_actions = |target: ArtUrlTarget,
                            browse_id: &'static str,
                            url_id: &'static str,
@@ -2034,6 +2066,11 @@ impl SideloadDialog {
             } else {
                 ArtKind::Background
             };
+            let flash_name = if is_cover {
+                "find-cover-flash"
+            } else {
+                "find-background-flash"
+            };
             let upload_tip = if is_cover {
                 t("library.sideload.preview.upload_cover")
             } else {
@@ -2045,6 +2082,39 @@ impl SideloadDialog {
                 t("library.sideload.preview.remove_background")
             };
             let url_active = self.art_url_editor == Some(target);
+            let find_button = Button::new(find_id)
+                .debug_selector(move || find_id.into())
+                .xsmall()
+                .ghost()
+                .icon(IconName::Search)
+                .tooltip(t("library.common.find_online"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.art_url_editor = None;
+                    this.find_art(kind, window, cx);
+                }));
+            let find_btn = match flash_seq {
+                Some(seq) => find_button
+                    .with_animation(
+                        ElementId::NamedInteger(flash_name.into(), seq),
+                        Animation::new(FIND_ONLINE_FLASH_DURATION),
+                        move |btn, delta| {
+                            let s = double_flash_strength(delta);
+                            if s <= 0.01 {
+                                return btn;
+                            }
+                            btn.border_color(base_border.blend(accent.opacity(s)))
+                                .shadow(vec![BoxShadow {
+                                    color: accent.opacity(0.45 * s),
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(2. * s),
+                                    spread_radius: px(1.5 * s),
+                                    inset: false,
+                                }])
+                        },
+                    )
+                    .into_any_element(),
+                None => find_button.into_any_element(),
+            };
             h_flex()
                 .items_center()
                 .gap_0p5()
@@ -2089,17 +2159,7 @@ impl SideloadDialog {
                             cx.notify();
                         })),
                 )
-                .child(
-                    Button::new(find_id)
-                        .xsmall()
-                        .ghost()
-                        .icon(IconName::Search)
-                        .tooltip(t("library.common.find_online"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.art_url_editor = None;
-                            this.find_art(kind, window, cx);
-                        })),
-                )
+                .child(find_btn)
                 .when(has_value, |bar| {
                     bar.child(
                         Button::new(clear_id)
@@ -2391,6 +2451,16 @@ impl SideloadDialog {
         self.env_vars
             .update(cx, |s, cx| s.set_value(value, window, cx));
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn find_online_flash_for_test(&self) -> Option<u64> {
+        self.find_online_flash
+    }
+
+    #[cfg(test)]
+    pub(crate) fn picker_for_test(&self) -> Option<Entity<ArtPicker>> {
+        self.picker.clone()
     }
 
     /// Status banner or executable selector shown below the Executable row
@@ -3144,5 +3214,14 @@ mod tests {
         assert!(parse_env_vars("NOT_A_PAIR").is_err());
         assert!(parse_env_vars("1BAD=value").is_err());
         assert!(parse_env_vars("=value").is_err());
+    }
+
+    #[test]
+    fn double_flash_curve_peaks_twice_and_settles_at_zero() {
+        assert!(double_flash_strength(0.0) < 0.01);
+        assert!((double_flash_strength(0.25) - 1.0).abs() < 1e-5);
+        assert!(double_flash_strength(0.5) < 0.01);
+        assert!((double_flash_strength(0.75) - 1.0).abs() < 1e-5);
+        assert!(double_flash_strength(1.0) < 0.01);
     }
 }
