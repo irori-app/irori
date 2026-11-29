@@ -17,8 +17,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, IntoElement, ParentElement as _, Pixels, SharedString,
-    Size, Styled as _, Window, div, px, rems, size,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, SharedString, Size, Styled as _, Window, div, px, rems, size,
 };
 use irori_services::prefixes::PrefixEntry;
 use irori_ui::Route;
@@ -347,9 +347,9 @@ impl WineManagerView {
         };
 
         v_flex()
+            .debug_selector(|| "wine-prefixes-content".into())
             .w_full()
             .max_w(rems(PAGE_MAX_WIDTH_REM))
-            .mx_auto()
             .flex_1()
             .min_h_0()
             .px_6()

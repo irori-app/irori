@@ -927,6 +927,7 @@ impl WineManagerView {
         let groups = sources::grouped_sources(available);
         let (view, toggle) = (cx.entity().downgrade(), cx.entity().downgrade());
         let trigger = Button::new("wine-more-builds")
+            .debug_selector(|| "wine-more-builds".into())
             .small()
             .dropdown_caret(true)
             .map(|b| {
@@ -949,20 +950,24 @@ impl WineManagerView {
             .trigger(trigger)
             .content(move |_, _, cx| {
                 let t = cx.theme();
-                let (fg, border, primary, hover, radius) = (
+                let (fg, muted, border, primary, hover, radius) = (
                     t.foreground,
+                    t.muted_foreground,
                     t.border,
                     t.primary,
                     t.secondary.opacity(0.4),
                     t.radius,
                 );
                 let mut list = v_flex()
+                    .debug_selector(|| "wine-more-builds-list".into())
                     .w(rems(20.))
                     .max_h(rems(26.))
                     .overflow_y_scrollbar()
                     .gap_1p5();
                 for (gix, (group, items)) in groups.iter().enumerate() {
                     let mut sec = v_flex()
+                        .w_full()
+                        .min_w_0()
                         .gap_1()
                         .when(gix > 0, |s| s.pt_1p5().border_t_1().border_color(border))
                         .child(muted_xs(group.label(), cx).px_2().font_semibold());
@@ -970,6 +975,8 @@ impl WineManagerView {
                         let (sel, v) = (source == kind, view.clone());
                         let item = v_flex()
                             .id(eid("more-src", source.type_str()))
+                            .w_full()
+                            .min_w_0()
                             .px_2()
                             .py_1p5()
                             .gap_0p5()
@@ -1000,7 +1007,18 @@ impl WineManagerView {
                                     )
                                     .children(sources::source_badge(source).map(|b| b.pill(cx))),
                             )
-                            .child(muted_xs(sources::source_description(source), cx));
+                            .child(
+                                div()
+                                    .debug_selector(move || {
+                                        format!("more-src-desc-{}", source.type_str())
+                                    })
+                                    .w_full()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .whitespace_normal()
+                                    .text_color(muted)
+                                    .child(sources::source_description(source)),
+                            );
                         sec = sec.child(item);
                     }
                     list = list.child(sec);
@@ -1049,7 +1067,7 @@ impl WineManagerView {
                 )
                 .into_any_element(),
             Some(ListState::Loaded(list)) => {
-                let visible = sources::visible_releases(list, &query, expanded);
+                let visible = sources::visible_releases(kind, list, &query, expanded);
                 if visible.items.is_empty() {
                     div()
                         .p_6()
@@ -1066,7 +1084,7 @@ impl WineManagerView {
                     let show_fewer = visible.hidden_count == 0
                         && expanded
                         && query.is_empty()
-                        && sources::visible_releases(list, "", false).hidden_count > 0;
+                        && sources::visible_releases(kind, list, "", false).hidden_count > 0;
                     v_flex()
                         .p_3()
                         .gap_1p5()
@@ -1579,7 +1597,12 @@ impl WineManagerView {
     fn render_builds(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let (total_installed, _, irori_protons) = self.build_counts();
         let measured = self.viewport_width.get();
-        let is_narrow = measured > px(0.) && (measured / window.rem_size()) < SPLIT_MIN_WIDTH_REM;
+        let width = if measured > px(0.) {
+            measured
+        } else {
+            window.viewport_size().width
+        };
+        let is_narrow = width > px(0.) && (width / window.rem_size()) < SPLIT_MIN_WIDTH_REM;
         let controls = self.render_controls_strip(irori_protons, cx);
 
         let workbench: AnyElement = match (self.selected_source, is_narrow) {
@@ -1667,7 +1690,6 @@ impl WineManagerView {
             .debug_selector(|| "wine-content".into())
             .w_full()
             .max_w(rems(PAGE_MAX_WIDTH_REM))
-            .mx_auto()
             .flex_1()
             .min_h_0()
             .px_6()
@@ -1864,7 +1886,6 @@ impl Render for WineManagerView {
                     .debug_selector(|| "wine-header".into())
                     .w_full()
                     .max_w(rems(PAGE_MAX_WIDTH_REM))
-                    .mx_auto()
                     .px_6()
                     .pt_6()
                     .pb_4()

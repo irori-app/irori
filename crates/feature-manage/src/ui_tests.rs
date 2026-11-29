@@ -1327,15 +1327,55 @@ fn wine_manager_uses_two_tabs_and_constrains_width(cx: &mut TestAppContext) {
         "wine manager constrains width on ultrawide: header={:?}",
         header.size.width
     );
+    assert_eq!(
+        header.left(),
+        px(0.),
+        "wine header aligns left like other Settings sections: {header:?}"
+    );
+    let content = vcx
+        .debug_bounds("wine-content")
+        .expect("wine content is rendered");
+    assert_eq!(
+        content.left(),
+        px(0.),
+        "wine builds content aligns left: {content:?}"
+    );
+    let app = vcx.read(|cx| models(cx).settings.read(cx).app.clone());
+    assert!(
+        !app.download_proton_to_steam && !app.auto_update_components,
+        "Steam Proton sharing and auto-updates remain opt-in by default"
+    );
     assert!(vcx.debug_bounds("wine-controls").is_some());
     assert!(vcx.debug_bounds("wine-installed-pane").is_some());
-    if !irori_runtime::manager::ReleaseKind::available().is_empty() {
+    let available = irori_runtime::manager::ReleaseKind::available();
+    if !available.is_empty() {
         assert!(vcx.debug_bounds("wine-catalog-pane").is_some());
+    }
+    if available.len() > 5 {
+        click(&mut vcx, "wine-more-builds");
+        let list = vcx
+            .debug_bounds("wine-more-builds-list")
+            .expect("More builds popover opens");
+        let desc = vcx
+            .debug_bounds("more-src-desc-Wine-Kron4ek")
+            .expect("popover source description renders");
+        assert!(
+            desc.left() >= list.left() && desc.right() <= list.right(),
+            "popover description stays within list bounds: desc={desc:?}, list={list:?}"
+        );
     }
 
     click(&mut vcx, "wine-tab-prefixes");
     assert!(vcx.debug_bounds("wine-header").is_some());
     assert!(vcx.debug_bounds("wine-controls").is_none());
+    let prefixes = vcx
+        .debug_bounds("wine-prefixes-content")
+        .expect("wine prefixes content is rendered");
+    assert_eq!(
+        prefixes.left(),
+        px(0.),
+        "wine prefixes content aligns left: {prefixes:?}"
+    );
 
     click(&mut vcx, "wine-tab-builds");
     assert!(vcx.debug_bounds("wine-content").is_some());
@@ -1363,8 +1403,13 @@ fn wine_manager_switches_panes_on_narrow_viewport(cx: &mut TestAppContext) {
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
+    vcx.update_window(handle, |_, w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.run_until_parked();
 
-    // First frame measures viewport width via canvas and triggers refresh.
     assert!(vcx.debug_bounds("wine-pane-installed").is_some());
     assert!(vcx.debug_bounds("wine-pane-download").is_some());
     assert!(vcx.debug_bounds("wine-installed-pane").is_some());
