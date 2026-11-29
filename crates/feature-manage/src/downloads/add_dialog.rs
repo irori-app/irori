@@ -55,8 +55,8 @@ pub fn open_add_download_dialog(initial_input: Option<String>, window: &mut Wind
     });
     let dialog = cx.new(|cx| AddDownloadDialog::new(prefill, window, cx));
     let footer = cx.new(|cx| AddDownloadFooter::new(dialog.clone(), cx));
-    let width =
-        (window.rem_size() * 42.).min(window.viewport_size().width - window.rem_size() * 2.);
+    let width = (window.rem_size() * 42.)
+        .min((window.viewport_size().width - window.rem_size() * 2.).max(gpui_kit::px(0.)));
     let focus = Cell::new(true);
     window.open_dialog(cx, move |d, window, cx| {
         if focus.replace(false) {
@@ -66,6 +66,7 @@ pub fn open_add_download_dialog(initial_input: Option<String>, window: &mut Wind
         let on_close = dialog.clone();
         d.title(t("manage.downloads.add.title"))
             .width(width)
+            .p_6()
             .child(dialog.clone())
             .footer(footer.clone())
             .on_close(move |_, _, cx| on_close.update(cx, |d, cx| d.cleanup(cx)))
@@ -103,6 +104,7 @@ pub(super) struct AddDownloadDialog {
     destination: PathBuf,
     free_space: Option<u64>,
     total_space: Option<u64>,
+    free_space_task: Option<Task<()>>,
     pub(super) auto_extract: bool,
     pub(super) delete_archive_after_extract: bool,
     pub(super) auto_add_to_library: bool,
@@ -156,6 +158,7 @@ impl AddDownloadDialog {
             destination,
             free_space: None,
             total_space: None,
+            free_space_task: None,
             auto_extract: prefs.auto_extract,
             delete_archive_after_extract: prefs.delete_archive_after_extract,
             auto_add_to_library: prefs.auto_add_to_library,
@@ -174,6 +177,7 @@ impl AddDownloadDialog {
 
     fn cleanup(&mut self, cx: &mut Context<Self>) {
         self.preview_task = None;
+        self.free_space_task = None;
         self.aria2_copy_reset = None;
         if let Some(cancel) = self.install_cancel.take() {
             cancel.cancel();
@@ -495,20 +499,24 @@ impl AddDownloadDialog {
 
     fn refresh_free_space(&mut self, cx: &mut Context<Self>) {
         let dest = self.destination.clone();
+        let expected = dest.clone();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
             Ok(tokio::task::spawn_blocking(move || b.space_at(&dest)).await?)
         });
-        cx.spawn(async move |this, cx| {
+        self.free_space_task = Some(cx.spawn(async move |this, cx| {
             if let Ok(space) = task.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.free_space = space.map(|(free, _)| free);
-                    this.total_space = space.and_then(|(_, total)| (total > 0).then_some(total));
-                    cx.notify();
+                    if this.destination == expected {
+                        this.free_space = space.map(|(free, _)| free);
+                        this.total_space =
+                            space.and_then(|(_, total)| (total > 0).then_some(total));
+                        this.free_space_task = None;
+                        cx.notify();
+                    }
                 });
             }
-        })
-        .detach();
+        }));
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -623,7 +631,19 @@ impl Render for AddDownloadDialog {
             )
         });
         let used_fraction = self.used_space_fraction();
-        let low_space = used_fraction.is_some_and(|used| used > 0.9);
+        let selected_bytes = match &self.preview {
+            PreviewState::Ready {
+                preview, selected, ..
+            } => preview
+                .files
+                .iter()
+                .filter(|f| selected.contains(&f.index))
+                .map(|f| f.length)
+                .fold(0u64, u64::saturating_add),
+            _ => 0,
+        };
+        let low_space = used_fraction.is_some_and(|used| used > 0.9)
+            || (selected_bytes > 0 && self.free_space.is_some_and(|free| free < selected_bytes));
         let theme = cx.theme();
         let radius_lg = theme.radius_lg;
         let bg = theme.background;
@@ -713,7 +733,7 @@ impl Render for AddDownloadDialog {
                             .items_center()
                             .justify_between()
                             .rounded(radius_lg)
-                            .bg(bg)
+                            .bg(group_box)
                             .border_1()
                             .border_color(border)
                             .child(
@@ -740,7 +760,7 @@ impl Render for AddDownloadDialog {
                                                             .w(rems(6.))
                                                             .h_1p5()
                                                             .rounded_full()
-                                                            .bg(group_box)
+                                                            .bg(bg)
                                                             .overflow_hidden()
                                                             .child(
                                                                 div()
@@ -915,13 +935,46 @@ mod tests {
             let _ = window.draw(cx);
         });
 
-        // All 3 After download switches are directly visible without More options.
-        assert!(vcx.debug_bounds("add-opt-extract-card").is_some());
-        assert!(vcx.debug_bounds("add-opt-trash-card").is_some());
-        assert!(vcx.debug_bounds("add-opt-add-library-card").is_some());
+        // All 3 After download switches are directly visible in 3 side-by-side columns without More options.
+        let extract_card = vcx
+            .debug_bounds("add-opt-extract-card")
+            .expect("extract card bounds");
+        let trash_card = vcx
+            .debug_bounds("add-opt-trash-card")
+            .expect("trash card bounds");
+        let lib_card = vcx
+            .debug_bounds("add-opt-add-library-card")
+            .expect("library card bounds");
+        assert!(
+            extract_card.right() <= trash_card.left() && trash_card.right() <= lib_card.left(),
+            "3 option cards must sit side-by-side without overlap: {extract_card:?} {trash_card:?} {lib_card:?}"
+        );
         assert!(vcx.debug_bounds("add-aria2-cmd-box").is_some());
         assert!(vcx.debug_bounds("add-aria2-copy").is_some());
         assert!(vcx.debug_bounds("add-aria2-open-terminal").is_some());
+
+        // Clicking either the Switch or the surrounding card toggles cleanly ONCE (no double-toggle).
+        let before_extract = vcx.read(|cx| dialog.read(cx).auto_extract);
+        let switch_bounds = vcx
+            .debug_bounds("add-opt-extract")
+            .expect("extract switch bounds");
+        vcx.simulate_click(switch_bounds.center(), gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.read(|cx| dialog.read(cx).auto_extract),
+            !before_extract,
+            "clicking switch directly must toggle once"
+        );
+        vcx.simulate_click(
+            gpui_kit::point(extract_card.left() + px(12.), extract_card.center().y),
+            gpui_kit::Modifiers::default(),
+        );
+        vcx.run_until_parked();
+        assert_eq!(
+            vcx.read(|cx| dialog.read(cx).auto_extract),
+            before_extract,
+            "clicking card label must also toggle once"
+        );
 
         // Clicking Copy writes ONLY the raw shell command to the clipboard and flips copied feedback.
         let copy_bounds = vcx

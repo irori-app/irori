@@ -44,7 +44,7 @@ impl AddDownloadDialog {
                     .items_center()
                     .justify_between()
                     .rounded(radius_lg)
-                    .bg(bg)
+                    .bg(group_box)
                     .border_1()
                     .border_color(border)
                     .child(
@@ -82,7 +82,7 @@ impl AddDownloadDialog {
                     .gap_2p5()
                     .items_center()
                     .rounded(radius_lg)
-                    .bg(bg)
+                    .bg(group_box)
                     .border_1()
                     .border_color(border)
                     .child(Spinner::new().small())
@@ -107,7 +107,7 @@ impl AddDownloadDialog {
                     .items_center()
                     .justify_between()
                     .rounded(radius_lg)
-                    .bg(bg)
+                    .bg(group_box)
                     .border_1()
                     .border_color(border)
                     .child(
@@ -160,12 +160,14 @@ impl AddDownloadDialog {
         let mono = theme.mono_font_family.clone();
         let copied = self.aria2_copied;
 
+        let generic_hint =
+            irori_services::web_downloads::aria2_download::GENERIC_LINUX_INSTALL_HINT;
         let body: SharedString = if can_auto {
             t("manage.downloads.add.bt.aria2_auto_body")
-        } else if !hint.trim().is_empty() {
-            hint.into()
-        } else {
+        } else if hint.trim().is_empty() || hint.trim() == generic_hint {
             t("manage.downloads.add.bt.aria2_manual_body")
+        } else {
+            hint.into()
         };
 
         Some(
@@ -175,7 +177,7 @@ impl AddDownloadDialog {
                 .p_4()
                 .gap_3()
                 .rounded(radius_lg)
-                .bg(bg)
+                .bg(group_box)
                 .border_1()
                 .border_color(warning.opacity(0.45))
                 .child(
@@ -216,7 +218,7 @@ impl AddDownloadDialog {
                                 .items_center()
                                 .justify_between()
                                 .rounded(radius)
-                                .bg(group_box)
+                                .bg(bg)
                                 .border_1()
                                 .border_color(border)
                                 .hover(move |s| s.border_color(primary))
@@ -305,7 +307,7 @@ impl AddDownloadDialog {
     pub(super) fn render_preview(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme();
         let radius_lg = theme.radius_lg;
-        let bg = theme.background;
+        let surface = theme.group_box;
         let border = theme.border;
         let muted = theme.muted_foreground;
         let danger = theme.danger;
@@ -320,7 +322,7 @@ impl AddDownloadDialog {
                         .items_center()
                         .justify_between()
                         .rounded(radius_lg)
-                        .bg(bg)
+                        .bg(surface)
                         .border_1()
                         .border_color(border)
                         .child(
@@ -354,7 +356,7 @@ impl AddDownloadDialog {
                     .items_center()
                     .justify_between()
                     .rounded(radius_lg)
-                    .bg(bg)
+                    .bg(surface)
                     .border_1()
                     .border_color(danger.opacity(0.4))
                     .child(
@@ -489,7 +491,7 @@ impl AddDownloadDialog {
                                 .max_h(rems(10.5))
                                 .overflow_y_scrollbar()
                                 .rounded(radius_lg)
-                                .bg(bg)
+                                .bg(surface)
                                 .border_1()
                                 .border_color(border)
                                 .child(v_flex().children(rows)),
@@ -504,41 +506,77 @@ impl AddDownloadDialog {
         let theme = cx.theme();
         let radius_lg = theme.radius_lg;
         let border = theme.border;
-        let bg = theme.background;
+        let surface = theme.group_box;
         let muted = theme.muted_foreground;
+        let primary = theme.primary;
         let auto_extract = self.auto_extract;
         let trash_after = self.delete_archive_after_extract;
         let auto_add = self.auto_add_to_library;
 
+        type CardClickHandler =
+            Box<dyn Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App)>;
+
         let option_card = |id: &'static str,
+                           switch_selector: &'static str,
                            title: SharedString,
                            subtitle: SharedString,
-                           dimmed: bool,
-                           switch: Switch| {
+                           disabled: bool,
+                           switch: Switch,
+                           on_card_click: Option<CardClickHandler>| {
             h_flex()
                 .id(id)
                 .debug_selector(move || id.to_string())
                 .flex_1()
                 .min_w(rems(10.))
                 .rounded(radius_lg)
-                .bg(bg)
+                .bg(surface)
                 .border_1()
                 .border_color(border)
                 .p_3()
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .when(dimmed, |d| d.opacity(0.55))
+                .when(disabled, |d| d.opacity(0.55))
+                .when(!disabled, |d| {
+                    d.cursor_pointer()
+                        .hover(move |s| s.border_color(primary.opacity(0.5)))
+                })
+                .when_some(on_card_click, |d, handler| {
+                    d.on_click(move |ev, window, cx| handler(ev, window, cx))
+                })
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(div().text_xs().font_medium().truncate().child(title))
-                        .child(div().text_xs().text_color(muted).truncate().child(subtitle)),
+                        .child(
+                            div()
+                                .w_full()
+                                .min_w_0()
+                                .text_xs()
+                                .font_medium()
+                                .child(title),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .min_w_0()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(subtitle),
+                        ),
                 )
-                .child(div().flex_shrink_0().child(switch))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .debug_selector(move || switch_selector.to_string())
+                        .child(switch),
+                )
         };
+
+        let extract_title = t("manage.downloads.add.option.extract");
+        let trash_title = t("manage.downloads.add.option.trash_archive");
+        let library_title = t("manage.downloads.add.option.add_library");
 
         v_flex()
             .gap_2()
@@ -557,43 +595,67 @@ impl AddDownloadDialog {
                     .items_stretch()
                     .child(option_card(
                         "add-opt-extract-card",
-                        t("manage.downloads.add.option.extract"),
+                        "add-opt-extract",
+                        extract_title.clone(),
                         t("manage.downloads.add.option.extract_help"),
                         false,
                         Switch::new("add-opt-extract")
                             .small()
                             .checked(auto_extract)
+                            .accessibility_label(extract_title)
                             .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                cx.stop_propagation();
                                 this.auto_extract = *on;
                                 cx.notify();
                             })),
+                        Some(Box::new(cx.listener(|this, _, _, cx| {
+                            this.auto_extract = !this.auto_extract;
+                            cx.notify();
+                        }))),
                     ))
                     .child(option_card(
                         "add-opt-trash-card",
-                        t("manage.downloads.add.option.trash_archive"),
+                        "add-opt-trash",
+                        trash_title.clone(),
                         t("manage.downloads.add.option.trash_archive_help"),
                         !auto_extract,
                         Switch::new("add-opt-trash")
                             .small()
                             .checked(auto_extract && trash_after)
                             .disabled(!auto_extract)
+                            .accessibility_label(trash_title)
                             .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                cx.stop_propagation();
                                 this.delete_archive_after_extract = *on;
                                 cx.notify();
                             })),
+                        auto_extract.then(|| {
+                            Box::new(cx.listener(|this, _, _, cx| {
+                                this.delete_archive_after_extract =
+                                    !this.delete_archive_after_extract;
+                                cx.notify();
+                            })) as CardClickHandler
+                        }),
                     ))
                     .child(option_card(
                         "add-opt-add-library-card",
-                        t("manage.downloads.add.option.add_library"),
+                        "add-opt-add-library",
+                        library_title.clone(),
                         t("manage.downloads.add.option.add_library_help"),
                         false,
                         Switch::new("add-opt-add-library")
                             .small()
                             .checked(auto_add)
+                            .accessibility_label(library_title)
                             .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                cx.stop_propagation();
                                 this.auto_add_to_library = *on;
                                 cx.notify();
                             })),
+                        Some(Box::new(cx.listener(|this, _, _, cx| {
+                            this.auto_add_to_library = !this.auto_add_to_library;
+                            cx.notify();
+                        }))),
                     )),
             )
             .into_any_element()

@@ -27,6 +27,7 @@ impl Backend {
     /// Run a detected setup installer (`PostAction::InstallSetup`) for a completed
     /// web download and register the installed game in the library.
     pub async fn install_web_download(&self, id: &WebDownloadId) -> Result<Option<GameId>> {
+        let cancel = CancellationToken::new();
         let (item, installer) = {
             let mut state = self.web_downloads.lock();
             let entry = state
@@ -44,17 +45,14 @@ impl Backend {
             moving.error = None;
             state.finished.retain(|w| &w.id != id);
             state.active.push(moving.clone());
+            state
+                .running
+                .insert(id.clone(), RunningWebTask::new(cancel.clone()));
             state.save();
             (moving, installer)
         };
         self.downloads.lock().when_done.stop_countdown();
         self.bus.emit(Event::DownloadQueueChanged);
-
-        let cancel = CancellationToken::new();
-        self.web_downloads
-            .lock()
-            .running
-            .insert(id.clone(), RunningWebTask::new(cancel.clone()));
 
         let outcome = post_process::run_setup_installer(self, &item, &installer, &cancel).await;
         let mut cleanup_item = None;

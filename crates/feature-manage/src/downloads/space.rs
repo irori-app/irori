@@ -224,6 +224,11 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
                         let tip: SharedString =
                             format!("{} · {}", disk.folder.display(), line(disk)).into();
                         let bar = bar_fractions(disk).map(|(used, queued)| {
+                            let visible_queued = if queued > 0.0 {
+                                queued.max(0.015).min((1.0 - used).max(0.0))
+                            } else {
+                                0.0
+                            };
                             h_flex()
                                 .h_2()
                                 .w_full()
@@ -239,8 +244,10 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
                                             .bg(theme.muted_foreground.opacity(0.45)),
                                     )
                                 })
-                                .when(queued > 0.0, |b| {
-                                    b.child(div().h_full().w(relative(queued)).bg(queued_color))
+                                .when(visible_queued > 0.0, |b| {
+                                    b.child(
+                                        div().h_full().w(relative(visible_queued)).bg(queued_color),
+                                    )
                                 })
                         });
                         v_flex()
@@ -256,13 +263,21 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
                                     .text_xs()
                                     .child(
                                         h_flex()
+                                            .flex_1()
                                             .items_baseline()
                                             .gap_1p5()
                                             .min_w_0()
-                                            .child(div().font_medium().truncate().child(name))
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .font_medium()
+                                                    .truncate()
+                                                    .child(name),
+                                            )
                                             .when_some(mount, |row, m| {
                                                 row.child(
                                                     div()
+                                                        .min_w_0()
                                                         .font_family(mono.clone())
                                                         .text_color(theme.muted_foreground)
                                                         .truncate()

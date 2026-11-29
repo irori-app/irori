@@ -175,12 +175,16 @@ pub(crate) async fn run_setup_installer(
 
     let bridge = backend.sideload_bridge.read().clone();
     if let Some(b) = &bridge {
+        let mut matched_dir = scan_dir.clone();
         let mut found = b.scan_extracted(&scan_dir).await;
         if found.is_none()
             && canonical_key(&scan_dir) != canonical_key(&install_dir)
             && install_dir.is_dir()
         {
             found = b.scan_extracted(&install_dir).await;
+            if found.is_some() {
+                matched_dir = install_dir.clone();
+            }
         }
         if let Some(mut candidate) = found {
             candidate.title = clean_title.clone();
@@ -189,7 +193,7 @@ pub(crate) async fn run_setup_installer(
                 PostAction::Play(id) => PostAction::Play(id),
                 _ => PostAction::AddToLibrary,
             };
-            return Ok((Some(scan_dir), final_action));
+            return Ok((Some(matched_dir), final_action));
         }
     }
 

@@ -98,7 +98,11 @@ impl Indicator {
                     .active
                     .iter()
                     .all(|w| w.state == WebDownloadState::Paused));
-        let web_running = web.active.iter().find(|w| web_item_running(w));
+        let web_running = web
+            .active
+            .iter()
+            .find(|w| !web.paused && w.state.is_network_active())
+            .or_else(|| web.active.iter().find(|w| web_item_running(w)));
         let web_primary = web_running
             .or_else(|| {
                 (!web_all_paused)
@@ -136,9 +140,12 @@ impl Indicator {
                 true,
             )
         } else if let Some(w) = web_running {
-            let pct = w
-                .progress_percent()
-                .map(|p| p.clamp(0.0, 100.0).floor() as u8);
+            let pct = (w.state == WebDownloadState::Running)
+                .then(|| {
+                    w.progress_percent()
+                        .map(|p| p.clamp(0.0, 100.0).floor() as u8)
+                })
+                .flatten();
             let eta = w.state.is_network_active().then_some(w.eta_secs).flatten();
             (Some(w.title.clone()), pct, eta, true)
         } else if let Some(cur) = store_current {
@@ -796,6 +803,62 @@ mod tests {
             mixed_ind.secondary_summary().as_deref(),
             Some("2 more downloading · 2 waiting")
         );
+
+        // Installing/Extracting items never falsely report 100% and defer to
+        // actively transferring downloads when both exist.
+        let installing_only = WebDownloadSnapshot {
+            active: vec![irori_services::WebDownload {
+                id: "i1".into(),
+                title: "Repack Setup".into(),
+                state: WebDownloadState::Installing,
+                bytes_total: 1_000,
+                bytes_done: 1_000,
+                ..Default::default()
+            }],
+            finished: Vec::new(),
+            paused: true,
+            total_speed: 0,
+        };
+        let inst_ind =
+            Indicator::from_snapshots(&DownloadQueueSnapshot::default(), &installing_only, None, 0);
+        assert_eq!(inst_ind.title.as_deref(), Some("Repack Setup"));
+        assert_eq!(inst_ind.percent, None);
+        assert!(!inst_ind.paused);
+
+        let installing_and_running = WebDownloadSnapshot {
+            active: vec![
+                irori_services::WebDownload {
+                    id: "i1".into(),
+                    title: "Repack Setup".into(),
+                    state: WebDownloadState::Installing,
+                    bytes_total: 1_000,
+                    bytes_done: 1_000,
+                    ..Default::default()
+                },
+                irori_services::WebDownload {
+                    id: "w2".into(),
+                    title: "Active Download".into(),
+                    state: WebDownloadState::Running,
+                    bytes_total: 1_000,
+                    bytes_done: 350,
+                    download_speed: SPEED_STEP,
+                    ..Default::default()
+                },
+            ],
+            finished: Vec::new(),
+            paused: false,
+            total_speed: SPEED_STEP,
+        };
+        let both_ind = Indicator::from_snapshots(
+            &DownloadQueueSnapshot::default(),
+            &installing_and_running,
+            None,
+            0,
+        );
+        assert_eq!(both_ind.title.as_deref(), Some("Active Download"));
+        assert_eq!(both_ind.percent, Some(35));
+        assert_eq!(both_ind.also_running, 1);
+        assert_eq!(both_ind.waiting, 0);
     }
 
     #[gpui_kit::test]

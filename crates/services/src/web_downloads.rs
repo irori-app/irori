@@ -90,13 +90,26 @@ fn state_file() -> PathBuf {
 
 impl WebDownloadsState {
     pub(crate) fn load(allow_auto_start: bool) -> Self {
-        let mut state: Self = json_store::read_or_default(&state_file());
-        for item in &mut state.active {
+        Self::load_from(&state_file(), allow_auto_start)
+    }
+
+    pub(crate) fn load_from(path: &std::path::Path, allow_auto_start: bool) -> Self {
+        let mut state: Self = json_store::read_or_default(path);
+        let mut recovered_installs: Vec<WebDownload> = Vec::new();
+        state.active.retain_mut(|item| {
             item.download_speed = 0;
             item.eta_secs = None;
             item.peers = None;
             item.seeders = None;
             item.aria2_gid = None;
+            if item.state == WebDownloadState::Installing
+                && matches!(item.post_action, PostAction::InstallSetup { .. })
+            {
+                let mut done = item.clone();
+                done.state = WebDownloadState::Done;
+                recovered_installs.push(done);
+                return false;
+            }
             if item.state.is_busy() {
                 item.state = if allow_auto_start {
                     WebDownloadState::Queued
@@ -106,7 +119,12 @@ impl WebDownloadsState {
             } else if !allow_auto_start && item.state == WebDownloadState::Queued {
                 item.state = WebDownloadState::Paused;
             }
+            true
+        });
+        for item in recovered_installs.into_iter().rev() {
+            state.finished.insert(0, item);
         }
+        state.finished.truncate(FINISHED_LIMIT);
         state
     }
 

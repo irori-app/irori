@@ -18,8 +18,8 @@ use crate::format;
 
 /// Number of vertical bars displayed in the Transfer rate chart.
 const TELEMETRY_BARS: usize = 32;
-/// Window width threshold (in rems) below which the 2-column Bento stacks vertically.
-const NARROW_BENTO_REM: f32 = 58.0;
+/// Content-area width threshold (in rems) below which the 2-column Bento stacks vertically.
+const NARROW_BENTO_REM: f32 = 52.0;
 
 const KIB: f64 = 1024.0;
 const MIB: f64 = 1024.0 * 1024.0;
@@ -40,25 +40,30 @@ pub(crate) fn rate_parts(bytes_per_sec: u64) -> (String, &'static str) {
     }
 }
 
-/// Pick a clean rounded ceiling for the bar chart y-axis along with top/mid
-/// reference guide labels.
-pub(crate) fn chart_scale(peak_bytes: u64) -> (u64, String, String) {
+/// Pick a clean even ceiling for the bar chart y-axis along with exact top/mid
+/// reference guide labels and the matching unit string.
+pub(crate) fn chart_scale(peak_bytes: u64) -> (u64, String, String, &'static str) {
     if peak_bytes == 0 {
-        return (1, String::new(), String::new());
+        return (1, String::new(), String::new(), "B/s");
     }
-    let unit = if peak_bytes as f64 >= MIB {
-        MIB
-    } else if peak_bytes as f64 >= KIB {
-        KIB
+    let v = peak_bytes as f64;
+    let (unit, unit_label) = if v >= GIB {
+        (GIB, "GiB/s")
+    } else if v >= MIB {
+        (MIB, "MiB/s")
+    } else if v >= KIB {
+        (KIB, "KiB/s")
     } else {
-        1.0
+        (1.0, "B/s")
     };
-    let peak_units = peak_bytes as f64 / unit;
-    let step = if peak_units <= 4.0 {
-        1.0
-    } else if peak_units <= 20.0 {
-        5.0
-    } else if peak_units <= 100.0 {
+    let peak_units = v / unit;
+    // Always pick an even step so `ceil_units / 2` is an exact integer and
+    // top/mid guide lines can never collide or round asymmetrically.
+    let step = if peak_units <= 10.0 {
+        2.0
+    } else if peak_units <= 40.0 {
+        10.0
+    } else if peak_units <= 200.0 {
         20.0
     } else if peak_units <= 500.0 {
         50.0
@@ -68,8 +73,8 @@ pub(crate) fn chart_scale(peak_bytes: u64) -> (u64, String, String) {
     let ceil_units = (peak_units / step).ceil().max(1.0) * step;
     let ceil_bytes = (ceil_units * unit).round() as u64;
     let max_label = format!("{:.0}", ceil_units);
-    let mid_label = format!("{:.0}", (ceil_units / 2.0).round());
-    (ceil_bytes.max(peak_bytes), max_label, mid_label)
+    let mid_label = format!("{:.0}", ceil_units / 2.0);
+    (ceil_bytes.max(peak_bytes), max_label, mid_label, unit_label)
 }
 
 /// Return the trailing `TELEMETRY_BARS` download samples from `history`.
@@ -124,7 +129,12 @@ impl DownloadsView {
                     .into_any_element(),
             ),
             (Some(speed), Some(storage)) => {
-                let vw = window.viewport_size().width;
+                let measured = self.viewport_width.get();
+                let vw = if measured > px(0.) {
+                    measured
+                } else {
+                    window.viewport_size().width
+                };
                 let is_narrow = vw > px(0.) && (vw / window.rem_size()) < NARROW_BENTO_REM;
                 if is_narrow {
                     Some(
@@ -191,16 +201,25 @@ impl DownloadsView {
             return None;
         }
 
-        let current_rate = store_speed
-            .saturating_add(web_speed)
-            .max(self.speeds.latest_download().unwrap_or(0));
+        let live_rate = store_speed.saturating_add(web_speed);
+        let current_rate = if live_rate > 0 || self.speeds.latest_download().is_none() {
+            live_rate
+        } else {
+            self.speeds.latest_download().unwrap_or(0)
+        };
         let (rate_num, rate_unit) = rate_parts(current_rate);
         let peak_text = format::rate(self.speeds.peak_download());
         let avg_text = format::rate(self.speeds.average_download());
 
         let bars = recent_bar_samples(&self.speeds);
         let bar_peak = bars.iter().copied().max().unwrap_or(0);
-        let (ceil, max_label, mid_label) = chart_scale(bar_peak);
+        let (ceil, max_raw, mid_label, chart_unit) = chart_scale(bar_peak);
+        let show_chart_unit = chart_unit != rate_unit && !max_raw.is_empty();
+        let max_label = if show_chart_unit {
+            format!("{max_raw} {chart_unit}")
+        } else {
+            max_raw
+        };
         let has_bars = bar_peak > 0 && !bars.is_empty();
 
         let theme = cx.theme();
@@ -217,8 +236,11 @@ impl DownloadsView {
                 .size_full()
                 .items_end()
                 .gap_1()
-                .pt_2()
-                .pr_10()
+                .pr(if show_chart_unit {
+                    rems(4.5)
+                } else {
+                    rems(2.5)
+                })
                 .children((0..leading_empty).map(|_| div().flex_1().h(px(0.))))
                 .children(bars.into_iter().enumerate().map(|(ix, sample)| {
                     let frac = (sample as f64 / ceil as f64).clamp(0.04, 1.0) as f32;
@@ -346,7 +368,7 @@ impl DownloadsView {
                                 .child(
                                     div()
                                         .absolute()
-                                        .top(relative(0.5))
+                                        .top(rems(3.75))
                                         .left_0()
                                         .right_0()
                                         .border_t_1()
@@ -400,14 +422,32 @@ mod tests {
 
     #[test]
     fn chart_scale_rounds_ceiling_cleanly() {
-        let (ceil, max_lbl, mid_lbl) = chart_scale((112.4 * MIB).round() as u64);
-        assert_eq!(max_lbl, "150");
-        assert_eq!(mid_lbl, "75");
+        let (ceil, max_lbl, mid_lbl, unit) = chart_scale((112.4 * MIB).round() as u64);
+        assert_eq!(
+            (max_lbl.as_str(), mid_lbl.as_str(), unit),
+            ("120", "60", "MiB/s")
+        );
         assert!(ceil >= (112.4 * MIB).round() as u64);
 
-        let (_, max_small, mid_small) = chart_scale((83.8 * MIB).round() as u64);
-        assert_eq!(max_small, "100");
-        assert_eq!(mid_small, "50");
+        let (_, max_small, mid_small, unit_small) = chart_scale((83.8 * MIB).round() as u64);
+        assert_eq!(
+            (max_small.as_str(), mid_small.as_str(), unit_small),
+            ("100", "50", "MiB/s")
+        );
+
+        // Exact 1 MiB/s and 5 MiB/s must yield distinct, exact halved guide labels.
+        let (_, max_one, mid_one, _) = chart_scale(MIB as u64);
+        assert_eq!((max_one.as_str(), mid_one.as_str()), ("2", "1"));
+        let (_, max_five, mid_five, _) = chart_scale((5.0 * MIB) as u64);
+        assert_eq!((max_five.as_str(), mid_five.as_str()), ("6", "3"));
+
+        // GiB/s speeds use GiB/s axis units matching rate_parts.
+        let (ceil_gib, max_gib, mid_gib, unit_gib) = chart_scale((1.5 * GIB).round() as u64);
+        assert_eq!(
+            (max_gib.as_str(), mid_gib.as_str(), unit_gib),
+            ("2", "1", "GiB/s")
+        );
+        assert!(ceil_gib >= (1.5 * GIB).round() as u64);
     }
 
     #[test]

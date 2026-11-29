@@ -25,7 +25,9 @@ pub use when_done::{
     DownloadCommand, download_command_keywords, download_commands, keep_on, run_download_command,
 };
 
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -34,8 +36,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Entity, ExternalPaths, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Task, Window, div, px, rems,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    Styled as _, Subscription, Task, Window, canvas, div, px, rems,
 };
 use irori_core::util::unix_now;
 use irori_services::{AppUpdateStatus, SelfInstall, WebDownloadId, WebDownloadState};
@@ -101,6 +103,8 @@ pub struct DownloadsView {
     install_disks_loaded: bool,
     /// Free space on configured install disks for the idle empty state.
     install_disks: Vec<irori_services::QueueDisk>,
+    /// Measured width of this view's own content area (excludes the sidebar).
+    pub(super) viewport_width: Rc<Cell<Pixels>>,
     images: Entity<LruImageCache>,
     /// Redraws the countdown to sleeping or powering off every second while
     /// it runs, and only then.
@@ -164,6 +168,7 @@ impl DownloadsView {
             install_folders_key: Vec::new(),
             install_disks_loaded: false,
             install_disks: Vec::new(),
+            viewport_width: Rc::new(Cell::new(px(0.))),
             images: LruImageCache::new(48, cx),
             countdown_tick: None,
             _subscriptions: subscriptions,
@@ -258,12 +263,19 @@ impl DownloadsView {
     fn all_active_paused(&self, web: &irori_services::WebDownloadSnapshot) -> bool {
         let store_active = self.queue.has_active();
         let web_active = !web.active.is_empty();
-        let web_paused = web.paused
-            || (web_active
-                && web
-                    .active
-                    .iter()
-                    .all(|w| w.state == WebDownloadState::Paused));
+        let web_local_busy = web.active.iter().any(|w| {
+            matches!(
+                w.state,
+                WebDownloadState::Extracting | WebDownloadState::Installing
+            )
+        });
+        let web_paused = !web_local_busy
+            && (web.paused
+                || (web_active
+                    && web
+                        .active
+                        .iter()
+                        .all(|w| w.state == WebDownloadState::Paused)));
         match (store_active, web_active) {
             (true, true) => self.queue.paused && web_paused,
             (true, false) => self.queue.paused,
@@ -281,12 +293,22 @@ impl DownloadsView {
     ) -> String {
         let mut parts: Vec<SharedString> = Vec::new();
         let web_active = !web.active.is_empty();
-        let web_paused = web.paused
-            || (web_active
-                && web
-                    .active
-                    .iter()
-                    .all(|w| w.state == WebDownloadState::Paused));
+        let web_running_count = web
+            .active
+            .iter()
+            .filter(|w| match w.state {
+                WebDownloadState::Extracting | WebDownloadState::Installing => true,
+                WebDownloadState::FetchingMetadata | WebDownloadState::Running => !web.paused,
+                _ => false,
+            })
+            .count();
+        let web_paused = web_running_count == 0
+            && (web.paused
+                || (web_active
+                    && web
+                        .active
+                        .iter()
+                        .all(|w| w.state == WebDownloadState::Paused)));
         if let Some(c) = &self.queue.current {
             parts.push(if c.paused && (!web_active || web_paused) {
                 t("manage.downloads.summary.paused")
@@ -304,15 +326,6 @@ impl DownloadsView {
         } else if matches!(app_update.install, SelfInstall::Downloading { .. }) {
             parts.push(t("manage.downloads.summary.downloading"));
         }
-        let web_running_count = web
-            .active
-            .iter()
-            .filter(|w| match w.state {
-                WebDownloadState::Extracting | WebDownloadState::Installing => true,
-                WebDownloadState::FetchingMetadata | WebDownloadState::Running => !web.paused,
-                _ => false,
-            })
-            .count();
         let store_running_count =
             usize::from(self.queue.current.as_ref().is_some_and(|c| !c.paused));
         let total_running = store_running_count + web_running_count;
@@ -709,6 +722,17 @@ impl Render for DownloadsView {
         let drop_border = cx.theme().primary;
         let drop_fg = cx.theme().foreground;
         let drop_muted = cx.theme().muted_foreground;
+        let width_cell = self.viewport_width.clone();
+        let measure = canvas(
+            move |bounds, window, _| {
+                if width_cell.replace(bounds.size.width) != bounds.size.width {
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .w_full()
+        .h_0();
         v_flex()
             .relative()
             .track_focus(&self.focus)
@@ -717,6 +741,7 @@ impl Render for DownloadsView {
             .on_drop(cx.listener(Self::on_paths_dropped))
             .size_full()
             .min_h_0()
+            .child(measure)
             .child(
                 v_flex()
                     .px_6()

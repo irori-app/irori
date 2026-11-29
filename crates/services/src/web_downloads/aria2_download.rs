@@ -335,6 +335,57 @@ fn is_program(path: &Path) -> bool {
     }
 }
 
+/// Default English hint paired with a standard Linux package-manager command.
+/// UI layers translate this via `manage.downloads.add.bt.aria2_manual_body`.
+pub const GENERIC_LINUX_INSTALL_HINT: &str =
+    "Install aria2c using your system package manager, then check again:";
+
+/// Static allowlist of install commands that [`open_command_in_terminal`] will execute.
+const ALLOWED_INSTALL_COMMANDS: &[&str] = &[
+    "brew install aria2",
+    "rpm-ostree install aria2",
+    "sudo transactional-update pkg install aria2",
+    "nix-shell -p aria2",
+    "sudo pacman -S aria2",
+    "sudo apt install aria2",
+    "sudo apt-get install aria2",
+    "sudo dnf install aria2",
+    "sudo zypper install aria2",
+    "sudo xbps-install -S aria2",
+    "sudo eopkg install aria2",
+    "sudo emerge net-misc/aria2",
+    "sudo apk add aria2",
+];
+
+/// Whether `command` is one of Irori's built-in static `aria2` install commands.
+pub(crate) fn is_allowed_install_command(command: &str) -> bool {
+    ALLOWED_INSTALL_COMMANDS.contains(&command.trim())
+}
+
+fn has_linuxbrew_bin(name: &str) -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        name == "brew"
+            && linuxbrew_bin_dirs()
+                .iter()
+                .any(|dir| is_program(&dir.join("brew")))
+    }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    {
+        let _ = name;
+        false
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn linuxbrew_bin_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![PathBuf::from("/home/linuxbrew/.linuxbrew/bin")];
+    if let Some(home) = dirs::home_dir() {
+        dirs.push(home.join(".linuxbrew").join("bin"));
+    }
+    dirs
+}
+
 fn extra_candidate_paths(bin: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if cfg!(windows) {
@@ -371,8 +422,17 @@ fn extra_candidate_paths(bin: &str) -> Vec<PathBuf> {
             out.push(Path::new(dir).join(bin));
         }
     } else {
-        for dir in ["/usr/bin", "/usr/local/bin"] {
+        for dir in [
+            "/usr/bin",
+            "/usr/local/bin",
+            "/home/linuxbrew/.linuxbrew/bin",
+            "/run/current-system/sw/bin",
+        ] {
             out.push(Path::new(dir).join(bin));
+        }
+        if let Some(home) = dirs::home_dir() {
+            out.push(home.join(".linuxbrew").join("bin").join(bin));
+            out.push(home.join(".nix-profile").join("bin").join(bin));
         }
     }
     out
@@ -416,13 +476,8 @@ fn platform_install_guidance() -> InstallGuidance {
         } else {
             Path::new("/run/ostree-booted").exists()
         };
-        let has_bin = |name: &str| {
-            if is_flatpak {
-                false
-            } else {
-                which::which(name).is_ok()
-            }
-        };
+        let has_bin =
+            |name: &str| !is_flatpak && (which::which(name).is_ok() || has_linuxbrew_bin(name));
         linux_aria2_guidance(&LinuxEnv {
             os_release: os_release.as_deref(),
             ostree_booted,
@@ -545,7 +600,7 @@ pub(crate) fn linux_aria2_guidance(env: &LinuxEnv<'_>) -> InstallGuidance {
     if let Some(cmd) = os_cmd {
         return InstallGuidance {
             command: Some(cmd.into()),
-            hint: "Install aria2c using your system package manager, then check again:".into(),
+            hint: GENERIC_LINUX_INSTALL_HINT.into(),
         };
     }
 
@@ -553,7 +608,7 @@ pub(crate) fn linux_aria2_guidance(env: &LinuxEnv<'_>) -> InstallGuidance {
     if let Some(cmd) = detect_package_manager_command(env.has_bin) {
         return InstallGuidance {
             command: Some(cmd.into()),
-            hint: "Install aria2c using your system package manager, then check again:".into(),
+            hint: GENERIC_LINUX_INSTALL_HINT.into(),
         };
     }
 
@@ -613,7 +668,7 @@ pub(crate) const LINUX_TERMINALS: &[&str] = &[
 ];
 
 #[cfg(any(test, all(unix, not(target_os = "macos"))))]
-const TERMINAL_WRAPPER_SCRIPT: &str = r#"printf '$ %s\n\n' "$1"; sh -c "$1"; status=$?; printf '\nDone (exit %s). Press Enter to close... ' "$status"; read -r _"#;
+const TERMINAL_WRAPPER_SCRIPT: &str = r#"for d in /home/linuxbrew/.linuxbrew/bin "$HOME/.linuxbrew/bin"; do [ -d "$d" ] && case ":$PATH:" in *":$d:"*) ;; *) PATH="$d:$PATH" ;; esac; done; export PATH; printf '$ %s\n\n' "$1"; sh -c "$1"; status=$?; printf '\nDone (exit %s). Press Enter to close... ' "$status"; read -r _"#;
 
 /// Whether Irori can launch an interactive terminal to run an install command.
 pub fn can_open_in_terminal() -> bool {
@@ -655,11 +710,15 @@ pub(crate) fn build_linux_terminal_spec(
     }
 }
 
-/// Open a user-visible terminal window running `command` (outside Flatpak).
+/// Open a user-visible terminal window running one of Irori's static `aria2`
+/// install commands (outside Flatpak).
 pub fn open_command_in_terminal(command: &str) -> Result<()> {
     let trimmed = command.trim();
     if trimmed.is_empty() {
         bail!("No install command is available to run in a terminal");
+    }
+    if !is_allowed_install_command(trimmed) {
+        bail!("Refusing to run an unrecognized install command in a terminal");
     }
     if host::is_flatpak() {
         bail!("Opening a host terminal is not supported inside Flatpak; copy the command instead");

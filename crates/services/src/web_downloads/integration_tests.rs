@@ -693,3 +693,48 @@ fn running_remove_waits_for_file_handle_and_bt_cancel_deletes_early_output() {
     assert!(!snap.active.iter().any(|w| w.id == active_id));
     assert!(!snap.finished.iter().any(|w| w.id == active_id));
 }
+
+#[test]
+fn load_recovers_interrupted_setup_installer_back_to_finished_without_redownload() {
+    let dir = tempfile::tempdir().unwrap();
+    let state_path = dir.path().join("web-downloads.json");
+    let installer = dir.path().join("setup.exe");
+    let persisted = super::WebDownloadsState {
+        active: vec![
+            WebDownload {
+                id: "inst-1".into(),
+                title: "Repack Setup".into(),
+                state: WebDownloadState::Installing,
+                post_action: PostAction::InstallSetup {
+                    installer: installer.clone(),
+                    kind: "inno".into(),
+                },
+                ..Default::default()
+            },
+            WebDownload {
+                id: "dl-2".into(),
+                title: "Running Archive".into(),
+                state: WebDownloadState::Running,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    irori_core::json_store::write(&state_path, &persisted).unwrap();
+
+    let loaded = super::WebDownloadsState::load_from(&state_path, true);
+    assert_eq!(loaded.active.len(), 1);
+    assert_eq!(loaded.active[0].id.as_str(), "dl-2");
+    assert_eq!(loaded.active[0].state, WebDownloadState::Queued);
+
+    assert_eq!(loaded.finished.len(), 1);
+    assert_eq!(loaded.finished[0].id.as_str(), "inst-1");
+    assert_eq!(loaded.finished[0].state, WebDownloadState::Done);
+    assert_eq!(
+        loaded.finished[0].post_action,
+        PostAction::InstallSetup {
+            installer,
+            kind: "inno".into(),
+        }
+    );
+}
