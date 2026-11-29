@@ -192,12 +192,11 @@ impl SettingsSection {
             FieldSection::Controller => SettingsSection::Controller,
             FieldSection::Appearance => SettingsSection::Appearance,
             FieldSection::Advanced => SettingsSection::Advanced,
-            FieldSection::Saves => SettingsSection::Backup,
+            FieldSection::Saves | FieldSection::CloudSaves => SettingsSection::Backup,
             FieldSection::Wine
             | FieldSection::Performance
             | FieldSection::Gpu
             | FieldSection::Launch
-            | FieldSection::CloudSaves
             | FieldSection::Artwork => SettingsSection::GameDefaults,
         }
     }
@@ -519,7 +518,7 @@ impl SettingsView {
         if !spec.supported_on_host() || spec.scope == crate::registry::Scope::GameOnly {
             return false;
         }
-        if spec.section == FieldSection::Saves {
+        if matches!(spec.section, FieldSection::Saves | FieldSection::CloudSaves) {
             self.open(SettingsSection::Backup, false, window, cx);
             self.backup
                 .update(cx, |b, cx| b.reveal_field(spec.path, window, cx));
@@ -567,6 +566,34 @@ impl SettingsView {
     /// The game defaults form.
     pub fn defaults_form(&self) -> &Entity<SettingsForm> {
         &self.defaults_form
+    }
+
+    pub(crate) fn defaults_tab(&self) -> &'static str {
+        self.defaults_tab
+    }
+
+    pub(crate) fn set_defaults_tab(
+        &mut self,
+        tab: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.defaults_tab = tab;
+        self.open(SettingsSection::GameDefaults, false, window, cx);
+    }
+
+    pub(crate) fn open_section(
+        &mut self,
+        section: SettingsSection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open(section, true, window, cx);
+    }
+
+    pub(crate) fn open_general_basics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.general_tab = "basics";
+        self.open(SettingsSection::General, true, window, cx);
     }
 
     #[cfg(test)]
@@ -660,6 +687,7 @@ impl SettingsView {
                     f.set_subtab(Some(tab), cx);
                     f.load_wine_versions(window, cx);
                 });
+                self.probe_linux_hud_env(window, cx);
             }
             SettingsSection::Logs => {
                 self.log.update(cx, |l, cx| l.start(window, cx));
@@ -1021,6 +1049,7 @@ impl SettingsView {
 
     fn header_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         match self.section {
+            SettingsSection::GameDefaults => Some(self.render_game_defaults_header_action(cx)),
             SettingsSection::Storage => {
                 let s = self.storage.read(cx);
                 let freeable = s.selected_cleanup_bytes();
@@ -1205,6 +1234,9 @@ impl Render for SettingsView {
             if !searching && let Some(actions) = self.header_actions(cx) {
                 header = header.action(actions);
             }
+            let summary = (!searching && section == SettingsSection::GameDefaults)
+                .then(|| self.render_game_defaults_summary(cx))
+                .flatten();
             let subtabs = (!searching).then(|| self.render_subtabs(cx)).flatten();
             let body: AnyElement = if searching {
                 self.render_search(cx)
@@ -1222,7 +1254,7 @@ impl Render for SettingsView {
                     | SettingsSection::Controller
                     | SettingsSection::Advanced => self.app_form.clone().into_any_element(),
                     SettingsSection::Storage => self.storage.clone().into_any_element(),
-                    SettingsSection::GameDefaults => self.defaults_form.clone().into_any_element(),
+                    SettingsSection::GameDefaults => self.render_game_defaults_body(cx),
                     SettingsSection::PerformanceHud => self.hud.clone().into_any_element(),
                     SettingsSection::Backup => self.backup.clone().into_any_element(),
                     SettingsSection::About => self.about_system.clone().into_any_element(),
@@ -1251,6 +1283,7 @@ impl Render for SettingsView {
                         .pb_10()
                         .gap_2()
                         .child(header)
+                        .children(summary)
                         .children(subtabs)
                         .child(body),
                 )
