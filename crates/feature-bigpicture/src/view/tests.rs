@@ -25,7 +25,7 @@ use irori_ui::models;
 use super::tile::CoverSlot;
 use super::{BigPictureView, LibraryFocus, Overlay, Tab};
 use crate::gamepad;
-use crate::model::{GameAction, MenuItem, PageRow, RowKind, Sort, StatusFilter};
+use crate::model::{GameAction, MenuItem, PagePaneTab, PageRow, RowKind, Sort, StatusFilter};
 
 struct FakeStore {
     runner: Runner,
@@ -1191,4 +1191,115 @@ fn empty_big_picture_supports_controller_navigation(cx: &mut TestAppContext) {
     cx.read(|cx| assert_eq!(view.read(cx).empty_ix, 2));
     cx.dispatch_action(handle, gamepad::Up);
     cx.read(|cx| assert_eq!(view.read(cx).empty_ix, 1));
+}
+
+#[gpui_kit::test]
+fn page_pane_tabs_cycle_and_render_in_dark_and_light_themes(cx: &mut TestAppContext) {
+    use irori_core::settings::{ThemePreference, UiPrefs};
+    use irori_services::{GameAchievements, Unlock};
+
+    let (handle, view) = open(cx);
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+    };
+    let pane_tab =
+        |cx: &mut TestAppContext| cx.read(|cx| view.read(cx).page.as_ref().unwrap().pane_tab);
+    let set_tab = |tab: PagePaneTab, cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, w, cx| {
+            view.update(cx, |v, cx| v.set_pane_tab(tab, w, cx));
+        })
+        .unwrap();
+    };
+
+    view.update(cx, |v, cx| v.open_page(GameId::new(Runner::Gog, "a"), cx));
+    draw(cx);
+    assert_eq!(pane_tab(cx), PagePaneTab::Overview);
+    cx.read(|cx| {
+        let hints = view.read(cx).hints(cx);
+        let switch = irori_ui::i18n::t("bigpicture.hint.switch_info");
+        let pair = vec![
+            gamepad::GamepadInput::PrevPage,
+            gamepad::GamepadInput::NextPage,
+        ];
+        assert!(hints.iter().any(|(i, l)| i == &pair && l == &switch));
+    });
+
+    // Populate cached extras to exercise every tab without disk or network I/O.
+    view.update(cx, |v, cx| {
+        if let Some(page) = &mut v.page {
+            page.extras = super::page::PageExtras {
+                compat: Some(super::page::CachedCompat {
+                    protondb: Some("Gold"),
+                    steam_deck: Some("Verified"),
+                }),
+                achievements: Some(GameAchievements {
+                    total: 25,
+                    unlocked: 3,
+                    recent: vec![Unlock {
+                        id: "first".into(),
+                        name: "First Tithe".into(),
+                        icon: String::new(),
+                        at: "2026-11-28T20:00:00Z".into(),
+                        rarity: 78.4,
+                        points: 10,
+                        hardcore: false,
+                    }],
+                    ..Default::default()
+                }),
+                hltb_main_hours: Some(11),
+                overrides_count: Some(2),
+            };
+        }
+        cx.notify();
+    });
+
+    // LB / RB and PageUp / PageDown cycle through every tab and wrap.
+    cx.dispatch_action(handle, gamepad::NextPage);
+    assert_eq!(pane_tab(cx), PagePaneTab::Achievements);
+    cx.dispatch_action(handle, gamepad::NextPage);
+    assert_eq!(pane_tab(cx), PagePaneTab::Compatibility);
+    cx.simulate_keystrokes(handle, "pagedown");
+    assert_eq!(pane_tab(cx), PagePaneTab::Details);
+    cx.dispatch_action(handle, gamepad::NextPage);
+    assert_eq!(pane_tab(cx), PagePaneTab::Overview);
+    cx.dispatch_action(handle, gamepad::PrevPage);
+    assert_eq!(pane_tab(cx), PagePaneTab::Details);
+    cx.simulate_keystrokes(handle, "pageup");
+    assert_eq!(pane_tab(cx), PagePaneTab::Compatibility);
+
+    // Direct tab activation (click handler path) and overlay suppression.
+    set_tab(PagePaneTab::Achievements, cx);
+    assert_eq!(pane_tab(cx), PagePaneTab::Achievements);
+    cx.dispatch_action(handle, gamepad::Menu);
+    cx.dispatch_action(handle, gamepad::NextPage);
+    assert_eq!(pane_tab(cx), PagePaneTab::Achievements);
+    cx.dispatch_action(handle, gamepad::Back);
+
+    // Render all 4 tabs cleanly under both dark and light themes.
+    for pref in [ThemePreference::Dark, ThemePreference::Light] {
+        let prefs = UiPrefs {
+            theme: pref,
+            theme_name: String::new(),
+            ..Default::default()
+        };
+        cx.update_window(handle, |_, w, cx| {
+            irori_ui::theme::apply(&prefs, Some(w), cx)
+        })
+        .unwrap();
+        let is_dark = cx.read(|cx| {
+            super::Colors::of(cx, view.read(cx).look.theme())
+                .background
+                .l
+                < 0.5
+        });
+        assert_eq!(is_dark, pref == ThemePreference::Dark);
+        for tab in PagePaneTab::ALL {
+            set_tab(tab, cx);
+            draw(cx);
+        }
+    }
 }
