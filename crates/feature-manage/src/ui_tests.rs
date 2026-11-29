@@ -71,7 +71,7 @@ fn onboarding_walks_to_the_library(cx: &mut TestAppContext) {
 
     let expected = [
         OnboardingStep::Welcome,
-        OnboardingStep::Stores,
+        OnboardingStep::Sources,
         OnboardingStep::InstallFolder,
         OnboardingStep::Done,
     ];
@@ -81,6 +81,217 @@ fn onboarding_walks_to_the_library(cx: &mut TestAppContext) {
     }
     assert_eq!(*events.borrow(), vec![OnboardingEvent::Finished]);
     assert!(!vcx.update(|_, cx| should_show_onboarding(cx)));
+}
+
+#[gpui_kit::test]
+fn onboarding_selects_detected_drive(cx: &mut TestAppContext) {
+    setup(cx);
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                let mut v = OnboardingView::with_heroic(false, window, cx);
+                v.set_drives(vec![
+                    crate::onboarding::DriveChoice {
+                        label: "/ · System".into(),
+                        path: "/home/test/Games/Irori".into(),
+                        free: Some(100 * 1024 * 1024 * 1024),
+                        total: Some(500 * 1024 * 1024 * 1024),
+                        is_default: true,
+                    },
+                    crate::onboarding::DriveChoice {
+                        label: "/mnt/Games".into(),
+                        path: "/mnt/Games/Games/Irori".into(),
+                        free: Some(400 * 1024 * 1024 * 1024),
+                        total: Some(1000 * 1024 * 1024 * 1024),
+                        is_default: false,
+                    },
+                ]);
+                v
+            })
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    click(&mut vcx, "onboarding-next");
+    click(&mut vcx, "onboarding-next");
+    assert_eq!(
+        vcx.update(|_, cx| view.read(cx).step()),
+        OnboardingStep::InstallFolder
+    );
+    click(&mut vcx, "onboarding-drive-1");
+    assert_eq!(
+        vcx.update(|_, cx| view.read(cx).install_path.clone()),
+        "/mnt/Games/Games/Irori"
+    );
+}
+
+#[gpui_kit::test]
+fn onboarding_step2_shows_all_stores_rom_shortcut_and_steam_local_as_logged_out(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::WindowExt as _;
+
+    // Steam local sentinel: account_id = "local", display_name = "", no signed-in account.
+    let steam_local_sentinel: DynStore = Arc::new(TestStore {
+        runner: Runner::Steam,
+        accounts: Vec::new(),
+        user: Some(UserInfo {
+            account_id: "local".into(),
+            display_name: String::new(),
+        }),
+    });
+    setup_with(cx, move || {
+        vec![
+            steam_local_sentinel,
+            TestStore::signed_out(Runner::Gog),
+            TestStore::signed_out(Runner::Zoom),
+            TestStore::signed_out(Runner::Itch),
+            TestStore::signed_out(Runner::Xbox),
+        ]
+    });
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1000.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| OnboardingView::with_heroic(false, window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    // Advance from Welcome (Step 1) to Sources (Step 2).
+    click(&mut vcx, "onboarding-next");
+    assert_eq!(
+        vcx.update(|_, cx| view.read(cx).step()),
+        OnboardingStep::Sources
+    );
+
+    // Item 1: Steam local sentinel must NOT appear as "Signed in"; Log in stays visible.
+    assert!(
+        vcx.debug_bounds("login-steam").is_some(),
+        "Steam local sentinel must keep the Log in button in Step 2"
+    );
+    assert!(
+        vcx.debug_bounds("onboarding-steam-signed-in").is_none(),
+        "Steam local sentinel must not display the Signed in tag"
+    );
+
+    // Item 2: Both enabled and opt-in stores appear directly without a collapsed "More stores" toggle.
+    assert!(
+        vcx.debug_bounds("onboarding-more-stores").is_none(),
+        "More stores toggle should be removed"
+    );
+    assert!(
+        vcx.debug_bounds("login-gog").is_some(),
+        "GOG should appear directly in Step 2"
+    );
+    assert!(
+        vcx.debug_bounds("login-zoom").is_some(),
+        "ZOOM Platform should appear directly in Step 2"
+    );
+    assert!(
+        vcx.debug_bounds("enable-login-itch").is_some(),
+        "opt-in itch.io should appear directly in Step 2"
+    );
+    assert!(
+        vcx.debug_bounds("enable-login-xbox").is_some(),
+        "opt-in Xbox should appear directly in Step 2"
+    );
+
+    // Item 5: Emulation / ROM setup shortcut renders even when no ROM folders are detected.
+    assert_eq!(vcx.update(|_, cx| view.read(cx).rom_systems), 0);
+    assert!(
+        vcx.debug_bounds("onboarding-emulation-setup").is_some(),
+        "ROM/emulation setup shortcut should render even with zero auto-detected ROMs"
+    );
+    click(&mut vcx, "onboarding-emulation-setup");
+    assert!(
+        vcx.update(|window, cx| window.has_active_dialog(cx)),
+        "clicking emulation shortcut should open the emulation setup dialog"
+    );
+    vcx.update(|window, cx| window.close_dialog(cx));
+    vcx.run_until_parked();
+
+    // Advance to Done (Step 4) without finishing (avoid writing onboarding-done marker)
+    // and verify Steam local sentinel is not counted as signed in.
+    click(&mut vcx, "onboarding-next");
+    click(&mut vcx, "onboarding-next");
+    assert_eq!(
+        vcx.update(|_, cx| view.read(cx).step()),
+        OnboardingStep::Done
+    );
+    assert!(
+        vcx.update(|_, cx| crate::onboarding::signed_in_store_names(&view.read(cx).stores))
+            .is_empty(),
+        "Steam local sentinel must not appear as signed in on Step 4"
+    );
+}
+
+#[gpui_kit::test]
+fn getting_started_clicking_default_grid_or_comfortable_marks_look_done(cx: &mut TestAppContext) {
+    setup(cx);
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(900.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| crate::onboarding::hub::GettingStarted::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    // Start from default UiPrefs (Grid + Comfortable) and unconfirmed HubState.
+    vcx.update(|window, cx| {
+        crate::onboarding::hub::reset_hub_state_for_tests(cx);
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(!vcx.read(|cx| crate::onboarding::hub::hub_state_for_tests(cx).look));
+    assert!(
+        vcx.debug_bounds("hub-look-done").is_some(),
+        "Keep defaults button should be visible before confirming look"
+    );
+
+    // Clicking the already-default Grid layout must mark state.look = true.
+    click(&mut vcx, "hub-layout-0");
+    assert!(
+        vcx.read(|cx| crate::onboarding::hub::hub_state_for_tests(cx).look),
+        "clicking default Grid layout must mark state.look = true"
+    );
+    assert!(
+        vcx.debug_bounds("hub-look-done").is_none(),
+        "Keep defaults button hides once look is confirmed"
+    );
+
+    // Reset HubState and verify clicking default Comfortable density also marks state.look = true.
+    vcx.update(|window, cx| {
+        crate::onboarding::hub::reset_hub_state_for_tests(cx);
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(!vcx.read(|cx| crate::onboarding::hub::hub_state_for_tests(cx).look));
+    click(&mut vcx, "hub-density-1");
+    assert!(
+        vcx.read(|cx| crate::onboarding::hub::hub_state_for_tests(cx).look),
+        "clicking default Comfortable density must mark state.look = true"
+    );
 }
 
 fn queued(runner: Runner, app: &str, state: DownloadState) -> DownloadItem {

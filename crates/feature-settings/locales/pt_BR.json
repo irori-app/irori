@@ -8,6 +8,8 @@
   "settings.about.system_section": "Sistema e ambiente",
   "settings.about.copy_system_info": "Copiar informações do sistema",
   "settings.about.view_logs": "Ver logs",
+  "settings.about.getting_started": "Primeiros passos",
+  "settings.about.getting_started_help": "Uma lista rápida para conectar lojas, escolher o visual e ativar recursos de jogo.",
   "settings.about.tour_start": "Iniciar tour",
   "settings.about.credits_count_other": "{count} componentes",
   "settings.about.tour_help": "Tour guiado pela janela principal e atalhos.",

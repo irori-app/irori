@@ -14,10 +14,13 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _, StyledExt as _, TITLE_BAR_HEIGHT, h_flex, v_flex,
+    window_paddings,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable,
+    AnyElement, App, AppContext as _, Bounds, Context, Edges, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
     Styled as _, Window, canvas, div, point, px,
 };
@@ -76,18 +79,45 @@ pub const STEPS: [Step; 5] = [
 /// Whether a tour runs: anchors note where they were drawn only then.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
-/// Where each anchor was last drawn, in window coordinates.
+/// Where each anchor was last drawn, in shell-local coordinates
+/// (`window_paddings` subtracted from the window coordinates `canvas` reports).
 static PLACES: Lazy<Mutex<HashMap<&'static str, Bounds<Pixels>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
+
+/// Convert window/surface coordinates into coordinates local to `AppShell`,
+/// which already sits inside `gpui_kit::component::window_paddings`. Keeping
+/// raw window coordinates shifts highlights and dim bands twice on unmaximized
+/// Linux windows with client-side shadow paddings.
+pub(crate) fn to_shell_bounds(bounds: Bounds<Pixels>, paddings: Edges<Pixels>) -> Bounds<Pixels> {
+    Bounds::new(
+        point(
+            bounds.origin.x - paddings.left,
+            bounds.origin.y - paddings.top,
+        ),
+        bounds.size,
+    )
+}
+
+/// Top offset where the pointer-blocking scrim starts: below the desktop title
+/// bar so window dragging and minimize/maximize/close remain usable during the
+/// tour.
+pub(crate) fn occlude_top_for_route(route: &Route) -> Pixels {
+    if matches!(route, Route::BigPicture) {
+        px(0.)
+    } else {
+        TITLE_BAR_HEIGHT
+    }
+}
 
 /// Mark the element this is a child of as the anchor `id`: an empty canvas
 /// filling it that notes its bounds while a tour runs. Put it last among
 /// the element's children; the element needs no other change.
 pub fn mark(id: &'static str) -> AnyElement {
     canvas(
-        move |bounds, _, _| {
+        move |bounds, window, _| {
             if ACTIVE.load(Ordering::Relaxed) {
-                PLACES.lock().insert(id, bounds);
+                let local = to_shell_bounds(bounds, window_paddings(window));
+                PLACES.lock().insert(id, local);
             }
         },
         |_, _, _, _| {},
@@ -137,9 +167,19 @@ pub fn card_origin(
     }
 }
 
+/// Maximum frames to re-probe when an anchor has not painted yet (such as
+/// immediately after switching routes). Capping prevents an unbounded repaint
+/// loop if a region is legitimately hidden in a narrow window.
+const MAX_PROBE_FRAMES: u8 = 3;
+
+fn should_retry_probe(found: bool, probe_frames: u8) -> bool {
+    !found && probe_frames < MAX_PROBE_FRAMES
+}
+
 /// The running tour.
 pub struct Tour {
     step: Option<usize>,
+    probe_frames: u8,
     focus: FocusHandle,
 }
 
@@ -153,6 +193,7 @@ pub fn tour(cx: &mut App) -> Entity<Tour> {
     }
     let entity = cx.new(|cx| Tour {
         step: None,
+        probe_frames: 0,
         focus: cx.focus_handle(),
     });
     cx.set_global(TourHandle(entity.clone()));
@@ -167,6 +208,7 @@ pub fn start(window: &mut Window, cx: &mut App) {
     let entity = tour(cx);
     entity.update(cx, |tour, cx| {
         tour.step = Some(0);
+        tour.probe_frames = 0;
         cx.notify();
     });
     let focus = entity.read(cx).focus.clone();
@@ -184,6 +226,7 @@ pub fn running(cx: &App) -> bool {
 impl Tour {
     fn go(&mut self, to: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.step = to.filter(|s| *s < STEPS.len());
+        self.probe_frames = 0;
         if self.step.is_none() {
             ACTIVE.store(false, Ordering::Relaxed);
             PLACES.lock().clear();
@@ -224,14 +267,25 @@ impl Render for Tour {
         let Some(index) = self.step else {
             return div().into_any_element();
         };
-        let step = STEPS[index];
-        let area = crate::style::visible_bounds(window);
+        let Some(&step) = STEPS.get(index) else {
+            return div().into_any_element();
+        };
+        let paddings = window_paddings(window);
+        let area = to_shell_bounds(crate::style::visible_bounds(window), paddings);
         let target = PLACES.lock().get(step.anchor).copied();
+        let occlude_top = occlude_top_for_route(crate::nav::navigator(cx).read(cx).current());
         let theme = cx.theme();
         let dim = crate::theme::dim_colour(cx);
         let rem = window.rem_size();
         let card_size = gpui_kit::size(rem * 24., rem * 11.);
-        let origin = card_origin(target, card_size, area, rem);
+        let card_area = Bounds::new(
+            point(area.origin.x, area.origin.y + occlude_top),
+            gpui_kit::size(
+                area.size.width,
+                (area.size.height - occlude_top).max(px(0.)),
+            ),
+        );
+        let origin = card_origin(target, card_size, card_area, rem);
         let last = index + 1 == STEPS.len();
 
         // The dim around the lit part, as four bands; all of it without one.
@@ -249,22 +303,22 @@ impl Render for Tour {
         let bands: Vec<AnyElement> = match target {
             Some(b) => {
                 let pad = rem * 0.25;
-                let (x0, y0) = (b.origin.x - pad, b.origin.y - pad);
-                let (x1, y1) = (
-                    b.origin.x + b.size.width + pad,
-                    b.origin.y + b.size.height + pad,
-                );
+                let x0 = (b.origin.x - pad).max(ax);
+                let y0 = (b.origin.y - pad).max(ay);
+                let x1 = (b.origin.x + b.size.width + pad).min(ax + aw);
+                let y1 = (b.origin.y + b.size.height + pad).min(ay + ah);
                 vec![
                     band(ax, ay, aw, y0 - ay).into_any_element(),
                     band(ax, y1, aw, ay + ah - y1).into_any_element(),
                     band(ax, y0, x0 - ax, y1 - y0).into_any_element(),
                     band(x1, y0, ax + aw - x1, y1 - y0).into_any_element(),
                     div()
+                        .debug_selector(|| "tour-highlight".into())
                         .absolute()
                         .left(x0)
                         .top(y0)
-                        .w(x1 - x0)
-                        .h(y1 - y0)
+                        .w((x1 - x0).max(px(0.)))
+                        .h((y1 - y0).max(px(0.)))
                         .rounded(theme.radius_lg)
                         .border_2()
                         .border_color(theme.ring)
@@ -343,8 +397,10 @@ impl Render for Tour {
                     ),
             );
 
-        // Until the part is drawn once, look again on the next frame.
-        if target.is_none() {
+        // Until the part is drawn once, look again for a few frames without
+        // spinning forever when a region is genuinely absent.
+        if should_retry_probe(target.is_some(), self.probe_frames) {
+            self.probe_frames += 1;
             window.request_animation_frame();
         }
         div()
@@ -356,8 +412,19 @@ impl Render for Tour {
             .track_focus(&self.focus)
             .key_context("Tour")
             .on_key_down(cx.listener(Self::on_key))
-            // The window under the tour doesn't take the pointer meanwhile.
-            .occlude()
+            // Keep pointer clicks off the window body while leaving the title
+            // bar (drag, minimize, maximize, close) responsive.
+            .child(
+                div()
+                    .id("tour-occlude")
+                    .debug_selector(|| "tour-occlude".into())
+                    .absolute()
+                    .top(occlude_top)
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .occlude(),
+            )
             .children(bands)
             .child(card)
             .into_any_element()
@@ -414,5 +481,70 @@ mod tests {
         anchors.sort_unstable();
         anchors.dedup();
         assert_eq!(anchors.len(), STEPS.len());
+    }
+
+    #[test]
+    fn probe_retries_are_bounded() {
+        assert!(should_retry_probe(false, 0));
+        assert!(should_retry_probe(false, MAX_PROBE_FRAMES - 1));
+        assert!(!should_retry_probe(false, MAX_PROBE_FRAMES));
+        assert!(!should_retry_probe(true, 0));
+    }
+
+    #[test]
+    fn shell_bounds_subtracts_non_zero_window_paddings() {
+        // Unmaximized Linux window with 20px client-side shadow paddings on all sides:
+        // a sidebar drawn at shell-local (0, 34) reports window coordinates (20, 54).
+        let paddings = Edges::all(px(20.));
+        let window_area = bounds(point(px(20.), px(20.)), size(px(1400.), px(860.)));
+        let sidebar_window = bounds(point(px(20.), px(54.)), size(px(240.), px(826.)));
+
+        let shell_area = to_shell_bounds(window_area, paddings);
+        let sidebar_shell = to_shell_bounds(sidebar_window, paddings);
+
+        assert_eq!(
+            shell_area,
+            bounds(point(px(0.), px(0.)), size(px(1400.), px(860.)))
+        );
+        assert_eq!(
+            sidebar_shell,
+            bounds(point(px(0.), px(34.)), size(px(240.), px(826.)))
+        );
+
+        // Card placement inside shell coordinates must sit right beside the sidebar
+        // without adding the 20px shadow padding a second time.
+        let origin = card_origin(
+            Some(sidebar_shell),
+            size(px(300.), px(150.)),
+            shell_area,
+            px(16.),
+        );
+        assert_eq!(origin, point(px(256.), px(50.)));
+
+        // Asymmetric paddings (e.g., tiled against the right edge with shadow only on the left).
+        let right_tiled = Edges {
+            top: px(0.),
+            bottom: px(0.),
+            left: px(20.),
+            right: px(0.),
+        };
+        assert_eq!(
+            to_shell_bounds(
+                bounds(point(px(20.), px(34.)), size(px(240.), px(800.))),
+                right_tiled,
+            ),
+            bounds(point(px(0.), px(34.)), size(px(240.), px(800.)))
+        );
+
+        // Zero paddings (maximized, server decorations, macOS, Windows): unchanged.
+        let plain = bounds(point(px(12.), px(40.)), size(px(200.), px(600.)));
+        assert_eq!(to_shell_bounds(plain, Edges::all(px(0.))), plain);
+    }
+
+    #[test]
+    fn occlude_starts_below_title_bar_on_desktop() {
+        assert_eq!(occlude_top_for_route(&Route::Library), TITLE_BAR_HEIGHT);
+        assert!(occlude_top_for_route(&Route::Library) > px(0.));
+        assert_eq!(occlude_top_for_route(&Route::BigPicture), px(0.));
     }
 }

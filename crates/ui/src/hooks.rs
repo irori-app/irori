@@ -99,6 +99,9 @@ pub struct Hooks {
     pub open_emulation_setup: Option<OpenFn>,
     /// Navigate to the Library screen with the Look popover already open.
     pub open_library_look: Option<OpenFn>,
+    /// Open the "Getting started" checklist modal (lives in `irori-manage`,
+    /// which `irori-settings` does not depend on).
+    pub open_getting_started: Option<OpenFn>,
     pub import_from_lutris: Option<LutrisFn>,
     pub import_from_bottles: Option<LutrisFn>,
     pub import_from_faugus: Option<LutrisFn>,
@@ -183,6 +186,16 @@ pub fn open_library_look(window: &mut Window, cx: &mut App) {
     {
         Some(open) => open(window, cx),
         None => crate::navigate(crate::Route::Library, cx),
+    }
+}
+
+/// Open the "Getting started" checklist modal when the hook is installed.
+pub fn open_getting_started(window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_getting_started.clone())
+    {
+        open(window, cx);
     }
 }
 
