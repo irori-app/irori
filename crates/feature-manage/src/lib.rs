@@ -22,6 +22,7 @@ mod launcher_wine;
 mod launchers;
 mod login;
 mod onboarding;
+mod recomps;
 mod steam_library;
 mod store_window;
 mod stores;
@@ -69,12 +70,13 @@ pub use onboarding::hub::{GettingStartedBadge, open_getting_started};
 pub use onboarding::{
     OnboardingEvent, OnboardingView, mark_onboarding_done, should_show_onboarding,
 };
+pub use recomps::install_recomp_store;
 pub use steam_library::{
     dismiss_steam_client_library_hint, install_steam_library_store, open_steam_library_dialog,
     steam_client_library_state, suggest_steam_client_library,
 };
 pub use store_window::{open_store_window, store_window_stores};
-pub use stores::StoresView;
+pub use stores::{StoresView, request_stores_tab};
 pub use wine::WineManagerView;
 #[cfg(target_os = "linux")]
 pub use xbox::install_xbox_store;

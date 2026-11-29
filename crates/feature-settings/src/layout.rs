@@ -342,6 +342,8 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "panel.achievement-details"
         | "iroriFileAchievements"
         | "iroriDeals"
+        | "iroriRecomps"
+        | "iroriRecompsCatalogUrl"
         | "maxRecentGames"
         | "discordRPC"
         | "discordClientId"
@@ -375,6 +377,7 @@ pub(crate) fn is_advanced(spec: &FieldSpec) -> bool {
             | "iroriUi.ageRatingBoard"
             | "iroriUi.libraryOpenDetailsOnSelect"
             | "iroriFileAchievements"
+            | "iroriRecompsCatalogUrl"
             | "discordClientId"
             // Controller
             | "gamepadInitialRepeatDelay"

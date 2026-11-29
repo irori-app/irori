@@ -25,6 +25,7 @@ use crate::accounts::{ACCOUNT_STORES, StoreCard, store_cards, store_icon};
 use crate::common::{card, card_grid_capped};
 use crate::deals::DealsSection;
 use crate::login::open_login_dialog;
+use crate::recomps::RecompsSection;
 use crate::store_window::open_store_window;
 
 /// A store's website.
@@ -85,6 +86,11 @@ fn deals_shown(cx: &gpui_kit::App) -> bool {
     models(cx).settings.read(cx).app.deals
 }
 
+/// Whether the user wants the Recomp tab on the Stores page (`iroriRecomps`).
+fn recomps_shown(cx: &gpui_kit::App) -> bool {
+    models(cx).settings.read(cx).app.recomps
+}
+
 /// Narrowest a store card gets before the grid drops a column, in rem.
 const MIN_CARD_REM: f32 = 22.;
 const MAX_STORE_COLUMNS: u16 = 4;
@@ -93,6 +99,7 @@ const MAX_STORE_COLUMNS: u16 = 4;
 enum StoresTab {
     Stores,
     Deals,
+    Recomp,
 }
 
 impl StoresTab {
@@ -100,11 +107,46 @@ impl StoresTab {
         match self {
             StoresTab::Stores => "stores",
             StoresTab::Deals => "deals",
+            StoresTab::Recomp => "recomp",
+        }
+    }
+
+    fn parse(raw: &str) -> Option<Self> {
+        match raw.to_ascii_lowercase().as_str() {
+            "stores" => Some(StoresTab::Stores),
+            "deals" => Some(StoresTab::Deals),
+            "recomp" | "recomps" => Some(StoresTab::Recomp),
+            _ => None,
         }
     }
 }
 
-/// Store websites, launchers and deals under underlined tabs.
+struct StoresTabSignal(Entity<Option<StoresTab>>);
+impl gpui_kit::Global for StoresTabSignal {}
+
+fn tab_signal(cx: &mut gpui_kit::App) -> Entity<Option<StoresTab>> {
+    if let Some(h) = cx.try_global::<StoresTabSignal>() {
+        return h.0.clone();
+    }
+    let entity = cx.new(|_| None);
+    cx.set_global(StoresTabSignal(entity.clone()));
+    entity
+}
+
+/// Request that [`StoresView`] select a specific tab (`"stores"`, `"deals"`, or
+/// `"recomp"`), used by `irori://stores/<tab>` deep links.
+pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
+    let Some(parsed) = StoresTab::parse(tab) else {
+        return;
+    };
+    let sig = tab_signal(cx);
+    sig.update(cx, |pending, cx| {
+        *pending = Some(parsed);
+        cx.notify();
+    });
+}
+
+/// Store websites, launchers, deals, and PC recompilations under underlined tabs.
 pub struct StoresView {
     tab: StoresTab,
     cards: Vec<StoreCard>,
@@ -113,6 +155,9 @@ pub struct StoresView {
     /// Built only while `iroriDeals` is on, so nothing is asked for while
     /// the user has turned deals off.
     deals: Option<Entity<DealsSection>>,
+    /// Built lazily only when the user clicks the Recomp tab while
+    /// `iroriRecomps` is on, keeping startup and other tabs zero-network.
+    recomps: Option<Entity<RecompsSection>>,
     launchers: Entity<crate::launchers::LaunchersSection>,
     _subscriptions: Vec<Subscription>,
 }
@@ -121,22 +166,68 @@ impl StoresView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::i18n::register();
         let m = models(cx).clone();
+        let sig = tab_signal(cx);
         let subscriptions = vec![
             cx.observe(&m.accounts, |this, _, cx| this.rebuild(cx)),
             cx.observe_in(&m.settings, window, |this, _, window, cx| {
                 this.rebuild(cx);
                 this.show_deals(window, cx);
+                this.sync_recomps(cx);
+            }),
+            cx.observe_in(&sig, window, |this, sig, window, cx| {
+                if let Some(tab) = sig.update(cx, |p, _| p.take()) {
+                    this.select_tab(tab, window, cx);
+                }
             }),
         ];
         let deals = deals_shown(cx).then(|| cx.new(|cx| DealsSection::new(window, cx)));
         let launchers = cx.new(|cx| crate::launchers::LaunchersSection::new(window, cx));
-        Self {
+        let mut this = Self {
             tab: StoresTab::Stores,
             cards: store_cards(cx),
             grid_width: Rc::new(Cell::new(px(0.))),
             deals,
+            recomps: None,
             launchers,
             _subscriptions: subscriptions,
+        };
+        if let Some(tab) = sig.update(cx, |p, _| p.take()) {
+            this.select_tab(tab, window, cx);
+        }
+        this
+    }
+
+    fn select_tab(&mut self, tab: StoresTab, window: &mut Window, cx: &mut Context<Self>) {
+        match tab {
+            StoresTab::Stores => self.tab = StoresTab::Stores,
+            StoresTab::Deals if self.deals.is_some() => self.tab = StoresTab::Deals,
+            StoresTab::Recomp if recomps_shown(cx) => {
+                self.tab = StoresTab::Recomp;
+                self.ensure_recomps(window, cx);
+            }
+            _ => return,
+        }
+        cx.notify();
+    }
+
+    /// Drops the lazy Recomp section when `iroriRecomps` is turned off.
+    fn sync_recomps(&mut self, cx: &mut Context<Self>) {
+        if !recomps_shown(cx) {
+            let changed = self.recomps.take().is_some() || self.tab == StoresTab::Recomp;
+            if self.tab == StoresTab::Recomp {
+                self.tab = StoresTab::Stores;
+            }
+            if changed {
+                cx.notify();
+            }
+        } else {
+            cx.notify();
+        }
+    }
+
+    fn ensure_recomps(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if recomps_shown(cx) && self.recomps.is_none() {
+            self.recomps = Some(cx.new(|cx| RecompsSection::new(window, cx)));
         }
     }
 
@@ -166,11 +257,14 @@ impl StoresView {
         }
     }
 
-    fn tabs(&self) -> Vec<StoresTab> {
-        let mut tabs = Vec::with_capacity(2);
+    fn tabs(&self, cx: &gpui_kit::App) -> Vec<StoresTab> {
+        let mut tabs = Vec::with_capacity(3);
         tabs.push(StoresTab::Stores);
         if self.deals.is_some() {
             tabs.push(StoresTab::Deals);
+        }
+        if recomps_shown(cx) {
+            tabs.push(StoresTab::Recomp);
         }
         tabs
     }
@@ -261,7 +355,7 @@ impl StoresView {
 
 impl Render for StoresView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tabs = self.tabs();
+        let tabs = self.tabs(cx);
         let (fg, muted, border, primary) = {
             let theme = cx.theme();
             (
@@ -301,10 +395,15 @@ impl Render for StoresView {
                 Some(deals) => deals.clone().into_any_element(),
                 None => div().into_any_element(),
             },
+            StoresTab::Recomp => match &self.recomps {
+                Some(recomps) => recomps.clone().into_any_element(),
+                None => div().into_any_element(),
+            },
         };
         let description = match self.tab {
             StoresTab::Stores => t("manage.stores.description"),
             StoresTab::Deals => t("manage.stores.description.deals"),
+            StoresTab::Recomp => t("manage.stores.description.recomp"),
         };
 
         v_flex()
@@ -329,14 +428,19 @@ impl Render for StoresView {
                                 let label = match tab {
                                     StoresTab::Stores => t("manage.stores.tab.stores"),
                                     StoresTab::Deals => t("manage.stores.tab.deals"),
+                                    StoresTab::Recomp => t("manage.stores.tab.recomp"),
                                 };
                                 v_flex()
                                     .id(ElementId::Name(format!("stores-tab-{}", tab.id()).into()))
+                                    .debug_selector(move || format!("stores-tab-{}", tab.id()))
                                     .cursor_pointer()
                                     .gap_2p5()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         if this.tab != tab {
                                             this.tab = tab;
+                                            if tab == StoresTab::Recomp {
+                                                this.ensure_recomps(window, cx);
+                                            }
                                             cx.notify();
                                         }
                                     }))

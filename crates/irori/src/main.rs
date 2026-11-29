@@ -202,6 +202,9 @@ fn main() -> Result<()> {
         if let Some(xbox) = stores::XBOX.get() {
             irori_manage::install_xbox_store(xbox.clone(), cx);
         }
+        if let Some(recomp) = stores::RECOMP.get() {
+            irori_manage::install_recomp_store(recomp.clone(), cx);
+        }
         if let Some(sideload) = stores::SIDELOAD.get() {
             irori_library::install_sideload_store(sideload.clone(), cx);
             if let Some(launchers) = stores::LAUNCHERS.get() {
@@ -453,6 +456,9 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     if let Some(id) = &cli.open {
         open_main_window(app, cx);
         nav::navigate(Route::Game(id.clone()), cx);
+    }
+    if let Some(tab) = &cli.stores_tab {
+        irori_manage::request_stores_tab(tab, cx);
     }
     if let Some(route) = &cli.route {
         open_main_window(app, cx);

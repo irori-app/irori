@@ -9,7 +9,7 @@ use super::types::{
     FieldSection::General,
     FieldSpec,
     Label::{Key, Verbatim},
-    PanelKind, TextKind, app,
+    PanelKind, TextKind, app, when,
 };
 
 pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
@@ -509,6 +509,36 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     )
     .help("settings.field.deals.help")
     .keywords(&["deals", "sale", "discount", "price", "offers"]),
+    app(
+        "iroriRecomps",
+        "settings.field.recomps.label",
+        General,
+        "settings.group.storefront",
+        Toggle,
+    )
+    .help("settings.field.recomps.help")
+    .keywords(&[
+        "recomp",
+        "recompilation",
+        "decompilation",
+        "pc port",
+        "store",
+    ]),
+    app(
+        "iroriRecompsCatalogUrl",
+        "settings.field.recomps_catalog_url.label",
+        General,
+        "settings.group.storefront",
+        Text(TextKind::Plain),
+    )
+    .help("settings.field.recomps_catalog_url.help")
+    .placeholder(Verbatim("https://recomplauncher.com/pc-catalog.json"))
+    .requires(&[when(
+        "iroriRecomps",
+        true,
+        "settings.field.recomps_catalog_url.off",
+    )])
+    .keywords(&["recomp", "catalog", "url", "custom", "json"]),
     app(
         "maxRecentGames",
         "settings.field.max_recent_games.label",

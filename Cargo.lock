@@ -5545,6 +5545,8 @@ dependencies = [
  "irori-extras",
  "irori-gog-api",
  "irori-launchers",
+ "irori-recomp",
+ "irori-recomp-api",
  "irori-retroachievements-api",
  "irori-runtime",
  "irori-services",
