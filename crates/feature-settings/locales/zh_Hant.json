@@ -2266,8 +2266,6 @@
   "settings.subtab.backup.backup_restore": "備份與還原",
   "settings.subtab.backup.sync": "同步",
   "settings.subtab.backup.export": "匯出",
-  "settings.form.more_options": "更多選項 ({count})",
-  "settings.form.hide_options": "隱藏額外選項",
   "settings.group_desc.stores": "隱藏的商店會保留你的登入狀態和已安裝的遊戲，但不會出現在遊戲庫中。",
   "settings.group_desc.upscalers": "需要相容的 Proton 版本，例如 Proton-CachyOS。",
   "settings.group_desc.wine_sync": "讓 Wine 更快處理背景工作，藉此加速 Windows 遊戲。",

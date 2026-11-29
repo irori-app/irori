@@ -1,10 +1,10 @@
 //! Declarative layout of the application settings views: sidebar grouping,
-//! horizontal sub-tabs for long pages, progressive-disclosure tiers,
-//! dependent-field hiding, group descriptions, and side-by-side field pairs.
+//! horizontal sub-tabs for long pages, dependent-field hiding, group
+//! descriptions, and side-by-side field pairs.
 //!
 //! Per-game settings (`FormTarget::Game`) and global settings search bypass
-//! sub-tabs, parent hiding, and collapsed "More options" blocks so every
-//! setting remains directly searchable and per-game behavior stays unchanged.
+//! sub-tabs and parent hiding so every setting remains directly searchable and
+//! per-game behavior stays unchanged.
 
 use serde_json::Value;
 
@@ -360,99 +360,6 @@ fn general_subtab(path: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether `spec` lives inside the collapsible "More options" block of its
-/// page or sub-tab. Pages without disclosure groups (`Advanced`, `Saves`) stay flat.
-pub(crate) fn is_advanced(spec: &FieldSpec) -> bool {
-    matches!(
-        spec.path,
-        // General -> Window
-        "hideWindowOnProtocolLaunch"
-            // General -> Downloads
-            | "downloadNoHttps"
-            | "iroriWebDownloads.aria2Path"
-            | "checkUpdatesInterval"
-            | "iroriLaunchersRescan"
-            | "iroriNetworkTimeout"
-            // General -> Integrations
-            | "iroriUi.ageRatingBoard"
-            | "iroriUi.libraryOpenDetailsOnSelect"
-            | "iroriFileAchievements"
-            | "iroriRecompsCatalogUrl"
-            | "discordClientId"
-            // Controller
-            | "gamepadInitialRepeatDelay"
-            | "gamepadRepeatDelay"
-            | "iroriUi.bigPictureHoldMs"
-            // Appearance
-            | "iroriUi.wallpaperColors"
-            | "iroriUi.wallpaperColorsFile"
-            | "iroriUi.libraryQuickControls"
-            | "iroriUi.coverFit"
-            | "iroriUi.coverHover"
-            | "iroriUi.storeBadgesOneStore"
-            | "iroriUi.libraryFocusColumns"
-            | "iroriUi.libraryAutoLayout"
-            | "iroriUi.programIconArt"
-            // Game defaults -> Wine & Proton
-            | "winePrefix"
-            | "disableUMU"
-            | "iroriProtonPreferSdl"
-            | "iroriDllOverrides"
-            | "enableEsync"
-            | "enableFsync"
-            | "iroriNtsync"
-            | "enableMsync"
-            | "iroriRetinaMode"
-            | "enableWoW64"
-            | "autoInstallDxvk"
-            | "autoInstallVkd3d"
-            | "autoInstallDxvkNvapi"
-            | "iroriDxvkVersion"
-            | "iroriVkd3dVersion"
-            | "iroriDescriptorHeap"
-            | "preferSystemLibs"
-            // Game defaults -> Performance
-            | "showFps"
-            | "gamescope.enableLimiter"
-            | "gamescope.fpsLimiter"
-            | "gamescope.fpsLimiterNoFocus"
-            | "gamescope.additionalOptions"
-            // Game defaults -> Graphics
-            | "enableFSR"
-            | "maxSharpness"
-            | "iroriDlssIndicator"
-            | "iroriNvidiaReflex"
-            | "iroriShaderCacheSize"
-            // Game defaults -> Launch
-            | "launcherArgs"
-            | "wrapperOptions"
-            | "enviromentOptions"
-            | "beforeLaunchScriptPath"
-            | "iroriBeforeLaunchScriptAlongside"
-            | "afterLaunchScriptPath"
-            | "panel.launchPrograms"
-            | "iroriSandbox.noNetwork"
-            | "iroriSandbox.noHome"
-            | "verboseLogs"
-            // Saves & backup -> Game saves
-            | "iroriLudusaviPath"
-            | "iroriLudusaviBackupPath"
-            | "iroriLudusaviFullLimit"
-            | "iroriLudusaviDifferentialLimit"
-            // Game defaults -> Replay
-            | "iroriReplay.capture"
-            | "iroriReplay.codec"
-            | "iroriReplay.resolution"
-            | "iroriReplay.monitor"
-            | "iroriReplay.restart"
-            | "iroriReplay.journal"
-    ) || (cfg!(target_os = "linux")
-        && matches!(
-            spec.path,
-            "enableDXVKFpsLimit" | "DXVKFpsCap" | "iroriFpsLimiter"
-        ))
-}
-
 /// Whether `spec` should stay hidden in compact App Settings mode because its
 /// parent feature is currently turned off.
 pub(crate) fn is_hidden_by_parent(spec: &FieldSpec, snapshot: &Value) -> bool {
@@ -644,20 +551,13 @@ mod tests {
     }
 
     #[test]
-    fn field_pairs_share_section_subtab_and_tier() {
+    fn field_pairs_share_section_and_subtab() {
         for pair in FIELD_PAIRS {
             let a = find(pair.first).unwrap_or_else(|| panic!("missing {}", pair.first));
             let b = find(pair.second).unwrap_or_else(|| panic!("missing {}", pair.second));
             assert_eq!(a.section, b.section, "{} vs {}", a.path, b.path);
             assert_eq!(a.group, b.group, "{} vs {}", a.path, b.group);
             assert_eq!(subtab_of(a), subtab_of(b), "{} vs {}", a.path, b.path);
-            assert_eq!(
-                is_advanced(a),
-                is_advanced(b),
-                "pair tier mismatch: {} vs {}",
-                a.path,
-                b.path
-            );
         }
     }
 

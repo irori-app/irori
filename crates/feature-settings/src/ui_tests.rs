@@ -970,7 +970,7 @@ fn dependent_fields_hide_when_parent_is_off_and_show_in_search(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn more_options_collapses_advanced_fields_until_opened_or_searched(cx: &mut TestAppContext) {
+fn settings_options_are_directly_visible_without_more_options_disclosure(cx: &mut TestAppContext) {
     use gpui_kit::VisualTestContext;
 
     let (handle, view) = open(cx, |window, cx| {
@@ -982,26 +982,43 @@ fn more_options_collapses_advanced_fields_until_opened_or_searched(cx: &mut Test
         let _ = window.draw(cx);
     })
     .unwrap();
-    // checkUpdatesInterval lives in "More options", so its row is not drawn until opened.
-    assert!(vcx.debug_bounds("row-checkUpdatesInterval").is_none());
+    // Previously collapsed options under General -> Downloads render immediately.
+    assert!(vcx.debug_bounds("row-checkUpdatesInterval").is_some());
+    assert!(vcx.debug_bounds("row-iroriNetworkTimeout").is_some());
 
+    // Appearance options render directly without a disclosure toggle.
     vcx.update_window(handle, |_, window, cx| {
-        let form = view.read(cx).app_form().clone();
-        form.update(cx, |f, cx| {
-            f.set_advanced_open_for_test("app-downloads", true, cx)
-        });
+        view.update(cx, |v, cx| v.set_section("appearance", window, cx));
         window.refresh();
         let _ = window.draw(cx);
     })
     .unwrap();
-    assert!(vcx.debug_bounds("row-checkUpdatesInterval").is_some());
+    assert!(vcx.debug_bounds("row-iroriUi.coverHover").is_some());
+    assert!(vcx.debug_bounds("row-iroriUi.wallpaperColors").is_some());
 
-    // Collapse back and verify global search draws the advanced field immediately.
+    // Game defaults -> Launch options render directly without a disclosure toggle.
     vcx.update_window(handle, |_, window, cx| {
-        let form = view.read(cx).app_form().clone();
-        form.update(cx, |f, cx| {
-            f.set_advanced_open_for_test("app-downloads", false, cx)
-        });
+        view.update(cx, |v, cx| v.set_section("defaults/launch", window, cx));
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.debug_bounds("row-launcherArgs").is_some());
+    assert!(vcx.debug_bounds("row-verboseLogs").is_some());
+
+    // Saves & backup -> Game saves renders all Ludusavi options directly.
+    vcx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| v.set_section("saves", window, cx));
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert!(vcx.debug_bounds("row-iroriLudusaviPath").is_some());
+    assert!(vcx.debug_bounds("row-iroriLudusaviBackupPath").is_some());
+    assert!(vcx.debug_bounds("pair-iroriLudusaviFullLimit").is_some());
+
+    // Global search still draws the field immediately.
+    vcx.update_window(handle, |_, window, cx| {
         let search = view.read(cx).search_input();
         search.read(cx).focus_handle(cx).focus(window, cx);
     })
@@ -1622,7 +1639,7 @@ fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppCo
         );
     }
 
-    // Deep-link to an advanced Ludusavi field expands More options and highlights it.
+    // Deep-link to a Ludusavi field opens the Saves tab and highlights it directly.
     vcx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| {
             v.set_section("field:iroriLudusaviPath", window, cx)
@@ -1632,12 +1649,6 @@ fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppCo
     })
     .unwrap();
     vcx.run_until_parked();
-    assert!(vcx.read(|cx| {
-        view.read(cx)
-            .backup_panel()
-            .read(cx)
-            .ludusavi_more_open_for_test()
-    }));
     assert_eq!(
         vcx.read(|cx| view
             .read(cx)
@@ -1750,7 +1761,7 @@ fn field_and_subtab_deep_links_open_expand_and_highlight(cx: &mut TestAppContext
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
 
-    // Advanced "More options" field: jumps to General, expands More options, highlights row.
+    // Deep-link jumps to General -> Downloads and highlights row-checkUpdatesInterval directly.
     vcx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| {
             v.set_section("field:checkUpdatesInterval", window, cx)
@@ -1774,7 +1785,7 @@ fn field_and_subtab_deep_links_open_expand_and_highlight(cx: &mut TestAppContext
     );
     assert!(
         vcx.debug_bounds("row-checkUpdatesInterval").is_some(),
-        "deep-link must auto-expand More options so row-checkUpdatesInterval draws"
+        "deep-link must render row-checkUpdatesInterval directly"
     );
 
     // Dependent field hidden behind a disabled parent falls back to search query.

@@ -1,6 +1,6 @@
-//! `Saves & backup -> Game saves` tab: Ludusavi local save backups,
-//! progressive-disclosure advanced options, store cloud save defaults &
-//! rollback snapshots, and a quick link to Sync cloud copies.
+//! `Saves & backup -> Game saves` tab: Ludusavi local save backups and
+//! options, store cloud save defaults & rollback snapshots, and a quick link
+//! to Sync cloud copies.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -21,10 +21,7 @@ use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
 use crate::form::ChoiceItem;
-use crate::widgets::{
-    PairedRow, RowState, field_row, group_header, group_panel, more_options_disclosure,
-    paired_field_row,
-};
+use crate::widgets::{PairedRow, RowState, field_row, group_header, group_panel, paired_field_row};
 
 use super::{BackupPanel, BackupTab, MAX_SNAPSHOTS};
 
@@ -343,22 +340,12 @@ impl BackupPanel {
             cx,
         );
 
-        let ludusavi_card = group_panel(cx)
-            .child(status_row)
-            .child(div().border_t_1().border_color(border).child(after_row))
-            .child(div().border_t_1().border_color(border).child(interval_row));
-
-        // ---- Progressive disclosure: More Ludusavi options (4) ----
-        let more_open = self.ludusavi_more_open;
-        let more_disclosure = more_options_disclosure(
-            "more-ludusavi-options",
-            more_open,
-            4,
-            cx.listener(|this, _, _, cx| {
-                this.ludusavi_more_open = !this.ludusavi_more_open;
-                cx.notify();
-            }),
-            || self.render_ludusavi_more(cx).into_any_element(),
+        let ludusavi_card = self.append_ludusavi_options(
+            group_panel(cx)
+                .child(status_row)
+                .child(div().border_t_1().border_color(border).child(after_row))
+                .child(div().border_t_1().border_color(border).child(interval_row)),
+            cx,
         );
 
         // ---- Card 2: Store cloud saves ----
@@ -512,7 +499,6 @@ impl BackupPanel {
                 cx,
             ))
             .child(ludusavi_card)
-            .child(more_disclosure)
             .child(group_header(
                 t("settings.group.store_cloud_saves"),
                 None,
@@ -523,7 +509,11 @@ impl BackupPanel {
             .child(div().pt_3().child(sync_bridge))
     }
 
-    fn render_ludusavi_more(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn append_ludusavi_options(
+        &mut self,
+        card: gpui_kit::Div,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
         let theme = cx.theme();
         let border = theme.border;
 
@@ -625,8 +615,7 @@ impl BackupPanel {
                 .border_color(theme.primary.opacity(0.45))
         });
 
-        group_panel(cx)
-            .child(path_row)
+        card.child(div().border_t_1().border_color(border).child(path_row))
             .child(div().border_t_1().border_color(border).child(folder_row))
             .child(div().border_t_1().border_color(border).child(retention_row))
     }

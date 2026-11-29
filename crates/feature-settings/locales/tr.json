@@ -2266,8 +2266,6 @@
   "settings.subtab.backup.backup_restore": "Yedekle ve geri yükle",
   "settings.subtab.backup.sync": "Eşitleme",
   "settings.subtab.backup.export": "Dışa aktar",
-  "settings.form.more_options": "Diğer seçenekler ({count})",
-  "settings.form.hide_options": "Ek seçenekleri gizle",
   "settings.group_desc.stores": "Gizlenen mağazalar oturumunuzu ve kurulu oyunlarınızı korur ancak kitaplığınızın dışında kalır.",
   "settings.group_desc.upscalers": "Proton-CachyOS gibi uyumlu bir Proton derlemesi gerektirir.",
   "settings.group_desc.wine_sync": "Wine'ın arka plan görevlerini daha hızlı işlemesini sağlayarak Windows oyunlarını hızlandırır.",

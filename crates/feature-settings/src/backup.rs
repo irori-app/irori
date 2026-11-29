@@ -53,7 +53,6 @@ pub struct BackupPanel {
     pub(super) ludusavi_backup_path: Entity<InputState>,
     pub(super) ludusavi_full_limit: Entity<SelectState<Vec<ChoiceItem>>>,
     pub(super) ludusavi_diff_limit: Entity<SelectState<Vec<ChoiceItem>>>,
-    pub(super) ludusavi_more_open: bool,
     /// Highlighted field path after a deep link from global search.
     pub(super) highlighted_field: Option<&'static str>,
     highlight_timer: Option<Task<()>>,
@@ -185,7 +184,6 @@ impl BackupPanel {
             ludusavi_backup_path,
             ludusavi_full_limit,
             ludusavi_diff_limit,
-            ludusavi_more_open: false,
             highlighted_field: None,
             highlight_timer: None,
             parts: BackupParts::ALL,
@@ -217,8 +215,7 @@ impl BackupPanel {
 
     /// Deep-link from global search into a `FieldSection::Saves` setting:
     /// opens the owning tab (`Library` for `action.reset-settings`, `Saves`
-    /// otherwise), expands `More options` if advanced, and highlights the
-    /// target row briefly.
+    /// otherwise) and highlights the target row briefly.
     pub(crate) fn reveal_field(
         &mut self,
         path: &'static str,
@@ -229,15 +226,6 @@ impl BackupPanel {
             self.tab = BackupTab::Library;
         } else {
             self.tab = BackupTab::Saves;
-            if matches!(
-                path,
-                "iroriLudusaviPath"
-                    | "iroriLudusaviBackupPath"
-                    | "iroriLudusaviFullLimit"
-                    | "iroriLudusaviDifferentialLimit"
-            ) {
-                self.ludusavi_more_open = true;
-            }
         }
         self.highlighted_field = Some(path);
         self.highlight_timer = Some(cx.spawn_in(window, async move |this, cx| {
@@ -268,11 +256,6 @@ impl BackupPanel {
     #[cfg(test)]
     pub(crate) fn highlighted_field_for_test(&self) -> Option<&'static str> {
         self.highlighted_field
-    }
-
-    #[cfg(test)]
-    pub(crate) fn ludusavi_more_open_for_test(&self) -> bool {
-        self.ludusavi_more_open
     }
 
     #[cfg(test)]

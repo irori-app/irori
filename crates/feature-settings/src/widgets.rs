@@ -2,7 +2,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::collapsible::Collapsible;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
@@ -14,7 +13,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     Window, div, rems, transparent_black,
 };
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 
 /// Decorations of one field row besides its control.
@@ -237,47 +236,6 @@ pub(crate) fn paired_field_row(pair: PairedRow, cx: &App) -> Div {
                 .child(controls),
         )
         .children(error)
-}
-
-/// Collapsible container holding advanced or niche options for one sub-tab.
-pub(crate) fn more_options_disclosure(
-    id: impl Into<ElementId>,
-    open: bool,
-    count: usize,
-    on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    build_content: impl FnOnce() -> AnyElement,
-) -> AnyElement {
-    let id = id.into();
-    let label = if open {
-        t("settings.form.hide_options")
-    } else {
-        t_args(
-            "settings.form.more_options",
-            &[("count", &count.to_string())],
-        )
-    };
-    let icon = if open {
-        IconName::ChevronUp
-    } else {
-        IconName::ChevronDown
-    };
-    let mut box_ = Collapsible::new().w_full().open(open).child(
-        h_flex().pt_3().child(
-            Button::new(id.clone())
-                .outline()
-                .small()
-                .icon(icon)
-                .label(label)
-                .on_click(on_toggle),
-        ),
-    );
-    if open {
-        box_ = box_.content(irori_ui::motion::fade_in(
-            (id, "content"),
-            div().pt_1().child(build_content()),
-        ));
-    }
-    box_.into_any_element()
 }
 
 /// Compact sub-heading inside a section, with an optional one-line summary.

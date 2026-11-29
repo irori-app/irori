@@ -2266,8 +2266,6 @@
   "settings.subtab.backup.backup_restore": "Copia y restauración",
   "settings.subtab.backup.sync": "Sincronización",
   "settings.subtab.backup.export": "Exportación",
-  "settings.form.more_options": "Más opciones ({count})",
-  "settings.form.hide_options": "Ocultar opciones extra",
   "settings.group_desc.stores": "Las tiendas ocultas conservan tu sesión y tus juegos instalados, pero quedan fuera de tu biblioteca.",
   "settings.group_desc.upscalers": "Requiere una versión de Proton compatible, como Proton-CachyOS.",
   "settings.group_desc.wine_sync": "Acelera los juegos de Windows dejando que Wine gestione más rápido las tareas en segundo plano.",
