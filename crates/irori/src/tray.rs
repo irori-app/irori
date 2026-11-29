@@ -9,12 +9,13 @@ use ksni::TrayMethods as _;
 use crate::ShellCommand;
 
 const ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori.svg");
+const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori-symbolic.svg");
 const TRAY_ICON_SIZES: [u32; 2] = [32, 64];
 
-fn render_icon(tree: &resvg::usvg::Tree, size: u32, monochrome: bool) -> Option<ksni::Icon> {
+fn render_icon(tree: &resvg::usvg::Tree, size: u32) -> Option<ksni::Icon> {
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;
-    // Leave subtle optical padding so the full-bleed rounded tile matches
-    // neighboring tray icons instead of filling the entire slot edge-to-edge.
+    // Leave subtle optical padding so the tray icon matches neighboring panel
+    // icons instead of filling the entire slot edge-to-edge.
     let inset = size / 32;
     let inner = size - inset * 2;
     let transform = resvg::tiny_skia::Transform::from_scale(
@@ -27,17 +28,7 @@ fn render_icon(tree: &resvg::usvg::Tree, size: u32, monochrome: bool) -> Option<
     let mut data = Vec::with_capacity((size * size * 4) as usize);
     for pixel in pixmap.pixels() {
         let c = pixel.demultiply();
-        let [r, g, b] = if monochrome {
-            // Integer BT.709 luma keeps the dark-tray option monochrome on panels
-            // that expect a neutral silhouette.
-            let luma =
-                ((u16::from(c.red()) * 54 + u16::from(c.green()) * 183 + u16::from(c.blue()) * 19)
-                    >> 8) as u8;
-            [luma, luma, luma]
-        } else {
-            [c.red(), c.green(), c.blue()]
-        };
-        data.extend_from_slice(&[c.alpha(), r, g, b]);
+        data.extend_from_slice(&[c.alpha(), c.red(), c.green(), c.blue()]);
     }
 
     let side = i32::try_from(size).ok()?;
@@ -49,7 +40,12 @@ fn render_icon(tree: &resvg::usvg::Tree, size: u32, monochrome: bool) -> Option<
 }
 
 fn render_tray_icons(monochrome: bool) -> Vec<ksni::Icon> {
-    let tree = match resvg::usvg::Tree::from_data(ICON_SVG, &Default::default()) {
+    let svg = if monochrome {
+        SYMBOLIC_ICON_SVG
+    } else {
+        ICON_SVG
+    };
+    let tree = match resvg::usvg::Tree::from_data(svg, &Default::default()) {
         Ok(tree) => tree,
         Err(e) => {
             tracing::warn!("could not parse tray icon SVG: {e}");
@@ -58,7 +54,7 @@ fn render_tray_icons(monochrome: bool) -> Vec<ksni::Icon> {
     };
     TRAY_ICON_SIZES
         .into_iter()
-        .filter_map(|size| render_icon(&tree, size, monochrome))
+        .filter_map(|size| render_icon(&tree, size))
         .collect()
 }
 
@@ -284,8 +280,16 @@ mod tests {
                 assert_eq!(r, g);
                 assert_eq!(g, b);
             }
-            let center = ((icon.height / 2) * icon.width + (icon.width / 2)) as usize * 4;
-            assert_eq!(icon.data[center], 255);
+            let mid_row = (icon.height / 2) as usize * icon.width as usize * 4;
+            let row_slice = &icon.data[mid_row..mid_row + icon.width as usize * 4];
+            assert!(
+                row_slice
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|&[a, _, _, _]| a == 255),
+                "center row should contain solid opaque silhouette pixels"
+            );
         }
 
         let (tx, _rx) = futures::channel::mpsc::unbounded();
@@ -329,5 +333,84 @@ mod tests {
         };
         assert_eq!(fallback.icon_name(), "irori");
         assert!(fallback.icon_pixmap().is_empty());
+    }
+
+    #[test]
+    fn symbolic_tray_svg_renders_crisp_flat_silhouette() {
+        let tree = resvg::usvg::Tree::from_data(SYMBOLIC_ICON_SVG, &Default::default())
+            .expect("symbolic tray SVG parses cleanly");
+        assert_eq!(tree.size().width(), tree.size().height());
+
+        for size in [16u32, 22, 32, 64] {
+            let icon = render_icon(&tree, size).expect("symbolic icon renders at tray size");
+            let total = (size * size) as usize;
+            assert_eq!(icon.data.len(), total * 4);
+            // Outer corners stay transparent outside the silhouette.
+            assert_eq!(icon.data[0], 0);
+            assert_eq!(icon.data[(size as usize - 1) * 4], 0);
+
+            let mut opaque = 0usize;
+            let mut visible = 0usize;
+            for &[a, r, g, b] in icon.data.as_chunks::<4>().0 {
+                if a == 0 {
+                    assert_eq!([r, g, b], [0, 0, 0]);
+                } else {
+                    visible += 1;
+                    // Every visible pixel comes from the flat white silhouette with no
+                    // muddy mid-gray shading from BT.709 conversion of the colored logo.
+                    assert_eq!(r, g);
+                    assert_eq!(g, b);
+                    assert!(
+                        r >= 250,
+                        "expected flat high-contrast symbolic pixel at {size}px, got luma={r} (alpha={a})"
+                    );
+                    if a == 255 {
+                        opaque += 1;
+                    }
+                }
+            }
+            assert!(
+                visible > total / 4 && opaque > total / 20 && opaque < (total * 3) / 4,
+                "expected crisp non-empty silhouette at {size}px, got {opaque}/{total} opaque ({visible} visible)"
+            );
+            if size >= 32 {
+                assert!(
+                    opaque >= total / 10,
+                    "expected solid silhouette coverage at {size}px, got {opaque}/{total} opaque"
+                );
+            }
+            let mid_row = (size / 2) as usize * size as usize * 4;
+            let row_slice = &icon.data[mid_row..mid_row + size as usize * 4];
+            assert!(
+                row_slice
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|&[a, _, _, _]| a == 255),
+                "center row should contain solid opaque silhouette pixels at {size}px"
+            );
+        }
+
+        // Monochrome tray mode uses the dedicated symbolic SVG, so every visible
+        // pixel across both exported StatusNotifierItem sizes stays flat high-contrast.
+        let monochrome = render_tray_icons(true);
+        assert_eq!(monochrome.len(), 2);
+        for icon in &monochrome {
+            let visible_pixels: Vec<_> = icon
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .copied()
+                .filter(|&[a, _, _, _]| a > 0)
+                .collect();
+            assert!(!visible_pixels.is_empty());
+            assert!(
+                visible_pixels
+                    .iter()
+                    .all(|&[_, r, g, b]| r == g && g == b && r >= 250),
+                "monochrome tray pixmap must not contain muddy mid-gray shaded pixels"
+            );
+        }
     }
 }
