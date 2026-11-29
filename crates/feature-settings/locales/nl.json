@@ -2266,8 +2266,6 @@
   "settings.subtab.backup.backup_restore": "Back-up maken & terugzetten",
   "settings.subtab.backup.sync": "Synchronisatie",
   "settings.subtab.backup.export": "Exporteren",
-  "settings.form.more_options": "Meer opties ({count})",
-  "settings.form.hide_options": "Extra opties verbergen",
   "settings.group_desc.stores": "Verborgen winkels behouden je aanmelding en geïnstalleerde games, maar blijven buiten je bibliotheek.",
   "settings.group_desc.upscalers": "Vereist een compatibele Proton-build, zoals Proton-CachyOS.",
   "settings.group_desc.wine_sync": "Versnelt Windows-games door Wine achtergrondtaken sneller te laten afhandelen.",

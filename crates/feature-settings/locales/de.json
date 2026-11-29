@@ -2266,8 +2266,6 @@
   "settings.subtab.backup.backup_restore": "Sichern & Wiederherstellen",
   "settings.subtab.backup.sync": "Synchronisierung",
   "settings.subtab.backup.export": "Exportieren",
-  "settings.form.more_options": "Weitere Optionen ({count})",
-  "settings.form.hide_options": "Zusätzliche Optionen ausblenden",
   "settings.group_desc.stores": "Ausgeblendete Stores behalten deine Anmeldung und installierten Spiele, bleiben aber aus deiner Bibliothek fern.",
   "settings.group_desc.upscalers": "Erfordert einen kompatiblen Proton-Build, zum Beispiel Proton-CachyOS.",
   "settings.group_desc.wine_sync": "Beschleunigt Windows-Spiele, indem Wine Hintergrundaufgaben schneller abarbeitet.",

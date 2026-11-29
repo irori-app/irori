@@ -2266,8 +2266,6 @@
   "settings.subtab.backup.backup_restore": "Копирование и восстановление",
   "settings.subtab.backup.sync": "Синхронизация",
   "settings.subtab.backup.export": "Экспорт",
-  "settings.form.more_options": "Дополнительные параметры ({count})",
-  "settings.form.hide_options": "Скрыть доп. параметры",
   "settings.group_desc.stores": "Скрытые магазины сохраняют ваш вход и установленные игры, но не показываются в библиотеке.",
   "settings.group_desc.upscalers": "Требуется совместимая сборка Proton, например Proton-CachyOS.",
   "settings.group_desc.wine_sync": "Ускоряет игры для Windows, позволяя Wine быстрее обрабатывать фоновые задачи.",

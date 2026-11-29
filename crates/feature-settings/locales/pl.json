@@ -2266,8 +2266,6 @@
   "settings.subtab.backup.backup_restore": "Kopia i przywracanie",
   "settings.subtab.backup.sync": "Synchronizacja",
   "settings.subtab.backup.export": "Eksport",
-  "settings.form.more_options": "Więcej opcji ({count})",
-  "settings.form.hide_options": "Ukryj dodatkowe opcje",
   "settings.group_desc.stores": "Ukryte sklepy zachowują Twoje logowanie i zainstalowane gry, ale nie pojawiają się w bibliotece.",
   "settings.group_desc.upscalers": "Wymaga zgodnej kompilacji Proton, na przykład Proton-CachyOS.",
   "settings.group_desc.wine_sync": "Przyspiesz gry dla Windows, pozwalając Wine szybciej obsługiwać zadania w tle.",

@@ -214,19 +214,6 @@ impl SettingsForm {
         spec.needs.iter().any(|n| n.blocker(&need).is_some())
     }
 
-    pub(super) fn advanced_bucket_key(&self) -> String {
-        let scope = match &self.target {
-            FormTarget::App => "app",
-            FormTarget::Defaults => "defaults",
-            FormTarget::Game(_) => "game",
-        };
-        let fallback = match &self.filter {
-            FormFilter::Sections(s) if s.len() == 1 => s[0].label_key(),
-            _ => "all",
-        };
-        format!("{scope}-{}", self.subtab.unwrap_or(fallback))
-    }
-
     pub(super) fn build_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for spec in self.fields.clone() {
             match spec.kind {

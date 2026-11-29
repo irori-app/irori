@@ -17,8 +17,8 @@ use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::component::select::{SelectItem, SelectState};
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::{
-    AnyView, Context, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Task, Window, div,
+    AnyView, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Task, Window, div,
 };
 use irori_core::GameId;
 use irori_core::settings::{GameSettings, WineInstallation};
@@ -31,7 +31,7 @@ use serde_json::Value;
 use crate::i18n::LanguageStamp;
 use crate::optiscaler::OptiscalerPanel;
 use crate::registry::{self, ActionKind, CustomKind, FieldSection, FieldSpec, Scope};
-use crate::widgets::{more_options_disclosure, muted};
+use crate::widgets::muted;
 
 /// Whether `game` is installed as this system's own build: native Linux
 /// on Linux, a Mac build on macOS.
@@ -184,10 +184,8 @@ pub struct SettingsForm {
     filter: FormFilter,
     /// Optional sub-tab filter active in SettingsView compact mode.
     subtab: Option<&'static str>,
-    /// Enables progressive disclosure, compact pairing, and "More options".
+    /// Enables compact layout (sub-tabs, parent hiding, and paired rows).
     compact: bool,
-    /// Disclosure keys (`<target>-<subtab>`) currently expanded by the user.
-    expanded_advanced: HashSet<String>,
     /// Field briefly highlighted after a deep link from global search.
     highlighted_field: Option<&'static str>,
     highlight_timer: Option<Task<()>>,
@@ -267,7 +265,6 @@ impl SettingsForm {
             filter: FormFilter::Sections(sections),
             subtab: None,
             compact: false,
-            expanded_advanced: HashSet::new(),
             highlighted_field: None,
             highlight_timer: None,
             busy: HashSet::new(),
@@ -351,7 +348,7 @@ impl SettingsForm {
         cx.notify();
     }
 
-    /// Enable compact progressive-disclosure layout (used by App Settings).
+    /// Enable compact App Settings layout (sub-tabs, parent hiding, and paired rows).
     pub(crate) fn set_compact(&mut self, compact: bool, cx: &mut Context<Self>) {
         if self.compact != compact {
             self.compact = compact;
@@ -365,21 +362,6 @@ impl SettingsForm {
             self.subtab = subtab;
             cx.notify();
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_advanced_open_for_test(
-        &mut self,
-        key: &str,
-        open: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if open {
-            self.expanded_advanced.insert(key.to_string());
-        } else {
-            self.expanded_advanced.remove(key);
-        }
-        cx.notify();
     }
 
     #[cfg(test)]
@@ -408,22 +390,22 @@ impl SettingsForm {
         self.overridden.len()
     }
 
-    /// Reveal `spec` inside the current section/sub-tab (expanding "More
-    /// options" if needed) and briefly highlight its row. Returns `false` if
-    /// the field is currently hidden behind a disabled parent in compact mode.
+    /// Reveal `spec` inside the current section/sub-tab and briefly highlight
+    /// its row. Returns `false` if the field is currently hidden behind a
+    /// disabled parent or unsupported hardware filter in compact mode.
     pub(crate) fn reveal_field(
         &mut self,
         spec: &'static FieldSpec,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.compact && crate::layout::is_hidden_by_parent(spec, &self.snapshot) {
+        if self.compact
+            && (crate::layout::is_hidden_by_parent(spec, &self.snapshot)
+                || (matches!(self.target, FormTarget::Defaults) && self.hardware_blocked(spec)))
+        {
             self.highlighted_field = None;
             self.highlight_timer = None;
             return false;
-        }
-        if self.compact && (crate::layout::is_advanced(spec) || self.hardware_blocked(spec)) {
-            self.expanded_advanced.insert(self.advanced_bucket_key());
         }
         self.highlighted_field = Some(spec.path);
         let path = spec.path;
@@ -474,32 +456,7 @@ impl Render for SettingsForm {
             } else {
                 (fields, 0)
             };
-            let (essential, advanced): (Vec<_>, Vec<_>) = fields
-                .into_iter()
-                .partition(|f| !crate::layout::is_advanced(f) && !self.hardware_blocked(f));
-            let mut body =
-                self.render_field_list(&essential, multi_section, true, true, window, cx);
-            if !advanced.is_empty() {
-                let bucket_key = self.advanced_bucket_key();
-                let open = self.expanded_advanced.contains(&bucket_key);
-                let count = advanced.len();
-                let toggle_key = bucket_key.clone();
-                body = body.child(more_options_disclosure(
-                    ElementId::Name(format!("more-{bucket_key}").into()),
-                    open,
-                    count,
-                    cx.listener(move |this, _, _, cx| {
-                        if !this.expanded_advanced.remove(&toggle_key) {
-                            this.expanded_advanced.insert(toggle_key.clone());
-                        }
-                        cx.notify();
-                    }),
-                    || {
-                        self.render_field_list(&advanced, multi_section, true, true, window, cx)
-                            .into_any_element()
-                    },
-                ));
-            }
+            let mut body = self.render_field_list(&fields, multi_section, true, true, window, cx);
             if blocked_count > 0 {
                 let note = if blocked_count == 1 {
                     t("settings.form.hardware_hidden_one")

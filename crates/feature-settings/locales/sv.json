@@ -2266,8 +2266,6 @@
   "settings.subtab.backup.backup_restore": "Säkerhetskopiera och återställ",
   "settings.subtab.backup.sync": "Synk",
   "settings.subtab.backup.export": "Exportera",
-  "settings.form.more_options": "Fler alternativ ({count})",
-  "settings.form.hide_options": "Dölj extra alternativ",
   "settings.group_desc.stores": "Dolda butiker behåller din inloggning och installerade spel, men hålls borta från ditt bibliotek.",
   "settings.group_desc.upscalers": "Kräver ett kompatibelt Proton-bygge, till exempel Proton-CachyOS.",
   "settings.group_desc.wine_sync": "Snabba upp Windows-spel genom att låta Wine hantera bakgrundsuppgifter snabbare.",

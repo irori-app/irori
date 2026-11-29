@@ -2266,8 +2266,6 @@
   "settings.subtab.backup.backup_restore": "백업 및 복원",
   "settings.subtab.backup.sync": "동기화",
   "settings.subtab.backup.export": "내보내기",
-  "settings.form.more_options": "추가 옵션 ({count})",
-  "settings.form.hide_options": "추가 옵션 숨기기",
   "settings.group_desc.stores": "숨긴 스토어는 로그인과 설치된 게임을 유지하지만 라이브러리에는 표시되지 않습니다.",
   "settings.group_desc.upscalers": "Proton-CachyOS처럼 호환되는 Proton 빌드가 필요합니다.",
   "settings.group_desc.wine_sync": "Wine이 백그라운드 작업을 더 빠르게 처리하도록 하여 Windows 게임 속도를 높입니다.",

@@ -2266,8 +2266,6 @@
   "settings.subtab.backup.backup_restore": "Zálohování a obnovení",
   "settings.subtab.backup.sync": "Synchronizace",
   "settings.subtab.backup.export": "Export",
-  "settings.form.more_options": "Další možnosti ({count})",
-  "settings.form.hide_options": "Skrýt další možnosti",
   "settings.group_desc.stores": "Skryté obchody uchovají vaše přihlášení a nainstalované hry, ale zůstanou mimo vaši knihovnu.",
   "settings.group_desc.upscalers": "Vyžaduje kompatibilní sestavení Proton, například Proton-CachyOS.",
   "settings.group_desc.wine_sync": "Zrychlete hry pro Windows tím, že necháte Wine rychleji zpracovávat úlohy na pozadí.",

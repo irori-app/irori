@@ -2266,8 +2266,6 @@
   "settings.subtab.backup.backup_restore": "Copii și restaurare",
   "settings.subtab.backup.sync": "Sincronizare",
   "settings.subtab.backup.export": "Export",
-  "settings.form.more_options": "Mai multe opțiuni ({count})",
-  "settings.form.hide_options": "Ascunde opțiunile suplimentare",
   "settings.group_desc.stores": "Magazinele ascunse își păstrează autentificarea și jocurile instalate, dar rămân în afara bibliotecii tale.",
   "settings.group_desc.upscalers": "Necesită o versiune Proton compatibilă, precum Proton-CachyOS.",
   "settings.group_desc.wine_sync": "Accelerează jocurile Windows lăsând Wine să gestioneze mai rapid sarcinile din fundal.",
