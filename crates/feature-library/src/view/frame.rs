@@ -130,13 +130,12 @@ impl LibraryView {
                 lib.categories.clone(),
             )
         };
-        let app = m.settings.read(cx).app.clone();
         let stores = {
             let accounts = m.accounts.read(cx);
             let with_games = self
                 .stores_with_games
                 .get(&snapshot, filter::stores_with_games);
-            filter::offered_stores(with_games, &|r| accounts.is_logged_in(r), &app.ui.stores)
+            filter::offered_stores(with_games, &|r| accounts.is_logged_in(r))
         };
         let filter = self.filters.read(cx).filter().clone();
         self.check_availability(&snapshot, cx);
@@ -191,6 +190,7 @@ impl LibraryView {
             && filter.hidden != HiddenMode::Only
             && self.layout != LibraryLayout::Focus
         {
+            let app = &m.settings.read(cx).app;
             self.top.get(
                 app.library_top_section,
                 app.max_recent_games as usize,

@@ -454,12 +454,11 @@ impl Backend {
         &self,
         field: crate::field_rules::Field,
     ) -> Vec<crate::field_rules::FieldValue> {
-        let shown = self.settings.app().ui.stores;
         let games: Vec<Arc<GameInfo>> = self
             .stores
             .values()
             .flat_map(|s| s.games())
-            .filter(|g| !g.is_dlc && shown.shows(g.runner()))
+            .filter(|g| !g.is_dlc)
             .map(|g| {
                 let mut g = (*g).clone();
                 self.facts.complete(&mut g);
@@ -476,7 +475,7 @@ impl Backend {
             irori_steam_api::achievements::steam_language(&self.settings.app().ui_language);
         let program_icons = self.settings.app().ui.program_icon_art;
         let tag_limit = self.settings.app().steam_tag_limit;
-        let mut games: Vec<Arc<GameInfo>> = self
+        let games: Vec<Arc<GameInfo>> = self
             .stores
             .values()
             .flat_map(|s| s.games())
@@ -539,9 +538,6 @@ impl Backend {
             })
             .collect();
         self.userdata.sync_library(&games);
-        // After syncing, so a store shown again keeps its games' "date added".
-        let shown = self.settings.app().ui.stores;
-        games.retain(|g| shown.shows(g.runner()));
         // Learn missing release dates and scores in the background; the
         // library is rebuilt once they arrive.
         self.seed_steam_links(&games);

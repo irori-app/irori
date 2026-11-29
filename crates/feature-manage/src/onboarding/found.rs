@@ -32,6 +32,8 @@ use crate::login::open_login_dialog;
 /// What Steam needs, as the empty library tells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SteamRow {
+    /// Local Steam detection is turned off and no Steam account is signed in.
+    Disconnected,
     /// Steam isn't on this computer.
     NotFound,
     /// Signed in to Irori: the whole library comes from the account.
@@ -42,9 +44,15 @@ pub(crate) enum SteamRow {
 }
 
 /// Steam's row from the Steam store's state and the account.
-pub(crate) fn steam_row(found: bool, user: Option<&str>, suggest_client: bool) -> SteamRow {
+pub(crate) fn steam_row(
+    local_enabled: bool,
+    found: bool,
+    user: Option<&str>,
+    suggest_client: bool,
+) -> SteamRow {
     match user {
         Some(user) => SteamRow::SignedIn(user.to_string()),
+        None if !local_enabled => SteamRow::Disconnected,
         None if !found => SteamRow::NotFound,
         None => SteamRow::Local {
             client: suggest_client,
@@ -52,14 +60,12 @@ pub(crate) fn steam_row(found: bool, user: Option<&str>, suggest_client: bool) -
     }
 }
 
-/// The stores to offer a login for: those with accounts, turned on and
-/// shown, not signed in. Steam has a row of its own.
+/// The stores to offer a login for: those with accounts, turned on, not signed in.
+/// Steam has a row of its own.
 pub(crate) fn stores_to_log_in(cards: &[StoreCard]) -> Vec<Runner> {
     cards
         .iter()
-        .filter(|c| {
-            c.runner != Runner::Steam && !c.local && !c.disabled && !c.hidden && c.user.is_none()
-        })
+        .filter(|c| c.runner != Runner::Steam && !c.local && !c.disabled && c.user.is_none())
         .map(|c| c.runner)
         .collect()
 }
@@ -168,14 +174,58 @@ impl FoundSourcesView {
 
     fn render_steam(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = crate::steam_client_library_state(cx)?;
-        let user = models(cx)
-            .accounts
-            .read(cx)
-            .user(Runner::Steam)
-            .map(|u| u.display_name.trim().to_string());
-        let online = models(cx).accounts.read(cx).online;
-        let row = steam_row(state.steam_found, user.as_deref(), state.suggest());
+        let steam_local = models(cx).settings.read(cx).app.steam_local;
+        let accounts = models(cx).accounts.read(cx);
+        let user = accounts
+            .accounts(Runner::Steam)
+            .iter()
+            .find(|a| a.signed_in)
+            .map(|a| {
+                let name = a.display_name.trim();
+                if name.is_empty() {
+                    t("manage.accounts.signed_in").to_string()
+                } else {
+                    name.to_string()
+                }
+            });
+        let online = accounts.online;
+        let row = steam_row(
+            steam_local,
+            state.steam_found,
+            user.as_deref(),
+            state.suggest(),
+        );
         let (detail, action): (SharedString, Option<AnyElement>) = match row {
+            SteamRow::Disconnected => (
+                t("manage.found.steam.disconnected"),
+                Some(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Button::new("found-steam-connect")
+                                .debug_selector(|| "found-steam-connect".into())
+                                .small()
+                                .outline()
+                                .label(t("manage.found.steam.connect"))
+                                .on_click(|_, window, cx| {
+                                    crate::accounts::connect_steam_one_click(window, cx)
+                                }),
+                        )
+                        .child(
+                            Button::new("found-steam-sign-in")
+                                .debug_selector(|| "found-steam-sign-in".into())
+                                .small()
+                                .primary()
+                                .icon(IconName::LogIn)
+                                .label(t("manage.found.steam.sign_in"))
+                                .disabled(!online)
+                                .on_click(|_, window, cx| {
+                                    open_login_dialog(Runner::Steam, window, cx)
+                                }),
+                        )
+                        .into_any_element(),
+                ),
+            ),
             SteamRow::NotFound => (t("manage.found.steam.not_found"), None),
             SteamRow::SignedIn(user) => (
                 t_args("manage.found.steam.signed_in", &[("user", &user)]),
@@ -198,6 +248,7 @@ impl FoundSourcesView {
                         })
                         .child(
                             Button::new("found-steam-sign-in")
+                                .debug_selector(|| "found-steam-sign-in".into())
                                 .small()
                                 .primary()
                                 .icon(IconName::LogIn)
@@ -421,19 +472,20 @@ mod tests {
 
     #[test]
     fn steam_says_the_one_thing_it_needs() {
-        assert_eq!(steam_row(false, None, false), SteamRow::NotFound);
+        assert_eq!(steam_row(false, true, None, true), SteamRow::Disconnected);
+        assert_eq!(steam_row(true, false, None, false), SteamRow::NotFound);
         assert_eq!(
-            steam_row(true, None, true),
+            steam_row(true, true, None, true),
             SteamRow::Local { client: true }
         );
         assert_eq!(
-            steam_row(true, Some("gaben"), true),
+            steam_row(true, true, Some("gaben"), true),
             SteamRow::SignedIn("gaben".into())
         );
-        // A signed-in account counts even where the folder isn't found
-        // (another Steam install).
+        // A signed-in account counts even where local detection is off or the
+        // folder isn't found (another Steam install).
         assert_eq!(
-            steam_row(false, Some("gaben"), false),
+            steam_row(false, false, Some("gaben"), false),
             SteamRow::SignedIn("gaben".into())
         );
     }
@@ -444,7 +496,7 @@ mod tests {
             user: None,
             games: 0,
             disabled: false,
-            hidden: false,
+            steam_local: true,
             expired: None,
             local: false,
             accounts: Vec::new(),
@@ -462,14 +514,11 @@ mod tests {
         gog.user = Some("me".into());
         let mut zoom = card(Runner::Zoom);
         zoom.disabled = true;
-        let mut itch = card(Runner::Itch);
-        itch.hidden = true;
         let cards = [
             card(Runner::Legendary),
             gog,
             card(Runner::Nile),
             zoom,
-            itch,
             card(Runner::Steam),
         ];
         assert_eq!(stores_to_log_in(&cards), [Runner::Legendary, Runner::Nile]);

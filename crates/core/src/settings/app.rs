@@ -146,6 +146,12 @@ pub struct AppSettings {
     /// language's region, else `US`. Irori-only.
     #[serde(rename = "iroriXboxMarket")]
     pub xbox_market: String,
+    /// Detect locally installed Steam games and watch Steam's library folders
+    /// (`iroriSteamLocal`). Defaults to `true` for existing configs and tests;
+    /// brand-new desktop installs start with it off until the user connects
+    /// Steam in onboarding, Stores, or Accounts. Irori-only.
+    #[serde(rename = "iroriSteamLocal")]
+    pub steam_local: bool,
     /// UI language code ("en", "de", …).
     #[serde(rename = "uiLanguage")]
     pub ui_language: String,
@@ -456,78 +462,10 @@ impl Default for AppSettings {
             itch_io: false,
             xbox: false,
             xbox_market: String::new(),
+            steam_local: true,
             ui_language: "en".into(),
             ui: UiPrefs::default(),
         }
-    }
-}
-
-/// Which stores Irori shows. A hidden store keeps its sign-in and installed
-/// games on disk; its games, account card and store page are left out.
-/// ZOOM Platform follows `zoomPlatform`, itch.io follows `iroriItchIo`, and
-/// apps the user added are always shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ShownStores {
-    pub epic: bool,
-    pub gog: bool,
-    pub amazon: bool,
-    pub steam: bool,
-}
-
-impl Default for ShownStores {
-    fn default() -> Self {
-        Self {
-            epic: true,
-            gog: true,
-            amazon: true,
-            steam: true,
-        }
-    }
-}
-
-impl ShownStores {
-    /// Whether the store's games and pages are shown.
-    pub fn shows(&self, runner: Runner) -> bool {
-        match runner {
-            Runner::Legendary => self.epic,
-            Runner::Gog => self.gog,
-            Runner::Nile => self.amazon,
-            Runner::Steam => self.steam,
-            Runner::Zoom
-            | Runner::Itch
-            | Runner::Xbox
-            | Runner::Sideload
-            | Runner::Emulation
-            | Runner::Launchers
-            | Runner::Recomp => true,
-        }
-    }
-
-    /// Show or hide a store. ZOOM Platform, itch.io and added apps have no
-    /// switch here, so they are left as they are.
-    pub fn set(&mut self, runner: Runner, shown: bool) {
-        match runner {
-            Runner::Legendary => self.epic = shown,
-            Runner::Gog => self.gog = shown,
-            Runner::Nile => self.amazon = shown,
-            Runner::Steam => self.steam = shown,
-            Runner::Zoom
-            | Runner::Itch
-            | Runner::Xbox
-            | Runner::Sideload
-            | Runner::Emulation
-            | Runner::Launchers
-            | Runner::Recomp => {}
-        }
-    }
-
-    /// Whether the store can be hidden with [`ShownStores::set`].
-    pub fn can_hide(runner: Runner) -> bool {
-        matches!(
-            runner,
-            Runner::Legendary | Runner::Gog | Runner::Nile | Runner::Steam
-        )
     }
 }
 

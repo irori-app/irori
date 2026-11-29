@@ -11,6 +11,9 @@ use serde_json::Value;
 
 pub struct SettingsService {
     app: RwLock<Arc<AppSettings>>,
+    /// True when neither `config.json` nor `onboarding-done` existed at load
+    /// time (a brand-new install).
+    fresh_install: bool,
     /// Whether these settings drive the process-wide network policy
     /// (`irori_core::net`): the app's and the command line's do; tests'
     /// backends don't, so one test working offline can't reach another.
@@ -20,10 +23,30 @@ pub struct SettingsService {
     bus: EventBus,
 }
 
+/// Migrate a v1.3.1 config that hid Steam via the removed `iroriUi.stores.steam`
+/// flag into `iroriSteamLocal = false` when `iroriSteamLocal` is not yet set.
+fn legacy_steam_was_hidden(raw: &Value) -> bool {
+    raw.get("iroriSteamLocal").is_none()
+        && raw
+            .get("iroriUi")
+            .and_then(|ui| ui.get("stores"))
+            .and_then(|stores| stores.get("steam"))
+            .and_then(Value::as_bool)
+            == Some(false)
+}
+
 impl SettingsService {
     pub fn load(bus: EventBus) -> Self {
         let path = Paths::get().settings_file();
-        let app: AppSettings = json_store::read_or_default(&path);
+        let onboarding_done = Paths::get().state_dir().join("onboarding-done");
+        let fresh_install = !path.exists() && !onboarding_done.exists();
+        let mut app: AppSettings = json_store::read_or_default(&path);
+        if path.exists()
+            && let Ok(Some(raw)) = json_store::read::<Value>(&path)
+            && legacy_steam_was_hidden(&raw)
+        {
+            app.steam_local = false;
+        }
         // Before any game's settings are read: lists written before they
         // merged with the defaults keep what they left out.
         crate::settings_migration::migrate_game_lists(
@@ -32,11 +55,18 @@ impl SettingsService {
             &app.game,
         );
         Self {
+            fresh_install,
             network_policy: std::sync::atomic::AtomicBool::new(false),
             app: RwLock::new(Arc::new(app)),
             overrides: RwLock::new(HashMap::new()),
             bus,
         }
+    }
+
+    /// Whether this startup began with neither a saved config nor a completed
+    /// onboarding marker.
+    pub(crate) fn is_fresh_install(&self) -> bool {
+        self.fresh_install
     }
 
     /// Make these settings drive the process-wide network policy from now on.
@@ -234,5 +264,32 @@ impl SettingsService {
         }
         self.overrides.write().insert(id.clone(), o);
         self.bus.emit(Event::GameSettingsChanged(id.clone()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::legacy_steam_was_hidden;
+
+    #[test]
+    fn migrates_legacy_hidden_steam_only_when_steam_local_is_absent() {
+        let legacy_hidden = serde_json::json!({
+            "iroriUi": { "stores": { "steam": false } }
+        });
+        assert!(legacy_steam_was_hidden(&legacy_hidden));
+
+        let legacy_shown = serde_json::json!({
+            "iroriUi": { "stores": { "steam": true } }
+        });
+        assert!(!legacy_steam_was_hidden(&legacy_shown));
+
+        let explicit_on = serde_json::json!({
+            "iroriSteamLocal": true,
+            "iroriUi": { "stores": { "steam": false } }
+        });
+        assert!(!legacy_steam_was_hidden(&explicit_on));
+
+        let empty = serde_json::json!({});
+        assert!(!legacy_steam_was_hidden(&empty));
     }
 }

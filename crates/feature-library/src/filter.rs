@@ -19,9 +19,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use irori_core::{
-    GameId, GameInfo, GameMode, InstallPlatform, Paths, Runner, ShownStores, json_store,
-};
+use irori_core::{GameId, GameInfo, GameMode, InstallPlatform, Paths, Runner, json_store};
 use irori_services::{
     CategoryIndex, CategoryRef, EffectiveStatus, LibraryFilter, LibrarySnapshot, LibrarySort,
     StoreFilter, UserData,
@@ -1033,12 +1031,10 @@ pub fn save(filter: &ViewFilter) -> anyhow::Result<()> {
 pub fn offered_stores(
     with_games: &HashSet<Runner>,
     logged_in: &dyn Fn(Runner) -> bool,
-    shown: &ShownStores,
 ) -> Vec<Runner> {
     Runner::ALL
         .into_iter()
         .filter(|r| with_games.contains(r) || (r.has_account() && logged_in(*r)))
-        .filter(|r| shown.shows(*r))
         .collect()
 }
 
@@ -2057,12 +2053,9 @@ pub(crate) mod tests {
     fn offered_stores_include_logged_in_and_non_empty() {
         let lib = sample();
         let mut with_games = PerRevision::default();
-        let shown = ShownStores::default();
-        let stores = offered_stores(
-            with_games.get(&lib, stores_with_games),
-            &|r| r == Runner::Zoom,
-            &shown,
-        );
+        let stores = offered_stores(with_games.get(&lib, stores_with_games), &|r| {
+            r == Runner::Zoom
+        });
         assert_eq!(
             stores,
             vec![
@@ -2072,16 +2065,10 @@ pub(crate) mod tests {
                 Runner::Sideload
             ]
         );
-        let shown = ShownStores {
-            epic: false,
-            ..shown
-        };
-        let stores = offered_stores(
-            with_games.get(&lib, stores_with_games),
-            &|r| r != Runner::Gog,
-            &shown,
-        );
-        assert!(!stores.contains(&Runner::Legendary));
+        let stores = offered_stores(with_games.get(&lib, stores_with_games), &|r| {
+            r != Runner::Gog
+        });
+        assert!(stores.contains(&Runner::Legendary));
         assert!(stores.contains(&Runner::Nile));
         assert!(stores.contains(&Runner::Gog));
         // Asked every frame, the library is read once per revision.

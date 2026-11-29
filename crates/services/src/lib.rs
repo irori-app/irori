@@ -345,6 +345,16 @@ impl Backend {
         if !isolated {
             settings.drive_network_policy();
         }
+        // On a brand-new desktop install (outside Steam Game Mode), keep local
+        // Steam detection off until the user opts in during onboarding, Stores,
+        // or Accounts. Existing configs, tests, and Game Mode stay unaffected.
+        if interactive
+            && !isolated
+            && settings.is_fresh_install()
+            && !irori_core::platform::in_steam_gamepad_ui()
+        {
+            settings.update_app(|s| s.steam_local = false);
+        }
         let settings_fn: irori_core::SettingsFn = {
             let settings = settings.clone();
             Arc::new(move || settings.app())
@@ -679,22 +689,34 @@ impl Backend {
             b.back_up_when_due().await;
             b.check_app_update_when_due().await;
             b.refresh_compat_data().await;
-            if b.settings.app().check_for_updates_on_startup {
+            // Defer unsolicited startup store refreshes until first-run
+            // onboarding finishes (unless a store account is already signed in).
+            let onboarding_done = irori_core::Paths::get()
+                .state_dir()
+                .join("onboarding-done")
+                .exists();
+            let any_account_signed_in = b
+                .stores
+                .values()
+                .any(|s| s.runner().has_account() && s.is_logged_in());
+            if b.settings.app().check_for_updates_on_startup
+                && (onboarding_done || any_account_signed_in)
+            {
                 b.refresh_all(false).await;
             }
             b.check_components_when_due().await;
             b.run_automatic_updates().await;
         });
 
-        // Rebuild the aggregated library when stores or user data change, the
-        // user shows or hides a store, or turns grouping copies or program
-        // icons on or off.
+        // Rebuild the aggregated library when stores or user data change, an
+        // opt-in store or local Steam integration is toggled, or grouping
+        // copies / program icons change.
         let b = self.clone();
         self.spawn(async move {
             let mut rx = b.subscribe();
-            let mut shown = b.settings.app().ui.stores;
+            let mut steam_local = b.settings.app().steam_local;
             // Opt-in stores show their account and games only while on.
-            let switches = |a: &irori_core::AppSettings| [a.zoom_platform, a.itch_io];
+            let switches = |a: &irori_core::AppSettings| [a.zoom_platform, a.itch_io, a.xbox];
             let mut on = switches(&b.settings.app());
             let mut copies = b.settings.app().ui.group_copies;
             let mut icons = b.settings.app().ui.program_icon_art;
@@ -753,7 +775,7 @@ impl Backend {
                             b.web_downloads_wake.notify_one();
                         }
                         let now = switches(&app);
-                        for (runner, (was, is)) in [Runner::Zoom, Runner::Itch]
+                        for (runner, (was, is)) in [Runner::Zoom, Runner::Itch, Runner::Xbox]
                             .into_iter()
                             .zip(on.iter().zip(now))
                         {
@@ -761,13 +783,23 @@ impl Backend {
                                 b.bus.emit(Event::AccountChanged(runner));
                             }
                         }
-                        if app.ui.stores != shown
-                            || now != on
+                        if app.steam_local != steam_local {
+                            steam_local = app.steam_local;
+                            if let Some(steam) = b.store(Runner::Steam) {
+                                let b = b.clone();
+                                b.clone().spawn(async move {
+                                    if let Err(e) = steam.set_active(steam_local).await {
+                                        tracing::warn!("updating Steam local state: {e:#}");
+                                    }
+                                    b.rebuild_library();
+                                });
+                            }
+                        }
+                        if now != on
                             || app.ui.group_copies != copies
                             || app.ui.program_icon_art != icons
                             || app.steam_tag_limit != tag_limit
                         {
-                            shown = app.ui.stores;
                             on = now;
                             copies = app.ui.group_copies;
                             icons = app.ui.program_icon_art;
@@ -1148,13 +1180,11 @@ impl Backend {
     }
 
     pub async fn refresh_all(&self, full: bool) {
-        let shown = self.settings.app().ui.stores;
         let offline = self.working_offline();
         let jobs = self
             .stores
             .values()
             .filter(|s| s.is_logged_in() || s.runner() == Runner::Sideload)
-            .filter(|s| shown.shows(s.runner()))
             .filter(|s| !offline || refreshes_offline(s.runner()))
             .map(|s| {
                 let s = s.clone();
@@ -1289,6 +1319,66 @@ impl Backend {
         self.note_login(runner, result.as_ref().err());
         result?;
         self.rebuild_library();
+        Ok(())
+    }
+
+    /// Enable local Steam library detection (`iroriSteamLocal = true`), scan
+    /// local Steam libraries, and report whether Steam is now available (local
+    /// install found on disk or a Steam account signed in).
+    pub async fn connect_steam_local(&self) -> anyhow::Result<bool> {
+        self.settings.update_app(|s| s.steam_local = true);
+        let Some(steam) = self.store(Runner::Steam) else {
+            return Ok(false);
+        };
+        steam.set_active(true).await?;
+        self.rebuild_library();
+        Ok(steam.is_logged_in())
+    }
+
+    /// Disconnect a single store: sign out every account, stop local Steam
+    /// detection (for Steam), clear embedded store browser cookies, and
+    /// rebuild the library. Installed game files on disk are never deleted.
+    pub async fn disconnect_store(&self, runner: Runner) -> anyhow::Result<()> {
+        self.disconnect_one(runner).await?;
+        self.rebuild_library();
+        Ok(())
+    }
+
+    /// Disconnect every store in `runners` and rebuild the library once.
+    /// Continues across stores if one fails, returning the combined error.
+    pub async fn disconnect_all_stores(&self, runners: &[Runner]) -> anyhow::Result<()> {
+        let mut errors: Vec<String> = Vec::new();
+        for &runner in runners {
+            if let Err(e) = self.disconnect_one(runner).await {
+                errors.push(format!("{}: {e:#}", runner.store_name()));
+            }
+        }
+        self.rebuild_library();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            anyhow::bail!("{}", errors.join("; "))
+        }
+    }
+
+    async fn disconnect_one(&self, runner: Runner) -> anyhow::Result<()> {
+        // Flip `steam_local` off before `disconnect()` so any internal scan
+        // during optional-account logout skips disk scanning and watchers.
+        if runner == Runner::Steam {
+            self.settings.update_app(|s| s.steam_local = false);
+        }
+        if let Some(store) = self.store(runner) {
+            store.disconnect().await?;
+        }
+        self.forget_expired_login(runner);
+        let profile = irori_core::Paths::get().store_window_dir(runner);
+        let _ = self
+            .spawn_blocking(move || match std::fs::remove_dir_all(&profile) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+            })
+            .await;
         Ok(())
     }
 

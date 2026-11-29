@@ -2,7 +2,6 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]
 use super::AppSettings;
-use super::ShownStores;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -280,8 +279,6 @@ pub struct UiPrefs {
     pub window_y: Option<f32>,
     /// The UUID of the display the main window was on ("" = unknown).
     pub window_display: String,
-    /// Stores the library, accounts and store pages show.
-    pub stores: ShownStores,
     /// Open Big Picture at startup in Steam's Game Mode or Big Picture.
     pub big_picture_in_game_mode: bool,
     /// Size of Big Picture's interface in percent, for TVs.
@@ -525,7 +522,6 @@ impl Default for UiPrefs {
             window_x: None,
             window_y: None,
             window_display: String::new(),
-            stores: ShownStores::default(),
             big_picture_in_game_mode: true,
             big_picture_scale: 100,
             big_picture_layout: String::new(),

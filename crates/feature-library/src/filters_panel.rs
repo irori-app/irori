@@ -536,12 +536,11 @@ impl FiltersPanel {
     fn offered_stores(&mut self, cx: &mut Context<Self>) -> Vec<Runner> {
         let m = models(cx).clone();
         let snapshot = m.library.read(cx).snapshot.clone();
-        let shown = m.settings.read(cx).app.ui.stores;
         let accounts = m.accounts.read(cx);
         let with_games = self
             .stores_with_games
             .get(&snapshot, filter::stores_with_games);
-        filter::offered_stores(with_games, &|r| accounts.is_logged_in(r), &shown)
+        filter::offered_stores(with_games, &|r| accounts.is_logged_in(r))
     }
 
     /// Store chips, shown when the library offers at least two stores.

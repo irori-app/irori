@@ -225,6 +225,12 @@ impl SteamStore {
         })
     }
 
+    /// Whether reading Steam's local installation and watching `steamapps` is
+    /// enabled (`iroriSteamLocal`).
+    pub(crate) fn local_enabled(&self) -> bool {
+        (self.settings)().steam_local
+    }
+
     /// Steam's folder: the "Steam path" setting, Flatpak Steam, or the
     /// platform's default location.
     fn steam_dir(&self) -> PathBuf {
@@ -281,6 +287,9 @@ impl SteamStore {
     /// Re-read Steam's files and publish the installed games together with
     /// the account's. Reports whether the library changed.
     async fn scan(&self) -> Result<bool> {
+        if !self.local_enabled() {
+            return Ok(self.publish(false, &[], &HashMap::new(), None));
+        }
         let dir = self.steam_dir();
         let installs = self.steam_installs();
         let account = self.account_library.read().clone();
@@ -468,6 +477,10 @@ impl SteamStore {
     /// show without a refresh. Re-armed when the libraries change.
     fn watch_libraries(&self) {
         use notify::{RecursiveMode, Watcher as _};
+        if !self.local_enabled() {
+            *self.watcher.lock() = None;
+            return;
+        }
         let folders: Vec<PathBuf> = scan::libraries(&self.steam_installs())
             .into_iter()
             .map(|l| l.join("steamapps"))
@@ -520,6 +533,9 @@ impl SteamStore {
                     }
                 }
                 let Some(store) = me.upgrade() else { return };
+                if !store.local_enabled() {
+                    return;
+                }
                 match store.scan().await {
                     Ok(true) => store.bus.emit(Event::LibraryChanged(Runner::Steam)),
                     Ok(false) => {}
@@ -659,13 +675,15 @@ impl Store for SteamStore {
         };
         *self.session.write() = session;
         *self.account_library.write() = Arc::new(cache);
-        self.scan().await?;
+        if self.local_enabled() || self.session.read().is_some() {
+            self.scan().await?;
+        }
         self.watch_libraries();
         Ok(())
     }
 
-    /// The signed-in Steam account, else a local "account" while Steam is
-    /// installed, so its games count as available; none otherwise.
+    /// The signed-in Steam account, else a local "account" while Steam local
+    /// detection is enabled and Steam is installed; none otherwise.
     fn user(&self) -> Option<UserInfo> {
         if let Some(session) = self.session.read().as_ref() {
             return Some(UserInfo {
@@ -673,7 +691,7 @@ impl Store for SteamStore {
                 display_name: self.display_name(session),
             });
         }
-        self.library.read().found.then(|| UserInfo {
+        (self.local_enabled() && self.library.read().found).then(|| UserInfo {
             account_id: "local".into(),
             display_name: String::new(),
         })
@@ -769,11 +787,53 @@ impl Store for SteamStore {
         Ok(())
     }
 
+    /// Disconnect Steam completely: sign out the optional account, stop and
+    /// forget Steam client library reading, stop watching `steamapps`, and
+    /// clear the in-memory library. Installed games on disk stay untouched.
+    async fn disconnect(&self) -> Result<()> {
+        if self.session.read().is_some() {
+            self.logout().await?;
+        }
+        let client_state = self.client_library_state();
+        if (client_state.mode != ClientLibraryMode::Off || client_state.own_marker)
+            && let Err(e) = self.disable_client_library().await
+        {
+            tracing::warn!("disabling Steam client library reader: {e:#}");
+        }
+        if (client_state.read_at.is_some() || client_state.games > 0)
+            && let Err(e) = self.forget_client_library().await
+        {
+            tracing::warn!("forgetting Steam client library cache: {e:#}");
+        }
+        *self.watcher.lock() = None;
+        *self.library.write() = Arc::default();
+        self.bus.emit(Event::AccountChanged(Runner::Steam));
+        self.bus.emit(Event::LibraryChanged(Runner::Steam));
+        Ok(())
+    }
+
+    async fn set_active(&self, active: bool) -> Result<()> {
+        if !active && self.session.read().is_none() {
+            *self.watcher.lock() = None;
+            *self.library.write() = Arc::default();
+        } else {
+            self.scan().await?;
+            self.watch_libraries();
+        }
+        self.bus.emit(Event::AccountChanged(Runner::Steam));
+        self.bus.emit(Event::LibraryChanged(Runner::Steam));
+        Ok(())
+    }
+
     /// Reads Steam's files again and, when signed in, the account's games
     /// (every [`LIBRARY_MAX_AGE`], or now when `full`). The installed games
     /// are published even when Steam can't be reached.
     async fn refresh(&self, full: bool) -> Result<()> {
         let _one = self.refreshing.lock().await;
+        if !self.local_enabled() && self.session.read().is_none() {
+            *self.watcher.lock() = None;
+            return Ok(());
+        }
         let found = self.library.read().found;
         let mut changed = self.scan().await?;
         // Working offline, the account's library stays as last read.
@@ -1709,5 +1769,53 @@ mod tests {
             },
         );
         assert!(off.remote_playtime().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn steam_local_off_skips_scan_until_activated_and_disconnect_clears() {
+        let dir = tempfile::tempdir().unwrap();
+        let steam = dir.path().join("Steam");
+        write_manifest(&steam, "620", "Portal 2");
+        let app = Arc::new(RwLock::new(Arc::new(AppSettings {
+            steam_local: false,
+            ..Default::default()
+        })));
+        let app_reader = app.clone();
+        let s = SteamStore::with_layout(
+            EventBus::new(),
+            Arc::new(move || app_reader.read().clone()),
+            steam.clone(),
+            &steam.join("irori"),
+            offline(),
+        );
+        s.init().await.unwrap();
+        assert!(s.user().is_none(), "no local user when steam_local is off");
+        assert!(
+            s.games().is_empty(),
+            "no local scan when steam_local is off"
+        );
+
+        *app.write() = Arc::new(AppSettings {
+            steam_local: true,
+            ..Default::default()
+        });
+        s.set_active(true).await.unwrap();
+        assert!(
+            s.user().is_some(),
+            "local Steam user appears once activated"
+        );
+        assert_eq!(s.games().len(), 1);
+
+        *app.write() = Arc::new(AppSettings {
+            steam_local: false,
+            ..Default::default()
+        });
+        s.disconnect().await.unwrap();
+        assert!(s.user().is_none(), "disconnect clears local Steam user");
+        assert!(s.games().is_empty(), "disconnect clears local Steam games");
+        assert!(
+            steam.join("steamapps/appmanifest_620.acf").is_file(),
+            "disconnect never deletes installed game files on disk"
+        );
     }
 }

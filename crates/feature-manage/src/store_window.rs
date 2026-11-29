@@ -38,7 +38,7 @@ impl Global for StoreWindows {}
 pub fn store_window_stores(cx: &App) -> Vec<Runner> {
     store_cards(cx)
         .into_iter()
-        .filter(|c| ACCOUNT_STORES.contains(&c.runner) && !c.hidden)
+        .filter(|c| ACCOUNT_STORES.contains(&c.runner))
         .map(|c| c.runner)
         .filter(|&runner| store_site(runner).is_some())
         .collect()

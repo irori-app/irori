@@ -23,7 +23,7 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, rems,
 };
-use irori_core::{Runner, ShownStores, StoreAccount};
+use irori_core::{Runner, StoreAccount};
 use irori_ui::components::{PageHeader, SectionTitle};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
@@ -61,17 +61,27 @@ pub(crate) enum AccountSection {
 }
 
 /// Group a store card by whether it is active/connected, ready to set up, or
-/// hidden/turned off.
+/// turned off.
 pub(crate) fn classify_card(card: &StoreCard) -> AccountSection {
-    if card.hidden || card.disabled {
+    if card.disabled {
         AccountSection::Inactive
+    } else if card.local {
+        if (card.steam_local
+            && (card.user.is_some()
+                || card
+                    .steam_client
+                    .as_ref()
+                    .is_some_and(|client| client.steam_found)))
+            || card.accounts.iter().any(|a| a.signed_in)
+            || card.expired.is_some()
+        {
+            AccountSection::Connected
+        } else {
+            AccountSection::Available
+        }
     } else if card.user.is_some()
-        || !card.accounts.is_empty()
+        || card.accounts.iter().any(|a| a.signed_in)
         || card.expired.is_some()
-        || card
-            .steam_client
-            .as_ref()
-            .is_some_and(|client| client.steam_found)
     {
         AccountSection::Connected
     } else {
@@ -206,10 +216,10 @@ pub(crate) struct StoreCard {
     pub runner: Runner,
     pub user: Option<String>,
     pub games: usize,
-    /// The store (ZOOM Platform, itch.io) is turned off in the settings.
+    /// The store (ZOOM Platform, itch.io, Xbox) is turned off in the settings.
     pub disabled: bool,
-    /// The user hid the store: its games and pages are left out.
-    pub hidden: bool,
+    /// Steam: whether local detection on this computer is enabled (`iroriSteamLocal`).
+    pub steam_local: bool,
     /// The store refused the saved login, with its reason.
     pub expired: Option<String>,
     /// The store reads games installed on this computer; it has no login.
@@ -229,6 +239,35 @@ pub(crate) struct StoreCard {
     pub steam_waiting: Option<SharedString>,
 }
 
+/// Enable local Steam detection in one click and scan for installed games.
+/// If Steam is not installed on this computer, fall back to the Steam sign-in dialog.
+pub(crate) fn connect_steam_one_click(window: &mut Window, cx: &mut App) {
+    let b = backend(cx);
+    let task = irori_ui::run(cx, async move { b.connect_steam_local().await });
+    window
+        .spawn(cx, async move |cx| {
+            let result = task.await;
+            let _ = cx.update(|window, cx| match result {
+                Ok(true) => {
+                    notify_success(t("manage.accounts.steam_connected"), window, cx);
+                }
+                Ok(false) => {
+                    open_login_dialog(Runner::Steam, window, cx);
+                }
+                Err(e) => notify_error(
+                    t_args(
+                        "manage.accounts.refresh_failed",
+                        &[("store", Runner::Steam.store_name())],
+                    ),
+                    &e,
+                    window,
+                    cx,
+                ),
+            });
+        })
+        .detach();
+}
+
 /// Cards for the stores this build has, in display order.
 pub(crate) fn store_cards(cx: &App) -> Vec<StoreCard> {
     let b = backend(cx);
@@ -236,7 +275,6 @@ pub(crate) fn store_cards(cx: &App) -> Vec<StoreCard> {
     let accounts = m.accounts.read(cx);
     let library = m.library.read(cx);
     let app = &m.settings.read(cx).app;
-    let shown = app.ui.stores;
     let mut counts: BTreeMap<Runner, usize> = BTreeMap::new();
     for g in library.snapshot.all_games() {
         *counts.entry(g.runner()).or_default() += 1;
@@ -260,7 +298,7 @@ pub(crate) fn store_cards(cx: &App) -> Vec<StoreCard> {
                 }),
                 games: counts.get(&runner).copied().unwrap_or(0),
                 disabled: !store_enabled(app, runner),
-                hidden: !shown.shows(runner),
+                steam_local: app.steam_local,
                 expired: accounts.login_expired(runner).map(str::to_string),
                 local: !runner.has_account(),
                 accounts: accounts.accounts(runner).to_vec(),
@@ -345,9 +383,11 @@ pub struct AccountsView {
     inactive_grid_width: Rc<Cell<Pixels>>,
     online: bool,
     syncing_all: bool,
+    disconnecting_all: bool,
     /// Accounts being refreshed or logged out, by store and slot.
     refreshing: BTreeSet<(Runner, String)>,
     logging_out: BTreeSet<(Runner, String)>,
+    disconnecting: BTreeSet<Runner>,
     steam_ops: gpui_kit::Entity<crate::steam_library::SteamLibraryOps>,
     xbox_market: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
@@ -389,8 +429,10 @@ impl AccountsView {
             inactive_grid_width: Rc::new(Cell::new(px(0.))),
             online: true,
             syncing_all: false,
+            disconnecting_all: false,
             refreshing: BTreeSet::new(),
             logging_out: BTreeSet::new(),
+            disconnecting: BTreeSet::new(),
             steam_ops,
             xbox_market,
             _subscriptions: subscriptions,
@@ -612,57 +654,194 @@ impl AccountsView {
         .detach();
     }
 
-    /// Store-level overflow menu (add another account and/or hide from library).
-    fn store_overflow_menu(&self, runner: Runner, can_add: bool) -> Option<AnyElement> {
-        let can_hide = ShownStores::can_hide(runner);
-        if !can_add && !can_hide {
-            return None;
-        }
-        let online = self.online;
-        let menu_id = ElementId::Name(format!("store-menu-{}", runner.id()).into());
-        Some(
-            Button::new(menu_id)
-                .xsmall()
-                .ghost()
-                .icon(IconName::Ellipsis)
-                .tooltip(t("manage.accounts.more_options"))
-                .dropdown_menu(move |mut menu, _, _| {
-                    if can_add {
-                        menu = menu.item(
-                            PopupMenuItem::new(t("manage.accounts.add_account"))
-                                .icon(IconName::Plus)
-                                .disabled(!online)
-                                .on_click(move |_, window, cx| {
-                                    open_account_login_dialog(runner, None, window, cx)
-                                }),
-                        );
-                    }
-                    if can_hide {
-                        if can_add {
-                            menu = menu.separator();
-                        }
-                        menu = menu.item(
-                            PopupMenuItem::new(t("manage.accounts.hide"))
-                                .icon(IconName::EyeOff)
-                                .on_click(move |_, _, cx| {
-                                    backend_op(cx, move |b| {
-                                        b.settings.update_app(|s| s.ui.stores.set(runner, false))
-                                    })
-                                }),
-                        );
-                    }
-                    menu
+    /// Ask before disconnecting a store (all accounts + local detection/cookies).
+    fn confirm_disconnect(&mut self, runner: Runner, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity().downgrade();
+        let store = runner.store_name();
+        let title = t_args(
+            "manage.accounts.disconnect_confirm.title",
+            &[("store", store)],
+        );
+        let description = if runner == Runner::Steam {
+            t("manage.accounts.disconnect_steam_confirm.description")
+        } else {
+            t_args(
+                "manage.accounts.disconnect_confirm.description",
+                &[("store", store)],
+            )
+        };
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let view = view.clone();
+            alert
+                .confirm()
+                .title(title.clone())
+                .description(description.clone())
+                .ok_text(t("manage.accounts.disconnect"))
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    let _ = view.update(cx, |this, cx| this.disconnect(runner, window, cx));
+                    true
                 })
-                .into_any_element(),
-        )
+        });
+    }
+
+    /// Disconnect a single store and return it to "Add a store".
+    pub(crate) fn disconnect(
+        &mut self,
+        runner: Runner,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.disconnecting.insert(runner) {
+            return;
+        }
+        cx.notify();
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move { b.disconnect_store(runner).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.disconnecting.remove(&runner);
+                match result {
+                    Ok(()) => notify_success(
+                        t_args(
+                            "manage.accounts.disconnected",
+                            &[("store", runner.store_name())],
+                        ),
+                        window,
+                        cx,
+                    ),
+                    Err(e) => notify_error(
+                        t_args(
+                            "manage.accounts.disconnect_failed",
+                            &[("store", runner.store_name())],
+                        ),
+                        &e,
+                        window,
+                        cx,
+                    ),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Ask before disconnecting every connected store.
+    fn confirm_disconnect_all(
+        &mut self,
+        runners: Vec<Runner>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if runners.is_empty() || self.disconnecting_all {
+            return;
+        }
+        let view = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let view = view.clone();
+            let runners = runners.clone();
+            alert
+                .confirm()
+                .title(t("manage.accounts.disconnect_all_confirm.title"))
+                .description(t("manage.accounts.disconnect_all_confirm.description"))
+                .ok_text(t("manage.accounts.disconnect_all"))
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    let runners = runners.clone();
+                    let _ = view.update(cx, |this, cx| this.disconnect_all(runners, window, cx));
+                    true
+                })
+        });
+    }
+
+    /// Disconnect every store in `runners` and return them to "Add a store".
+    pub(crate) fn disconnect_all(
+        &mut self,
+        runners: Vec<Runner>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if runners.is_empty() || self.disconnecting_all {
+            return;
+        }
+        self.disconnecting_all = true;
+        cx.notify();
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move { b.disconnect_all_stores(&runners).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.disconnecting_all = false;
+                match result {
+                    Ok(()) => notify_success(t("manage.accounts.disconnected_all"), window, cx),
+                    Err(e) => {
+                        notify_error(t("manage.accounts.disconnect_all_failed"), &e, window, cx)
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Compact horizontal tile for a disconnected store ready to connect.
     fn render_available_card(&self, card_data: &StoreCard, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
+        let muted = theme.muted_foreground;
         let runner = card_data.runner;
-        let overflow = self.store_overflow_menu(runner, false);
         let turn_off = Self::turn_off_button(runner);
+        let installed_count: usize = if runner == Runner::Steam {
+            0
+        } else {
+            card_data
+                .accounts
+                .iter()
+                .filter(|a| !a.signed_in)
+                .map(|a| a.installed)
+                .sum()
+        };
+        let remembered_slot: Option<String> = (runner != Runner::Steam
+            && card_data.accounts.len() == 1
+            && !card_data.accounts[0].signed_in)
+            .then(|| card_data.accounts[0].slot.clone());
+        let subtitle: Option<SharedString> = if runner == Runner::Steam {
+            Some(t("manage.accounts.steam_available_hint"))
+        } else if installed_count == 1 {
+            Some(t("manage.accounts.disconnected_installed_one"))
+        } else if installed_count > 1 {
+            Some(t_args(
+                "manage.accounts.disconnected_installed_other",
+                &[("count", &installed_count.to_string())],
+            ))
+        } else {
+            None
+        };
+        let connect_btn: AnyElement = if runner == Runner::Steam {
+            Button::new("connect-steam")
+                .debug_selector(|| "connect-steam".into())
+                .small()
+                .outline()
+                .icon(IconName::LogIn)
+                .label(t("manage.accounts.connect"))
+                .on_click(|_, window, cx| connect_steam_one_click(window, cx))
+                .into_any_element()
+        } else {
+            Button::new("login")
+                .small()
+                .outline()
+                .icon(IconName::LogIn)
+                .label(t("manage.accounts.connect"))
+                .disabled(!self.online)
+                .on_click(move |_, window, cx| {
+                    if let Some(slot) = remembered_slot.clone() {
+                        open_account_login_dialog(runner, Some(slot), window, cx);
+                    } else {
+                        open_login_dialog(runner, window, cx);
+                    }
+                })
+                .into_any_element()
+        };
         let top_row = h_flex()
             .w_full()
             .gap_3()
@@ -676,12 +855,14 @@ impl AccountsView {
                     .items_center()
                     .child(store_icon_tile(runner, true, cx))
                     .child(
-                        div()
+                        v_flex()
                             .flex_1()
                             .min_w_0()
-                            .font_semibold()
-                            .truncate()
-                            .child(runner.store_name()),
+                            .gap_0p5()
+                            .child(div().font_semibold().truncate().child(runner.store_name()))
+                            .when_some(subtitle, |col, text| {
+                                col.child(div().text_xs().text_color(muted).child(text))
+                            }),
                     ),
             )
             .child(
@@ -689,17 +870,8 @@ impl AccountsView {
                     .gap_1()
                     .items_center()
                     .flex_shrink_0()
-                    .child(
-                        Button::new("login")
-                            .small()
-                            .outline()
-                            .icon(IconName::LogIn)
-                            .label(t("manage.accounts.connect"))
-                            .disabled(!self.online)
-                            .on_click(move |_, window, cx| open_login_dialog(runner, window, cx)),
-                    )
-                    .children(turn_off)
-                    .children(overflow),
+                    .child(connect_btn)
+                    .children(turn_off),
             );
         let tile = v_flex()
             .id(ElementId::Name(format!("account-{}", runner.id()).into()))
@@ -812,46 +984,21 @@ impl AccountsView {
     fn render_inactive_card(&self, card_data: &StoreCard, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let runner = card_data.runner;
-        let state_label = if card_data.hidden {
-            t("manage.accounts.state.hidden")
-        } else {
-            t("manage.accounts.state.turned_off")
-        };
-        let description = if card_data.hidden && card_data.local {
-            t("manage.accounts.local_hidden_detail")
-        } else if card_data.hidden {
-            t("manage.accounts.hidden_detail")
-        } else {
-            t_args(
-                "manage.accounts.turned_off",
-                &[("store", runner.store_name())],
-            )
-        };
-        let action: AnyElement = if card_data.hidden {
-            Button::new("show")
-                .small()
-                .outline()
-                .icon(IconName::Eye)
-                .label(t("manage.accounts.show"))
-                .on_click(move |_, _, cx| {
-                    backend_op(cx, move |b| {
-                        b.settings.update_app(|s| s.ui.stores.set(runner, true))
-                    })
+        let state_label = t("manage.accounts.state.turned_off");
+        let description = t_args(
+            "manage.accounts.turned_off",
+            &[("store", runner.store_name())],
+        );
+        let action = Button::new("enable")
+            .small()
+            .outline()
+            .label(t("manage.accounts.turn_on"))
+            .on_click(move |_, _, cx| {
+                backend_op(cx, move |b| {
+                    b.settings
+                        .update_app(|s| set_store_enabled(s, runner, true))
                 })
-                .into_any_element()
-        } else {
-            Button::new("enable")
-                .small()
-                .outline()
-                .label(t("manage.accounts.turn_on"))
-                .on_click(move |_, _, cx| {
-                    backend_op(cx, move |b| {
-                        b.settings
-                            .update_app(|s| set_store_enabled(s, runner, true))
-                    })
-                })
-                .into_any_element()
-        };
+            });
         card(cx)
             .id(ElementId::Name(format!("account-{}", runner.id()).into()))
             .debug_selector(move || format!("account-{}", runner.id()))
@@ -882,14 +1029,14 @@ impl AccountsView {
     }
 
     fn render_card(&self, card_data: &StoreCard, cx: &mut Context<Self>) -> AnyElement {
-        if card_data.hidden || card_data.disabled {
+        if card_data.disabled {
             return self.render_inactive_card(card_data, cx);
-        }
-        if card_data.local {
-            return self.render_local_card(card_data, cx);
         }
         if classify_card(card_data) == AccountSection::Available {
             return self.render_available_card(card_data, cx);
+        }
+        if card_data.local {
+            return self.render_local_card(card_data, cx);
         }
 
         let (muted, radius, background, warning) = {
@@ -903,17 +1050,35 @@ impl AccountsView {
         };
         let runner = card_data.runner;
         let any_expired = card_data.accounts.iter().any(|a| a.expired.is_some());
+        let signed_in = card_data.accounts.iter().any(|a| a.signed_in);
         let state_pill = if card_data.expired.is_some() || any_expired {
             status_pill(t("manage.accounts.state.expired"), StatusTone::Warning, cx)
-        } else {
+        } else if signed_in {
             status_pill(
                 t("manage.accounts.state.signed_in"),
                 StatusTone::Connected,
                 cx,
             )
+        } else {
+            status_pill(
+                t("manage.accounts.state.disconnected"),
+                StatusTone::Muted,
+                cx,
+            )
         };
-        let signed_in = card_data.accounts.iter().any(|a| a.signed_in);
-        let overflow = self.store_overflow_menu(runner, signed_in && card_data.can_add);
+        let disconnecting = self.disconnecting.contains(&runner) || self.disconnecting_all;
+        let disconnect_id = format!("disconnect-{}", runner.id());
+        let disconnect_btn = Button::new(ElementId::Name(disconnect_id.clone().into()))
+            .debug_selector(move || disconnect_id.clone())
+            .xsmall()
+            .ghost()
+            .icon(IconName::Unlink)
+            .label(t("manage.accounts.disconnect"))
+            .loading(disconnecting)
+            .disabled(disconnecting)
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.confirm_disconnect(runner, window, cx)),
+            );
 
         let detail: AnyElement = if !card_data.accounts.is_empty() {
             let several = card_data.accounts.len() > 1;
@@ -1053,7 +1218,7 @@ impl AccountsView {
                             .child(div().font_semibold().truncate().child(runner.store_name()))
                             .child(state_pill),
                     )
-                    .children(overflow),
+                    .child(disconnect_btn),
             )
             .child(div().flex_1().child(detail))
             .children(footer)
@@ -1302,7 +1467,18 @@ impl AccountsView {
                 )
         });
 
-        let overflow = self.store_overflow_menu(runner, false);
+        let disconnecting = self.disconnecting.contains(&runner) || self.disconnecting_all;
+        let disconnect_btn = Button::new("disconnect-steam")
+            .debug_selector(|| "disconnect-steam".into())
+            .xsmall()
+            .ghost()
+            .icon(IconName::Unlink)
+            .label(t("manage.accounts.disconnect"))
+            .loading(disconnecting)
+            .disabled(disconnecting)
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.confirm_disconnect(runner, window, cx)),
+            );
 
         let local_count_label = found.then(|| match card_data.games {
             1 => t("manage.accounts.installed_one"),
@@ -1445,7 +1621,7 @@ impl AccountsView {
                             .gap_1()
                             .items_center()
                             .children(hidden_chip)
-                            .children(overflow),
+                            .child(disconnect_btn),
                     ),
             )
             .children(card_data.steam_waiting.clone().map(|text| {
@@ -1822,8 +1998,7 @@ impl Render for AccountsView {
         let expired_stores: Vec<&str> = snapshot
             .iter()
             .filter(|c| {
-                !c.hidden
-                    && !c.disabled
+                !c.disabled
                     && (c.expired.is_some() || c.accounts.iter().any(|a| a.expired.is_some()))
             })
             .map(|c| c.runner.store_name())
@@ -1831,6 +2006,7 @@ impl Render for AccountsView {
 
         let mut connected_cards = Vec::new();
         let mut connected_steam: Option<AnyElement> = None;
+        let mut connected_runners: Vec<Runner> = Vec::new();
         let mut available_cards = Vec::new();
         let mut inactive_cards = Vec::new();
 
@@ -1838,6 +2014,7 @@ impl Render for AccountsView {
             let rendered = self.render_card(card_data, cx);
             match classify_card(card_data) {
                 AccountSection::Connected => {
+                    connected_runners.push(card_data.runner);
                     if card_data.runner == Runner::Steam {
                         connected_steam = Some(rendered);
                     } else {
@@ -1875,17 +2052,32 @@ impl Render for AccountsView {
             );
         }
         if has_connected {
-            header = header.action(
-                Button::new("accounts-sync-all")
-                    .debug_selector(|| "accounts-sync-all".into())
-                    .small()
-                    .outline()
-                    .icon(IconName::RefreshCw)
-                    .label(t("manage.accounts.sync_all"))
-                    .loading(self.syncing_all)
-                    .disabled(!self.online || self.syncing_all)
-                    .on_click(cx.listener(|this, _, window, cx| this.refresh_all(window, cx))),
-            );
+            let runners_to_disconnect = connected_runners.clone();
+            header = header
+                .action(
+                    Button::new("accounts-sync-all")
+                        .debug_selector(|| "accounts-sync-all".into())
+                        .small()
+                        .outline()
+                        .icon(IconName::RefreshCw)
+                        .label(t("manage.accounts.sync_all"))
+                        .loading(self.syncing_all)
+                        .disabled(!self.online || self.syncing_all)
+                        .on_click(cx.listener(|this, _, window, cx| this.refresh_all(window, cx))),
+                )
+                .action(
+                    Button::new("accounts-disconnect-all")
+                        .debug_selector(|| "accounts-disconnect-all".into())
+                        .small()
+                        .ghost()
+                        .icon(IconName::Unlink)
+                        .label(t("manage.accounts.disconnect_all"))
+                        .loading(self.disconnecting_all)
+                        .disabled(self.disconnecting_all)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.confirm_disconnect_all(runners_to_disconnect.clone(), window, cx)
+                        })),
+                );
         }
 
         v_flex()
@@ -1983,7 +2175,7 @@ mod tests {
             user: None,
             games: 0,
             disabled: false,
-            hidden: false,
+            steam_local: true,
             expired: None,
             local: !runner.has_account(),
             accounts: Vec::new(),
@@ -2004,9 +2196,21 @@ mod tests {
         let available = empty_card(Runner::Nile);
         assert_eq!(classify_card(&available), AccountSection::Available);
 
-        let mut hidden = connected.clone();
-        hidden.hidden = true;
-        assert_eq!(classify_card(&hidden), AccountSection::Inactive);
+        // Logged-out multi-account store that still remembers an installed game
+        // must sit in Available ("Add a store"), never in Connected.
+        let mut logged_out_with_install = empty_card(Runner::Gog);
+        logged_out_with_install.accounts = vec![StoreAccount {
+            slot: irori_core::MAIN_ACCOUNT.into(),
+            account_id: "1".into(),
+            display_name: "Alice".into(),
+            signed_in: false,
+            installed: 2,
+            ..Default::default()
+        }];
+        assert_eq!(
+            classify_card(&logged_out_with_install),
+            AccountSection::Available
+        );
 
         let mut turned_off = empty_card(Runner::Itch);
         turned_off.disabled = true;
@@ -2014,6 +2218,16 @@ mod tests {
 
         let steam_missing = empty_card(Runner::Steam);
         assert_eq!(classify_card(&steam_missing), AccountSection::Available);
+
+        // Steam with local detection turned off stays Available even if Steam
+        // was found on disk.
+        let mut steam_disconnected = empty_card(Runner::Steam);
+        steam_disconnected.steam_local = false;
+        steam_disconnected.user = Some("On disk".into());
+        assert_eq!(
+            classify_card(&steam_disconnected),
+            AccountSection::Available
+        );
 
         let mut steam_expired = empty_card(Runner::Steam);
         steam_expired.user = Some("On disk".into());
@@ -2032,14 +2246,14 @@ mod tests {
         gog.user = Some("Player".into());
         gog.games = 439;
 
-        let mut hidden = empty_card(Runner::Nile);
-        hidden.user = Some("Player".into());
-        hidden.hidden = true;
-        hidden.games = 50;
+        let mut turned_off = empty_card(Runner::Itch);
+        turned_off.user = Some("Player".into());
+        turned_off.disabled = true;
+        turned_off.games = 50;
 
         let disconnected = empty_card(Runner::Zoom);
 
-        let summary = connected_summary_text(&[epic, gog, hidden, disconnected]).unwrap();
+        let summary = connected_summary_text(&[epic, gog, turned_off, disconnected]).unwrap();
         assert!(summary.contains("2 stores"), "got {summary}");
         assert!(summary.contains("1027 games"), "got {summary}");
         assert_eq!(connected_summary_text(&[empty_card(Runner::Nile)]), None);

@@ -40,6 +40,11 @@ const START_TIMEOUT: Duration = Duration::from_secs(120);
 /// Between looks while Steam starts.
 const START_POLL: Duration = Duration::from_secs(2);
 
+/// Early during Steam's startup, `SharedJSContext` can briefly reload or
+/// evaluate before its stores finish wiring up. Tolerate transient evaluation
+/// or `Unsupported` answers during this grace period before failing.
+const STARTUP_GRACE: Duration = Duration::from_secs(20);
+
 /// [`ClientLibraryMode::Keep`] reads again on a refresh at most this often.
 const READ_MAX_AGE: Duration = Duration::from_secs(15 * 60);
 
@@ -216,8 +221,10 @@ pub(crate) const EXPRESSION: &str = r#"(() => {
   const all = cs && (cs.allGamesCollection || cs.allAppsCollection);
   const apps = all && all.allApps;
   if (!Array.isArray(apps)) {
-    const started = document.readyState === "complete" && !!globalThis.appStore;
-    return { v: 1, state: cs || started ? "missing" : "loading" };
+    const appStore = globalThis.appStore;
+    const appStoreApps = appStore && appStore.allApps;
+    const libraryLoaded = Array.isArray(appStoreApps) && appStoreApps.length > 0;
+    return { v: 1, state: libraryLoaded ? "missing" : "loading" };
   }
   const hiddenCollection = typeof cs.GetCollection === "function" ? cs.GetCollection("hidden") : null;
   const hiddenApps =
@@ -377,6 +384,24 @@ fn worth_waiting(e: &anyhow::Error) -> bool {
     }
 }
 
+/// Whether `wait_for_client` should keep waiting while Steam starts up.
+/// During [`STARTUP_GRACE`], transient CEF bootstrap errors (such as
+/// `SharedJSContext` reloading or reporting `Unsupported` before stores finish
+/// wiring up) are retried; errors that starting Steam cannot fix (another
+/// program on the port or Steam Game Mode) still abort immediately.
+fn should_keep_waiting(e: &anyhow::Error, elapsed: Duration) -> bool {
+    if worth_waiting(e) {
+        return true;
+    }
+    if elapsed >= STARTUP_GRACE {
+        return false;
+    }
+    !matches!(
+        e.downcast_ref::<ClientLibraryError>(),
+        Some(ClientLibraryError::NotSteam { .. } | ClientLibraryError::SteamSession)
+    )
+}
+
 impl SteamStore {
     /// What reading the Steam client stands at. Reads memory only.
     pub fn client_library_state(&self) -> ClientLibraryState {
@@ -412,10 +437,10 @@ impl SteamStore {
         Ok(())
     }
 
-    /// The games read from the client, unless a signed-in account lists
-    /// the library itself.
+    /// The games read from the client, unless local Steam detection is off or
+    /// a signed-in account lists the library itself.
     pub(crate) fn client_games(&self) -> Arc<ClientCache> {
-        if self.session.read().is_some() {
+        if !self.local_enabled() || self.session.read().is_some() {
             return Arc::default();
         }
         self.client_cache.read().clone()
@@ -537,12 +562,15 @@ impl SteamStore {
     /// Read the client once it has come up, trying every [`START_POLL`]
     /// for [`START_TIMEOUT`].
     async fn wait_for_client(&self, dir: &Path) -> Result<ClientRead> {
-        let deadline = tokio::time::Instant::now() + START_TIMEOUT;
+        let started = tokio::time::Instant::now();
+        let deadline = started + START_TIMEOUT;
         loop {
             tokio::time::sleep(START_POLL).await;
             match read_once(dir).await {
                 Ok(games) => return Ok(games),
-                Err(e) if worth_waiting(&e) && tokio::time::Instant::now() < deadline => {}
+                Err(e)
+                    if should_keep_waiting(&e, started.elapsed())
+                        && tokio::time::Instant::now() < deadline => {}
                 Err(e) => return Err(e),
             }
         }

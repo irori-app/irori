@@ -158,6 +158,23 @@ fn waits_only_for_what_starting_steam_fixes() {
     assert!(!worth_waiting(&anyhow::anyhow!("something else")));
 }
 
+#[test]
+fn startup_grace_retries_transient_boot_errors_but_never_not_steam() {
+    let early = Duration::from_secs(3);
+    let late = STARTUP_GRACE;
+    let unsupported = anyhow::Error::new(ClientLibraryError::Unsupported);
+    let closed = anyhow::anyhow!("Steam closed the connection without answering");
+    let not_steam = anyhow::Error::new(ClientLibraryError::NotSteam { port: 8080 });
+    let session = anyhow::Error::new(ClientLibraryError::SteamSession);
+
+    assert!(should_keep_waiting(&unsupported, early));
+    assert!(should_keep_waiting(&closed, early));
+    assert!(!should_keep_waiting(&unsupported, late));
+    assert!(!should_keep_waiting(&closed, late));
+    assert!(!should_keep_waiting(&not_steam, early));
+    assert!(!should_keep_waiting(&session, early));
+}
+
 fn store(steam: &Path) -> Arc<SteamStore> {
     let settings = Arc::new(AppSettings::default());
     let dead = "http://127.0.0.1:9".to_string();
