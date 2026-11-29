@@ -4094,8 +4094,13 @@ fn collection_dialog_unified_games_pane_shows_tag_matches_exclude_restore_and_ma
         );
 
         // Clear the search query to return to the unified Games list.
+        let clear_search = if cfg!(target_os = "macos") {
+            "cmd-a backspace"
+        } else {
+            "ctrl-a backspace"
+        };
         vcx.simulate_click(search_box.center(), Default::default());
-        vcx.simulate_keystrokes("ctrl-a backspace");
+        vcx.simulate_keystrokes(clear_search);
     }
     settle(cx);
 
