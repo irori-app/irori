@@ -102,6 +102,7 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
 #[gpui_kit::test]
 fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppContext) {
     crate::ui_tests::setup(cx);
+    let _settings_guard = crate::ui_tests::write_settings_lock();
     let (_tmp, store) = seed_cached_store();
     cx.update(|cx| install_recomp_store(store, cx));
 
@@ -182,4 +183,12 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
     assert!(vcx.debug_bounds("stores-tab-recomp").is_none());
+
+    // Restore shared test settings before releasing the settings lock.
+    vcx.update(|_, cx| {
+        backend(cx).settings.update_app(|s| {
+            s.recomps = true;
+            s.ui.recomps = Default::default();
+        });
+    });
 }
