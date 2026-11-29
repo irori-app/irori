@@ -271,15 +271,27 @@ fn untar<R: io::Read>(reader: R, dest: &Path, cancel: &CancellationToken) -> Res
             }
         } else if kind.is_symlink()
             && let Ok(Some(link)) = entry.link_name()
-            && archive_guard::check_symlink(dest, &rel, &link)?
         {
-            if let Some(parent) = out.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            #[cfg(unix)]
-            let _ = std::os::unix::fs::symlink(&link, &out);
+            create_tar_symlink(dest, &rel, &link, &out)?;
         }
     }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn create_tar_symlink(dest: &Path, rel: &Path, link: &Path, out: &Path) -> Result<()> {
+    if archive_guard::check_symlink(dest, rel, link)? {
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let _ = std::os::unix::fs::symlink(link, out);
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn create_tar_symlink(dest: &Path, rel: &Path, link: &Path, _out: &Path) -> Result<()> {
+    let _ = archive_guard::check_symlink(dest, rel, link)?;
     Ok(())
 }
 
