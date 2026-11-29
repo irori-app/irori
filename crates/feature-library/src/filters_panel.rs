@@ -27,7 +27,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::{models, play_status};
 
-use crate::filter::{self, AccountFilter, HiddenMode, InstallFilter, ReleaseWindow, ViewFilter};
+use crate::filter::{self, AccountFilter, HiddenMode, InstallFilter, ViewFilter};
 use crate::value_search::{self, Section, ValueCache};
 
 /// Owner of the library's [`ViewFilter`]. Persists every change except the
@@ -144,15 +144,6 @@ pub struct FiltersPanel {
     search: Option<Entity<InputState>>,
     /// Every filter value with its count, for the search field.
     values: ValueCache,
-    /// User override for the collapsible "More filters" section (`None`
-    /// auto-expands when any secondary filter is active and collapses
-    /// otherwise; latches open once auto-expanded until collapsed, reset, or
-    /// the popover closes).
-    more_open: Option<bool>,
-    /// Secondary filter count observed on the previous render, so activating a
-    /// new secondary filter (e.g. via value search or a saved view) always
-    /// reveals "More filters".
-    last_more_active: usize,
     _observe: Vec<Subscription>,
 }
 
@@ -198,8 +189,6 @@ impl FiltersPanel {
             anchor_bottom: Rc::new(Cell::new(None)),
             search: None,
             values: ValueCache::default(),
-            more_open: None,
-            last_more_active: 0,
             _observe: vec![
                 cx.observe(&model, |_, _, cx| cx.notify()),
                 cx.observe(&m.library, |_, _, cx| cx.notify()),
@@ -214,13 +203,6 @@ impl FiltersPanel {
     /// in window coordinates.
     pub(crate) fn anchor_bottom(&self) -> Rc<Cell<Option<Pixels>>> {
         self.anchor_bottom.clone()
-    }
-
-    /// Clear any manual "More filters" latch when the popover closes so the
-    /// next open collapses when no secondary filters are active.
-    pub(crate) fn reset_more_open(&mut self) {
-        self.more_open = None;
-        self.last_more_active = 0;
     }
 
     fn set(&self, f: impl FnOnce(&mut ViewFilter) + 'static, cx: &mut Context<Self>) {
@@ -548,17 +530,6 @@ pub(crate) fn library_has_browser_games(library: &irori_services::LibrarySnapsho
             || g.installed_platform() == Some(InstallPlatform::Browser)
             || g.platforms.contains(&InstallPlatform::Browser)
     })
-}
-
-/// Number of active filters housed inside the collapsible "More filters" group.
-pub(crate) fn more_filters_active(f: &ViewFilter) -> usize {
-    [
-        f.released != ReleaseWindow::Any,
-        f.hidden != HiddenMode::Hide,
-    ]
-    .into_iter()
-    .filter(|b| *b)
-    .count()
 }
 
 impl FiltersPanel {
@@ -1027,12 +998,6 @@ impl Render for FiltersPanel {
         };
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let fg = theme.foreground;
-        let border = theme.border;
-        let secondary = theme.secondary;
-        let primary = theme.primary;
-        let active_fg = active_accent(cx);
-        let radius = theme.radius;
         let model = self.model.clone();
 
         let mut platforms: Vec<(Option<InstallPlatform>, SharedString)> = vec![
@@ -1067,32 +1032,11 @@ impl Render for FiltersPanel {
                 t("library.filters.install.not_installed"),
             ),
         ];
-        let released = [
-            ReleaseWindow::Any,
-            ReleaseWindow::ThisYear,
-            ReleaseWindow::LastFiveYears,
-            ReleaseWindow::Older,
-        ];
         let hidden = [
             (HiddenMode::Hide, t("library.filters.hidden.hide")),
             (HiddenMode::Show, t("library.filters.hidden.show")),
             (HiddenMode::Only, t("library.filters.hidden.only")),
         ];
-
-        let more_active = more_filters_active(&f);
-        if more_active > self.last_more_active || (more_active > 0 && self.more_open.is_none()) {
-            self.more_open = Some(true);
-        }
-        self.last_more_active = more_active;
-        let more_expanded = self.more_open.unwrap_or(false);
-        let more_label = if more_active > 0 {
-            t_args(
-                "library.filters.more_filters_active",
-                &[("count", &more_active.to_string())],
-            )
-        } else {
-            t("library.filters.more_filters")
-        };
 
         // The popover opens under its button and clamps upward if it overflows
         // the window: size the scrollable body from the button's measured
@@ -1100,43 +1044,6 @@ impl Render for FiltersPanel {
         let visible = irori_ui::style::visible_bounds(window);
         let rem = window.rem_size();
         let max_h = filters_body_height(visible, self.anchor_bottom.get(), rem);
-
-        let more_body = more_expanded.then(|| {
-            let released_model = model.clone();
-            v_flex()
-                .debug_selector(|| "library-filters-more-body".into())
-                .w_full()
-                .min_w_0()
-                .gap_4()
-                .p_2p5()
-                .rounded(radius)
-                .bg(secondary.opacity(0.28))
-                .border_1()
-                .border_color(border.opacity(0.65))
-                .child(
-                    v_flex()
-                        .w_full()
-                        .min_w_0()
-                        .gap_2()
-                        .child(section(t("library.filters.section.released"), cx))
-                        .child(segmented_filter_bar(
-                            released.iter().enumerate().map(|(ix, &w)| {
-                                let m = released_model.clone();
-                                FilterSegment::new(
-                                    SharedString::from(format!("released-{ix}")),
-                                    None,
-                                    w.label(),
-                                    f.released == w,
-                                    move |_, cx| {
-                                        m.update(cx, |m, cx| m.update(move |f| f.released = w, cx));
-                                    },
-                                )
-                            }),
-                            cx,
-                        )),
-                )
-                .child(self.render_hidden(&f, hidden, cx))
-        });
 
         let install_model = model.clone();
         let platform_model = model.clone();
@@ -1203,58 +1110,7 @@ impl Render for FiltersPanel {
                         .child(self.render_statuses(&f, cx))
                         .when_some(genres, |el, genres| el.child(genres))
                         .when_some(tags, |el, tags| el.child(tags))
-                        .child(
-                            v_flex()
-                                .w_full()
-                                .min_w_0()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .id("filter-more-toggle")
-                                        .debug_selector(|| "library-filters-more-toggle".into())
-                                        .w_full()
-                                        .items_center()
-                                        .justify_between()
-                                        .px_2p5()
-                                        .py_1p5()
-                                        .rounded(radius)
-                                        .border_1()
-                                        .cursor_pointer()
-                                        .keyboard_focusable(cx)
-                                        .when(more_active > 0, |el| {
-                                            el.bg(primary.opacity(0.12))
-                                                .border_color(primary.opacity(0.5))
-                                                .text_color(active_fg)
-                                                .font_semibold()
-                                        })
-                                        .when(more_active == 0, |el| {
-                                            el.bg(secondary.opacity(0.35))
-                                                .border_color(border)
-                                                .text_color(muted)
-                                                .font_medium()
-                                                .hover(move |s| {
-                                                    s.bg(secondary.opacity(0.75)).text_color(fg)
-                                                })
-                                        })
-                                        .child(
-                                            div().text_xs().min_w_0().truncate().child(more_label),
-                                        )
-                                        .child(
-                                            Icon::new(if more_expanded {
-                                                IconName::ChevronDown
-                                            } else {
-                                                IconName::ChevronRight
-                                            })
-                                            .xsmall()
-                                            .flex_shrink_0(),
-                                        )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.more_open = Some(!more_expanded);
-                                            cx.notify();
-                                        })),
-                                )
-                                .children(more_body),
-                        ),
+                        .child(self.render_hidden(&f, hidden, cx)),
                 ),
             ),
         );
@@ -1302,7 +1158,6 @@ impl Render for FiltersPanel {
                             .label(t("library.filters.reset"))
                             .disabled(f.active_count() == 0)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.reset_more_open();
                                 this.set(ViewFilter::reset_filters, cx)
                             })),
                     ),
@@ -1314,36 +1169,6 @@ impl Render for FiltersPanel {
 mod tests {
     use super::*;
     use gpui_kit::{point, px, size};
-
-    #[test]
-    fn more_filters_counts_only_secondary_facets() {
-        let mut f = ViewFilter::default();
-        assert_eq!(more_filters_active(&f), 0);
-        // Primary facets and facets not housed in More filters do not trigger it.
-        f.install = InstallFilter::Installed;
-        f.genres.insert("RPG".into());
-        f.tags.insert("Roguelike".into());
-        f.favourites_only = true;
-        f.updates_only = true;
-        f.offline_only = true;
-        f.hide_unavailable = true;
-        f.hide_third_party = true;
-        f.categories
-            .insert(crate::filter::CategoryFilter::Named("Backlog".into()));
-        f.developers.insert("Supergiant Games".into());
-        f.publishers.insert("Devolver".into());
-        f.max_age = Some(12);
-        f.modes.insert(irori_core::GameMode::Coop);
-        f.controller = Some(irori_core::ControllerSupport::Full);
-        assert_eq!(more_filters_active(&f), 0);
-
-        // Secondary facets (Released and Hidden games) each count once.
-        f.released = ReleaseWindow::ThisYear;
-        assert_eq!(more_filters_active(&f), 1);
-
-        f.hidden = HiddenMode::Show;
-        assert_eq!(more_filters_active(&f), 2);
-    }
 
     #[test]
     fn detects_browser_games_only_when_present() {

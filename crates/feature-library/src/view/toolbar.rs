@@ -115,10 +115,6 @@ impl LibraryView {
                             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                                 if this.filters_open != *open {
                                     this.filters_open = *open;
-                                    if !*open {
-                                        this.filters_panel
-                                            .update(cx, |panel, _| panel.reset_more_open());
-                                    }
                                     cx.notify();
                                 }
                             }))
