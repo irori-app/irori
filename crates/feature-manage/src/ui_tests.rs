@@ -1301,7 +1301,7 @@ fn steam_library_dialog_keeps_cancel_button_inside_footer(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn wine_manager_fills_width_and_switches_large_tabs(cx: &mut TestAppContext) {
+fn wine_manager_uses_two_tabs_and_constrains_width(cx: &mut TestAppContext) {
     setup(cx);
     let options = cx.update(|_| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
@@ -1319,22 +1319,108 @@ fn wine_manager_fills_width_and_switches_large_tabs(cx: &mut TestAppContext) {
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
 
-    let viewport = vcx.update(|window, _| window.viewport_size());
     let header = vcx
         .debug_bounds("wine-header")
         .expect("wine header is rendered");
     assert!(
-        header.size.width >= px(2300.) && header.size.width >= viewport.width - px(2.),
-        "wine manager fills width: header={:?}, viewport={:?}",
-        header.size.width,
-        viewport.width
+        header.size.width <= px(1320.),
+        "wine manager constrains width on ultrawide: header={:?}",
+        header.size.width
     );
-
-    click(&mut vcx, "wine-tab-system");
-    assert!(vcx.debug_bounds("wine-content").is_some());
+    assert_eq!(
+        header.left(),
+        px(0.),
+        "wine header aligns left like other Settings sections: {header:?}"
+    );
+    let content = vcx
+        .debug_bounds("wine-content")
+        .expect("wine content is rendered");
+    assert_eq!(
+        content.left(),
+        px(0.),
+        "wine builds content aligns left: {content:?}"
+    );
+    let app = vcx.read(|cx| models(cx).settings.read(cx).app.clone());
+    assert!(
+        !app.download_proton_to_steam && !app.auto_update_components,
+        "Steam Proton sharing and auto-updates remain opt-in by default"
+    );
+    assert!(vcx.debug_bounds("wine-controls").is_some());
+    assert!(vcx.debug_bounds("wine-installed-pane").is_some());
+    let available = irori_runtime::manager::ReleaseKind::available();
+    if !available.is_empty() {
+        assert!(vcx.debug_bounds("wine-catalog-pane").is_some());
+    }
+    if available.len() > 5 {
+        click(&mut vcx, "wine-more-builds");
+        let list = vcx
+            .debug_bounds("wine-more-builds-list")
+            .expect("More builds popover opens");
+        let desc = vcx
+            .debug_bounds("more-src-desc-Wine-Kron4ek")
+            .expect("popover source description renders");
+        assert!(
+            desc.left() >= list.left() && desc.right() <= list.right(),
+            "popover description stays within list bounds: desc={desc:?}, list={list:?}"
+        );
+    }
 
     click(&mut vcx, "wine-tab-prefixes");
     assert!(vcx.debug_bounds("wine-header").is_some());
+    assert!(vcx.debug_bounds("wine-controls").is_none());
+    let prefixes = vcx
+        .debug_bounds("wine-prefixes-content")
+        .expect("wine prefixes content is rendered");
+    assert_eq!(
+        prefixes.left(),
+        px(0.),
+        "wine prefixes content aligns left: {prefixes:?}"
+    );
+
+    click(&mut vcx, "wine-tab-builds");
+    assert!(vcx.debug_bounds("wine-content").is_some());
+    assert!(vcx.debug_bounds("wine-installed-pane").is_some());
+}
+
+#[gpui_kit::test]
+fn wine_manager_switches_panes_on_narrow_viewport(cx: &mut TestAppContext) {
+    if irori_runtime::manager::ReleaseKind::available().is_empty() {
+        return;
+    }
+    setup(cx);
+    let options = cx.update(|_| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(820.), px(900.)),
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| crate::WineManagerView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update_window(handle, |_, w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("wine-pane-installed").is_some());
+    assert!(vcx.debug_bounds("wine-pane-download").is_some());
+    assert!(vcx.debug_bounds("wine-installed-pane").is_some());
+    assert!(vcx.debug_bounds("wine-catalog-pane").is_none());
+
+    click(&mut vcx, "wine-pane-download");
+    assert!(vcx.debug_bounds("wine-catalog-pane").is_some());
+    assert!(vcx.debug_bounds("wine-installed-pane").is_none());
+
+    click(&mut vcx, "wine-pane-installed");
+    assert!(vcx.debug_bounds("wine-installed-pane").is_some());
 }
 
 #[gpui_kit::test]

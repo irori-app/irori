@@ -1,11 +1,11 @@
 //! Grouping, plain-language copy, badges, and version-list compaction for the
 //! Wine manager's downloadable Proton and Wine sources.
 
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::{ParentElement as _, SharedString};
+use gpui_kit::{App, Div, SharedString};
 use irori_runtime::manager::{Release, ReleaseKind};
 use irori_ui::i18n::t;
+
+use super::ui::{PillTone, pill};
 
 /// Number of recent numbered versions shown before collapsing older ones.
 pub(super) const INITIAL_VISIBLE_VERSIONS: usize = 8;
@@ -53,14 +53,14 @@ impl SourceBadge {
         }
     }
 
-    pub(super) fn tag(self) -> Tag {
-        let base = match self {
-            Self::Recommended => Tag::primary(),
-            Self::VrChat | Self::Xbox => Tag::info(),
-            Self::Experimental => Tag::warning(),
-            Self::OlderGpus | Self::Discontinued => Tag::secondary(),
+    pub(super) fn pill(self, cx: &App) -> Div {
+        let tone = match self {
+            Self::Recommended => PillTone::Accent,
+            Self::VrChat | Self::Xbox => PillTone::Info,
+            Self::Experimental => PillTone::Warning,
+            Self::OlderGpus | Self::Discontinued => PillTone::Muted,
         };
-        base.xsmall().child(self.label())
+        pill(self.label(), tone, false, cx)
     }
 }
 
@@ -174,6 +174,13 @@ pub(super) fn is_latest_release(release: &Release) -> bool {
     release.is_latest()
 }
 
+/// Whether `kind`'s name, badge, or description matches a trimmed, lowercased `needle`.
+fn source_matches_needle(kind: ReleaseKind, needle: &str) -> bool {
+    kind.type_str().to_lowercase().contains(needle)
+        || source_description(kind).to_lowercase().contains(needle)
+        || source_badge(kind).is_some_and(|b| b.label().to_lowercase().contains(needle))
+}
+
 /// Other downloadable sources whose name, badge, or description matches `query`.
 pub(super) fn matching_sources(
     available: &[ReleaseKind],
@@ -187,12 +194,7 @@ pub(super) fn matching_sources(
     available
         .iter()
         .copied()
-        .filter(|&kind| kind != current)
-        .filter(|&kind| {
-            kind.type_str().to_lowercase().contains(&needle)
-                || source_description(kind).to_lowercase().contains(&needle)
-                || source_badge(kind).is_some_and(|b| b.label().to_lowercase().contains(&needle))
-        })
+        .filter(|&kind| kind != current && source_matches_needle(kind, &needle))
         .collect()
 }
 
@@ -203,6 +205,7 @@ pub(super) struct VisibleReleases<'a> {
 }
 
 pub(super) fn visible_releases<'a>(
+    kind: ReleaseKind,
     list: &'a [Release],
     query: &str,
     show_older: bool,
@@ -213,10 +216,18 @@ pub(super) fn visible_releases<'a>(
         .collect();
     let needle = query.trim().to_lowercase();
     if !needle.is_empty() {
-        let items = eligible
-            .into_iter()
-            .filter(|r| r.version.to_lowercase().contains(&needle))
-            .collect();
+        let mut items: Vec<&Release> = if source_matches_needle(kind, &needle) {
+            eligible
+        } else {
+            eligible
+                .into_iter()
+                .filter(|r| {
+                    r.version.to_lowercase().contains(&needle)
+                        || r.kind.to_lowercase().contains(&needle)
+                })
+                .collect()
+        };
+        items.sort_by_key(|r| !is_latest_release(r));
         return VisibleReleases {
             items,
             hidden_count: 0,
@@ -312,13 +323,13 @@ mod tests {
 
     #[test]
     fn visible_releases_keeps_latest_recent_and_installed_unless_expanded_or_searched() {
+        crate::i18n::register();
         let mut list = vec![fake_release("GE-Proton-latest", false)];
         for i in (1..=12).rev() {
             list.push(fake_release(&format!("GE-Proton10-{i}"), i == 2));
         }
 
-        let compact = visible_releases(&list, "", false);
-        // 1 latest + 8 recent + 1 older installed build (GE-Proton10-2)
+        let compact = visible_releases(ReleaseKind::GeProton, &list, "", false);
         assert_eq!(compact.items.len(), 10);
         assert_eq!(compact.hidden_count, 3);
         assert!(
@@ -329,11 +340,11 @@ mod tests {
         );
         assert!(compact.items.iter().any(|r| r.version == "GE-Proton10-2"));
 
-        let expanded = visible_releases(&list, "", true);
+        let expanded = visible_releases(ReleaseKind::GeProton, &list, "", true);
         assert_eq!(expanded.items.len(), 13);
         assert_eq!(expanded.hidden_count, 0);
 
-        let searched = visible_releases(&list, "10-1", false);
+        let searched = visible_releases(ReleaseKind::GeProton, &list, "10-1", false);
         assert_eq!(searched.hidden_count, 0);
         assert_eq!(
             searched
@@ -352,6 +363,7 @@ mod tests {
 
     #[test]
     fn visible_releases_pins_latest_first_even_behind_newer_prereleases() {
+        crate::i18n::register();
         let list = vec![
             fake_release("Proton-EM-10.0-38-HDRTEST", false),
             fake_release("Proton-EM-10.0-37-HDR", false),
@@ -359,13 +371,61 @@ mod tests {
             fake_release("Proton-EM-10.0-34", false),
         ];
 
-        let compact = visible_releases(&list, "", false);
+        let compact = visible_releases(ReleaseKind::ProtonEm, &list, "", false);
         assert_eq!(compact.items[0].version, "Proton-EM-latest");
         assert_eq!(compact.items[1].version, "Proton-EM-10.0-38-HDRTEST");
 
-        let expanded = visible_releases(&list, "", true);
+        let expanded = visible_releases(ReleaseKind::ProtonEm, &list, "", true);
         assert_eq!(expanded.items[0].version, "Proton-EM-latest");
         assert_eq!(expanded.items[1].version, "Proton-EM-10.0-38-HDRTEST");
+    }
+
+    #[test]
+    fn visible_releases_matches_version_source_name_and_description() {
+        crate::i18n::register();
+        let mut a = fake_release("wine-10.2-amd64", false);
+        a.kind = ReleaseKind::WineKron4ek.type_str().into();
+        let mut b = fake_release("wine-9.22-amd64", false);
+        b.kind = ReleaseKind::WineKron4ek.type_str().into();
+        let list = vec![a, b];
+
+        let by_ver = visible_releases(ReleaseKind::WineKron4ek, &list, "10.2", false);
+        assert_eq!(by_ver.items.len(), 1);
+        assert_eq!(by_ver.items[0].version, "wine-10.2-amd64");
+
+        let by_name = visible_releases(ReleaseKind::WineKron4ek, &list, "kron4ek", false);
+        assert_eq!(by_name.items.len(), 2);
+
+        let by_desc = visible_releases(ReleaseKind::WineKron4ek, &list, "classic", false);
+        assert_eq!(by_desc.items.len(), 2);
+
+        let ge = vec![fake_release("GE-Proton10-4", false)];
+        let ge_desc = visible_releases(ReleaseKind::GeProton, &ge, "codecs", false);
+        assert_eq!(ge_desc.items.len(), 1);
+
+        let miss = visible_releases(ReleaseKind::WineKron4ek, &list, "vrchat", false);
+        assert!(miss.items.is_empty());
+    }
+
+    #[test]
+    fn more_builds_source_descriptions_are_concise_single_line_phrases() {
+        crate::i18n::register();
+        let linux = ReleaseKind::for_host(irori_core::HostPlatform::Linux);
+        let more: Vec<ReleaseKind> = grouped_sources(linux)
+            .into_iter()
+            .flat_map(|(_, items)| items)
+            .collect();
+        assert_eq!(more.len(), 6);
+        for kind in more {
+            let desc = source_description(kind);
+            assert!(!desc.trim().is_empty(), "{kind:?} has empty description");
+            assert!(!desc.contains('\n'), "{kind:?} description has newline");
+            assert!(
+                desc.chars().count() <= 60,
+                "{kind:?} description too long ({} chars): {desc}",
+                desc.chars().count()
+            );
+        }
     }
 
     #[test]
@@ -384,7 +444,6 @@ mod tests {
         let xbox = matching_sources(linux, ReleaseKind::GeProton, "xbox");
         assert!(xbox.contains(&ReleaseKind::NexusRuntime));
 
-        // Current source is never suggested again.
         assert!(
             !matching_sources(linux, ReleaseKind::ProtonGeRtsp, "rtsp")
                 .contains(&ReleaseKind::ProtonGeRtsp)
