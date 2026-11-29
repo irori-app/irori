@@ -2655,8 +2655,11 @@ fn sideload_dialog_steam_art_miss_flashes_find_online_and_opens_web_first(cx: &m
         dialog.update(cx, |d, cx| {
             d.apply_fetch_art_result("Unlisted", Ok(None), w, cx);
         });
+        // Dismiss stacked top-right toasts so they do not occlude cover art actions.
+        w.clear_notifications(cx);
     })
     .unwrap();
+    cx.background_executor.advance_clock(Duration::from_secs(1));
     draw(window, cx);
     assert_eq!(flash(cx), Some(2));
     {
