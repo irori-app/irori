@@ -1236,11 +1236,7 @@ impl LibraryView {
                     || this.tabs_manager_open
                     || this.greeting_open
                 {
-                    if this.filters_open {
-                        this.filters_open = false;
-                        this.filters_panel
-                            .update(cx, |panel, _| panel.reset_more_open());
-                    }
+                    this.filters_open = false;
                     this.look_open = false;
                     if this.sort_open {
                         this.sort_open = false;

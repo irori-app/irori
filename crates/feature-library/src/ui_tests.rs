@@ -2270,12 +2270,14 @@ fn saved_views_stay_in_palette_and_tabs_auto_save_visualization_per_tab(cx: &mut
 }
 
 #[gpui_kit::test]
-fn filters_more_section_collapses_by_default_and_auto_expands_when_active(cx: &mut TestAppContext) {
+fn filters_popover_shows_hidden_directly_without_released_or_more_accordion(
+    cx: &mut TestAppContext,
+) {
     use crate::filters_panel::{FilterModel, FiltersPanel};
 
     let _backend = start(cx);
     let model = cx.update(|cx| cx.new(|_| FilterModel::new(crate::filter::ViewFilter::default())));
-    let (window, panel) = cx
+    let (window, _panel) = cx
         .update(|cx| {
             gpui_kit::open_window(
                 WindowOptions {
@@ -2306,23 +2308,70 @@ fn filters_more_section_collapses_by_default_and_auto_expands_when_active(cx: &m
     };
     draw(cx);
 
-    // Collapsed by default when no secondary filters are active.
+    // Hidden games renders directly without a More filters accordion, and
+    // Released plus previously trimmed sections stay absent.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(vcx.debug_bounds("library-filters-more-toggle").is_some());
-        assert!(vcx.debug_bounds("library-filters-more-body").is_none());
-    }
+        assert!(
+            vcx.debug_bounds("library-filters-more-toggle").is_none(),
+            "More filters toggle must be removed"
+        );
+        assert!(
+            vcx.debug_bounds("library-filters-more-body").is_none(),
+            "More filters accordion body must be removed"
+        );
+        for selector in ["released-0", "released-1", "released-2", "released-3"] {
+            assert!(
+                vcx.debug_bounds(selector).is_none(),
+                "Released segment {selector} must be removed from Filters popover"
+            );
+        }
+        assert!(
+            vcx.debug_bounds("hidden-0").is_some(),
+            "Hidden games Hide segment must render directly"
+        );
+        let show_hidden = vcx
+            .debug_bounds("hidden-1")
+            .expect("Hidden games Show segment must render directly");
+        assert!(
+            vcx.debug_bounds("hidden-2").is_some(),
+            "Hidden games Only segment must render directly"
+        );
+        // Removed sections must not appear in the Filters popover.
+        assert!(vcx.debug_bounds("game-mode-coop").is_none());
+        assert!(vcx.debug_bounds("controller-Full").is_none());
+        assert!(vcx.debug_bounds("age-0").is_none());
 
-    // Setting a secondary filter with a very long Developer name auto-expands
-    // More filters and truncates the chip cleanly inside the popover width.
-    const LONG_DEV: &str =
-        "Super Extremely Long Independent Game Development Studio International Entertainment Corp";
-    const LONG_DEV_SELECTOR: &str = "developer-super extremely long independent game development studio international entertainment corp";
+        // Clicking Hidden games: Show works directly without expanding anything.
+        vcx.simulate_click(show_hidden.center(), Default::default());
+    }
+    draw(cx);
+    assert_eq!(
+        cx.read_entity(&model, |m, _| m.filter().hidden),
+        crate::filter::HiddenMode::Show,
+    );
+
+    // A very long Steam tag truncates cleanly inside the popover width, and
+    // activating legacy filter fields (including Released) never resurfaces
+    // Released controls or a More filters accordion.
+    const LONG_TAG: &str =
+        "Super Extremely Long Independent Action Adventure Steam Store Tag International Edition";
+    const LONG_TAG_SELECTOR: &str =
+        "tag-superextremelylongindependentactionadventuresteamstoretaginternationaledition";
+    assert_eq!(
+        format!("tag-{}", irori_services::search::tag_key(LONG_TAG)),
+        LONG_TAG_SELECTOR
+    );
     cx.update(|cx| {
         model.update(cx, |m, cx| {
             m.update(
                 |f| {
-                    f.developers.insert(LONG_DEV.into());
+                    f.released = crate::filter::ReleaseWindow::ThisYear;
+                    f.tags.insert(LONG_TAG.into());
+                    f.favourites_only = true;
+                    f.offline_only = true;
+                    f.developers.insert("Valve".into());
+                    f.publishers.insert("Devolver".into());
                 },
                 cx,
             );
@@ -2334,102 +2383,18 @@ fn filters_more_section_collapses_by_default_and_auto_expands_when_active(cx: &m
         let panel_bounds = vcx
             .debug_bounds("library-filters-panel")
             .expect("filters panel rendered");
-        assert!(
-            vcx.debug_bounds("library-filters-more-body").is_some(),
-            "active secondary filter must auto-expand More filters"
-        );
         let chip_bounds = vcx
-            .debug_bounds(LONG_DEV_SELECTOR)
-            .expect("long developer chip rendered");
+            .debug_bounds(LONG_TAG_SELECTOR)
+            .expect("long tag chip rendered");
         assert!(
             chip_bounds.right() <= panel_bounds.right(),
-            "long developer chip must not overflow popover: chip={chip_bounds:?} panel={panel_bounds:?}"
+            "long tag chip must not overflow popover: chip={chip_bounds:?} panel={panel_bounds:?}"
         );
-    }
-
-    // Unchecking the last secondary filter keeps More filters open so it does
-    // not slam shut under the user's cursor while editing.
-    cx.update(|cx| {
-        model.update(cx, |m, cx| {
-            m.update(|f| f.developers.clear(), cx);
-        });
-    });
-    draw(cx);
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(
-            vcx.debug_bounds("library-filters-more-body").is_some(),
-            "More filters must stay open while the user edits secondary filters"
-        );
-        let toggle = vcx
-            .debug_bounds("library-filters-more-toggle")
-            .expect("More filters toggle rendered");
-        vcx.simulate_click(toggle.center(), Default::default());
-    }
-    draw(cx);
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(
-            vcx.debug_bounds("library-filters-more-body").is_none(),
-            "clicking More filters toggle collapses it"
-        );
-    }
-
-    // Tags is a primary filter now, so activating it must NOT expand More filters.
-    cx.update(|cx| {
-        model.update(cx, |m, cx| {
-            m.update(
-                |f| {
-                    f.tags.insert("Roguelike".into());
-                },
-                cx,
-            );
-        });
-    });
-    draw(cx);
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(
-            vcx.debug_bounds("library-filters-more-body").is_none(),
-            "primary Tags filter must leave More filters collapsed"
-        );
-    }
-
-    // Activating a new secondary filter (Show only: Offline) auto-expands
-    // More filters again even after a manual collapse.
-    cx.update(|cx| {
-        model.update(cx, |m, cx| {
-            m.update(
-                |f| {
-                    f.offline_only = true;
-                },
-                cx,
-            );
-        });
-    });
-    draw(cx);
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(
-            vcx.debug_bounds("library-filters-more-body").is_some(),
-            "newly activated secondary filter must re-expand More filters"
-        );
-    }
-
-    // Resetting state after clearing returns More filters to collapsed.
-    cx.update(|cx| {
-        panel.update(cx, |p, _| p.reset_more_open());
-        model.update(cx, |m, cx| {
-            m.update(crate::filter::ViewFilter::reset_filters, cx)
-        });
-    });
-    draw(cx);
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(
-            vcx.debug_bounds("library-filters-more-body").is_none(),
-            "clearing and resetting collapses More filters"
-        );
+        assert!(vcx.debug_bounds("library-filters-more-toggle").is_none());
+        assert!(vcx.debug_bounds("library-filters-more-body").is_none());
+        assert!(vcx.debug_bounds("released-0").is_none());
+        assert!(vcx.debug_bounds("released-1").is_none());
+        assert!(vcx.debug_bounds("hidden-0").is_some());
     }
 }
 
