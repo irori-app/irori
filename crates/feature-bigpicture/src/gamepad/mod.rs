@@ -60,6 +60,7 @@
 
 // Only the Linux grab reads raw events; the tests run everywhere.
 pub mod bindings;
+mod capture;
 pub mod drawing;
 #[cfg(any(target_os = "linux", test))]
 mod evdev;
@@ -87,6 +88,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::nav::{self, navigator};
 use parking_lot::RwLock;
 
+pub use capture::{ButtonCapture, capture_buttons, is_capturing};
 pub use hint::HoldHintView;
 pub use input::{
     Chord, Chords, ConnectWatch, ControllerKind, Deduper, EchoFilter, GamepadInput, GuideTap,
@@ -286,6 +288,7 @@ pub fn install(cx: &mut App) {
     let settings = cx
         .try_global::<irori_ui::Models>()
         .map(|m| m.settings.clone());
+    let capture_flag = capture::state(cx).active_flag();
     let shared = {
         let (disabled, initial, repeat, overlay) = settings
             .as_ref()
@@ -299,7 +302,7 @@ pub fn install(cx: &mut App) {
                 )
             })
             .unwrap_or((false, 300, 50, Chords::default()));
-        let shared = SharedConfig::new(disabled, initial, repeat, overlay);
+        let shared = SharedConfig::new(disabled, initial, repeat, overlay, capture_flag);
         if let Some(settings) = &settings {
             shared.set_hold(&settings.read(cx).app.ui);
         }
@@ -524,8 +527,29 @@ fn on_message(
                 open_for_controller(cx);
             }
         }
-        Message::Chord(chord) => on_chord(chord, cx),
+        Message::RawButton { button, kind } => {
+            if let Some(mapped) = bindings::input(button, kind) {
+                echoes
+                    .borrow_mut()
+                    .accept(InputSource::Controller, mapped, Instant::now());
+            }
+            model.update(cx, |m, cx| {
+                if m.last_kind != Some(kind) {
+                    m.last_kind = Some(kind);
+                    cx.notify();
+                }
+            });
+            capture::deliver(button, kind, cx);
+        }
+        Message::Chord(chord) => {
+            if !capture::is_capturing(cx) {
+                on_chord(chord, cx);
+            }
+        }
         Message::BackStart if !disabled => {
+            if capture::is_capturing(cx) {
+                return;
+            }
             if crate::overlay::is_open(cx) {
                 crate::overlay::close(cx);
             } else if crate::overlay::wanted(cx) {
@@ -533,9 +557,20 @@ fn on_message(
             }
         }
         Message::BackStart => {}
-        Message::Hold(event) => on_hold(event, disabled, model, cx),
+        Message::Hold(event) => {
+            if capture::is_capturing(cx) {
+                model.update(cx, |m, cx| {
+                    if m.hold.take().is_some() {
+                        cx.notify();
+                    }
+                });
+                return;
+            }
+            on_hold(event, disabled, model, cx);
+        }
         Message::Input { input, kind } => {
             if disabled
+                || capture::is_capturing(cx)
                 || !echoes
                     .borrow_mut()
                     .accept(InputSource::Controller, input, Instant::now())
@@ -685,7 +720,11 @@ fn active_window(cx: &mut App) -> Option<AnyWindowHandle> {
 }
 
 /// Route one input to the active window (see the module docs).
+/// Suppressed while a [`ButtonCapture`] guard is active.
 pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
+    if capture::is_capturing(cx) {
+        return;
+    }
     match active_window(cx) {
         Some(handle) => {
             let hide = hides_pointer(cx);
@@ -704,6 +743,20 @@ pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
         }
         None => {}
     }
+}
+
+/// Deliver a physical controller button press: while a [`ButtonCapture`] guard
+/// is active, invoke the capture callback and suppress normal UI navigation
+/// (returning `true`); otherwise map through the active [`bindings`] and
+/// dispatch normally (returning `false`).
+pub fn dispatch_raw_button(button: PadButton, kind: ControllerKind, cx: &mut App) -> bool {
+    if capture::deliver(button, kind, cx) {
+        return true;
+    }
+    if let Some(input) = bindings::input(button, kind) {
+        dispatch_input(input, cx);
+    }
+    false
 }
 
 /// Route one input inside `window`: the matching action when the focused
@@ -913,9 +966,16 @@ mod tests {
         let model = cx.update(|cx| {
             let model = cx.new(|_| GamepadModel::default());
             let (tx, _rx) = futures::channel::mpsc::unbounded();
+            let capture_flag = capture::state(cx).active_flag();
             cx.set_global(GamepadGlobal {
                 model: model.clone(),
-                shared: Arc::new(SharedConfig::new(false, 300, 50, Chords::default())),
+                shared: Arc::new(SharedConfig::new(
+                    false,
+                    300,
+                    50,
+                    Chords::default(),
+                    capture_flag,
+                )),
                 tx,
             });
             model

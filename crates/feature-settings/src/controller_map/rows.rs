@@ -108,9 +108,12 @@ impl ButtonMapPanel {
                     "settings.controller_map.change_tooltip",
                     &[("job", &job_label(job))],
                 ))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.editing_job = (this.editing_job != Some(job)).then_some(job);
-                    cx.notify();
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.editing_job == Some(job) {
+                        this.stop_editing(cx);
+                    } else {
+                        this.start_editing(job, window, cx);
+                    }
                 }))
                 .into_any_element(),
             _ => Tag::secondary()
