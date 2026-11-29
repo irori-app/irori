@@ -177,7 +177,7 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "general/integrations",
         SettingsSection::General,
         "settings.subtab.general.integrations",
-        "integrations library achievements deals discord sunshine gog comet playtime",
+        "integrations library achievements deals recomp discord sunshine gog comet playtime",
     );
     push(
         "backup/sync",

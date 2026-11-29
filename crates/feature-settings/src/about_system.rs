@@ -26,13 +26,18 @@ use crate::app_update::AppUpdatePanel;
 use crate::feedback::{self, Feedback};
 use crate::widgets::{muted, panel};
 
-const CREDITS: [(&str, bool, &str); 6] = [
+const CREDITS: [(&str, bool, &str); 7] = [
     ("settings.about.credit_gpui", true, "Apache-2.0"),
     ("settings.about.credit_lucide", true, "ISC"),
     ("settings.about.credit_themes", true, "Apache-2.0"),
     ("legendary, gogdl, nile", false, "GPL-3.0"),
     ("comet", false, "Apache-2.0"),
     ("umu-launcher", false, "GPL-3.0"),
+    (
+        "settings.about.credit_recomplauncher",
+        true,
+        "recomplauncher.com",
+    ),
 ];
 
 /// Unified About & System panel rendered by `SettingsSection::About`.
@@ -254,7 +259,8 @@ impl AboutSystemPanel {
             cx.theme().muted_foreground,
             self.credits_expanded,
         );
-        let count_tag = t_args("settings.about.credits_count_other", &[("count", "6")]);
+        let count = CREDITS.len().to_string();
+        let count_tag = t_args("settings.about.credits_count_other", &[("count", &count)]);
         let chev = if open {
             IconName::ChevronUp
         } else {

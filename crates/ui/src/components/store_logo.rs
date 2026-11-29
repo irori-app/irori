@@ -52,7 +52,8 @@ impl StoreLogo {
             | Runner::Xbox
             | Runner::Sideload
             | Runner::Emulation
-            | Runner::Launchers => return None,
+            | Runner::Launchers
+            | Runner::Recomp => return None,
         })
     }
 

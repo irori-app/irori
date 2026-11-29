@@ -88,6 +88,7 @@ pub(crate) async fn remove_games(
             remove_prefix: false,
             delete_files: delete_files && game.runner() == Runner::Sideload,
             remove_settings: false,
+            remove_user_data: false,
         };
         match b.uninstall(&game.id(), args).await {
             Ok(()) => outcome.removed += 1,

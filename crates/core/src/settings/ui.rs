@@ -379,6 +379,46 @@ pub struct UiPrefs {
     pub library_list_columns: ListColumns,
     /// Row height in the library's List view (`libraryListRowSize`).
     pub library_list_row_size: ListRowSize,
+    /// Persisted layout, sort, and quick-filter preferences for `Stores -> Recomp`.
+    pub recomps: RecompStorePrefs,
+}
+
+/// Card layout mode for `Stores -> Recomp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecompLayout {
+    Wide,
+    List,
+    /// Last, so any layout added by a newer Irori falls back to the portrait grid.
+    #[default]
+    #[serde(other)]
+    Grid,
+}
+
+/// Sort order for `Stores -> Recomp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecompSortPref {
+    Downloads,
+    Rating,
+    Updated,
+    Alpha,
+    /// Last, so any sort added by a newer Irori falls back to Popular.
+    #[default]
+    #[serde(other)]
+    Popular,
+}
+
+/// Persisted view and filter defaults for `Stores -> Recomp` (`ui.recomps`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RecompStorePrefs {
+    pub layout: RecompLayout,
+    pub sort: RecompSortPref,
+    pub native_only: bool,
+    pub hide_installed: bool,
+    pub consoles_only: bool,
+    pub steam_deck_only: bool,
 }
 
 /// Row height in the library's List view (`libraryListRowSize`).
@@ -523,6 +563,7 @@ impl Default for UiPrefs {
             hidden_detail_rows: Vec::new(),
             library_list_columns: ListColumns::default(),
             library_list_row_size: ListRowSize::Medium,
+            recomps: RecompStorePrefs::default(),
         }
     }
 }

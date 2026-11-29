@@ -9,6 +9,7 @@ use std::sync::Arc;
 use anyhow::Result;
 use gpui_kit::{AnyView, App, Global, Task, Window};
 use irori_core::{GameId, Runner};
+use irori_services::LaunchParams;
 
 /// What a Heroic import brought over, for the confirmation message.
 #[derive(Debug, Clone, Default)]
@@ -77,6 +78,9 @@ type OpenFn = Arc<dyn Fn(&mut Window, &mut App)>;
 type StorePageFn = Arc<dyn Fn(Runner, String, &mut Window, &mut App)>;
 type UnlocksFn = Arc<dyn Fn(GameId, Vec<irori_core::Achievement>, &mut App) -> bool>;
 type GameFn = Arc<dyn Fn(GameId, &mut Window, &mut App)>;
+type BeforeLaunchFn = Arc<dyn Fn(&GameId, &LaunchParams, &mut Window, &mut App) -> bool>;
+type ResolveLaunchErrorFn =
+    Arc<dyn Fn(&GameId, LaunchParams, &anyhow::Error, &mut Window, &mut App) -> bool>;
 type GameViewFn = Arc<dyn Fn(GameId, &mut Window, &mut App) -> AnyView>;
 type PathFn = Arc<dyn Fn(PathBuf, &mut Window, &mut App)>;
 type ViewFn = Arc<dyn Fn(&mut Window, &mut App) -> AnyView>;
@@ -144,6 +148,12 @@ pub struct Hooks {
     /// Play one game (its copy) as the game page does: saves conflicts and
     /// missing files answered there (the game feature).
     pub play: Option<GameFn>,
+    /// Intercept a launch before spawning (for example, a one-time first-run
+    /// setup guide for a `self`-managed recompilation port).
+    pub before_launch: Option<BeforeLaunchFn>,
+    /// Handle store-specific typed launch errors (for example, Recomp BYOD
+    /// ROM setup or executable picker modals) across every launch screen.
+    pub resolve_launch_error: Option<ResolveLaunchErrorFn>,
     /// Install one game (its copy): the install sheet, or the store's own
     /// client for games Irori doesn't install (the game feature).
     pub install: Option<GameFn>,
@@ -467,4 +477,31 @@ pub fn lutris_detected() -> bool {
 /// Whether a Heroic installation with importable data exists.
 pub fn heroic_detected() -> bool {
     irori_core::paths::heroic_config_dir().is_some()
+}
+
+/// Intercept a launch before spawning when a feature registers a guided
+/// pre-launch check (for example, a Recomp `self`-setup first-run dialog).
+pub fn before_launch(
+    id: &GameId,
+    params: &LaunchParams,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    cx.try_global::<Hooks>()
+        .and_then(|h| h.before_launch.clone())
+        .is_some_and(|f| f(id, params, window, cx))
+}
+
+/// Ask the registered feature resolver to handle a typed launch error (such as
+/// missing Recomp BYOD ROM files or missing executable) with a guided modal.
+pub fn resolve_launch_error(
+    id: &GameId,
+    params: LaunchParams,
+    error: &anyhow::Error,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    cx.try_global::<Hooks>()
+        .and_then(|h| h.resolve_launch_error.clone())
+        .is_some_and(|f| f(id, params, error, window, cx))
 }

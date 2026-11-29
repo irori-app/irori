@@ -1747,6 +1747,7 @@ fn uninstall_cleans_up_past_a_prefix_it_cannot_delete() {
         remove_prefix: true,
         delete_files: false,
         remove_settings: true,
+        remove_user_data: false,
     };
     let result = b.runtime().block_on(b.uninstall(&id, args));
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();

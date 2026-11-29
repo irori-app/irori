@@ -223,6 +223,22 @@ pub struct AppSettings {
     /// (`iroriDealsHideOwned`). Irori-only.
     #[serde(rename = "iroriDealsHideOwned")]
     pub deals_hide_owned: bool,
+    /// Show the Recomp catalog tab on the Stores page; off, it is neither
+    /// shown nor requested. Irori-only.
+    #[serde(rename = "iroriRecomps")]
+    pub recomps: bool,
+    /// Extra backup folders searched only by Recomps (never scanned into the
+    /// emulation library). Irori-only.
+    #[serde(
+        rename = "iroriRecompSources",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub recomp_sources: Vec<String>,
+    /// Optional override URL for the Recomp JSON catalog (empty uses the
+    /// default RecompLauncher PC catalog). Irori-only.
+    #[serde(rename = "iroriRecompsCatalogUrl", default)]
+    pub recomps_catalog_url: String,
     /// Whether Irori probes the connection, takes it as working, or works
     /// offline and never reaches the internet. Irori-only.
     #[serde(rename = "iroriNetworkMode")]
@@ -360,6 +376,9 @@ impl Default for AppSettings {
             deals_region: String::new(),
             deals_layout: DealsLayout::Grid,
             deals_hide_owned: true,
+            recomps: true,
+            recomp_sources: Vec::new(),
+            recomps_catalog_url: String::new(),
             network_mode: crate::net::NetworkMode::Auto,
             network_timeout: 0,
             save_snapshots: DEFAULT_SAVE_SNAPSHOTS,
@@ -480,7 +499,8 @@ impl ShownStores {
             | Runner::Xbox
             | Runner::Sideload
             | Runner::Emulation
-            | Runner::Launchers => true,
+            | Runner::Launchers
+            | Runner::Recomp => true,
         }
     }
 
@@ -497,7 +517,8 @@ impl ShownStores {
             | Runner::Xbox
             | Runner::Sideload
             | Runner::Emulation
-            | Runner::Launchers => {}
+            | Runner::Launchers
+            | Runner::Recomp => {}
         }
     }
 
@@ -648,6 +669,12 @@ pub fn library_folder_of(folders: &[LibraryFolder], install: &std::path::Path) -
 fn installs_per_store(runner: Runner) -> bool {
     matches!(
         runner,
-        Runner::Legendary | Runner::Gog | Runner::Nile | Runner::Zoom | Runner::Itch | Runner::Xbox
+        Runner::Legendary
+            | Runner::Gog
+            | Runner::Nile
+            | Runner::Zoom
+            | Runner::Itch
+            | Runner::Xbox
+            | Runner::Recomp
     )
 }

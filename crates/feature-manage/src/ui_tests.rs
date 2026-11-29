@@ -48,6 +48,12 @@ impl PowerSystem for FakePower {
 /// transient state from the process-wide test config directory.
 static SHARED_SETTINGS_LOCK: RwLock<()> = RwLock::new(());
 
+pub(crate) fn write_settings_lock() -> std::sync::RwLockWriteGuard<'static, ()> {
+    SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 pub(crate) fn setup(cx: &mut TestAppContext) {
     setup_with(cx, Vec::new);
 }

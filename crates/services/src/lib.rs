@@ -177,7 +177,7 @@ pub use windows_files::{can_open_windows_files_by_default, opens_windows_files};
 fn refreshes_offline(runner: Runner) -> bool {
     matches!(
         runner,
-        Runner::Steam | Runner::Launchers | Runner::Emulation | Runner::Sideload
+        Runner::Steam | Runner::Launchers | Runner::Emulation | Runner::Sideload | Runner::Recomp
     )
 }
 

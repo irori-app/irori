@@ -277,6 +277,7 @@ impl GamePage {
         v_flex()
             .max_w(rems(52.))
             .gap_6()
+            .children(crate::recomp_setup::render_game_page_card(&self.id, cx))
             .child(v_flex().gap_2().child(body).children(igdb).children(vndb))
             .children(dlcs)
             .children(self.render_redmod(game, cx))

@@ -1,0 +1,560 @@
+//! Offline unit and integration tests for `RecompStore` using `tempfile` and
+//! `irori_depot::test_server::TestServer`.
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use irori_core::{
+    AppSettings, EventBus, GameSettings, InstallPlatform, InstallRequest, LaunchEnvironment,
+    LaunchRequest, OpContext, RemoveArgs, Runner, Store as _,
+};
+
+fn test_launch_request() -> LaunchRequest {
+    LaunchRequest {
+        settings: GameSettings::default(),
+        environment: LaunchEnvironment::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: PathBuf::new(),
+    }
+}
+use irori_depot::test_server::{Resp, TestServer};
+use sha2::{Digest as _, Sha256};
+
+use crate::{ByodState, Layout, RecompFilesMissing, RecompStore};
+
+fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut zip = zip::ZipWriter::new(&mut buf);
+        let opts = zip::write::SimpleFileOptions::default();
+        for (name, data) in entries {
+            zip.start_file(*name, opts).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    format!("{:x}", h.finalize())
+}
+
+struct Fixture {
+    _tmp: tempfile::TempDir,
+    games_dir: PathBuf,
+    roms_dir: PathBuf,
+    store: Arc<RecompStore>,
+    _server: TestServer,
+}
+
+fn start_fixture(zip_bytes: Vec<u8>, with_matching_rom: bool) -> Fixture {
+    let tmp = tempfile::tempdir().unwrap();
+    // Nest under a deeper path so `fs_guard::ensure_deletable` accepts test dirs.
+    let root = tmp.path().join("irori-test").join("sandbox");
+    let games_dir = root.join("games");
+    let roms_dir = root.join("roms").join("N64");
+    std::fs::create_dir_all(&games_dir).unwrap();
+    std::fs::create_dir_all(&roms_dir).unwrap();
+
+    if with_matching_rom {
+        std::fs::write(roms_dir.join("Ocarina of Time (USA).z64"), b"ROMDATA").unwrap();
+    }
+
+    let digest = sha256_hex(&zip_bytes);
+    let zip_len = zip_bytes.len() as u64;
+
+    let server_bytes = zip_bytes.clone();
+    let server = TestServer::start(move |req| {
+        if req.path == "/pc-catalog.json" {
+            return Resp::json(serde_json::json!({
+                "catalogVersion": 1,
+                "origins": [{"id": "n64", "name": "Nintendo 64"}],
+                "apps": [{
+                    "id": "shipwright", "name": "Ocarina of Time",
+                    "game": "The Legend of Zelda: Ocarina of Time",
+                    "origin": "n64",
+                    "author": "HarbourMasters",
+                    "license": "CC0-1.0",
+                    "stars": 6184,
+                    "downloads": 2615386,
+                    "blurb": "Ocarina of Time as a native PC game.",
+                    "features": ["Save states", "Custom asset mods"],
+                    "tags": ["Save States", "Mods"],
+                    "repo": "HarbourMasters/Shipwright", "version": "9.3.1", "tag": "9.3.1",
+                    "systems": ["linux", "windows"],
+                    "assets": {"linux": "SoH-*-Linux.zip", "windows": "SoH-*-Win64.zip"},
+                    "needs": "Your Ocarina of Time ROM (.z64)",
+                    "handheld": {"ok": true, "devices": ["Steam Deck"], "n": 21},
+                    "about": {
+                        "summary": "Classic N64 action-adventure.",
+                        "developer": "Nintendo EAD",
+                        "publisher": "Nintendo",
+                        "released": "1998-11-21",
+                        "genres": ["Puzzle", "Adventure"],
+                        "modes": ["Single player"],
+                        "rating": 92,
+                        "series": "The Legend of Zelda",
+                        "url": "https://www.igdb.com/games/the-legend-of-zelda-ocarina-of-time"
+                    },
+                    "boot": {
+                        "kind": "portable", "start": "soh.elf", "start_is": "game",
+                        "files": {"how": "folder", "folder": ".", "accepts": "file", "what": "Your Ocarina of Time ROM (.z64)"}
+                    }
+                }]
+            }));
+        }
+        if req
+            .path
+            .starts_with("/repos/HarbourMasters/Shipwright/releases")
+        {
+            let download_url = format!(
+                "http://{}/download/SoH-9.3.1-Linux.zip",
+                req.header("host").unwrap_or("127.0.0.1")
+            );
+            return Resp::json(serde_json::json!([{
+                "tag_name": "9.3.1",
+                "name": "Dewey Bravo 9.3.1",
+                "body": "## Changes\n* Fix crash on startup",
+                "html_url": "https://github.com/HarbourMasters/Shipwright/releases/tag/9.3.1",
+                "prerelease": false, "draft": false,
+                "assets": [{
+                    "name": "SoH-9.3.1-Linux.zip", "browser_download_url": download_url,
+                    "size": zip_len, "digest": format!("sha256:{digest}")
+                }]
+            }]));
+        }
+        if req.path == "/download/SoH-9.3.1-Linux.zip" {
+            return Resp {
+                status: 200,
+                headers: vec![("Content-Type".into(), "application/zip".into())],
+                body: server_bytes.clone(),
+                ..Default::default()
+            };
+        }
+        Resp::status(404)
+    });
+
+    let layout = Layout {
+        config: root.join("config"),
+        cache: root.join("cache"),
+        data: root.join("data"),
+        catalog_url: Some(server.url("/pc-catalog.json")),
+        github_api_base: Some(server.url("")),
+    };
+    let roms_str = roms_dir.parent().unwrap().to_string_lossy().into_owned();
+    let settings = Arc::new(move || {
+        Arc::new(AppSettings {
+            rom_folders: vec![roms_str.clone()],
+            ..AppSettings::default()
+        })
+    });
+    let store = RecompStore::with_layout(EventBus::new(), settings, layout);
+    Fixture {
+        _tmp: tmp,
+        games_dir,
+        roms_dir,
+        store,
+        _server: server,
+    }
+}
+
+#[tokio::test]
+async fn install_auto_links_rom_and_safe_uninstall_preserves_saves_and_restores() {
+    let zip = make_zip(&[
+        ("SoH-9.3.1/soh.elf", b"\x7fELFbinary"),
+        ("SoH-9.3.1/readme.txt", b"hello"),
+    ]);
+    let f = start_fixture(zip, true);
+    f.store.init().await.unwrap();
+    assert!(
+        f.store.games().is_empty(),
+        "uninstalled catalog items stay out of Library"
+    );
+
+    f.store.refresh_catalog(true).await.unwrap();
+    assert!(
+        f.store.game("shipwright").is_some(),
+        "Store::game resolves catalog items"
+    );
+    assert!(f.store.games().is_empty());
+
+    let req = InstallRequest {
+        path: f.games_dir.clone(),
+        platform: InstallPlatform::Linux,
+        ..Default::default()
+    };
+    let outcome = f
+        .store
+        .install("shipwright", &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert!(outcome.is_done());
+
+    let games = f.store.games();
+    assert_eq!(games.len(), 1);
+    assert_eq!(games[0].runner, Some(Runner::Recomp));
+
+    let rec = f.store.record("shipwright").unwrap();
+    assert!(
+        matches!(rec.byod, ByodState::Linked { .. }),
+        "exact ROM match auto-links"
+    );
+
+    // Simulate player saves, HD textures, and regenerable shader cache inside install dir.
+    let install_dir = PathBuf::from(&rec.install_path);
+    std::fs::create_dir_all(install_dir.join("Save")).unwrap();
+    std::fs::write(install_dir.join("Save/slot1.sav"), b"MY_40H_SAVE").unwrap();
+    std::fs::create_dir_all(install_dir.join("mods")).unwrap();
+    std::fs::write(install_dir.join("mods/hd_textures.otr"), b"HD_PACK").unwrap();
+    std::fs::create_dir_all(install_dir.join("shaders")).unwrap();
+    std::fs::write(install_dir.join("shaders/pipe.vkpipeline"), b"CACHE").unwrap();
+
+    // Default uninstall (`remove_user_data: false`) removes binaries + shader cache,
+    // preserves saves & mods, and never touches the original ROM.
+    f.store
+        .uninstall(
+            "shipwright",
+            RemoveArgs {
+                delete_files: true,
+                remove_user_data: false,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    assert!(!install_dir.exists());
+    assert!(
+        f.roms_dir.join("Ocarina of Time (USA).z64").is_file(),
+        "original ROM untouched"
+    );
+
+    // Reinstalling restores preserved saves and mods automatically, without shader cache.
+    let outcome2 = f
+        .store
+        .install("shipwright", &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert!(outcome2.is_done());
+    assert_eq!(
+        std::fs::read(install_dir.join("Save/slot1.sav")).unwrap(),
+        b"MY_40H_SAVE"
+    );
+    assert_eq!(
+        std::fs::read(install_dir.join("mods/hd_textures.otr")).unwrap(),
+        b"HD_PACK"
+    );
+    assert!(!install_dir.join("shaders/pipe.vkpipeline").exists());
+
+    // Full clean uninstall (`remove_user_data: true`) wipes preserved data too,
+    // still never touching the original ROM.
+    f.store
+        .uninstall(
+            "shipwright",
+            RemoveArgs {
+                delete_files: true,
+                remove_user_data: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(f.roms_dir.join("Ocarina of Time (USA).z64").is_file());
+    assert!(!Path::new(&f.store.layout.app_data_dir("shipwright")).exists());
+}
+
+#[tokio::test]
+async fn launch_returns_recomp_files_missing_until_byod_configured() {
+    let zip = make_zip(&[("soh.elf", b"\x7fELFbinary")]);
+    let f = start_fixture(zip, false);
+    f.store.refresh_catalog(true).await.unwrap();
+
+    let req = InstallRequest {
+        path: f.games_dir.clone(),
+        platform: InstallPlatform::Linux,
+        ..Default::default()
+    };
+    assert!(
+        f.store
+            .install("shipwright", &req, OpContext::detached())
+            .await
+            .unwrap()
+            .is_done()
+    );
+    assert_eq!(
+        f.store.record("shipwright").unwrap().byod,
+        ByodState::Pending
+    );
+    assert!(f.store.pending_setup_apps().contains("shipwright"));
+    assert!(f.store.install_dir("shipwright").is_some());
+
+    let err = f
+        .store
+        .launch("shipwright", &test_launch_request(), OpContext::detached())
+        .await
+        .unwrap_err();
+    assert!(RecompFilesMissing::of(&err).is_some());
+
+    // Configure a one-off ROM outside global folders.
+    let one_off = f._tmp.path().join("loose-oot.z64");
+    std::fs::write(&one_off, b"ONE_OFF_ROM").unwrap();
+    f.store
+        .configure_byod("shipwright", one_off.clone())
+        .await
+        .unwrap();
+    assert!(!f.store.pending_setup_apps().contains("shipwright"));
+
+    let plan = f
+        .store
+        .launch("shipwright", &test_launch_request(), OpContext::detached())
+        .await
+        .unwrap();
+    assert!(
+        plan.command
+            .env
+            .iter()
+            .any(|(k, _)| k == "RECOMPLAUNCHER_DATA")
+    );
+    assert!(one_off.is_file());
+}
+
+#[tokio::test]
+async fn installed_game_exposes_rich_metadata_and_release_changelog() {
+    let zip_bytes = make_zip(&[("soh.elf", b"#!/bin/sh\necho hi\n")]);
+    let f = start_fixture(zip_bytes, true);
+    f.store.init().await.unwrap();
+    f.store.refresh_catalog(true).await.unwrap();
+
+    let req = InstallRequest {
+        path: f.games_dir.clone(),
+        platform: InstallPlatform::Linux,
+        ..Default::default()
+    };
+    assert!(
+        f.store
+            .install("shipwright", &req, OpContext::detached())
+            .await
+            .unwrap()
+            .is_done()
+    );
+
+    let game = f.store.game("shipwright").unwrap();
+    assert_eq!(game.developer.as_deref(), Some("Nintendo EAD"));
+    assert_eq!(game.publisher.as_deref(), Some("Nintendo"));
+    assert_eq!(game.release_date.as_deref(), Some("1998-11-21"));
+    assert_eq!(game.genres, vec!["Puzzle", "Adventure"]);
+    assert_eq!(game.tags, vec!["Save States", "Mods"]);
+    assert_eq!(game.rating, Some(92));
+    assert_eq!(game.game_modes, vec![irori_core::GameMode::Single]);
+    assert!(
+        game.alt_titles
+            .iter()
+            .any(|t| t == "The Legend of Zelda: Ocarina of Time")
+    );
+    let install = game.install.as_ref().unwrap();
+    assert!(install.install_size_bytes > 0);
+    assert!(!install.install_size.chars().all(|c| c.is_ascii_digit()));
+
+    let status = f.store.recomp_status("shipwright").unwrap();
+    assert_eq!(status.port_author.as_deref(), Some("HarbourMasters"));
+    assert_eq!(status.license.as_deref(), Some("CC0-1.0"));
+    assert_eq!(status.accepts.as_deref(), Some("file"));
+    assert!(status.steam_deck_supported);
+    assert_eq!(
+        status.igdb_score,
+        Some((
+            92,
+            Some("https://www.igdb.com/games/the-legend-of-zelda-ocarina-of-time".into())
+        ))
+    );
+
+    let extra = f.store.extra_info("shipwright").await.unwrap();
+    assert!(
+        extra
+            .description
+            .as_deref()
+            .unwrap_or("")
+            .contains("### Port features")
+    );
+    assert!(
+        extra
+            .description
+            .as_deref()
+            .unwrap_or("")
+            .contains("Classic N64 action-adventure.")
+    );
+    assert!(
+        extra
+            .changelog
+            .as_deref()
+            .unwrap_or("")
+            .contains("Dewey Bravo 9.3.1")
+    );
+    assert!(
+        extra
+            .changelog
+            .as_deref()
+            .unwrap_or("")
+            .contains("Fix crash on startup")
+    );
+}
+
+#[tokio::test]
+async fn direct_catalog_download_bypasses_rate_limited_github_api_and_falls_back_on_404() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let zip_bytes = make_zip(&[("tenkaichi.elf", b"\x7fELFtenkaichi")]);
+    let digest = sha256_hex(&zip_bytes);
+    let zip_len = zip_bytes.len() as u64;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("irori-test").join("direct-sandbox");
+    let games_dir = root.join("games");
+    std::fs::create_dir_all(&games_dir).unwrap();
+
+    let api_hits = Arc::new(AtomicUsize::new(0));
+    let api_hits_srv = api_hits.clone();
+    let server_bytes = zip_bytes.clone();
+    let digest_srv = digest.clone();
+    let server = TestServer::start(move |req| {
+        if req.path == "/pc-catalog.json" {
+            return Resp::json(serde_json::json!({
+                "catalogVersion": 1,
+                "origins": [{"id": "ps2", "name": "PlayStation 2"}],
+                "apps": [
+                    {
+                        "id": "tenkaichi",
+                        "name": "Tenkaichi3Decomp",
+                        "origin": "ps2",
+                        "repo": "nawaf/Tenkaichi3Decomp",
+                        "version": "0.1.35.2",
+                        "tag": "v0.1.35.2",
+                        "systems": ["linux"],
+                        "assets": {"linux": "Tenkaichi3Decomp-linux-x64.zip"},
+                        "files": {
+                            "linux": {
+                                "name": "Tenkaichi3Decomp-linux-x64.zip",
+                                "sha256": digest_srv,
+                                "scan": "green"
+                            }
+                        }
+                    },
+                    {
+                        "id": "stale-port",
+                        "name": "StalePort",
+                        "origin": "ps2",
+                        "repo": "example/StalePort",
+                        "version": "1.0.0",
+                        "tag": "v1.0.0",
+                        "systems": ["linux"],
+                        "assets": {"linux": "StalePort-*.zip"},
+                        "files": {
+                            "linux": {
+                                "name": "StalePort-1.0.0-linux.zip",
+                                "sha256": digest_srv
+                            }
+                        }
+                    }
+                ]
+            }));
+        }
+        if req.path
+            == "/nawaf/Tenkaichi3Decomp/releases/download/v0.1.35.2/Tenkaichi3Decomp-linux-x64.zip"
+        {
+            return Resp {
+                status: 200,
+                headers: vec![
+                    ("Content-Type".into(), "application/zip".into()),
+                    ("Content-Length".into(), zip_len.to_string()),
+                ],
+                body: if req.method.eq_ignore_ascii_case("HEAD") {
+                    Vec::new()
+                } else {
+                    server_bytes.clone()
+                },
+                ..Default::default()
+            };
+        }
+        if req
+            .path
+            .starts_with("/repos/nawaf/Tenkaichi3Decomp/releases")
+        {
+            api_hits_srv.fetch_add(1, Ordering::SeqCst);
+            return Resp {
+                status: 403,
+                headers: vec![
+                    ("x-ratelimit-limit".into(), "60".into()),
+                    ("x-ratelimit-remaining".into(), "0".into()),
+                    ("x-ratelimit-reset".into(), "4000000000".into()),
+                ],
+                body: b"rate limit exceeded".to_vec(),
+                ..Default::default()
+            };
+        }
+        if req.path.starts_with("/repos/example/StalePort/releases") {
+            let download_url = format!(
+                "http://{}/download/StalePort-2.0.0-linux.zip",
+                req.header("host").unwrap_or("127.0.0.1")
+            );
+            return Resp::json(serde_json::json!([{
+                "tag_name": "v2.0.0",
+                "html_url": "https://github.com/example/StalePort/releases/tag/v2.0.0",
+                "prerelease": false, "draft": false,
+                "assets": [{
+                    "name": "StalePort-2.0.0-linux.zip",
+                    "browser_download_url": download_url,
+                    "size": zip_len,
+                    "digest": format!("sha256:{digest_srv}")
+                }]
+            }]));
+        }
+        Resp::status(404)
+    });
+
+    let layout = Layout {
+        config: root.join("config"),
+        cache: root.join("cache"),
+        data: root.join("data"),
+        catalog_url: Some(server.url("/pc-catalog.json")),
+        github_api_base: Some(server.url("")),
+    };
+    let settings = Arc::new(|| Arc::new(AppSettings::default()));
+    let store = RecompStore::with_layout(EventBus::new(), settings, layout);
+    store.init().await.unwrap();
+    store.refresh_catalog(true).await.unwrap();
+
+    // Direct catalog resolution succeeds with zero GitHub API hits even when API is 403 rate-limited.
+    let info = store
+        .install_info("tenkaichi", InstallPlatform::Linux, &Default::default())
+        .await
+        .unwrap();
+    assert_eq!(info.download_size, zip_len);
+    assert_eq!(info.version.as_deref(), Some("v0.1.35.2"));
+    assert_eq!(api_hits.load(Ordering::SeqCst), 0);
+
+    let req = InstallRequest {
+        path: games_dir,
+        platform: InstallPlatform::Linux,
+        ..Default::default()
+    };
+    let outcome = store
+        .install("tenkaichi", &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert!(outcome.is_done());
+    assert_eq!(api_hits.load(Ordering::SeqCst), 0);
+
+    // When the direct catalog URL returns 404 (stale tag), fallback to GitHub API succeeds.
+    let stale_info = store
+        .install_info("stale-port", InstallPlatform::Linux, &Default::default())
+        .await
+        .unwrap();
+    assert_eq!(stale_info.version.as_deref(), Some("v2.0.0"));
+}

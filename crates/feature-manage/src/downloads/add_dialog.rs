@@ -95,6 +95,7 @@ pub(super) struct AddDownloadDialog {
     pub(super) detected: Option<DownloadSource>,
     pub(super) aria2_status: Option<Aria2Status>,
     pub(super) checking_aria2: bool,
+    aria2_check_task: Option<Task<()>>,
     pub(super) installing_aria2: bool,
     pub(super) aria2_copied: bool,
     aria2_copy_reset: Option<Task<()>>,
@@ -149,6 +150,7 @@ impl AddDownloadDialog {
             detected: None,
             aria2_status: None,
             checking_aria2: false,
+            aria2_check_task: None,
             installing_aria2: false,
             aria2_copied: false,
             aria2_copy_reset: None,
@@ -178,6 +180,7 @@ impl AddDownloadDialog {
     fn cleanup(&mut self, cx: &mut Context<Self>) {
         self.preview_task = None;
         self.free_space_task = None;
+        self.aria2_check_task = None;
         self.aria2_copy_reset = None;
         if let Some(cancel) = self.install_cancel.take() {
             cancel.cancel();
@@ -319,18 +322,18 @@ impl AddDownloadDialog {
         self.checking_aria2 = true;
         let b = backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move { b.aria2_status().await });
-        cx.spawn_in(window, async move |this, cx| {
+        self.aria2_check_task = Some(cx.spawn_in(window, async move |this, cx| {
             let status = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.checking_aria2 = false;
+                this.aria2_check_task = None;
                 this.aria2_status = status;
                 if this.aria2_ready() {
                     this.maybe_start_preview(true, window, cx);
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     pub(super) fn enable_bittorrent(&mut self, cx: &mut Context<Self>) {
@@ -920,8 +923,11 @@ mod tests {
         vcx.run_until_parked();
 
         // Inject a missing aria2c state with copyable command + terminal launcher.
+        // Cancel background probes so async completions cannot shift layout before clicks.
         vcx.update(|window, cx| {
             dialog.update(cx, |d, cx| {
+                d.aria2_check_task = None;
+                d.free_space_task = None;
                 d.checking_aria2 = false;
                 d.aria2_status = Some(Aria2Status::Missing {
                     can_auto_install: false,

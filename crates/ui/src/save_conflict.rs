@@ -29,7 +29,8 @@ pub fn resolve_launch_error(
     if irori_services::LaunchCancelled::of(error) {
         return true;
     }
-    if crate::missing_files::resolve(id, &params, error, window, cx)
+    if crate::hooks::resolve_launch_error(id, params.clone(), error, window, cx)
+        || crate::missing_files::resolve(id, &params, error, window, cx)
         || crate::engine_problem::resolve(id, &params, error, window, cx)
         || crate::launcher_problem::resolve(id, &params, error, window, cx)
         || crate::rosetta_problem::resolve(id, &params, error, window, cx)
@@ -308,5 +309,41 @@ mod tests {
             n("ui.saves.changed_days_other", "3")
         );
         assert_eq!(changed_ago(Some(500), 100), t("ui.saves.changed_just_now"));
+    }
+
+    #[gpui_kit::test]
+    fn resolve_launch_error_dispatches_to_registered_hook(cx: &mut gpui_kit::TestAppContext) {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        let handled = Arc::new(AtomicBool::new(false));
+        let handled_hook = handled.clone();
+        cx.update(|cx| {
+            crate::hooks::install(
+                crate::hooks::Hooks {
+                    resolve_launch_error: Some(Arc::new(move |id, _, _, _, _| {
+                        if id.runner == irori_core::Runner::Recomp {
+                            handled_hook.store(true, Ordering::SeqCst);
+                            true
+                        } else {
+                            false
+                        }
+                    })),
+                    ..Default::default()
+                },
+                cx,
+            );
+        });
+
+        let window = cx.add_empty_window();
+        let id = GameId::new(irori_core::Runner::Recomp, "shipwright");
+        let err = anyhow::anyhow!("missing rom");
+        let resolved = window.update(|window, cx| {
+            resolve_launch_error(&id, LaunchParams::default(), &err, window, cx)
+        });
+        assert!(resolved);
+        assert!(handled.load(Ordering::SeqCst));
     }
 }

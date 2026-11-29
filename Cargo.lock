@@ -5021,6 +5021,7 @@ dependencies = [
  "irori-launchers",
  "irori-library",
  "irori-manage",
+ "irori-recomp",
  "irori-runtime",
  "irori-secrets",
  "irori-services",
@@ -5340,6 +5341,8 @@ dependencies = [
  "irori-extras",
  "irori-gog",
  "irori-mods",
+ "irori-recomp",
+ "irori-recomp-api",
  "irori-runtime",
  "irori-services",
  "irori-ui",
@@ -5544,6 +5547,8 @@ dependencies = [
  "irori-extras",
  "irori-gog-api",
  "irori-launchers",
+ "irori-recomp",
+ "irori-recomp-api",
  "irori-retroachievements-api",
  "irori-runtime",
  "irori-services",
@@ -5644,6 +5649,51 @@ dependencies = [
  "url",
  "uuid 1.28.0",
  "zerocopy",
+]
+
+[[package]]
+name = "irori-recomp"
+version = "1.3.1"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bzip2",
+ "flate2",
+ "fs4",
+ "futures",
+ "irori-core",
+ "irori-depot",
+ "irori-mods",
+ "irori-recomp-api",
+ "irori-runtime",
+ "junction",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "xz2",
+ "zip",
+ "zstd",
+]
+
+[[package]]
+name = "irori-recomp-api"
+version = "1.3.1"
+dependencies = [
+ "anyhow",
+ "irori-depot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
 ]
 
 [[package]]

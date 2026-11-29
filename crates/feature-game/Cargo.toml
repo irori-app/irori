@@ -21,6 +21,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 irori-extras.workspace = true
 irori-epic.workspace = true
 irori-gog.workspace = true
+irori-recomp.workspace = true
+irori-recomp-api.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
 tokio.workspace = true

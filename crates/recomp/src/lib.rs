@@ -1,0 +1,249 @@
+//! Recomp catalog protocol, declarative `recomplauncher.json` manifest parsing,
+//! and GitHub release asset selection.
+//!
+//! This crate intentionally stays independent of `irori-core`, paths, settings,
+//! and UI state. Callers pass an HTTP client, endpoints, and cached HTTP
+//! validators explicitly.
+
+#![forbid(unsafe_code)]
+
+pub mod catalog;
+pub mod manifest;
+pub mod match_asset;
+
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, bail};
+use reqwest::StatusCode;
+use reqwest::header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED};
+
+pub use catalog::{
+    AboutInfo, BootFiles, BootKind, BootSpec, Catalog, CatalogEntry, FileDigest, FileMode,
+    GroupedEntry, HandheldInfo, Origin, StartIs, SupportInfo, TitleGroup,
+};
+pub use manifest::{Manifest, ManifestInput, ManifestStart, safe_rel_path};
+pub use match_asset::{Arch, AssetKind, Os, PickedAsset, ReleaseAsset, classify_asset, pick_asset};
+
+/// Default PC recompilation catalog feed served by RecompLauncher.
+pub const DEFAULT_CATALOG_URL: &str = "https://recomplauncher.com/pc-catalog.json";
+
+/// Upper bound on a catalog JSON payload to prevent unbounded memory growth.
+pub const MAX_CATALOG_BYTES: usize = 16 * 1024 * 1024;
+
+/// Default timeout for a catalog fetch when the caller does not configure one.
+const CATALOG_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Outcome of a conditional catalog fetch.
+#[derive(Debug, Clone)]
+pub enum FetchStatus {
+    /// Server confirmed `304 Not Modified`; the on-disk cache remains current.
+    NotModified,
+    /// Fresh catalog bytes validated and parsed.
+    Updated {
+        catalog: Catalog,
+        raw_bytes: Vec<u8>,
+        etag: Option<String>,
+        last_modified: Option<String>,
+    },
+}
+
+/// Fetch and parse a catalog JSON document with conditional HTTP headers
+/// (`If-None-Match` / `If-Modified-Since`) and a strict byte limit.
+pub async fn fetch_catalog(
+    client: &reqwest::Client,
+    url: &str,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
+) -> Result<FetchStatus> {
+    let parsed = url::Url::parse(url).context("invalid Recomp catalog URL")?;
+    if !matches!(parsed.scheme(), "https" | "http") {
+        bail!("Recomp catalog URL must use http or https");
+    }
+
+    let mut req = client.get(parsed).timeout(CATALOG_TIMEOUT);
+    if let Some(tag) = etag.filter(|s| !s.is_empty()) {
+        req = req.header(IF_NONE_MATCH, tag);
+    }
+    if let Some(lm) = last_modified.filter(|s| !s.is_empty()) {
+        req = req.header(IF_MODIFIED_SINCE, lm);
+    }
+
+    let mut resp = req
+        .send()
+        .await
+        .map_err(|e| e.without_url())
+        .context("could not reach the Recomp catalog")?;
+
+    if resp.status() == StatusCode::NOT_MODIFIED {
+        return Ok(FetchStatus::NotModified);
+    }
+    if !resp.status().is_success() {
+        bail!("Recomp catalog returned HTTP {}", resp.status().as_u16());
+    }
+
+    if let Some(len) = resp.content_length()
+        && len as usize > MAX_CATALOG_BYTES
+    {
+        bail!(
+            "Recomp catalog exceeds the {} MiB safety limit",
+            MAX_CATALOG_BYTES / (1024 * 1024)
+        );
+    }
+
+    let new_etag = resp
+        .headers()
+        .get(ETAG)
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.is_empty() && s.len() < 300)
+        .map(str::to_owned);
+    let new_lm = resp
+        .headers()
+        .get(LAST_MODIFIED)
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.is_empty() && s.len() < 300)
+        .map(str::to_owned);
+
+    let mut raw = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| e.without_url())
+        .context("reading the Recomp catalog failed")?
+    {
+        if raw.len().saturating_add(chunk.len()) > MAX_CATALOG_BYTES {
+            bail!(
+                "Recomp catalog exceeds the {} MiB safety limit",
+                MAX_CATALOG_BYTES / (1024 * 1024)
+            );
+        }
+        raw.extend_from_slice(&chunk);
+    }
+
+    let catalog = catalog::parse_bytes(&raw)?;
+    Ok(FetchStatus::Updated {
+        catalog,
+        raw_bytes: raw,
+        etag: new_etag,
+        last_modified: new_lm,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use irori_depot::test_server::{Resp, TestServer};
+
+    const FIXTURE: &str = r#"{
+        "catalogVersion": 1,
+        "platform": "pc",
+        "origins": [
+            {"id": "n64", "name": "Nintendo 64"},
+            {"id": "x360", "name": "Xbox 360"}
+        ],
+        "titles": [
+            {
+                "id": "zelda-oot",
+                "name": "The Legend of Zelda: Ocarina of Time",
+                "origin": "n64",
+                "pick": "pc:shipwright",
+                "why": "Easy Setup",
+                "pc": ["shipwright", "oot-alt"]
+            }
+        ],
+        "apps": [
+            {
+                "id": "shipwright",
+                "name": "Ship of Harkinian",
+                "title": "zelda-oot",
+                "origin": "n64",
+                "repo": "HarbourMasters/Shipwright",
+                "version": "9.3.1",
+                "tag": "9.3.1",
+                "stars": 5000,
+                "systems": ["windows", "linux", "macos"],
+                "assets": {
+                    "linux": "SoH-*-Linux.appimage",
+                    "windows": "SoH-*-Win64.zip"
+                },
+                "needs": "Your Ocarina of Time ROM",
+                "boot": {
+                    "kind": "portable",
+                    "start": "soh.exe",
+                    "start_is": "game",
+                    "files": {
+                        "how": "folder",
+                        "folder": ".",
+                        "accepts": "file",
+                        "what": "Your Ocarina of Time ROM (.z64)"
+                    }
+                }
+            },
+            {
+                "id": "oot-alt",
+                "name": "OoT Alt Recomp",
+                "title": "zelda-oot",
+                "origin": "n64",
+                "repo": "example/oot-alt",
+                "version": "1.0.0",
+                "systems": ["windows"]
+            },
+            {
+                "id": "some-tool",
+                "name": "Not a Game Tool",
+                "origin": "n64",
+                "repo": "example/tool",
+                "systems": ["windows"],
+                "boot": {"kind": "not-a-game"}
+            }
+        ]
+    }"#;
+
+    #[tokio::test]
+    async fn fetch_catalog_supports_etag_and_304() {
+        let server = TestServer::start(|req| {
+            let has_etag = req
+                .headers
+                .iter()
+                .any(|(k, v)| k.eq_ignore_ascii_case("if-none-match") && v == "\"v1\"");
+            if has_etag {
+                Resp::status(304)
+            } else {
+                Resp {
+                    status: 200,
+                    headers: vec![
+                        ("Content-Type".into(), "application/json".into()),
+                        ("ETag".into(), "\"v1\"".into()),
+                    ],
+                    body: FIXTURE.as_bytes().to_vec(),
+                    ..Default::default()
+                }
+            }
+        });
+
+        let client = reqwest::Client::new();
+        let url = server.url("/pc-catalog.json");
+        let first = fetch_catalog(&client, &url, None, None).await.unwrap();
+        let etag = match first {
+            FetchStatus::Updated { catalog, etag, .. } => {
+                assert_eq!(catalog.apps.len(), 3);
+                assert_eq!(etag.as_deref(), Some("\"v1\""));
+                etag
+            }
+            FetchStatus::NotModified => panic!("expected updated catalog"),
+        };
+
+        let second = fetch_catalog(&client, &url, etag.as_deref(), None)
+            .await
+            .unwrap();
+        assert!(matches!(second, FetchStatus::NotModified));
+    }
+
+    #[tokio::test]
+    async fn fetch_catalog_rejects_non_http_scheme() {
+        let client = reqwest::Client::new();
+        let err = fetch_catalog(&client, "file:///etc/passwd", None, None)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("http"));
+    }
+}

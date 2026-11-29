@@ -265,11 +265,13 @@ impl DownloadsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let params = LaunchParams::default();
+        if irori_ui::hooks::before_launch(id, &params, window, cx) {
+            return;
+        }
         let b = backend(cx);
         let launch_id = id.clone();
-        let task = irori_ui::run(cx, async move {
-            b.launch_with(&launch_id, LaunchParams::default()).await
-        });
+        let task = irori_ui::run(cx, async move { b.launch_with(&launch_id, params).await });
         let (id, failure) = (
             id.clone(),
             t_args("manage.downloads.history.play_failed", &[("title", title)]),

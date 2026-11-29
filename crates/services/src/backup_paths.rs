@@ -193,7 +193,7 @@ pub const APP_PATH_KEYS: &[&str] = &[
 ];
 
 /// App settings that list folders of this computer.
-pub const APP_PATH_LISTS: &[&str] = &["customWinePaths", "iroriRomFolders"];
+pub const APP_PATH_LISTS: &[&str] = &["customWinePaths", "iroriRomFolders", "iroriRecompSources"];
 
 /// Game settings (the defaults and each game's) that name a path.
 pub const GAME_PATH_KEYS: &[&str] = &[

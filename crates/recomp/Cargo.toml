@@ -1,0 +1,23 @@
+[package]
+name = "irori-recomp-api"
+description = "Recomp catalog protocol, manifest parser, and release asset matching for Irori"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+irori-depot = { workspace = true, features = ["test-server"] }
+tokio.workspace = true
+
+[lints]
+workspace = true

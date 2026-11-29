@@ -35,6 +35,12 @@ These crates live inside the workspace with their upstream licenses preserved in
 | `assets/brand/` | Irori logo marks and banners | Original project artwork | [`assets/brand/README.md`](assets/brand/README.md) |
 | Packaging (`Flatpak`, `AppImage`, `macOS`, optional Windows download) | [aria2](https://github.com/aria2/aria2) (`aria2c` 1.37.0, opt-in BitTorrent engine) | GPL-2.0-or-later | Official upstream release tarball/binary |
 
+## External Catalog Feeds
+
+| Feature | Feed Source | Notes |
+| --- | --- | --- |
+| PC Recompilations (`Stores -> Recomp`) | [RecompLauncher](https://recomplauncher.com) (`pc-catalog.json`) | Supplies the open PC recompilation catalog metadata (consoles, project links, artwork, and BYOD instructions). Irori downloads all release archives directly from each recompilation project's official GitHub releases. |
+
 ## Behavioral References
 
 Irori also studies expected launcher, compatibility, and install-script behaviors from other open-source Linux gaming projects without copying their source code:

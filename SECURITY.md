@@ -49,6 +49,7 @@ Store protocol parsers, cryptography wrappers, archive handlers, script interpre
 - `crates/launchers` (`crates/launchers/src/lib.rs`)
 - `crates/msixvc` (`crates/msixvc/src/lib.rs`)
 - `crates/msstore` (`crates/msstore/src/lib.rs`)
+- `crates/recomp` (`crates/recomp/src/lib.rs`)
 - `crates/reshade` (`crates/reshade/src/lib.rs`)
 - `crates/retroachievements` (`crates/retroachievements/src/lib.rs`)
 - `crates/scripts` (`crates/scripts/src/lib.rs`)
@@ -99,6 +100,7 @@ Network requests fall into four categories (enforced in CI by [`.github/scripts/
    - Metadata and compatibility: IGDB / Twitch (`igdb.com`, `id.twitch.tv`), SteamGridDB (`steamgriddb.com`), VNDB (`vndb.org`), LaunchBox (`launchbox-app.com`), ProtonDB (`protondb.com`), PCGamingWiki (`pcgamingwiki.com`), HowLongToBeat (`howlongtobeat.com`), OpenCritic (`opencritic.com`), Metacritic (`metacritic.com`), RetroAchievements (`retroachievements.org`), libretro thumbnails and cores (`libretro.com`), and AreWeAntiCheatYet (`raw.githubusercontent.com`)
    - On-demand Art Picker web image search: DuckDuckGo (`duckduckgo.com`), Bing (`www.bing.com`), and Google (`www.google.com`) (only when clicking "Find online…" in Add game or the "Web" tab in the Art Picker; never automatically or in the background)
    - Deals and giveaways: CheapShark (`cheapshark.com`), GamerPower (`gamerpower.com`), and opt-in GG.deals (`gg.deals`)
+   - Recompilations catalog: RecompLauncher (`recomplauncher.com`), cover artwork (`recompstore.com`), and upstream project repository links (`github.com`, `gitlab.com`), fetched lazily only when the user opens the Stores Recomp tab
    - Mods, graphics mods, and install scripts: Nexus Mods (`nexusmods.com`), Thunderstore (`thunderstore.io`), Lutris (`lutris.net`), ReShade (`reshade.me`), RenoDX / OptiScaler / Wine / Proton / emulator releases (`github.com`, `githubusercontent.com`, `dawn.wine`, `umu.openwinecomponents.org`), Flathub info links (`flathub.org`), Sunshine docs (`lizardbyte.dev`), and rclone downloads (`rclone.org`)
    - Voluntary log / crash report uploads: `dpaste.com` (only when you explicitly click upload, after home-path redaction)
 3. Connectivity check in automatic network mode (`iroriNetworkMode = auto`):
