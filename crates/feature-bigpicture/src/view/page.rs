@@ -41,9 +41,12 @@ const COMPACT_ROW_H: f32 = 2.75;
 const CAPTION_H: f32 = 2.25;
 /// Pages narrower than this (in rem) leave out the right info pane.
 const DETAILS_FROM: f32 = 56.0;
-/// Logo height and aspect cap in the 10-foot header, in rem.
-const LOGO_H: f32 = 4.25;
-const LOGO_ASPECT: f32 = 5.5;
+/// Portrait cover width in the 10-foot header, in rem.
+const COVER_W: f32 = 7.5;
+const COMPACT_COVER_W: f32 = 5.0;
+/// Logo height and max width in the 10-foot header, in rem.
+const LOGO_H: f32 = 5.0;
+const LOGO_MAX_W: f32 = 22.0;
 
 /// Cached ProtonDB and Steam Deck ratings read off disk off the UI thread.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -189,10 +192,10 @@ impl BigPictureView {
             .as_ref()
             .map_or(0, |p| p.ix.min(rows.len().saturating_sub(1)));
         let row_h = if m.compact { COMPACT_ROW_H } else { ROW_H };
-        let cover_w = if m.compact { 5.0 } else { 8.5 };
+        let cover_w = if m.compact { COMPACT_COVER_W } else { COVER_W };
         let header_h = cover_w * 1.5;
         // Padding and gaps around the header and list.
-        let list_h = m.height - m.top_bar - m.hints - header_h - 2.75;
+        let list_h = m.height - m.top_bar - m.hints - header_h - 2.25;
         let caption_before = rows.iter().position(|r| r.starts_manage());
         let content = rows.len() as f32 * row_h + caption_before.map_or(0.0, |_| CAPTION_H);
         let scroll = end_scroll(
@@ -274,8 +277,8 @@ impl BigPictureView {
                 .size_full()
                 .px(rems(m.gutter))
                 .pt_2()
-                .pb_4()
-                .gap_5()
+                .pb_3()
+                .gap_4()
                 .child(header)
                 .child(body),
             16.,
@@ -291,7 +294,7 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let cover_w = if m.compact { 5.0 } else { 8.5 };
+        let cover_w = if m.compact { COMPACT_COVER_W } else { COVER_W };
         let header_h = cover_w * 1.5;
         let is_dark = c.background.l < 0.5;
         // Store wordmarks are designed for dark backdrops; light themes show the bold title.
@@ -299,14 +302,7 @@ impl BigPictureView {
             .filter(|_| is_dark && !m.compact)
             .and_then(|g| g.art_logo.as_deref())
             .filter(|url| !url.is_empty())
-            .and_then(|url| {
-                art_img(
-                    url,
-                    physical_width(rems(LOGO_H * LOGO_ASPECT), window),
-                    true,
-                    cx,
-                )
-            });
+            .and_then(|url| art_img(url, physical_width(rems(LOGO_MAX_W), window), true, cx));
 
         let heading = match logo {
             Some(logo) => div()
@@ -319,7 +315,7 @@ impl BigPictureView {
                 .child(
                     logo.image_cache(&self.image_cache)
                         .h(rems(LOGO_H))
-                        .max_w(rems(LOGO_H * LOGO_ASPECT))
+                        .max_w(rems(LOGO_MAX_W))
                         .object_fit(ObjectFit::Contain),
                 )
                 .into_any_element(),

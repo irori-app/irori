@@ -10,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems,
+    StyledImage as _, Window, div, rems,
 };
 use irori_core::{ControllerSupport, GameInfo, InstallPlatform};
 use irori_services::Unlock;
@@ -30,7 +30,7 @@ use crate::view::{BigPictureView, Colors};
 /// Maximum recent achievements listed in the preview card.
 const MAX_ACHIEVEMENTS: usize = 4;
 /// Achievement icon side in rem.
-const ACH_ICON_REM: f32 = 2.5;
+const ACH_ICON_REM: f32 = 2.25;
 
 /// Best landscape artwork for the Overview 16:9 preview: screenshot first,
 /// then hero art, falling back to wide cover art.
@@ -103,13 +103,21 @@ fn kv_table(rows: Vec<(SharedString, AnyElement)>, label_w: f32, c: Colors) -> A
                 .w_full()
                 .min_w_0()
                 .gap_4()
-                .py_2()
+                .py_1p5()
                 .items_center()
                 .when(ix + 1 < len, |d| {
                     d.border_b_1().border_color(c.foreground.opacity(0.08))
                 })
                 .child(label_el.text_color(c.muted_foreground))
-                .child(div().flex_1().min_w_0().text_sm().font_medium().child(val))
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .text_sm()
+                        .font_medium()
+                        .child(val),
+                )
         }))
         .into_any_element()
 }
@@ -117,8 +125,9 @@ fn kv_table(rows: Vec<(SharedString, AnyElement)>, label_w: f32, c: Colors) -> A
 fn kpi_tile(label: SharedString, value: SharedString, c: Colors) -> AnyElement {
     card_box(c)
         .flex_1()
-        .p_3()
-        .gap_1()
+        .px_3()
+        .py_2p5()
+        .gap_0p5()
         .child(
             trunc(label)
                 .text_xs()
@@ -163,8 +172,8 @@ impl BigPictureView {
             .flex_1()
             .min_w_0()
             .h_full()
-            .p_5()
-            .gap_4()
+            .p_4()
+            .gap_3()
             .rounded(c.radius_lg)
             .bg(pane_bg)
             .border_1()
@@ -333,25 +342,16 @@ impl BigPictureView {
         });
         let media = preview_art(game).and_then(|url| {
             let preview_h = if m.compact {
-                8.5
+                7.0
             } else {
-                (m.height * 0.23).clamp(9.5, 13.5)
+                (m.height * 0.17).clamp(7.5, 10.25)
             };
             let width_px = physical_width(rems((m.width * 0.55).clamp(24.0, 56.0)), window);
             let inner: AnyElement = match art_image(url, width_px, false, cx) {
-                ArtImage::Ready(img) => div()
+                ArtImage::Ready(img) => img
+                    .image_cache(&self.image_cache)
                     .size_full()
-                    .relative()
-                    .child(
-                        img.image_cache(&self.image_cache)
-                            .size_full()
-                            .object_fit(ObjectFit::Cover),
-                    )
-                    .child(div().absolute().inset_0().bg(linear_gradient(
-                        0.,
-                        linear_color_stop(c.background.opacity(0.65), 0.),
-                        linear_color_stop(c.background.opacity(0.), 0.5),
-                    )))
+                    .object_fit(ObjectFit::Cover)
                     .into_any_element(),
                 ArtImage::Loading => art_loading(),
                 ArtImage::Missing => return None,
@@ -373,8 +373,8 @@ impl BigPictureView {
         let synopsis = match text::description(game) {
             Some(desc) => div()
                 .text_base()
-                .line_height(rems(1.5))
-                .line_clamp(if m.compact { 2 } else { 4 })
+                .line_height(rems(1.45))
+                .line_clamp(if m.compact { 2 } else { 3 })
                 .text_color(c.foreground.opacity(0.88))
                 .child(desc),
             None => div()
@@ -390,7 +390,7 @@ impl BigPictureView {
             .child(kpi_tile(mid_label, mid_val, c))
             .child(kpi_tile(size_label, size_val, c));
         col()
-            .gap_4()
+            .gap_3()
             .when_some(media, |d, el| d.child(el))
             .child(synopsis)
             .child(kpis)
@@ -557,7 +557,7 @@ impl BigPictureView {
             .w_full()
             .min_w_0()
             .px_3()
-            .py_2p5()
+            .py_2()
             .gap_3()
             .items_center()
             .when(!last, |d| {
@@ -667,7 +667,12 @@ impl BigPictureView {
             if let Some(v) = v.filter(|s| !s.trim().is_empty()) {
                 rows.push((
                     t(k),
-                    div().min_w_0().line_clamp(2).child(v).into_any_element(),
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .line_clamp(2)
+                        .child(v)
+                        .into_any_element(),
                 ));
             }
         };
