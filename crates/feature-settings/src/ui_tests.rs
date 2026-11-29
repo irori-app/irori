@@ -2331,3 +2331,140 @@ fn logs_hub_viewer_and_viewport_expand_to_nonzero_height(cx: &mut TestAppContext
         "LogViewer overflowed viewport bottom: {viewer:?} vs {viewport_h:?}"
     );
 }
+
+#[gpui_kit::test]
+fn advanced_subtabs_order_igdb_and_render_imports_panel(cx: &mut TestAppContext) {
+    use gpui_kit::{App, VisualTestContext, Window};
+
+    use crate::imports::DetectedLaunchers;
+
+    let (handle, view) = open(cx, |window, cx| {
+        SettingsView::new("advanced".into(), window, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let redraw = |vcx: &mut VisualTestContext, f: &mut dyn FnMut(&mut Window, &mut App)| {
+        vcx.update_window(handle, |_, window, cx| {
+            f(window, cx);
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        vcx.run_until_parked();
+    };
+
+    // Default sub-tab is Artwork & metadata; IGDB and LaunchBox panels stay
+    // hidden while their toggles are off and nothing is stored.
+    redraw(&mut vcx, &mut |_, _| {});
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).section()),
+        SettingsSection::Advanced
+    );
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).advanced_tab_for_test()),
+        "artwork"
+    );
+    let paths_off = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
+    assert!(paths_off.contains(&"steamGridDbApiKey"));
+    assert!(paths_off.contains(&"iroriIgdb"));
+    assert!(paths_off.contains(&"iroriArtCacheLimit"));
+    assert!(!paths_off.contains(&"panel.igdb"));
+    assert!(!paths_off.contains(&"panel.launchbox"));
+    assert!(!paths_off.contains(&"allowInstallationBrokenAnticheat"));
+
+    // Turning IGDB on reveals panel.igdb directly underneath iroriIgdb,
+    // ahead of Steam title matching.
+    redraw(&mut vcx, &mut |window, cx| {
+        let app_form = view.read(cx).app_form().clone();
+        app_form.update(cx, |f, cx| {
+            f.write_for_test("iroriIgdb", Value::Bool(true), window, cx)
+        });
+    });
+    let paths_on = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
+    let pos = |p| paths_on.iter().position(|&x| x == p).unwrap();
+    assert_eq!(pos("panel.igdb"), pos("iroriIgdb") + 1);
+    assert!(pos("panel.igdb") < pos("iroriSteamTitleMatch"));
+
+    // Deep-linking "advanced/compat" switches directly to Epic & Wine.
+    redraw(&mut vcx, &mut |window, cx| {
+        view.update(cx, |v, cx| v.set_section("advanced/compat", window, cx));
+    });
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).advanced_tab_for_test()),
+        "compat"
+    );
+    let compat_paths = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
+    assert!(compat_paths.contains(&"allowInstallationBrokenAnticheat"));
+    assert!(!compat_paths.contains(&"steamGridDbApiKey"));
+
+    // Imports tab renders cleanly for both empty and populated launcher states.
+    redraw(&mut vcx, &mut |window, cx| {
+        view.update(cx, |v, cx| {
+            v.imports_panel().update(cx, |p, cx| {
+                p.set_detected_for_test(DetectedLaunchers::default(), cx)
+            });
+            v.set_subtab_for_test("imports", window, cx);
+        });
+    });
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).advanced_tab_for_test()),
+        "imports"
+    );
+    assert!(vcx.debug_bounds("import-row-heroic").is_none());
+
+    redraw(&mut vcx, &mut |_, cx| {
+        view.update(cx, |v, cx| {
+            v.imports_panel().update(cx, |p, cx| {
+                p.set_detected_for_test(
+                    DetectedLaunchers {
+                        heroic: true,
+                        lutris: true,
+                        bottles: true,
+                        faugus: false,
+                        playnite: false,
+                    },
+                    cx,
+                );
+            });
+        });
+    });
+    assert!(vcx.debug_bounds("import-row-heroic").is_some());
+    assert!(vcx.debug_bounds("import-row-lutris").is_some());
+    assert!(vcx.debug_bounds("import-row-bottles").is_some());
+}
+
+#[gpui_kit::test]
+fn field_row_help_wraps_within_card_without_overlapping_control(cx: &mut TestAppContext) {
+    use crate::widgets::{RowState, field_row};
+    use gpui_kit::{
+        Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
+        VisualTestContext, Window, div, rems,
+    };
+    struct Row(bool);
+    impl Render for Row {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let ln = div().debug_selector(|| "ln".into()).child("Get free key");
+            let state = RowState {
+                label: "SteamGridDB API key".into(),
+                help: "Optional free API key from steamgriddb.com to browse and apply community covers, banners, and logos inside Irori across all installed games.".into(),
+                help_link: self.0.then(|| ln.into_any_element()),
+                ..Default::default()
+            };
+            let c = div().w_32().h_6().debug_selector(|| "row-ctrl".into());
+            let card = div().w(rems(32.)).debug_selector(|| "row-card".into());
+            card.child(field_row(state, c.into_any_element(), cx))
+        }
+    }
+    for with_link in [false, true] {
+        let (h, _) = open(cx, move |_, _| Row(with_link));
+        let mut vcx = VisualTestContext::from_window(h, cx);
+        vcx.update(|w, cx| drop(w.draw(cx)));
+        let card = vcx.debug_bounds("row-card").expect("card");
+        let help = vcx.debug_bounds("field-row-help").expect("help");
+        let ctrl = vcx.debug_bounds("row-ctrl").expect("ctrl");
+        assert!(help.right() <= ctrl.left() && help.right() <= card.right());
+        assert!(ctrl.right() <= card.right() && help.size.height > ctrl.size.height);
+        if let Some(link) = with_link.then(|| vcx.debug_bounds("ln").expect("link")) {
+            assert!(link.right() <= ctrl.left() && link.right() <= card.right());
+        }
+    }
+}

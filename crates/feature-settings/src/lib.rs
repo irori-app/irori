@@ -21,6 +21,7 @@
 //! never per keystroke.
 
 mod about_system;
+mod advanced;
 pub mod app_update;
 mod appearance;
 mod artwork;
@@ -40,6 +41,7 @@ mod how_it_starts;
 pub mod hud;
 mod i18n;
 mod igdb;
+mod imports;
 mod launch_presets;
 mod launch_programs;
 mod launchbox;

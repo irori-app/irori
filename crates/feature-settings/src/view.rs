@@ -1,10 +1,13 @@
 //! The application settings page (`Route::Settings`).
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -17,11 +20,16 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{models, nav};
 
 use crate::about_system::AboutSystemPanel;
+use crate::advanced::{
+    OpenSectionFn, TOTAL_ARTWORK_SOURCES, count_active_artwork_sources, render_artwork_summary,
+    render_moved_strip,
+};
 use crate::appearance::AppearancePreview;
 use crate::backup::BackupPanel;
 use crate::form::{FormTarget, SettingsForm};
 use crate::hud::{HudPanel, HudPanelScope};
 use crate::i18n::{LanguageStamp, english};
+use crate::imports::ImportsPanel;
 use crate::logs::LogsHubView;
 use crate::registry::FieldSection;
 use crate::storage::{STORAGE_MAX_WIDTH_REM, StoragePanel};
@@ -299,10 +307,12 @@ pub struct SettingsView {
     section: SettingsSection,
     general_tab: &'static str,
     defaults_tab: &'static str,
+    advanced_tab: &'static str,
     search: Entity<InputState>,
     query: String,
     app_form: Entity<SettingsForm>,
     defaults_form: Entity<SettingsForm>,
+    imports: Entity<ImportsPanel>,
     hud: Entity<HudPanel>,
     log: Entity<LogsHubView>,
     backup: Entity<BackupPanel>,
@@ -347,6 +357,7 @@ impl SettingsView {
         });
         let log = cx.new(|cx| LogsHubView::new(window, cx));
         let storage = cx.new(|cx| StoragePanel::new(window, cx));
+        let imports = cx.new(ImportsPanel::new);
         let (accounts, settings_model) = {
             let m = models(cx);
             (m.accounts.clone(), m.settings.clone())
@@ -359,10 +370,12 @@ impl SettingsView {
             section: SettingsSection::General,
             general_tab: "basics",
             defaults_tab: default_defaults_tab,
+            advanced_tab: "artwork",
             search,
             query: String::new(),
             app_form,
             defaults_form,
+            imports,
             hud,
             log,
             backup: cx.new(|cx| BackupPanel::new(window, cx)),
@@ -375,7 +388,7 @@ impl SettingsView {
             language: LanguageStamp::new(),
             // The header's Rescan button shows the measuring; accounts updates
             // the expired-login indicator on the Accounts section row; settings
-            // keeps the Logs page's "Show the log when a game starts" toggle live.
+            // keeps the Advanced summary strip and sub-tab count pills live.
             _subscriptions: vec![
                 sub,
                 cx.observe(&storage, |_, _, cx| cx.notify()),
@@ -494,6 +507,11 @@ impl SettingsView {
                     self.backup.update(cx, |b, cx| b.set_tab(backup_tab, cx));
                 }
             }
+            SettingsSection::Advanced => {
+                if let Some(found) = crate::layout::ADVANCED_TABS.iter().find(|t| t.id == tab) {
+                    self.advanced_tab = found.id;
+                }
+            }
             _ => {}
         }
     }
@@ -603,6 +621,16 @@ impl SettingsView {
         &self.storage
     }
 
+    #[cfg(test)]
+    pub(crate) fn imports_panel(&self) -> &Entity<ImportsPanel> {
+        &self.imports
+    }
+
+    #[cfg(test)]
+    pub(crate) fn advanced_tab_for_test(&self) -> &'static str {
+        self.advanced_tab
+    }
+
     fn set_subtab(&mut self, tab: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         match self.section {
             SettingsSection::General => {
@@ -612,6 +640,7 @@ impl SettingsView {
                 };
             }
             SettingsSection::GameDefaults => self.defaults_tab = tab,
+            SettingsSection::Advanced => self.advanced_tab = tab,
             _ => return,
         }
         self.open(self.section, false, window, cx);
@@ -649,6 +678,7 @@ impl SettingsView {
         if let Some(fs) = section.field_section() {
             let subtab = match section {
                 SettingsSection::General => Some(self.general_tab),
+                SettingsSection::Advanced => Some(self.advanced_tab),
                 _ => None,
             };
             self.app_form.update(cx, |f, cx| {
@@ -808,6 +838,11 @@ impl SettingsView {
                     crate::layout::supported_defaults_tabs(),
                     self.defaults_tab,
                 ),
+                SettingsSection::Advanced => (
+                    "settings-advanced-tabs",
+                    crate::layout::supported_advanced_tabs(),
+                    self.advanced_tab,
+                ),
                 _ => return None,
             };
         if tabs.len() <= 1 {
@@ -815,6 +850,11 @@ impl SettingsView {
         }
         let selected = tabs.iter().position(|tab| tab.id == current).unwrap_or(0);
         let tab_ids: Vec<&'static str> = tabs.iter().map(|tab| tab.id).collect();
+        let advanced_badges = (self.section == SettingsSection::Advanced).then(|| {
+            let active_sources = count_active_artwork_sources(&models(cx).settings.read(cx).app);
+            let detected_launchers = self.imports.read(cx).detected_count();
+            (active_sources, detected_launchers)
+        });
         Some(
             div()
                 .pb_2()
@@ -823,7 +863,19 @@ impl SettingsView {
                         .underline()
                         .large()
                         .selected_index(selected)
-                        .children(tabs.iter().map(|tab| Tab::new().label(t(tab.label_key))))
+                        .children(tabs.iter().map(|tab| {
+                            let badge =
+                                advanced_badges.and_then(|(sources, launchers)| match tab.id {
+                                    "artwork" => Some(format!("{sources}/{TOTAL_ARTWORK_SOURCES}")),
+                                    "imports" => Some(launchers.to_string()),
+                                    _ => None,
+                                });
+                            Tab::new()
+                                .label(t(tab.label_key))
+                                .when_some(badge, |t, count| {
+                                    t.suffix(Tag::secondary().xsmall().outline().child(count))
+                                })
+                        }))
                         .on_click(cx.listener(move |this, ix: &usize, window, cx| {
                             if let Some(&tab_id) = tab_ids.get(*ix) {
                                 this.set_subtab(tab_id, window, cx);
@@ -1072,9 +1124,38 @@ impl Render for SettingsView {
                             cx,
                         ))
                         .into_any_element(),
-                    SettingsSection::Appearance
-                    | SettingsSection::Controller
-                    | SettingsSection::Advanced => self.app_form.clone().into_any_element(),
+                    SettingsSection::Appearance | SettingsSection::Controller => {
+                        self.app_form.clone().into_any_element()
+                    }
+                    SettingsSection::Advanced => {
+                        let view = cx.entity().downgrade();
+                        let open_section: OpenSectionFn = Rc::new(move |target, window, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.open(target, true, window, cx);
+                            });
+                        });
+                        let app_snapshot = models(cx).settings.read(cx).app.clone();
+                        let tab_body: AnyElement = match self.advanced_tab {
+                            "imports" => self.imports.clone().into_any_element(),
+                            "artwork" => v_flex()
+                                .gap_2()
+                                .child(render_artwork_summary(
+                                    &app_snapshot,
+                                    cx.listener(|this, _, window, cx| {
+                                        this.open(SettingsSection::Storage, true, window, cx);
+                                    }),
+                                    cx,
+                                ))
+                                .child(self.app_form.clone())
+                                .into_any_element(),
+                            _ => self.app_form.clone().into_any_element(),
+                        };
+                        v_flex()
+                            .w_full()
+                            .child(tab_body)
+                            .child(render_moved_strip(open_section, cx))
+                            .into_any_element()
+                    }
                     SettingsSection::Storage => self.storage.clone().into_any_element(),
                     SettingsSection::GameDefaults => self.render_game_defaults_body(cx),
                     SettingsSection::PerformanceHud => self.hud.clone().into_any_element(),
