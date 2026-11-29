@@ -11,8 +11,9 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
-    PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window, div,
+    AnyElement, AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
+    Subscription, Window, div,
 };
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
@@ -75,9 +76,6 @@ pub(crate) fn not_installed_help(status: &RenodxStatus) -> String {
         }
         (None, None) => {}
     }
-    if !cfg!(target_os = "windows") {
-        lines.push(t("settings.renodx.wine_note").to_string());
-    }
     lines.join("\n")
 }
 
@@ -92,6 +90,8 @@ pub(crate) struct RenodxPanel {
     select: Entity<SelectState<Vec<ChoiceItem>>>,
     /// The mod picked in the list.
     picked: Option<String>,
+    #[cfg(test)]
+    force_applies: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -120,11 +120,30 @@ impl RenodxPanel {
             cancel: None,
             select,
             picked: None,
+            #[cfg(test)]
+            force_applies: false,
             _subscriptions: vec![subscription],
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_status_for_test(
+        &mut self,
+        status: RenodxStatus,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.force_applies = true;
+        self.fill_list(&status, window, cx);
+        self.load = Load::Ready(Box::new(status));
+        cx.notify();
+    }
+
     fn applies(&self, cx: &Context<Self>) -> bool {
+        #[cfg(test)]
+        if self.force_applies {
+            return true;
+        }
         backend(cx)
             .game(&self.id)
             .is_some_and(|g| supports_reshade(&g))
@@ -530,22 +549,16 @@ impl RenodxPanel {
             stacked: true,
             ..Default::default()
         };
-        let control = h_flex()
+        let actions = h_flex()
+            .w_full()
             .gap_2()
             .flex_wrap()
             .items_center()
+            .debug_selector(|| "renodx-actions".into())
             .when(has_list, |row| {
                 row.child(
-                    Select::new(&self.select)
-                        .id("renodx-mod")
-                        .accessibility_label(t("settings.renodx.mod_label"))
-                        .placeholder(t("settings.renodx.select_placeholder"))
-                        .search_placeholder(t("settings.renodx.search_placeholder"))
-                        .disabled(busy)
-                        .w_80(),
-                )
-                .child(
                     Button::new("renodx-install")
+                        .debug_selector(|| "renodx-install".into())
                         .outline()
                         .small()
                         .label(t("settings.renodx.install"))
@@ -557,6 +570,7 @@ impl RenodxPanel {
             })
             .child(
                 Button::new("renodx-choose")
+                    .debug_selector(|| "renodx-choose".into())
                     .ghost()
                     .small()
                     .label(t("settings.renodx.choose_file"))
@@ -565,11 +579,33 @@ impl RenodxPanel {
             )
             .child(
                 Button::new("renodx-list")
+                    .debug_selector(|| "renodx-list".into())
                     .ghost()
                     .small()
                     .label(t("settings.renodx.mod_list"))
                     .on_click(|_, _, cx| cx.open_url(MODS_PAGE)),
-            )
+            );
+        let control = v_flex()
+            .w_full()
+            .gap_2()
+            .when(has_list, |col| {
+                col.child(
+                    div()
+                        .w_full()
+                        .max_w_80()
+                        .debug_selector(|| "renodx-select-wrap".into())
+                        .child(
+                            Select::new(&self.select)
+                                .id("renodx-mod")
+                                .accessibility_label(t("settings.renodx.mod_label"))
+                                .placeholder(t("settings.renodx.select_placeholder"))
+                                .search_placeholder(t("settings.renodx.search_placeholder"))
+                                .disabled(busy)
+                                .w_full(),
+                        ),
+                )
+            })
+            .child(actions)
             .into_any_element();
         field_row(row, control, cx).into_any_element()
     }
@@ -614,7 +650,11 @@ impl Render for RenodxPanel {
         };
         v_flex()
             .pt_2()
-            .child(group_panel(cx).child(body))
+            .child(
+                group_panel(cx)
+                    .debug_selector(|| "renodx-panel-card".into())
+                    .child(body),
+            )
             .into_any_element()
     }
 }
@@ -715,11 +755,18 @@ mod tests {
         let help = not_installed_help(&status);
         assert!(!help.contains(&*t("settings.renodx.switch_note")), "{help}");
         assert!(help.contains(&*t("settings.renodx.no_match")), "{help}");
+        assert_eq!(help.lines().count(), 2, "{help}");
+        assert!(!help.contains("DXVK_HDR"), "{help}");
+        assert!(!help.contains("GitHub"), "{help}");
 
         let status = RenodxStatus {
             catalog_error: Some("offline".into()),
             ..Default::default()
         };
         assert!(not_installed_help(&status).contains("offline"));
+
+        let reshade_help = t("settings.reshade.help");
+        assert!(!reshade_help.contains("reshade.me"), "{reshade_help}");
+        assert!(!reshade_help.contains("standard shaders"), "{reshade_help}");
     }
 }

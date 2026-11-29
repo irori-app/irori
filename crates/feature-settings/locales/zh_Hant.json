@@ -1578,7 +1578,6 @@
   "settings.renodx.error.addon_taken": "遊戲資料夾中已有另一個 RenoDX 模組 {file}，因此 Irori 沒有動它。請先將其移除。",
   "settings.renodx.error.file_taken": "{file} 已在遊戲資料夾中且不屬於 Irori，因此 Irori 沒有動它。",
   "settings.optiscaler.label": "OptiScaler",
-  "settings.optiscaler.help": "來自 OptiScaler 官方 GitHub 發布的 DLSS、XeSS 與 FSR 超解析度橋接工具，以及 FakeNVAPI 和 OptiPatcher。在遊戲中按 Insert 鍵可開啟選單。",
   "settings.optiscaler.unsupported": "OptiScaler 可以新增到 Irori 安裝的 Windows 遊戲中。",
   "settings.optiscaler.checking": "正在檢查 OptiScaler…",
   "settings.optiscaler.install": "安裝 OptiScaler",

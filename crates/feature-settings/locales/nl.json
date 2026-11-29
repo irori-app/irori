@@ -1578,7 +1578,6 @@
   "settings.renodx.error.addon_taken": "Een andere RenoDX-mod, {file}, staat al in de gamemap, dus Irori heeft het met rust gelaten. Verwijder die eerst.",
   "settings.renodx.error.file_taken": "{file} staat al in de gamemap en is niet van Irori, dus Irori heeft het met rust gelaten.",
   "settings.optiscaler.label": "OptiScaler",
-  "settings.optiscaler.help": "Upscaling-brug voor DLSS, XeSS en FSR, plus FakeNVAPI en OptiPatcher uit de officiële GitHub-releases van OptiScaler. Druk in de game op Insert om de overlay te openen.",
   "settings.optiscaler.unsupported": "OptiScaler kan worden toegevoegd aan Windows-games die Irori heeft geïnstalleerd.",
   "settings.optiscaler.checking": "OptiScaler controleren…",
   "settings.optiscaler.install": "OptiScaler installeren",

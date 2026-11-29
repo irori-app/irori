@@ -1578,7 +1578,6 @@
   "settings.renodx.error.addon_taken": "Başka bir RenoDX modu, {file}, zaten oyun klasöründe, bu yüzden Irori ona dokunmadı. Önce onu kaldırın.",
   "settings.renodx.error.file_taken": "{file} zaten oyun klasöründe ve Irori'ye ait değil, bu yüzden Irori ona dokunmadı.",
   "settings.optiscaler.label": "OptiScaler",
-  "settings.optiscaler.help": "OptiScaler’ın resmi GitHub sürümlerinden DLSS, XeSS ve FSR için ölçekleme köprüsü, ayrıca FakeNVAPI ve OptiPatcher. Oyunda arayüzü açmak için Insert tuşuna basın.",
   "settings.optiscaler.unsupported": "OptiScaler, Irori’nin kurduğu Windows oyunlarına eklenebilir.",
   "settings.optiscaler.checking": "OptiScaler denetleniyor…",
   "settings.optiscaler.install": "OptiScaler’ı kur",

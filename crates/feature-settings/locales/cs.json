@@ -1578,7 +1578,6 @@
   "settings.renodx.error.addon_taken": "Ve složce hry už je jiný mod RenoDX, {file}, proto ho Irori nechal být. Nejdřív ho odeberte.",
   "settings.renodx.error.file_taken": "{file} už ve složce hry je a nepatří Irori, proto ho Irori nechal být.",
   "settings.optiscaler.label": "OptiScaler",
-  "settings.optiscaler.help": "Přemostění upscalingu pro DLSS, XeSS a FSR, včetně FakeNVAPI a OptiPatcher z oficiálních vydání OptiScaleru na GitHubu. Stisknutím Insert ve hře otevřete překryvnou nabídku.",
   "settings.optiscaler.unsupported": "OptiScaler lze přidat k hrám pro Windows, které nainstaloval Irori.",
   "settings.optiscaler.checking": "Kontrola OptiScaleru…",
   "settings.optiscaler.install": "Nainstalovat OptiScaler",
