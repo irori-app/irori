@@ -1280,6 +1280,9 @@ fn page_pane_tabs_cycle_and_render_in_dark_and_light_themes(cx: &mut TestAppCont
     cx.dispatch_action(handle, gamepad::Back);
 
     // Render all 4 tabs cleanly under both dark and light themes.
+    // Pin the neutral default Big Picture theme on each pass so parallel tests
+    // that briefly save a dark user palette to shared test settings cannot
+    // override the light-mode colours.
     for pref in [ThemePreference::Dark, ThemePreference::Light] {
         let prefs = UiPrefs {
             theme: pref,
@@ -1290,6 +1293,11 @@ fn page_pane_tabs_cycle_and_render_in_dark_and_light_themes(cx: &mut TestAppCont
             irori_ui::theme::apply(&prefs, Some(w), cx)
         })
         .unwrap();
+        view.update(cx, |v, _| {
+            v.look.active =
+                crate::theme::store::ThemeRef::BuiltIn(crate::theme::gallery::DEFAULT_ID.into());
+            v.look.theme = crate::theme::Theme::default();
+        });
         let is_dark = cx.read(|cx| {
             super::Colors::of(cx, view.read(cx).look.theme())
                 .background
