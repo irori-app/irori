@@ -57,6 +57,7 @@ Store protocol parsers, cryptography wrappers, archive handlers, script interpre
 - `crates/xbox` (`crates/xbox/src/lib.rs`)
 - `crates/extras/src/shortcuts/pe_icon.rs`
 - `crates/services/src/troubleshoot/pe.rs`
+- `crates/services/src/web_downloads/torrent_meta.rs`
 
 ## Filesystem and Install Script Guardrails
 
@@ -83,7 +84,7 @@ Store protocol parsers, cryptography wrappers, archive handlers, script interpre
 
 Irori collects zero telemetry, embeds no analytics SDKs, and does not upload crash dumps automatically.
 
-Network requests fall into three categories (enforced in CI by [`.github/scripts/check_security_domains.py`](.github/scripts/check_security_domains.py)):
+Network requests fall into four categories (enforced in CI by [`.github/scripts/check_security_domains.py`](.github/scripts/check_security_domains.py)):
 
 1. Store backends and third-party launchers you sign in to or enable:
    - Steam (`store.steampowered.com`, `api.steampowered.com`, `login.steampowered.com`, `steamcommunity.com`, `steamstatic.com`, `steamdb.info`)
@@ -103,6 +104,8 @@ Network requests fall into three categories (enforced in CI by [`.github/scripts
 3. Connectivity check in automatic network mode (`iroriNetworkMode = auto`):
    - Irori queries the operating system first (`ashpd::NetworkMonitor` on Linux and `GetNetworkConnectivityHint` on Windows) without sending external traffic.
    - Only when the operating system cannot report connectivity (such as macOS or minimal Linux sessions without a desktop portal) does Irori send a lightweight `HEAD` request to `www.gstatic.com/generate_204` to pause/resume downloads when going offline. Working offline (`iroriNetworkMode = offline`) disables all probes and outbound requests.
+4. Opt-in BitTorrent downloads (`iroriWebDownloads.bittorrent`, disabled by default):
+   - When explicitly enabled by the user, Irori launches an external `aria2c` process on demand bound exclusively to loopback (`127.0.0.1`, `rpc-listen-all=false`) and authenticated with a random per-session `rpc-secret` stored in a `0o600` config file under Irori's cache directory (never passed in command-line arguments). Irori communicates with `aria2c` over local WebSocket JSON-RPC, enforces `--seed-time=0` and immediate download removal on `aria2.onBtDownloadComplete` so completed torrents do not seed, and shuts `aria2c` down when idle, offline, or exiting. Because BitTorrent is a peer-to-peer protocol, downloading a torrent or magnet link exposes your IP address to peers and trackers participating in that swarm.
 
 ## Verifying Release Artifacts
 
