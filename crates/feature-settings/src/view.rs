@@ -3,24 +3,18 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
     rems,
 };
-use irori_core::Paths;
 use irori_ui::components::{EmptyState, PageHeader};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{backend, models, nav};
+use irori_ui::{models, nav};
 
 use crate::about_system::AboutSystemPanel;
 use crate::appearance::AppearancePreview;
@@ -28,12 +22,10 @@ use crate::backup::BackupPanel;
 use crate::form::{FormTarget, SettingsForm};
 use crate::hud::{HudPanel, HudPanelScope};
 use crate::i18n::{LanguageStamp, english};
-use crate::logs::LogViewer;
+use crate::logs::LogsHubView;
 use crate::registry::FieldSection;
 use crate::storage::{STORAGE_MAX_WIDTH_REM, StoragePanel};
-use crate::widgets::{
-    group_header, group_heading, nav_button_with_dot, panel, sidebar_section_label,
-};
+use crate::widgets::{group_heading, nav_button_with_dot, sidebar_section_label};
 
 /// Sections of the settings page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -282,7 +274,7 @@ impl SettingsSection {
                 "advanced helpers binaries caches reset logs import heroic lutris bottles faugus playnite igdb steamgriddb launchbox"
             }
             SettingsSection::Logs => {
-                "logs log launcher debug report problem crash panic backtrace show open launch game starts output console"
+                "logs log launcher debug diagnostics disablelogs disable_logs write diagnostic logs turn off logs logs folder open logs folder show file report problem crash panic backtrace show open launch game starts output console"
             }
             SettingsSection::About => {
                 "about system information hardware cpu gpu memory driver vulkan os kernel display monitor hdr vrr version license credits update feedback bug issue tour report"
@@ -312,8 +304,7 @@ pub struct SettingsView {
     app_form: Entity<SettingsForm>,
     defaults_form: Entity<SettingsForm>,
     hud: Entity<HudPanel>,
-    log: Entity<LogViewer>,
-    crash_reports: Vec<irori_core::crash::CrashReportMeta>,
+    log: Entity<LogsHubView>,
     backup: Entity<BackupPanel>,
     about_system: Entity<AboutSystemPanel>,
     preview: Entity<AppearancePreview>,
@@ -354,10 +345,7 @@ impl SettingsView {
         let hud = cx.new(|cx| {
             HudPanel::new(HudPanelScope::Global, None, window, cx).with_pinned_preview(true)
         });
-        // The upload name identifies the log at the paste service and in the
-        // upload history, so it stays the same in every language.
-        let log =
-            cx.new(|cx| LogViewer::new(Paths::get().launcher_log_file(), "Irori log", window, cx));
+        let log = cx.new(|cx| LogsHubView::new(window, cx));
         let storage = cx.new(|cx| StoragePanel::new(window, cx));
         let (accounts, settings_model) = {
             let m = models(cx);
@@ -377,7 +365,6 @@ impl SettingsView {
             defaults_form,
             hud,
             log,
-            crash_reports: Vec::new(),
             backup: cx.new(|cx| BackupPanel::new(window, cx)),
             about_system: cx.new(AboutSystemPanel::new),
             preview: cx.new(AppearancePreview::new),
@@ -652,7 +639,7 @@ impl SettingsView {
             SettingsSection::General
         };
         if self.section == SettingsSection::Logs && section != SettingsSection::Logs {
-            self.log.update(cx, |l, _| l.stop());
+            self.log.update(cx, |l, cx| l.stop(cx));
         }
         self.section = section;
         if !self.query.is_empty() {
@@ -691,7 +678,6 @@ impl SettingsView {
             }
             SettingsSection::Logs => {
                 self.log.update(cx, |l, cx| l.start(window, cx));
-                self.load_crash_reports(window, cx);
             }
             SettingsSection::About => {
                 self.about_system
@@ -857,11 +843,21 @@ impl SettingsView {
                 .into_iter()
                 .filter(|s| s.supported_on_host())
                 .filter(|s| {
+                    let extra = if *s == SettingsSection::Logs {
+                        format!(
+                            " {} {}",
+                            t("settings.logs.write_diagnostic"),
+                            t("settings.logs.logs_folder")
+                        )
+                    } else {
+                        String::new()
+                    };
                     let hay = irori_services::search::fold(&format!(
-                        "{} {} {}",
+                        "{} {} {}{}",
                         s.label(),
                         s.english_label(),
-                        s.search_keywords()
+                        s.search_keywords(),
+                        extra
                     ));
                     q.split(' ').all(|t| hay.contains(t))
                 })
@@ -902,149 +898,6 @@ impl SettingsView {
             .child(self.app_form.clone())
             .child(self.defaults_form.clone())
             .into_any_element()
-    }
-
-    fn load_crash_reports(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        cx.spawn_in(window, async move |this, cx| {
-            let list = cx
-                .background_executor()
-                .spawn(async move { irori_core::crash::list_reports(&Paths::get().logs_dir()) })
-                .await;
-            this.update(cx, |this, cx| {
-                this.crash_reports = list;
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn delete_crash_report(
-        &mut self,
-        path: std::path::PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        cx.spawn_in(window, async move |this, cx| {
-            let result =
-                cx.background_executor()
-                    .spawn(async move {
-                        irori_core::crash::delete_report(&Paths::get().logs_dir(), &path)
-                    })
-                    .await;
-            this.update_in(cx, |this, window, cx| {
-                if let Err(e) = result {
-                    window.push_notification(
-                        Notification::error(format!("{e}"))
-                            .title(t("settings.crash.delete_failed")),
-                        cx,
-                    );
-                } else {
-                    this.load_crash_reports(window, cx);
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn render_crash_reports(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.crash_reports.is_empty() {
-            return None;
-        }
-        let theme = cx.theme();
-        let (border, muted_fg, warning) = (theme.border, theme.muted_foreground, theme.warning);
-        let rows = self.crash_reports.iter().enumerate().map(|(ix, report)| {
-            let when = crate::crash_report::format_crash_timestamp(report.timestamp)
-                .unwrap_or_else(|| {
-                    report
-                        .path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("-")
-                        .to_string()
-                });
-            let msg = report
-                .summary
-                .message
-                .as_deref()
-                .filter(|m| !m.trim().is_empty() && *m != "(no message)")
-                .or(report.summary.location.as_deref())
-                .unwrap_or("-");
-            let open_path = report.path.clone();
-            let reveal_path = report.path.clone();
-            let delete_path = report.path.clone();
-            h_flex()
-                .gap_3()
-                .px_3()
-                .py_2()
-                .items_center()
-                .when(ix > 0, |r| r.border_t_1().border_color(border))
-                .child(
-                    Icon::new(IconName::TriangleAlert)
-                        .small()
-                        .text_color(warning),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_medium()
-                                .truncate()
-                                .child(msg.to_string()),
-                        )
-                        .child(div().text_xs().text_color(muted_fg).truncate().child(when)),
-                )
-                .child(
-                    Button::new(ElementId::Name(format!("crash-review-{ix}").into()))
-                        .outline()
-                        .xsmall()
-                        .label(t("settings.crash.review_action"))
-                        .on_click(move |_, window, cx| {
-                            crate::open_crash_report_sheet(open_path.clone(), window, cx);
-                        }),
-                )
-                .child(
-                    Button::new(ElementId::Name(format!("crash-show-{ix}").into()))
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::FolderOpen)
-                        .tooltip(t("settings.logs.show_file"))
-                        .on_click(move |_, _, cx| {
-                            if reveal_path.exists() {
-                                cx.reveal_path(&reveal_path);
-                            } else if let Some(dir) = reveal_path.parent() {
-                                cx.open_with_system(dir);
-                            }
-                        }),
-                )
-                .child(
-                    Button::new(ElementId::Name(format!("crash-delete-{ix}").into()))
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::Trash)
-                        .tooltip(t("settings.crash.delete"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.delete_crash_report(delete_path.clone(), window, cx);
-                        })),
-                )
-        });
-        Some(
-            v_flex()
-                .gap_1()
-                .child(group_header(
-                    t("settings.crash.recent_title"),
-                    Some(t("settings.crash.recent_help")),
-                    true,
-                    cx,
-                ))
-                .child(panel(cx).children(rows))
-                .into_any_element(),
-        )
     }
 
     fn header_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1126,43 +979,12 @@ impl Render for SettingsView {
                     .into_any_element(),
             }
         } else if !searching && section == SettingsSection::Logs {
-            let show_on_launch = models(cx).settings.read(cx).app.show_log_on_launch;
-            let show_label = t("settings.field.show_log_on_launch.label");
-            let show_toggle = h_flex()
-                .id("logs-show-on-launch")
-                .debug_selector(|| "logs-show-on-launch".into())
-                .gap_2()
-                .items_center()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(show_label.clone()),
-                )
-                .child(
-                    Switch::new("logs-show-on-launch-switch")
-                        .checked(show_on_launch)
-                        .accessibility_label(show_label)
-                        .on_change(|on: &bool, _, cx| {
-                            let on = *on;
-                            backend(cx)
-                                .settings
-                                .update_app(|s| s.show_log_on_launch = on);
-                        }),
-                );
             v_flex()
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .gap_4()
                 .p_6()
-                .child(
-                    PageHeader::new(section.label())
-                        .description(section.description())
-                        .action(show_toggle),
-                )
-                .children(self.render_crash_reports(cx))
-                .child(div().flex_1().min_h_0().child(self.log.clone()))
+                .child(self.log.clone())
                 .into_any_element()
         } else if !searching && section == SettingsSection::PerformanceHud {
             v_flex()

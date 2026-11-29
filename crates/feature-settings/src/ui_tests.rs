@@ -2223,3 +2223,111 @@ fn generic_tray_icon_toggle_renders_in_window_subtab_and_persists(cx: &mut TestA
         vcx.run_until_parked();
     }
 }
+
+#[gpui_kit::test]
+fn logs_hub_hosts_diagnostics_and_is_searchable(cx: &mut TestAppContext) {
+    use gpui_kit::VisualTestContext;
+
+    // Diagnostics fields moved out of Advanced into the Logs header.
+    assert!(crate::registry::find("disableLogs").is_none());
+    assert!(crate::registry::find("action.open-logs").is_none());
+
+    let (handle, view) = open(cx, |window, cx| {
+        SettingsView::new("logs".into(), window, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).section()),
+        SettingsSection::Logs
+    );
+
+    for query in ["disableLogs", "logs folder", "write diagnostic logs"] {
+        vcx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, cx| v.set_section("general", window, cx));
+            let search = view.read(cx).search_input();
+            search.read(cx).focus_handle(cx).focus(window, cx);
+        })
+        .unwrap();
+        vcx.simulate_input(query);
+        vcx.run_until_parked();
+        vcx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(
+            vcx.debug_bounds("search-page-logs").is_some(),
+            "expected Logs page search hit for query {query:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn logs_hub_viewer_and_viewport_expand_to_nonzero_height(cx: &mut TestAppContext) {
+    use gpui_kit::{VisualTestContext, px};
+
+    let (handle, _) = open(cx, |window, cx| {
+        let log_path = Paths::get().launcher_log_file();
+        if let Some(parent) = log_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let sample = (0..40)
+            .map(|i| format!("2026-11-28T12:00:{i:02}.000Z  INFO irori: sample log line {i}\n"))
+            .collect::<String>();
+        let _ = std::fs::write(&log_path, sample);
+        SettingsView::new("logs".into(), window, cx)
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    // Give the async file load task a chance to populate LogViewer, then draw.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        vcx.run_until_parked();
+        vcx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        if vcx.debug_bounds("log-table-header").is_some() || std::time::Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    let viewport_h = vcx
+        .update_window(handle, |_, window, _| window.viewport_size().height)
+        .unwrap();
+    assert!(
+        vcx.debug_bounds("log-table-header").is_some(),
+        "expected sample log lines to load into LogViewer"
+    );
+    let wrapper = vcx
+        .debug_bounds("logs-hub-viewer")
+        .expect("viewer wrapper bounds");
+    let viewer = vcx
+        .debug_bounds("unified-log-viewer")
+        .expect("LogViewer bounds");
+    let log_body = vcx
+        .debug_bounds("log-body")
+        .expect("log-body viewport bounds");
+    assert!(
+        wrapper.size.height > px(200.),
+        "viewer wrapper collapsed: {wrapper:?} (window height {viewport_h:?})"
+    );
+    assert!(
+        viewer.size.height > px(200.),
+        "LogViewer collapsed: {viewer:?} (window height {viewport_h:?})"
+    );
+    assert!(
+        log_body.size.height > px(150.),
+        "log-body viewport collapsed: {log_body:?} (viewer {viewer:?}, window height {viewport_h:?})"
+    );
+    assert!(
+        viewer.bottom() <= viewport_h,
+        "LogViewer overflowed viewport bottom: {viewer:?} vs {viewport_h:?}"
+    );
+}
