@@ -165,19 +165,19 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "general/window",
         SettingsSection::General,
         "settings.subtab.general.window",
-        "window tray minimize autostart startup quick launch big picture",
+        "window tray minimize autostart startup quick launch",
     );
     push(
-        "general/library",
+        "general/downloads",
         SettingsSection::General,
-        "settings.subtab.general.library",
-        "library stores achievements shortcuts deals xbox itch zoom",
+        "settings.subtab.general.downloads",
+        "downloads speed bandwidth workers updates schedule network offline",
     );
     push(
         "general/integrations",
         SettingsSection::General,
         "settings.subtab.general.integrations",
-        "integrations downloads speed network offline discord sunshine gog comet",
+        "integrations library achievements deals discord sunshine gog comet playtime",
     );
     push(
         "backup/sync",

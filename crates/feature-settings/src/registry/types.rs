@@ -214,6 +214,10 @@ pub enum CustomKind {
     FontFamily,
     /// A 0 to 100 percent slider.
     Percent,
+    /// Download speed cap in KB/s with quick speed preset chips.
+    DownloadSpeed,
+    /// Network connectivity mode as a 3-way segmented control with live mode hint.
+    NetworkMode,
 }
 
 /// Rows rendered by a self-contained panel (status plus actions) instead of
@@ -269,6 +273,8 @@ pub enum PanelKind {
     LibraryFolders,
     /// Shortcut card opening the live Library -> Look popover.
     LibraryLookShortcut,
+    /// Toggle chips controlling which extra details appear on achievement unlock cards.
+    AchievementDetails,
 }
 
 /// One-shot maintenance commands listed alongside fields.
@@ -426,8 +432,8 @@ pub struct FieldSpec {
     /// system's own build (Linux on Linux, Mac on macOS); a field shared
     /// with the game defaults shows there too.
     pub native_only: bool,
-    /// Present a persisted `disable*` boolean as a positive "enabled" switch
-    /// without renaming the stored JSON key.
+    /// Flip the switch's visual state relative to the stored boolean
+    /// (for example a stored `disable*` or `no*` flag shown with a positive label).
     pub inverted: bool,
 }
 
@@ -673,6 +679,7 @@ impl FieldSpec {
         host != HostPlatform::Windows
             || (self.section != FieldSection::Wine
                 && self.path != "iroriCompatToolsPath"
+                && self.path != "defaultWinePrefixDir"
                 && !matches!(self.path, "enableDXVKFpsLimit" | "DXVKFpsCap"))
     }
 
