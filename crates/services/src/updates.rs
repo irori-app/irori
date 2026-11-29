@@ -262,6 +262,164 @@ fn date_part(value: &str) -> String {
     value.chars().take(10).collect()
 }
 
+fn capitalize_first(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+fn is_raw_http_message(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.starts_with("error sending request")
+        || lower.starts_with("http status ")
+        || lower.starts_with("error decoding response body")
+        || lower.starts_with("error reading a body")
+}
+
+fn chain_has_dns_error(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        let lower = cause.to_string().to_ascii_lowercase();
+        lower.contains("dns error")
+            || lower.contains("failed to lookup address")
+            || lower.contains("name or service not known")
+            || lower.contains("no such host")
+            || lower.contains("nodename nor servname")
+    })
+}
+
+fn extract_http_status_label(lower: &str) -> Option<String> {
+    let idx = lower.find("http status ")?;
+    let digits: String = lower[idx..]
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(char::is_ascii_digit)
+        .collect();
+    let code: u16 = digits.parse().ok()?;
+    let status = reqwest::StatusCode::from_u16(code).ok()?;
+    Some(match status.canonical_reason() {
+        Some(reason) => format!("HTTP {code} {reason}"),
+        None => format!("HTTP {code}"),
+    })
+}
+
+fn classify_check_cause(err: &anyhow::Error) -> Option<String> {
+    for cause in err.chain() {
+        if let Some(req) = cause.downcast_ref::<reqwest::Error>() {
+            if req.is_timeout() {
+                return Some("request timed out".to_string());
+            }
+            if let Some(status) = req.status() {
+                return Some(match status.canonical_reason() {
+                    Some(reason) => format!("HTTP {} {reason}", status.as_u16()),
+                    None => format!("HTTP {}", status.as_u16()),
+                });
+            }
+            if req.is_connect() {
+                return Some(if chain_has_dns_error(err) {
+                    "DNS lookup failed".to_string()
+                } else {
+                    "could not connect".to_string()
+                });
+            }
+            if req.is_decode() {
+                return Some("unexpected response format".to_string());
+            }
+            if req.is_body() {
+                return Some("connection interrupted".to_string());
+            }
+            if req.is_request() {
+                return Some(if chain_has_dns_error(err) {
+                    "DNS lookup failed".to_string()
+                } else {
+                    "network error".to_string()
+                });
+            }
+        }
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            match io.kind() {
+                std::io::ErrorKind::TimedOut => return Some("request timed out".to_string()),
+                std::io::ErrorKind::ConnectionRefused
+                | std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::NotConnected
+                | std::io::ErrorKind::AddrNotAvailable => {
+                    return Some("could not connect".to_string());
+                }
+                _ => {}
+            }
+        }
+        if cause.downcast_ref::<serde_json::Error>().is_some() {
+            return Some("unexpected response format".to_string());
+        }
+    }
+
+    for cause in err.chain() {
+        let lower = cause.to_string().to_ascii_lowercase();
+        if lower.contains("timed out") || lower.contains("timeout") {
+            return Some("request timed out".to_string());
+        }
+        if let Some(status) = extract_http_status_label(&lower) {
+            return Some(status);
+        }
+        if lower.contains("dns error")
+            || lower.contains("failed to lookup address")
+            || lower.contains("name or service not known")
+            || lower.contains("no such host")
+        {
+            return Some("DNS lookup failed".to_string());
+        }
+        if lower.contains("connection refused")
+            || lower.contains("connection reset")
+            || lower.contains("error sending request")
+        {
+            return Some("could not connect".to_string());
+        }
+    }
+    None
+}
+
+fn summary_mentions_reason(summary: &str, reason: &str) -> bool {
+    let lower = summary.to_ascii_lowercase();
+    (reason == "unexpected response format" && lower.contains("unexpected"))
+        || (reason == "could not connect" && lower.starts_with("could not reach"))
+}
+
+/// Format a component update check failure as a concise user-facing warning
+/// instead of dumping raw `reqwest` URL and transport error chains.
+pub(crate) fn format_check_error(err: &anyhow::Error) -> String {
+    let top = err.to_string();
+    let reason = classify_check_cause(err);
+    if is_raw_http_message(&top) {
+        let host = err
+            .chain()
+            .find_map(|c| c.downcast_ref::<reqwest::Error>())
+            .and_then(|e| e.url())
+            .and_then(|u| u.host_str());
+        return match (host, reason) {
+            (Some(host), Some(reason)) => format!("Could not reach {host} ({reason})."),
+            (Some(host), None) => format!("Could not reach {host}."),
+            (None, Some(reason)) => format!("Could not check for updates ({reason})."),
+            (None, None) => "Could not check for updates.".to_string(),
+        };
+    }
+
+    let summary = capitalize_first(top.trim().trim_end_matches('.'));
+    if summary.is_empty() {
+        return match reason {
+            Some(reason) => format!("Could not check for updates ({reason})."),
+            None => "Could not check for updates.".to_string(),
+        };
+    }
+    match reason {
+        Some(reason) if !summary_mentions_reason(&summary, &reason) => {
+            format!("{summary} ({reason}).")
+        }
+        _ => format!("{summary}."),
+    }
+}
+
 /// The update set after a check. `answers` holds each store's games, or
 /// `None` when its check failed: what was known of that store stands, so a
 /// passing network error doesn't clear its updates and announce them anew.
@@ -415,7 +573,11 @@ impl Backend {
                 rate_limited_until =
                     Some(rate_limited_until.map_or(limited.reset, |cur| cur.max(limited.reset)));
             } else {
-                errors.push(format!("{e:#}"));
+                tracing::warn!("component update check failed: {e:#}");
+                let formatted = format_check_error(&e);
+                if !errors.contains(&formatted) {
+                    errors.push(formatted);
+                }
             }
         };
         for tool in DxTool::ALL {
@@ -1002,6 +1164,114 @@ mod tests {
                 .args
                 .iter()
                 .any(|(k, _)| *k == COMPONENT_ROLLBACK_ARG)
+        );
+    }
+
+    #[tokio::test]
+    async fn formats_http_status_timeout_and_connect_errors_concisely() {
+        use std::time::Duration;
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        use tokio::net::TcpListener;
+
+        // 1. Real HTTP 503 status error wrapped in a component context.
+        let status_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let status_addr = status_listener.local_addr().unwrap();
+        let status_task = tokio::spawn(async move {
+            if let Ok((mut stream, _)) = status_listener.accept().await {
+                let mut buf = [0u8; 512];
+                let _ = stream.read(&mut buf).await;
+                let _ = stream
+                    .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")
+                    .await;
+            }
+        });
+        let client = reqwest::Client::new();
+        let req_err = client
+            .get(format!("http://{status_addr}/api/runtimes"))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap_err();
+        status_task.await.unwrap();
+        let wrapped = anyhow::Error::new(req_err)
+            .context("request to lutris.net failed")
+            .context("could not fetch the runtime list from lutris.net");
+        let msg = format_check_error(&wrapped);
+        assert_eq!(
+            msg,
+            "Could not fetch the runtime list from lutris.net (HTTP 503 Service Unavailable)."
+        );
+        assert!(!msg.contains("http://"), "must not leak raw URL: {msg}");
+
+        // 2. Real request timeout error.
+        let slow_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let slow_addr = slow_listener.local_addr().unwrap();
+        let slow_task = tokio::spawn(async move {
+            if let Ok((_stream, _)) = slow_listener.accept().await {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        });
+        let timeout_err = client
+            .get(format!("http://{slow_addr}/releases"))
+            .timeout(Duration::from_millis(30))
+            .send()
+            .await
+            .unwrap_err();
+        let wrapped = anyhow::Error::new(timeout_err)
+            .context("could not reach api.github.com")
+            .context("could not check for DXVK updates");
+        let msg = format_check_error(&wrapped);
+        assert_eq!(msg, "Could not check for DXVK updates (request timed out).");
+        assert!(
+            !msg.contains("error sending request"),
+            "must not dump raw reqwest text: {msg}"
+        );
+        slow_task.abort();
+
+        // 3. Real connection refused error (closed ephemeral port).
+        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed_addr = closed.local_addr().unwrap();
+        drop(closed);
+        let connect_err = client
+            .get(format!("http://{closed_addr}/api/runtimes"))
+            .send()
+            .await
+            .unwrap_err();
+        let raw_only = anyhow::Error::new(connect_err);
+        let raw_msg = format_check_error(&raw_only);
+        assert_eq!(raw_msg, "Could not reach 127.0.0.1 (could not connect).");
+        assert!(!raw_msg.contains("error sending request"));
+    }
+
+    #[test]
+    fn formats_dns_and_stringified_check_errors_concisely() {
+        let dns = anyhow::anyhow!(
+            "error sending request for url (https://lutris.net/api/runtimes): dns error: failed to lookup address information: Name or service not known"
+        )
+        .context("could not reach lutris.net")
+        .context("could not fetch the runtime list from lutris.net");
+        assert_eq!(
+            format_check_error(&dns),
+            "Could not fetch the runtime list from lutris.net (DNS lookup failed)."
+        );
+
+        let avoid_stutter = anyhow::anyhow!(std::io::Error::new(
+            std::io::ErrorKind::ConnectionRefused,
+            "connection refused",
+        ))
+        .context("could not reach api.github.com");
+        assert_eq!(
+            format_check_error(&avoid_stutter),
+            "Could not reach api.github.com."
+        );
+
+        let decode =
+            anyhow::Error::new(serde_json::from_str::<serde_json::Value>("{").unwrap_err())
+                .context("unexpected response from lutris.net");
+        assert_eq!(
+            format_check_error(&decode),
+            "Unexpected response from lutris.net."
         );
     }
 }

@@ -149,22 +149,40 @@ pub async fn is_installed(name: RuntimeName) -> bool {
     }
 }
 
-/// A runtime with a newer build published, as `(name, installed, latest)`.
-/// Launches fetch these on their own when needed; this tells the user. A umu
-/// that Irori didn't install (the system's, Heroic's) is left to its owner.
-pub async fn check_updates() -> Result<Vec<(RuntimeName, String, String)>> {
-    if !cfg!(target_os = "linux") {
-        return Ok(Vec::new());
-    }
-    let list = runtime_list(false).await?;
-    let mut out = Vec::new();
+/// Installed managed runtimes as `(name, installed_version)`, skipping
+/// uninstalled runtimes and any `umu` not managed by Irori (system or Heroic).
+fn installed_managed_runtimes(
+    umu_resolved: &Path,
+    default_umu: &Path,
+    dir_for: impl Fn(RuntimeName) -> PathBuf,
+) -> Vec<(RuntimeName, String)> {
+    let mut installed = Vec::new();
     for name in RuntimeName::ALL {
-        if name == RuntimeName::Umu && umu_path() != locations::default_umu_path() {
+        if name == RuntimeName::Umu && umu_resolved != default_umu {
             continue;
         }
-        let Some(local) = installed_version(&effective_runtime_dir(name)) else {
+        let Some(local) = installed_version(&dir_for(name)) else {
             continue;
         };
+        installed.push((name, local));
+    }
+    installed
+}
+
+async fn check_updates_with<F, Fut>(
+    installed: Vec<(RuntimeName, String)>,
+    fetch_list: F,
+) -> Result<Vec<(RuntimeName, String, String)>>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<Runtime>>>,
+{
+    if installed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let list = fetch_list().await?;
+    let mut out = Vec::new();
+    for (name, local) in installed {
         if let Some(remote) = list.iter().find(|r| r.name == name.id())
             && remote.created_at != local
         {
@@ -172,6 +190,21 @@ pub async fn check_updates() -> Result<Vec<(RuntimeName, String, String)>> {
         }
     }
     Ok(out)
+}
+
+/// A runtime with a newer build published, as `(name, installed, latest)`.
+/// Launches fetch these on their own when needed; this tells the user. A umu
+/// that Irori didn't install (the system's, Heroic's) is left to its owner.
+/// Returns empty immediately without contacting `lutris.net` when no managed
+/// runtime is installed locally.
+pub async fn check_updates() -> Result<Vec<(RuntimeName, String, String)>> {
+    if !cfg!(target_os = "linux") {
+        return Ok(Vec::new());
+    }
+    let default_umu = locations::default_umu_path();
+    let umu_resolved = umu_path();
+    let installed = installed_managed_runtimes(&umu_resolved, &default_umu, runtime_dir);
+    check_updates_with(installed, || runtime_list(false)).await
 }
 
 /// Download and unpack a runtime into Irori's runtimes directory.
@@ -342,5 +375,102 @@ mod tests {
         gs.disable_umu = false;
         gs.wine_version.kind = WineKind::Wine;
         assert!(!is_umu_supported(&gs, false));
+    }
+
+    #[tokio::test]
+    async fn skips_network_when_no_managed_runtime_is_installed() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let default_umu = tmp.path().join("umu/umu_run.py");
+        let installed =
+            installed_managed_runtimes(&default_umu, &default_umu, |n| tmp.path().join(n.id()));
+        assert!(installed.is_empty());
+
+        let called = AtomicBool::new(false);
+        let updates = check_updates_with(installed, || {
+            called.store(true, Ordering::SeqCst);
+            async { anyhow::bail!("network must not be called") }
+        })
+        .await
+        .unwrap();
+        assert!(updates.is_empty());
+        assert!(!called.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn skips_network_when_only_system_or_heroic_umu_exists() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let default_umu = tmp.path().join("umu/umu_run.py");
+        // Even if a stale `current_version` sits under Irori's umu dir, a
+        // system or Heroic `umu` takes precedence and is left to its owner.
+        std::fs::create_dir_all(tmp.path().join("umu")).unwrap();
+        std::fs::write(tmp.path().join("umu/current_version"), "2025-01-01").unwrap();
+
+        for external_umu in [
+            PathBuf::from("/usr/bin/umu-run"),
+            tmp.path().join("heroic/tools/runtimes/umu/umu_run.py"),
+        ] {
+            let installed = installed_managed_runtimes(&external_umu, &default_umu, |n| {
+                tmp.path().join(n.id())
+            });
+            assert!(installed.is_empty(), "{external_umu:?}");
+
+            let called = AtomicBool::new(false);
+            let updates = check_updates_with(installed, || {
+                called.store(true, Ordering::SeqCst);
+                async { anyhow::bail!("network must not be called") }
+            })
+            .await
+            .unwrap();
+            assert!(updates.is_empty());
+            assert!(!called.load(Ordering::SeqCst));
+        }
+    }
+
+    #[tokio::test]
+    async fn checks_updates_when_managed_runtime_is_installed() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let default_umu = tmp.path().join("umu/umu_run.py");
+        std::fs::create_dir_all(tmp.path().join("eac_runtime")).unwrap();
+        std::fs::write(
+            tmp.path().join("eac_runtime/current_version"),
+            "2025-01-01T00:00:00Z",
+        )
+        .unwrap();
+
+        let installed =
+            installed_managed_runtimes(&default_umu, &default_umu, |n| tmp.path().join(n.id()));
+        assert_eq!(
+            installed,
+            vec![(RuntimeName::EacRuntime, "2025-01-01T00:00:00Z".to_string())]
+        );
+
+        let calls = AtomicUsize::new(0);
+        let updates = check_updates_with(installed, || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            async {
+                Ok(vec![Runtime {
+                    name: "eac_runtime".to_string(),
+                    created_at: "2026-02-01T00:00:00Z".to_string(),
+                    url: Some("https://lutris.net/files/eac.tar.xz".to_string()),
+                }])
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            updates,
+            vec![(
+                RuntimeName::EacRuntime,
+                "2025-01-01T00:00:00Z".to_string(),
+                "2026-02-01T00:00:00Z".to_string(),
+            )]
+        );
     }
 }
