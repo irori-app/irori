@@ -334,6 +334,7 @@ impl SetupGuide {
             .child(
                 h_flex().child(
                     Button::new("setup-add-folder")
+                        .debug_selector(|| "setup-add-folder".into())
                         .icon(IconName::FolderPlus)
                         .label(t("manage.emulators.folders.add"))
                         .disabled(self.scanning)

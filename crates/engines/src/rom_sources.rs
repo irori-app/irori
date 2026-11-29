@@ -57,6 +57,12 @@ fn layouts(base: &Path) -> Vec<(PathBuf, SourceKind)> {
         (base.join("Games").join("eXoScummVM"), SourceKind::Exo),
         (base.join("Games").join("eXoDemoscene"), SourceKind::Exo),
         (base.join("Games").join("eXo"), SourceKind::Exo),
+        (base.join("Games").join("ROMs"), SourceKind::Folder),
+        (base.join("Games").join("roms"), SourceKind::Folder),
+        (base.join("Games").join("Roms"), SourceKind::Folder),
+        (base.join("games").join("ROMs"), SourceKind::Folder),
+        (base.join("games").join("roms"), SourceKind::Folder),
+        (base.join("games").join("Roms"), SourceKind::Folder),
         (base.join("ROMs"), SourceKind::Folder),
         (base.join("roms"), SourceKind::Folder),
         (base.join("Roms"), SourceKind::Folder),
@@ -321,15 +327,18 @@ fn has_games(dir: &Path, system: Option<&System>) -> bool {
                 }
                 continue;
             }
-            let plays = match system {
-                Some(system) => {
-                    let ext = name
-                        .rsplit_once('.')
-                        .map(|(_, e)| e.to_lowercase())
-                        .unwrap_or_default();
-                    system.extensions.contains(&ext) || matches!(ext.as_str(), "zip" | "7z")
+            let plays = if systems::is_compound_archive(&name) {
+                false
+            } else {
+                match system {
+                    Some(system) => {
+                        system.matches_file_name(&name)
+                            || name.rsplit_once('.').is_some_and(|(_, e)| {
+                                e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("7z")
+                            })
+                    }
+                    None => !is_note(&name),
                 }
-                None => !is_note(&name),
             };
             if plays {
                 return true;
@@ -515,5 +524,48 @@ mod tests {
         assert_eq!(p.add.len(), 1);
         assert_eq!(p.add[0].1, exo);
         assert_eq!(p.unplayable, ["Windows 9x"]);
+    }
+
+    #[test]
+    fn finds_games_roms_paths_and_ignores_tar_archives() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let disk = dir.path().join("media/Data");
+
+        // `Games/ROMs` in home with a legitimate PS2 `.iso.gz` image.
+        write(&home.join("Games/ROMs/ps2/Shadow of the Colossus (USA).iso.gz"));
+        // `games/roms` on an external disk with a SNES ROM.
+        write(&disk.join("games/roms/snes/Chrono Trigger (USA).sfc"));
+        // A PS2 folder holding only a `.tar.gz` archive does not count as games.
+        write(&home.join("ROMs/ps2/homelab-kit-fenix-latest.tar.gz"));
+        // An unknown folder holding only a `.tar.zst` archive does not count either.
+        write(&home.join("ROMs/misc/backup.tar.zst"));
+
+        let found = find(&home, std::slice::from_ref(&disk));
+        assert_eq!(found.len(), 2, "{found:?}");
+
+        assert_eq!(found[0].kind, SourceKind::Folder);
+        assert_eq!(
+            identity(&found[0].root),
+            identity(&home.join("Games").join("ROMs"))
+        );
+        assert_eq!(found[0].systems.len(), 1);
+        assert_eq!(found[0].systems[0].0, "ps2");
+        assert_eq!(
+            identity(&found[0].systems[0].1),
+            identity(&home.join("Games").join("ROMs").join("ps2"))
+        );
+
+        assert_eq!(found[1].kind, SourceKind::Folder);
+        assert_eq!(
+            identity(&found[1].root),
+            identity(&disk.join("games").join("roms"))
+        );
+        assert_eq!(found[1].systems.len(), 1);
+        assert_eq!(found[1].systems[0].0, "snes");
+        assert_eq!(
+            identity(&found[1].systems[0].1),
+            identity(&disk.join("games").join("roms").join("snes"))
+        );
     }
 }

@@ -154,6 +154,16 @@ impl System {
         self.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext))
     }
 
+    /// Whether `name` (a file name, not a full path) ends with one of this
+    /// system's extensions, including compound extensions like `iso.gz`.
+    /// Compound archives such as `.tar.gz` never match.
+    pub fn matches_file_name(&self, name: &str) -> bool {
+        if is_compound_archive(name) {
+            return false;
+        }
+        self.extensions.iter().any(|ext| has_suffix_ext(name, ext))
+    }
+
     /// Whether a folder called `name` belongs to a game's own layout.
     pub fn is_layout_folder(&self, name: &str) -> bool {
         self.layout_folders
@@ -213,6 +223,43 @@ fn normalize_folder(name: &str) -> String {
         .join(" ")
 }
 
+/// Whether `name` ends with `.{ext}` (ASCII case-insensitive), with at least
+/// one character before the dot so dotfiles like `.iso.gz` never match.
+fn has_suffix_ext(name: &str, ext: &str) -> bool {
+    let needed = ext.len() + 1;
+    let Some(split) = name.len().checked_sub(needed) else {
+        return false;
+    };
+    if split == 0 {
+        return false;
+    }
+    let Some(tail) = name.get(split..) else {
+        return false;
+    };
+    tail.as_bytes()[0] == b'.' && tail[1..].eq_ignore_ascii_case(ext)
+}
+
+/// Whether `name` has a compound archive suffix (`.tar.gz`, `.tar.xz`,
+/// `.tar.bz2`, `.tar.zst`, and similar `.tar.*` compressed tarballs) that is a
+/// general-purpose archive rather than a console ROM.
+pub fn is_compound_archive(name: &str) -> bool {
+    let Some((stem, ext)) = name.rsplit_once('.') else {
+        return false;
+    };
+    let is_compressed = matches!(ext.len(), 1..=4)
+        && [
+            "gz", "xz", "bz2", "bz", "zst", "zstd", "lz", "lzma", "lz4", "br", "lzo", "z",
+        ]
+        .iter()
+        .any(|c| ext.eq_ignore_ascii_case(c));
+    is_compressed
+        && stem
+            .len()
+            .checked_sub(4)
+            .and_then(|i| stem.get(i..))
+            .is_some_and(|tail| tail.eq_ignore_ascii_case(".tar"))
+}
+
 /// Systems claiming the extension `ext` on its own (not the systems that
 /// need their folder).
 pub fn by_extension(ext: &str) -> Vec<&'static System> {
@@ -222,20 +269,37 @@ pub fn by_extension(ext: &str) -> Vec<&'static System> {
         .collect()
 }
 
+/// Systems claiming a file named `name` on its own (not the systems that need
+/// their folder), matching single and compound extensions such as `iso.gz`
+/// while rejecting compound archives such as `.tar.gz`.
+pub fn by_file_name(name: &str) -> Vec<&'static System> {
+    if is_compound_archive(name) {
+        return Vec::new();
+    }
+    SYSTEMS
+        .iter()
+        .filter(|s| !s.folder_only && s.matches_file_name(name))
+        .collect()
+}
+
 /// The system of the game file at `path`. `folder_hint` is a system already
 /// known from a parent folder; it wins when it accepts the extension.
 pub fn detect(path: &Path, folder_hint: Option<&'static System>) -> Option<&'static System> {
+    let file_name = path.file_name()?.to_string_lossy();
+    if is_compound_archive(&file_name) {
+        return None;
+    }
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     // A disc's own marker file says more than the folder it was put in.
     if let Some(system) = disc_system(path) {
         return Some(system);
     }
     if let Some(hint) = folder_hint
-        && (hint.has_extension(&ext) || matches!(ext.as_str(), "zip" | "7z"))
+        && (hint.matches_file_name(&file_name) || matches!(ext.as_str(), "zip" | "7z"))
     {
         return (!refuses(hint, path)).then_some(hint);
     }
-    let candidates = by_extension(&ext);
+    let candidates = by_file_name(&file_name);
     let picked = match candidates.as_slice() {
         [] => None,
         [one] if one.headers.is_empty() || !needs_sniff(&ext) => Some(*one),
@@ -594,5 +658,55 @@ mod tests {
         std::fs::write(&unknown_iso, [0u8; 64]).unwrap();
         assert_eq!(detect(&unknown_iso, by_folder("psp")).unwrap().id, "psp");
         assert!(detect(&unknown_iso, None).is_none());
+    }
+
+    #[test]
+    fn excludes_compound_archives_and_requires_iso_gz_for_ps2() {
+        let dir = tempfile::tempdir().unwrap();
+        let ps2 = get("ps2").unwrap();
+
+        // Compound tarballs are never detected as console ROMs, even inside a PS2 folder.
+        for name in [
+            "homelab-kit-fenix-latest.tar.gz",
+            "HOMELAB-KIT-FENIX-LATEST.TAR.GZ",
+            "archive.tar.xz",
+            "backup.tar.bz2",
+            "package.tar.zst",
+            "bundle.tar.lzma",
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"\x1f\x8b\x08\x00").unwrap();
+            assert!(is_compound_archive(name), "{name} is a compound archive");
+            assert!(detect(&path, None).is_none(), "{name} globally");
+            assert!(detect(&path, Some(ps2)).is_none(), "{name} in PS2 folder");
+        }
+
+        // Plain `.gz` files that are not `.iso.gz` are not PS2 games.
+        for name in ["server.log.gz", "dump.sql.gz", "notes.gz"] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"\x1f\x8b\x08\x00").unwrap();
+            assert!(detect(&path, None).is_none(), "{name} globally");
+            assert!(detect(&path, Some(ps2)).is_none(), "{name} in PS2 folder");
+        }
+
+        // Legitimate gzipped PS2 disc images (`.iso.gz`) still match PS2.
+        for name in [
+            "Shadow of the Colossus (USA).iso.gz",
+            "Gran Turismo 4 (USA).ISO.GZ",
+        ] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"\x1f\x8b\x08\x00").unwrap();
+            assert!(!is_compound_archive(name), "{name} is not a tar archive");
+            assert_eq!(
+                detect(&path, None).map(|s| s.id.as_str()),
+                Some("ps2"),
+                "{name} globally"
+            );
+            assert_eq!(
+                detect(&path, Some(ps2)).map(|s| s.id.as_str()),
+                Some("ps2"),
+                "{name} in PS2 folder"
+            );
+        }
     }
 }
