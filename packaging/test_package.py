@@ -95,7 +95,7 @@ class LinuxPackagingTests(unittest.TestCase):
         self.addCleanup(system_root.stop)
         self.zsync = True
 
-    def build_appimage(self):
+    def build_appimage(self, aria2: Path | None = None):
         """Package with a stand-in appimagetool; returns the AppImage, the
         command and what the AppDir held when the tool ran."""
         seen = {"patchelf": []}
@@ -116,7 +116,9 @@ class LinuxPackagingTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
 
         with patch.object(package.subprocess, "run", side_effect=appimagetool):
-            tarball = package.package("linux", self.binaries, self.root / "output", appimage=True)
+            tarball = package.package(
+                "linux", self.binaries, self.root / "output", appimage=True, aria2=aria2
+            )
         return tarball, seen
 
     def test_tarball_holds_every_file_the_distribution_packages_install(self):
@@ -260,6 +262,40 @@ class LinuxPackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "--appimage for Linux"):
             package.package("windows", self.binaries, self.root / "output", appimage=True)
         self.assertFalse((self.root / "output").exists())
+
+    @needs_posix_links
+    def test_appimage_bundles_aria2c_with_isolated_rpath_and_excludes_it_from_tarball(self):
+        lib = self.system / "usr/lib/x86_64-linux-gnu"
+        write_elf(lib / "libcrypto.so.3", ["libc.so.6"])
+        write_elf(lib / "libssl.so.3", ["libcrypto.so.3", "libc.so.6"])
+        write_elf(lib / "ossl-modules/legacy.so", ["libcrypto.so.3", "libc.so.6"])
+        aria2 = self.root / "aria2c"
+        write_elf(aria2, ["libssl.so.3", "libcrypto.so.3", "libz.so.1", "libc.so.6"])
+
+        tarball, seen = self.build_appimage(aria2=aria2)
+        with tarfile.open(tarball) as tar:
+            self.assertNotIn("Irori/aria2c", tar.getnames())
+        self.assertIn("usr/bin/aria2c", seen["files"])
+        self.assertIn("usr/lib/aria2/aria2c", seen["files"])
+        self.assertIn("usr/lib/aria2/libssl.so.3", seen["files"])
+        self.assertIn("usr/lib/aria2/libcrypto.so.3", seen["files"])
+        self.assertIn("usr/lib/aria2/ossl-modules/legacy.so", seen["files"])
+        appdir = Path(seen["command"][-2])
+        self.assertIn(
+            ["--set-rpath", "$ORIGIN", str(appdir / "usr/lib/aria2/aria2c")],
+            seen["patchelf"],
+        )
+        self.assertIn(
+            ["--set-rpath", "$ORIGIN/..", str(appdir / "usr/lib/aria2/ossl-modules/legacy.so")],
+            seen["patchelf"],
+        )
+
+    @needs_posix_links
+    def test_appimage_rejects_mismatched_aria2c_architecture(self):
+        aria2 = self.root / "aria2c-arm64"
+        write_elf(aria2, ["libc.so.6"], machine=package.ELF_AARCH64)
+        with self.assertRaisesRegex(ValueError, "aria2c is aarch64, but the AppImage is x86_64"):
+            self.build_appimage(aria2=aria2)
 
     def version(self):
         return tomllib.loads((Path(package.__file__).resolve().parent.parent / "Cargo.toml").read_text())["workspace"]["package"]["version"]

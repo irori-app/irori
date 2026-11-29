@@ -158,6 +158,33 @@ APPIMAGE_BUNDLED = frozenset({
     # What some builds of libudev link in turn.
     "libcap.so.2",
 })
+# Shared libraries an AppImage-bundled `aria2c` may carry in its own private
+# `usr/lib/aria2` directory (never visible to `irori` itself).
+ARIA2_APPIMAGE_BUNDLED = frozenset({"libssl.so.3", "libcrypto.so.3"})
+# Wrapper for an AppImage-bundled `aria2c` linked against OpenSSL 3. aria2 loads
+# OpenSSL's `legacy` provider at startup (`OSSL_PROVIDER_load(NULL, "legacy")`),
+# which fails on non-Ubuntu distros if `libcrypto.so.3` searches Ubuntu's
+# compiled-in `MODULESDIR`. Scoping these variables to the `aria2c` child keeps
+# `irori` and launched games completely untouched.
+ARIA2_APPIMAGE_RUN = """\
+#!/bin/sh
+here=$(dirname "$(readlink -f "$0")")
+export OPENSSL_MODULES="$here/../lib/aria2/ossl-modules"
+export OPENSSL_CONF=/dev/null
+if [ -z "${SSL_CERT_FILE:-}" ]; then
+  for ca in /etc/ssl/certs/ca-certificates.crt \\
+            /etc/pki/tls/certs/ca-bundle.crt \\
+            /etc/ssl/ca-bundle.pem \\
+            /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \\
+            /etc/ssl/cert.pem; do
+    if [ -r "$ca" ]; then
+      export SSL_CERT_FILE="$ca"
+      break
+    fi
+  done
+fi
+exec "$here/../lib/aria2/aria2c" "$@"
+"""
 # The build system's root; tests point it at a folder of stand-in libraries.
 SYSTEM_ROOT = Path("/")
 LINUX_TRIPLETS = {"x86_64": "x86_64-linux-gnu", "aarch64": "aarch64-linux-gnu"}
@@ -234,10 +261,9 @@ def find_system_library(name: str, arch: str) -> Path:
                             "(see the Linux system libraries in .github/workflows/release.yml).")
 
 
-def appimage_libraries(binary: Path, arch: str) -> dict[str, Path]:
-    """The libraries the AppImage must carry for `binary`, by soname: those it
-    links, directly or through another bundled library, that the excludelist
-    doesn't cover. A library on neither list fails the build."""
+def _collect_appimage_libraries(binary: Path, arch: str, allowlist: frozenset[str],
+                                list_name: str) -> dict[str, Path]:
+    """Walk `binary`'s `DT_NEEDED` graph and collect non-excluded libraries in `allowlist`."""
     bundled: dict[str, Path] = {}
     pending = [(binary.name, name) for name in elf_needed(binary)]
     unknown = []
@@ -245,15 +271,27 @@ def appimage_libraries(binary: Path, arch: str) -> dict[str, Path]:
         parent, name = pending.pop()
         if name in APPIMAGE_EXCLUDED or name in bundled:
             continue
-        if name not in APPIMAGE_BUNDLED:
+        if name not in allowlist:
             unknown.append(f"{name} (linked by {parent})")
             continue
         bundled[name] = find_system_library(name, arch)
         pending.extend((name, needed) for needed in elf_needed(bundled[name].resolve()))
     if unknown:
         raise RuntimeError("The AppImage would not start on systems without " + ", ".join(sorted(unknown))
-                           + ". Bundle it (APPIMAGE_BUNDLED in packaging/package.py) or stop linking it.")
+                           + f". Bundle it ({list_name} in packaging/package.py) or stop linking it.")
     return bundled
+
+
+def appimage_libraries(binary: Path, arch: str) -> dict[str, Path]:
+    """The libraries the AppImage must carry for `binary`, by soname: those it
+    links, directly or through another bundled library, that the excludelist
+    doesn't cover. A library on neither list fails the build."""
+    return _collect_appimage_libraries(binary, arch, APPIMAGE_BUNDLED, "APPIMAGE_BUNDLED")
+
+
+def aria2_appimage_libraries(binary: Path, arch: str) -> dict[str, Path]:
+    """The private shared libraries an AppImage-bundled `aria2c` carries."""
+    return _collect_appimage_libraries(binary, arch, ARIA2_APPIMAGE_BUNDLED, "ARIA2_APPIMAGE_BUNDLED")
 
 
 def patchelf_command() -> str:
@@ -284,6 +322,57 @@ def bundle_libraries(appdir: Path, libraries: dict[str, Path]) -> None:
     subprocess.run([tool, "--set-rpath", "$ORIGIN/../lib", str(appdir / "usr/bin/irori")], check=True)
 
 
+def find_openssl_legacy_provider(libcrypto: Path, arch: str) -> Path:
+    """Locate OpenSSL 3's `ossl-modules/legacy.so` matching `libcrypto`."""
+    beside = libcrypto.resolve().parent / "ossl-modules/legacy.so"
+    if beside.is_file():
+        return beside
+    return find_system_library("ossl-modules/legacy.so", arch)
+
+
+def bundle_aria2_appimage(appdir: Path, aria2: Path, arch: str) -> None:
+    """Bundle `aria2c` into `usr/bin/aria2c` alongside its own isolated
+    `usr/lib/aria2` directory so `irori` never loads aria2's OpenSSL libraries."""
+    machine = elf_machine(aria2)
+    found = LINUX_ARCHES.get(machine)
+    if found != arch:
+        raise ValueError(f"aria2c is {found or machine}, but the AppImage is {arch}: {aria2}")
+    libraries = aria2_appimage_libraries(aria2, arch)
+    if not libraries:
+        target_bin = appdir / "usr/bin/aria2c"
+        shutil.copy2(aria2, target_bin)
+        target_bin.chmod(0o755)
+        return
+    tool = patchelf_command()
+    lib_dir = appdir / "usr/lib/aria2"
+    lib_dir.mkdir(parents=True, exist_ok=True)
+    for name, path in sorted(libraries.items()):
+        target = lib_dir / name
+        shutil.copyfile(path.resolve(), target)
+        target.chmod(0o644)
+        subprocess.run([tool, "--set-rpath", "$ORIGIN", str(target)], check=True)
+    if "libcrypto.so.3" in libraries:
+        legacy_src = find_openssl_legacy_provider(libraries["libcrypto.so.3"], arch)
+        modules_dir = lib_dir / "ossl-modules"
+        modules_dir.mkdir(parents=True, exist_ok=True)
+        legacy_dst = modules_dir / "legacy.so"
+        shutil.copyfile(legacy_src.resolve(), legacy_dst)
+        legacy_dst.chmod(0o644)
+        subprocess.run([tool, "--set-rpath", "$ORIGIN/..", str(legacy_dst)], check=True)
+        real_bin = lib_dir / "aria2c"
+        shutil.copy2(aria2, real_bin)
+        real_bin.chmod(0o755)
+        subprocess.run([tool, "--set-rpath", "$ORIGIN", str(real_bin)], check=True)
+        wrapper = appdir / "usr/bin/aria2c"
+        wrapper.write_text(ARIA2_APPIMAGE_RUN)
+        wrapper.chmod(0o755)
+    else:
+        target_bin = appdir / "usr/bin/aria2c"
+        shutil.copy2(aria2, target_bin)
+        target_bin.chmod(0o755)
+        subprocess.run([tool, "--set-rpath", "$ORIGIN/../lib/aria2", str(target_bin)], check=True)
+
+
 def appimage_update_information(arch: str) -> str:
     """Where AppImageUpdate finds new versions: the GitHub release marked
     latest, and its AppImage for the same architecture."""
@@ -305,7 +394,8 @@ def appimagetool_command(appdir: Path, appimage: Path, arch: str) -> list[str]:
     return [*command, str(appdir), str(appimage)]
 
 
-def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, arch: str) -> Path:
+def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, arch: str,
+                  aria2: Path | None = None) -> Path:
     """`Irori-X.Y.Z-<arch>.AppImage` and, for AppImageUpdate, its `.zsync`.
     It carries `irori`'s libraries the excludelist leaves out (`APPIMAGE_BUNDLED`)."""
     appimage = output / f"Irori-{version}-{arch}.AppImage"
@@ -320,6 +410,8 @@ def make_appimage(root: Path, binaries: list[Path], output: Path, version: str, 
             shutil.copy2(binary, appdir / "usr/bin" / binary.name)
         irori = next(binary for binary in binaries if binary.name == "irori")
         bundle_libraries(appdir, appimage_libraries(irori, arch))
+        if aria2 is not None:
+            bundle_aria2_appimage(appdir, aria2, arch)
         shutil.copy2(root / "packaging/irori.desktop", appdir / "usr/share/applications/irori.desktop")
         shutil.copy2(root / "packaging/irori.svg", appdir / "usr/share/icons/hicolor/scalable/apps/irori.svg")
         shutil.copy2(root / "packaging/linux/app.irori.Irori.metainfo.xml", appdir / "usr/share/metainfo")
@@ -429,8 +521,20 @@ def name_suffix(arch: str) -> str:
     return "" if arch in ("x86_64", "x64") else "-arm64"
 
 
+def resolve_aria2_binary(aria2: Path | None) -> Path | None:
+    """Return the optional `aria2c` binary from `--aria2` or `IRORI_ARIA2_BIN`."""
+    raw = aria2 if aria2 is not None else (
+        Path(val) if (val := os.environ.get("IRORI_ARIA2_BIN", "").strip()) else None
+    )
+    if raw is None:
+        return None
+    if not raw.is_file():
+        raise FileNotFoundError(f"Bundled aria2c binary not found: {raw}")
+    return raw
+
+
 def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
-            appimage: bool = False, portable: bool = False) -> Path:
+            appimage: bool = False, portable: bool = False, aria2: Path | None = None) -> Path:
     """Package the binaries and return the archive. Next to it, `dmg` also writes
     a macOS disk image, `appimage` a Linux AppImage and `portable` a portable
     Windows zip."""
@@ -443,9 +547,16 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
     for binary in binaries:
         if not binary.is_file():
             raise FileNotFoundError(f"Build both Irori and its sign-in helper first: {binary}")
+    aria2_bin = resolve_aria2_binary(aria2)
     if platform == "macos":
         for binary in binaries:
             validate_macos_dependencies(binary)
+        if aria2_bin is not None:
+            validate_macos_dependencies(aria2_bin)
+            irori_arch = macos_arch(binaries[0])
+            aria2_arch = macos_arch(aria2_bin)
+            if aria2_arch != irori_arch:
+                raise ValueError(f"aria2c is {aria2_arch}, but irori is {irori_arch}: {aria2_bin}")
     linux_arch = validate_linux(binaries) if platform == "linux" else None
     windows_runtime = []
     if platform == "windows":
@@ -461,6 +572,13 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
     for binary in binaries:
         shutil.copy2(binary, destination / binary.name)
     if platform == "macos":
+        sign_targets = [destination / "irori-sign-in"]
+        if aria2_bin is not None:
+            aria2_dest = destination / "aria2c"
+            shutil.copy2(aria2_bin, aria2_dest)
+            aria2_dest.chmod(0o755)
+            sign_targets.append(aria2_dest)
+        sign_targets.append(staging)
         resources = staging / "Contents/Resources"
         resources.mkdir()
         shutil.copy2(root / "packaging/irori.svg", resources)
@@ -471,12 +589,12 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
             info["CFBundleIconFile"] = "irori.icns"
         with (staging / "Contents/Info.plist").open("wb") as file:
             plistlib.dump(info, file)
-        # Sign the nested helper before the bundle. Signing CFBundleExecutable
+        # Sign nested helpers before the bundle. Signing CFBundleExecutable
         # directly promotes the operation to the whole app, so it must not run
-        # while the helper is still unsigned (as it is on Intel builds).
+        # while helpers are still unsigned (as they are on Intel builds).
         # Ad-hoc signatures are for local/CI validation, not distribution.
         identity = os.environ.get("IRORI_SIGN_IDENTITY", "-")
-        for path in [destination / "irori-sign-in", staging]:
+        for path in sign_targets:
             command = ["codesign", "--force", "--sign", identity]
             if identity != "-":
                 command += ["--options", "runtime", "--timestamp", "--entitlements", str(root / "packaging/macos.entitlements")]
@@ -510,7 +628,7 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         with tarfile.open(archive, "x:gz") as tar:
             tar.add(staging, arcname="Irori")
         if appimage:
-            make_appimage(root, binaries, output, version, linux_arch)
+            make_appimage(root, binaries, output, version, linux_arch, aria2=aria2_bin)
     return archive
 
 
@@ -522,5 +640,9 @@ if __name__ == "__main__":
     parser.add_argument("--dmg", action="store_true", help="macOS: also build a disk image")
     parser.add_argument("--appimage", action="store_true", help="Linux: also build an AppImage (needs appimagetool)")
     parser.add_argument("--portable", action="store_true", help="Windows: also build the portable zip")
+    parser.add_argument("--aria2", type=Path, default=None,
+                        help="Optional aria2c binary to bundle inside AppImage or macOS app")
     args = parser.parse_args()
-    print(package(args.platform, args.binary_dir.resolve(), args.output.resolve(), args.dmg, args.appimage, args.portable))
+    print(package(args.platform, args.binary_dir.resolve(), args.output.resolve(),
+                  args.dmg, args.appimage, args.portable,
+                  args.aria2.resolve() if args.aria2 else None))

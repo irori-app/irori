@@ -294,8 +294,17 @@ pub async fn run_wine(
         opts = opts.log_file(log);
     }
     let res = process::run(&spec, opts).await?;
-    if cmd.wait && !res.aborted {
-        wait_wineserver(wc, &spec.env).await;
+    if cmd.wait {
+        if res.aborted {
+            let (_, real_prefix) = server_for(&wc.wine, &wc.prefix);
+            if real_prefix.is_dir()
+                && let Err(err) = kill(&wc.wine, &wc.prefix).await
+            {
+                tracing::debug!("wineserver -k after abort: {err:#}");
+            }
+        } else {
+            wait_wineserver(wc, &spec.env).await;
+        }
     }
     Ok(res)
 }

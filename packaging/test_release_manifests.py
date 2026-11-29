@@ -63,8 +63,9 @@ class ReleaseManifestTests(unittest.TestCase):
         self.assertIn("Irori-%{version}-linux-arm64.tar.gz\n", spec)
         self.assertIn("ExclusiveArch:  x86_64 aarch64\n", spec)
         self.assertRegex(spec, r"%ifarch aarch64\ntar -xzf %\{SOURCE1\}\n%else\ntar -xzf %\{SOURCE0\}\n%endif")
-        # The sign-in window (WebKitGTK) is only recommended, as the .rpm's is.
+        # The sign-in window (WebKitGTK) and aria2 (opt-in BitTorrent) are recommended.
         self.assertIn("Recommends:     irori-sign-in = %{version}-%{release}", spec)
+        self.assertIn("Recommends:     aria2", spec)
         self.assertNotRegex(spec, r"(?m)^Requires:\s+irori-sign-in")
         self.assertIn("%package sign-in", spec)
         self.assertIn("%files sign-in\n%license Irori/LICENSE\n%{_bindir}/irori-sign-in\n", spec)
@@ -143,6 +144,7 @@ class ReleaseManifestTests(unittest.TestCase):
     def test_arch_repository_pkgbuild_builds_plain_names_from_the_local_tarball(self):
         text = release_manifests.pkgbuild("1.2.3", "irori-app/irori", "abc123", aur=False)
         self.assertIn("pkgname=(irori irori-sign-in)\n", text)
+        self.assertIn("aria2)", text)
         self.assertIn('source=("Irori-$pkgver-linux.tar.gz")', text)
         self.assertIn("package_irori() {", text)
         self.assertIn("package_irori-sign-in() {", text)
@@ -235,6 +237,22 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('environment="gnome:dark"', metainfo)
         self.assertIn("https://irori.app/screenshots/library.png", metainfo)
         self.assertIn("https://irori.app/screenshots/light-library.webp", metainfo)
+
+    def test_packages_declare_or_bundle_aria2_for_opt_in_bittorrent(self):
+        flatpak = (self.root / "packaging/flatpak/app.irori.Irori.yml").read_text()
+        self.assertIn("- name: aria2", flatpak)
+        self.assertIn("aria2-1.37.0.tar.xz", flatpak)
+        self.assertIn("60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b", flatpak)
+
+        cargo = (self.root / "crates/irori/Cargo.toml").read_text()
+        self.assertIn('recommends = "irori-sign-in, aria2"', cargo)
+        self.assertIn('aria2 = "*"', cargo)
+
+        release = (self.root / ".github/workflows/release.yml").read_text()
+        self.assertEqual(release.count("Build bundled aria2c (opt-in BitTorrent engine)"), 2)
+        self.assertIn("--with-appletls", release)
+        self.assertIn("squashfs-root/usr/bin/aria2c --version", release)
+        self.assertIn("Irori.app/Contents/MacOS/aria2c", release)
 
 
 if __name__ == "__main__":
