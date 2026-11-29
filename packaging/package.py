@@ -161,6 +161,29 @@ APPIMAGE_BUNDLED = frozenset({
 # Shared libraries an AppImage-bundled `aria2c` may carry in its own private
 # `usr/lib/aria2` directory (never visible to `irori` itself).
 ARIA2_APPIMAGE_BUNDLED = frozenset({"libssl.so.3", "libcrypto.so.3"})
+# Wrapper for an AppImage-bundled `aria2c` linked against OpenSSL 3. aria2 loads
+# OpenSSL's `legacy` provider at startup (`OSSL_PROVIDER_load(NULL, "legacy")`),
+# which fails on non-Ubuntu distros if `libcrypto.so.3` searches Ubuntu's
+# compiled-in `MODULESDIR`. Scoping these variables to the `aria2c` child keeps
+# `irori` and launched games completely untouched.
+ARIA2_APPIMAGE_RUN = """\
+#!/bin/sh
+here=$(dirname "$(readlink -f "$0")")
+export OPENSSL_MODULES="$here/../lib/aria2/ossl-modules"
+export OPENSSL_CONF=/dev/null
+if [ -z "${SSL_CERT_FILE:-}" ]; then
+  for ca in /etc/ssl/certs/ca-certificates.crt \\
+            /etc/pki/tls/certs/ca-bundle.crt \\
+            /etc/ssl/ca-bundle.pem \\
+            /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem; do
+    if [ -r "$ca" ]; then
+      export SSL_CERT_FILE="$ca"
+      break
+    fi
+  done
+fi
+exec "$here/../lib/aria2/aria2c" "$@"
+"""
 # The build system's root; tests point it at a folder of stand-in libraries.
 SYSTEM_ROOT = Path("/")
 LINUX_TRIPLETS = {"x86_64": "x86_64-linux-gnu", "aarch64": "aarch64-linux-gnu"}
@@ -298,6 +321,14 @@ def bundle_libraries(appdir: Path, libraries: dict[str, Path]) -> None:
     subprocess.run([tool, "--set-rpath", "$ORIGIN/../lib", str(appdir / "usr/bin/irori")], check=True)
 
 
+def find_openssl_legacy_provider(libcrypto: Path, arch: str) -> Path:
+    """Locate OpenSSL 3's `ossl-modules/legacy.so` matching `libcrypto`."""
+    beside = libcrypto.resolve().parent / "ossl-modules/legacy.so"
+    if beside.is_file():
+        return beside
+    return find_system_library("ossl-modules/legacy.so", arch)
+
+
 def bundle_aria2_appimage(appdir: Path, aria2: Path, arch: str) -> None:
     """Bundle `aria2c` into `usr/bin/aria2c` alongside its own isolated
     `usr/lib/aria2` directory so `irori` never loads aria2's OpenSSL libraries."""
@@ -305,11 +336,11 @@ def bundle_aria2_appimage(appdir: Path, aria2: Path, arch: str) -> None:
     found = LINUX_ARCHES.get(machine)
     if found != arch:
         raise ValueError(f"aria2c is {found or machine}, but the AppImage is {arch}: {aria2}")
-    target_bin = appdir / "usr/bin/aria2c"
-    shutil.copy2(aria2, target_bin)
-    target_bin.chmod(0o755)
     libraries = aria2_appimage_libraries(aria2, arch)
     if not libraries:
+        target_bin = appdir / "usr/bin/aria2c"
+        shutil.copy2(aria2, target_bin)
+        target_bin.chmod(0o755)
         return
     tool = patchelf_command()
     lib_dir = appdir / "usr/lib/aria2"
@@ -319,7 +350,26 @@ def bundle_aria2_appimage(appdir: Path, aria2: Path, arch: str) -> None:
         shutil.copyfile(path.resolve(), target)
         target.chmod(0o644)
         subprocess.run([tool, "--set-rpath", "$ORIGIN", str(target)], check=True)
-    subprocess.run([tool, "--set-rpath", "$ORIGIN/../lib/aria2", str(target_bin)], check=True)
+    if "libcrypto.so.3" in libraries:
+        legacy_src = find_openssl_legacy_provider(libraries["libcrypto.so.3"], arch)
+        modules_dir = lib_dir / "ossl-modules"
+        modules_dir.mkdir(parents=True, exist_ok=True)
+        legacy_dst = modules_dir / "legacy.so"
+        shutil.copyfile(legacy_src.resolve(), legacy_dst)
+        legacy_dst.chmod(0o644)
+        subprocess.run([tool, "--set-rpath", "$ORIGIN/..", str(legacy_dst)], check=True)
+        real_bin = lib_dir / "aria2c"
+        shutil.copy2(aria2, real_bin)
+        real_bin.chmod(0o755)
+        subprocess.run([tool, "--set-rpath", "$ORIGIN", str(real_bin)], check=True)
+        wrapper = appdir / "usr/bin/aria2c"
+        wrapper.write_text(ARIA2_APPIMAGE_RUN)
+        wrapper.chmod(0o755)
+    else:
+        target_bin = appdir / "usr/bin/aria2c"
+        shutil.copy2(aria2, target_bin)
+        target_bin.chmod(0o755)
+        subprocess.run([tool, "--set-rpath", "$ORIGIN/../lib/aria2", str(target_bin)], check=True)
 
 
 def appimage_update_information(arch: str) -> str:

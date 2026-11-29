@@ -268,6 +268,7 @@ class LinuxPackagingTests(unittest.TestCase):
         lib = self.system / "usr/lib/x86_64-linux-gnu"
         write_elf(lib / "libcrypto.so.3", ["libc.so.6"])
         write_elf(lib / "libssl.so.3", ["libcrypto.so.3", "libc.so.6"])
+        write_elf(lib / "ossl-modules/legacy.so", ["libcrypto.so.3", "libc.so.6"])
         aria2 = self.root / "aria2c"
         write_elf(aria2, ["libssl.so.3", "libcrypto.so.3", "libz.so.1", "libc.so.6"])
 
@@ -275,11 +276,17 @@ class LinuxPackagingTests(unittest.TestCase):
         with tarfile.open(tarball) as tar:
             self.assertNotIn("Irori/aria2c", tar.getnames())
         self.assertIn("usr/bin/aria2c", seen["files"])
+        self.assertIn("usr/lib/aria2/aria2c", seen["files"])
         self.assertIn("usr/lib/aria2/libssl.so.3", seen["files"])
         self.assertIn("usr/lib/aria2/libcrypto.so.3", seen["files"])
+        self.assertIn("usr/lib/aria2/ossl-modules/legacy.so", seen["files"])
         appdir = Path(seen["command"][-2])
         self.assertIn(
-            ["--set-rpath", "$ORIGIN/../lib/aria2", str(appdir / "usr/bin/aria2c")],
+            ["--set-rpath", "$ORIGIN", str(appdir / "usr/lib/aria2/aria2c")],
+            seen["patchelf"],
+        )
+        self.assertIn(
+            ["--set-rpath", "$ORIGIN/..", str(appdir / "usr/lib/aria2/ossl-modules/legacy.so")],
             seen["patchelf"],
         )
 
