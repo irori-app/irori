@@ -297,14 +297,31 @@ impl Render for GettingStartedBadge {
     }
 }
 
-struct GettingStarted {
+#[cfg(test)]
+pub(crate) fn hub_state_for_tests(cx: &App) -> HubState {
+    cx.try_global::<HubModelHandle>()
+        .map(|h| h.0.read(cx).state)
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+pub(crate) fn reset_hub_state_for_tests(cx: &mut App) {
+    let model = hub_model(cx);
+    model.update(cx, |m, cx| {
+        m.loaded = true;
+        m.state = HubState::default();
+        cx.notify();
+    });
+}
+
+pub(crate) struct GettingStarted {
     hub: Entity<HubModel>,
     launchers: Imports,
     _subscriptions: Vec<Subscription>,
 }
 
 impl GettingStarted {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let m = models(cx).clone();
         let hub = hub_model(cx);
         let found = launchers::detect_in_background(cx);
@@ -330,6 +347,22 @@ impl GettingStarted {
 
     fn remember(&mut self, change: impl FnOnce(&mut HubState), cx: &mut Context<Self>) {
         update_hub_state(change, cx);
+    }
+
+    fn select_layout(&mut self, value: LibraryLayout, cx: &mut Context<Self>) {
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| s.ui.library_layout = value)
+        });
+        // Clicking any layout option (including the default Grid) explicitly
+        // confirms the user's choice so the step ticks off.
+        self.remember(|s| s.look = true, cx);
+    }
+
+    fn select_density(&mut self, value: Density, cx: &mut Context<Self>) {
+        backend_op(cx, move |b| b.settings.update_app(|s| s.ui.density = value));
+        // Clicking any density option (including the default Comfortable)
+        // explicitly confirms the user's choice so the step ticks off.
+        self.remember(|s| s.look = true, cx);
     }
 
     fn run_import(&mut self, launcher: Launcher, window: &mut Window, cx: &mut Context<Self>) {
@@ -492,16 +525,13 @@ impl GettingStarted {
             .enumerate()
             .map(|(ix, (value, text, icon))| {
                 Button::new(("hub-layout", ix))
+                    .debug_selector(move || format!("hub-layout-{ix}"))
                     .small()
                     .icon(icon)
                     .label(text)
                     .when(ui.library_layout == value, |b| b.primary())
                     .when(ui.library_layout != value, |b| b.ghost())
-                    .on_click(move |_, _, cx| {
-                        backend_op(cx, move |b| {
-                            b.settings.update_app(|s| s.ui.library_layout = value)
-                        })
-                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_layout(value, cx)))
             }),
         );
         let density = h_flex().gap_1().children(
@@ -514,13 +544,12 @@ impl GettingStarted {
             .enumerate()
             .map(|(ix, (value, text))| {
                 Button::new(("hub-density", ix))
+                    .debug_selector(move || format!("hub-density-{ix}"))
                     .small()
                     .label(text)
                     .when(ui.density == value, |b| b.primary())
                     .when(ui.density != value, |b| b.ghost())
-                    .on_click(move |_, _, cx| {
-                        backend_op(cx, move |b| b.settings.update_app(|s| s.ui.density = value))
-                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_density(value, cx)))
             }),
         );
         let muted = cx.theme().muted_foreground;
@@ -564,8 +593,9 @@ impl GettingStarted {
                     .when(!done, |d| {
                         d.child(
                             Button::new("hub-look-done")
+                                .debug_selector(|| "hub-look-done".into())
                                 .small()
-                                .ghost()
+                                .outline()
                                 .icon(IconName::Check)
                                 .label(t("manage.hub.look.keep"))
                                 .on_click(cx.listener(|this, _, _, cx| {

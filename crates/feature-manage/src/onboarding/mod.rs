@@ -81,6 +81,36 @@ pub(super) enum ImportState {
     Failed(SharedString),
 }
 
+/// Whether a store card has an actually signed-in account. Local sentinels
+/// (such as Steam on disk with `account_id: "local"` and no signed-in
+/// `StoreAccount`) do not count as signed in.
+pub(super) fn store_is_signed_in(card: &StoreCard) -> bool {
+    card.accounts.iter().any(|a| a.signed_in)
+}
+
+/// Display label for a signed-in store card, or `None` when not signed in.
+pub(super) fn signed_in_display_name(card: &StoreCard) -> Option<String> {
+    if !store_is_signed_in(card) {
+        return None;
+    }
+    card.accounts
+        .iter()
+        .find(|a| a.signed_in)
+        .map(|a| a.display_name.trim())
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .or_else(|| card.user.clone())
+}
+
+/// Names of stores with an actually signed-in account, for Step 4's summary.
+pub(super) fn signed_in_store_names(stores: &[StoreCard]) -> Vec<&'static str> {
+    stores
+        .iter()
+        .filter(|s| store_is_signed_in(s))
+        .map(|s| s.runner.store_name())
+        .collect()
+}
+
 /// One line per kind of data the import brought over; empty when nothing
 /// needed importing.
 pub(super) fn import_summary_lines(s: &ImportSummary) -> Vec<SharedString> {
@@ -156,8 +186,6 @@ pub struct OnboardingView {
     /// Other launchers with data here, each with its 1-click import.
     pub(super) launchers: Imports,
     pub(super) stores: Vec<StoreCard>,
-    /// Whether the collapsible "More stores" section is expanded.
-    pub(super) more_stores_open: bool,
     /// Addable ROM systems detected in common folders.
     pub(super) rom_systems: usize,
     pub(super) install_path: String,
@@ -247,7 +275,6 @@ impl OnboardingView {
             heroic,
             launchers: Imports::default(),
             stores: store_cards(cx),
-            more_stores_open: false,
             rom_systems: 0,
             install_path: m.settings.read(cx).app.default_install_path.clone(),
             drives: Vec::new(),
@@ -262,7 +289,7 @@ impl OnboardingView {
     }
 
     pub(crate) fn step(&self) -> OnboardingStep {
-        STEPS[self.ix]
+        STEPS.get(self.ix).copied().unwrap_or(OnboardingStep::Done)
     }
 
     pub(crate) fn next(&mut self, cx: &mut Context<Self>) {
@@ -372,12 +399,7 @@ impl OnboardingView {
     }
 
     fn render_done(&self, cx: &mut Context<Self>) -> AnyElement {
-        let signed_in: Vec<&str> = self
-            .stores
-            .iter()
-            .filter(|s| s.user.is_some())
-            .map(|s| s.runner.store_name())
-            .collect();
+        let signed_in = signed_in_store_names(&self.stores);
         let text = if signed_in.is_empty() {
             t("manage.onboarding.done.no_stores")
         } else {
@@ -560,5 +582,71 @@ mod tests {
         assert_eq!(LANGUAGES[language_index("pt-BR")].code, "pt_BR");
         assert_eq!(LANGUAGES[language_index("de_AT")].code, "de");
         assert_eq!(language_index("xx"), 0);
+    }
+
+    #[test]
+    fn steam_local_sentinel_is_not_treated_as_signed_in() {
+        use irori_core::{MAIN_ACCOUNT, Runner, StoreAccount};
+
+        let make_card =
+            |runner: Runner, user: Option<&str>, accounts: Vec<StoreAccount>| StoreCard {
+                runner,
+                user: user.map(str::to_string),
+                games: 0,
+                disabled: false,
+                hidden: false,
+                expired: None,
+                local: !runner.has_account(),
+                accounts,
+                can_add: false,
+                steam_client: None,
+                steam_hidden: None,
+                steam_hidden_chip: None,
+                steam_waiting: None,
+            };
+
+        // Steam installed on disk returns UserInfo { account_id: "local", display_name: "" },
+        // which `store_cards` maps into `user: Some("Signed in")` while `accounts` stays empty.
+        let steam_local = make_card(Runner::Steam, Some("Signed in"), Vec::new());
+        assert!(!store_is_signed_in(&steam_local));
+        assert!(signed_in_display_name(&steam_local).is_none());
+
+        // Even if a local sentinel account entry is present with signed_in: false, it never counts.
+        let steam_local_entry = make_card(
+            Runner::Steam,
+            Some("Signed in"),
+            vec![StoreAccount {
+                slot: MAIN_ACCOUNT.into(),
+                account_id: "local".into(),
+                display_name: String::new(),
+                signed_in: false,
+                ..Default::default()
+            }],
+        );
+        assert!(!store_is_signed_in(&steam_local_entry));
+        assert!(signed_in_display_name(&steam_local_entry).is_none());
+        assert!(signed_in_store_names(&[steam_local.clone(), steam_local_entry]).is_empty());
+
+        // A genuinely signed-in Steam account counts in Steps 2 and 4.
+        let steam_signed_in = make_card(
+            Runner::Steam,
+            Some("Gordon"),
+            vec![StoreAccount {
+                slot: MAIN_ACCOUNT.into(),
+                account_id: "76561197960265729".into(),
+                display_name: "Gordon".into(),
+                signed_in: true,
+                ..Default::default()
+            }],
+        );
+        assert!(store_is_signed_in(&steam_signed_in));
+        assert_eq!(
+            signed_in_display_name(&steam_signed_in).as_deref(),
+            Some("Gordon")
+        );
+        assert_eq!(
+            signed_in_store_names(&[steam_local, steam_signed_in]),
+            vec!["Steam"]
+        );
     }
 }

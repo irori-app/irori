@@ -308,7 +308,7 @@
   "ui.tour.sidebar.body": "The sidebar takes you to your library, downloads, stores, stats and settings. Your saved views and pinned categories sit here too.",
   "ui.tour.back": "Back",
   "ui.tour.big_picture.title": "From the couch",
-  "ui.tour.big_picture.body": "Big Picture is Irori for a TV and a controller. Press the controller’s Guide button, or open it here.",
+  "ui.tour.big_picture.body": "Big Picture is Irori’s controller-first fullscreen mode, built for a monitor, TV, or handheld. Press your controller’s Guide button, or open it here.",
   "ui.tour.next": "Next",
   "ui.tour.not_shown": "This part isn’t shown in the window right now.",
   "ui.tour.done": "Done",

@@ -1,6 +1,7 @@
 //! Step 2 of first-run onboarding ("Bring in your games"): detected launchers
-//! for 1-click import, Steam with local detection status, primary stores,
-//! collapsible "More stores" with 1-click enable + sign-in, and detected ROMs.
+//! for 1-click import, Steam with local detection status, all stores shown
+//! directly (with 1-click enable + sign-in for opt-in stores), and an
+//! emulation/ROM setup shortcut.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
@@ -19,7 +20,9 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
 use super::launchers::{Launcher, import_status};
-use super::{ImportState, OnboardingView, import_summary_lines};
+use super::{
+    ImportState, OnboardingView, import_summary_lines, signed_in_display_name, store_is_signed_in,
+};
 use crate::accounts::{StoreCard, set_store_enabled, store_icon};
 use crate::common::backend_op;
 use crate::login::open_login_dialog;
@@ -163,17 +166,24 @@ impl OnboardingView {
         let client = card.steam_client.as_ref();
         let steam_found = client.is_some_and(|c| c.steam_found);
         let suggest_client = client.is_some_and(|c| c.suggest());
-        let detail = if let Some(user) = &card.user {
-            SharedString::from(user.clone())
+        let signed_in = store_is_signed_in(card);
+        let detail = if signed_in {
+            signed_in_display_name(card)
+                .map(SharedString::from)
+                .unwrap_or_else(|| t("manage.onboarding.stores.signed_in"))
         } else if steam_found {
             t("manage.onboarding.sources.steam_local")
         } else {
             t("manage.onboarding.sources.steam_not_found")
         };
-        let action: AnyElement = if card.user.is_some() {
-            Tag::success()
-                .xsmall()
-                .child(t("manage.onboarding.stores.signed_in"))
+        let action: AnyElement = if signed_in {
+            div()
+                .debug_selector(|| "onboarding-steam-signed-in".into())
+                .child(
+                    Tag::success()
+                        .xsmall()
+                        .child(t("manage.onboarding.stores.signed_in")),
+                )
                 .into_any_element()
         } else {
             h_flex()
@@ -182,6 +192,7 @@ impl OnboardingView {
                 .when(suggest_client, |row| {
                     row.child(
                         Button::new("onboarding-steam-client")
+                            .debug_selector(|| "onboarding-steam-client".into())
                             .small()
                             .outline()
                             .label(t("manage.found.steam.read_client"))
@@ -190,6 +201,7 @@ impl OnboardingView {
                 })
                 .child(
                     Button::new("login-steam")
+                        .debug_selector(|| "login-steam".into())
                         .small()
                         .label(t("manage.onboarding.stores.login"))
                         .disabled(!online)
@@ -217,6 +229,8 @@ impl OnboardingView {
     fn render_store_row(&self, card: &StoreCard, online: bool, cx: &App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let runner = card.runner;
+        let signed_in = store_is_signed_in(card);
+        let user = signed_in_display_name(card);
         h_flex()
             .gap_3()
             .py_2()
@@ -227,17 +241,18 @@ impl OnboardingView {
                     .flex_1()
                     .min_w_0()
                     .child(div().font_medium().child(runner.store_name()))
-                    .when_some(card.user.clone(), |this, u| {
+                    .when_some(user, |this, u| {
                         this.child(div().text_xs().text_color(muted).truncate().child(u))
                     }),
             )
-            .child(if card.user.is_some() {
+            .child(if signed_in {
                 Tag::success()
                     .xsmall()
                     .child(t("manage.onboarding.stores.signed_in"))
                     .into_any_element()
             } else {
                 Button::new(SharedString::from(format!("login-{}", runner.id())))
+                    .debug_selector(move || format!("login-{}", runner.id()))
                     .small()
                     .label(t("manage.onboarding.stores.login"))
                     .disabled(!online)
@@ -247,115 +262,49 @@ impl OnboardingView {
             .into_any_element()
     }
 
-    fn render_more_stores(
-        &self,
-        disabled: &[&StoreCard],
-        online: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if disabled.is_empty() {
-            return None;
-        }
+    fn render_opt_in_store_row(&self, card: &StoreCard, online: bool, cx: &App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
-        let count = disabled.len().to_string();
-        let rows: Vec<AnyElement> = if self.more_stores_open {
-            disabled
-                .iter()
-                .map(|s| {
-                    let runner = s.runner;
-                    h_flex()
-                        .gap_3()
-                        .py_1p5()
-                        .items_center()
-                        .child(store_icon(runner).text_color(muted))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .font_medium()
-                                .truncate()
-                                .child(runner.store_name()),
-                        )
-                        .child(
-                            Button::new(SharedString::from(format!(
-                                "enable-login-{}",
-                                runner.id()
-                            )))
-                            .debug_selector(move || format!("enable-login-{}", runner.id()))
-                            .small()
-                            .outline()
-                            .label(t("manage.onboarding.sources.enable_login"))
-                            .disabled(!online)
-                            .on_click(
-                                move |_, window, cx: &mut App| {
-                                    backend_op(cx, move |b| {
-                                        b.settings
-                                            .update_app(|app| set_store_enabled(app, runner, true));
-                                    });
-                                    open_login_dialog(runner, window, cx);
-                                },
-                            ),
-                        )
-                        .into_any_element()
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        Some(
-            v_flex()
-                .gap_1()
-                .pt_1()
-                .child(
-                    h_flex().child(
-                        Button::new("onboarding-more-stores")
-                            .debug_selector(|| "onboarding-more-stores".into())
-                            .ghost()
-                            .small()
-                            .icon(if self.more_stores_open {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .label(t_args(
-                                "manage.onboarding.sources.more_stores",
-                                &[("count", &count)],
-                            ))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.more_stores_open = !this.more_stores_open;
-                                cx.notify();
-                            })),
-                    ),
-                )
-                .when(!rows.is_empty(), |d| {
-                    d.child(v_flex().pl_3().children(rows))
-                })
-                .into_any_element(),
-        )
+        let runner = card.runner;
+        h_flex()
+            .gap_3()
+            .py_2()
+            .items_center()
+            .child(store_icon(runner).text_color(muted))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .font_medium()
+                    .truncate()
+                    .child(runner.store_name()),
+            )
+            .child(
+                Button::new(SharedString::from(format!("enable-login-{}", runner.id())))
+                    .debug_selector(move || format!("enable-login-{}", runner.id()))
+                    .small()
+                    .outline()
+                    .label(t("manage.onboarding.sources.enable_login"))
+                    .disabled(!online)
+                    .on_click(move |_, window, cx: &mut App| {
+                        backend_op(cx, move |b| {
+                            b.settings
+                                .update_app(|app| set_store_enabled(app, runner, true));
+                        });
+                        open_login_dialog(runner, window, cx);
+                    }),
+            )
+            .into_any_element()
     }
 
-    fn render_detected_roms(&self, cx: &App) -> Option<AnyElement> {
-        if self.rom_systems == 0 {
-            return None;
-        }
+    fn render_emulation_section(&self, cx: &App) -> AnyElement {
         let theme = cx.theme();
-        let detail = if self.rom_systems == 1 {
-            t("manage.rom_sources.found_one")
-        } else {
-            t_args(
-                "manage.rom_sources.found_other",
-                &[("count", &self.rom_systems.to_string())],
-            )
-        };
-        Some(
-            h_flex()
+        if self.rom_systems == 0 {
+            return h_flex()
                 .gap_3()
-                .p_3()
+                .pt_3()
                 .items_center()
-                .rounded(theme.radius)
-                .border_1()
+                .border_t_1()
                 .border_color(theme.border)
-                .bg(theme.background)
                 .child(Icon::new(IconName::Joystick).text_color(theme.muted_foreground))
                 .child(
                     v_flex()
@@ -372,20 +321,79 @@ impl OnboardingView {
                             div()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
-                                .child(detail),
+                                .child(t("manage.onboarding.sources.emulation_hint")),
                         ),
                 )
                 .child(
-                    Button::new("onboarding-roms")
+                    Button::new("onboarding-emulation-setup")
+                        .debug_selector(|| "onboarding-emulation-setup".into())
                         .small()
                         .outline()
-                        .label(t("manage.rom_sources.review"))
-                        .on_click(|_, window, cx| {
-                            crate::emulators::open_rom_sources_dialog(window, cx)
-                        }),
+                        .icon(IconName::FolderPlus)
+                        .label(t("manage.onboarding.sources.emulation_setup"))
+                        .on_click(|_, window, cx| crate::open_emulation_setup(window, cx)),
                 )
-                .into_any_element(),
-        )
+                .into_any_element();
+        }
+        let detail = if self.rom_systems == 1 {
+            t("manage.rom_sources.found_one")
+        } else {
+            t_args(
+                "manage.rom_sources.found_other",
+                &[("count", &self.rom_systems.to_string())],
+            )
+        };
+        h_flex()
+            .gap_3()
+            .p_3()
+            .items_center()
+            .rounded(theme.radius)
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .child(Icon::new(IconName::Joystick).text_color(theme.muted_foreground))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .child(t("manage.found.emulation.title")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(detail),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .flex_shrink_0()
+                    .child(
+                        Button::new("onboarding-roms")
+                            .debug_selector(|| "onboarding-roms".into())
+                            .small()
+                            .outline()
+                            .label(t("manage.rom_sources.review"))
+                            .on_click(|_, window, cx| {
+                                crate::emulators::open_rom_sources_dialog(window, cx)
+                            }),
+                    )
+                    .child(
+                        Button::new("onboarding-emulation-setup")
+                            .debug_selector(|| "onboarding-emulation-setup".into())
+                            .small()
+                            .ghost()
+                            .label(t("manage.onboarding.sources.emulation_setup"))
+                            .on_click(|_, window, cx| crate::open_emulation_setup(window, cx)),
+                    ),
+            )
+            .into_any_element()
     }
 
     pub(super) fn render_sources(
@@ -406,10 +414,14 @@ impl OnboardingView {
             .filter(|s| s.runner != Runner::Steam && !s.disabled)
             .map(|s| self.render_store_row(s, online, cx))
             .collect();
-        let disabled: Vec<&StoreCard> = self.stores.iter().filter(|s| s.disabled).collect();
-        let more_stores = self.render_more_stores(&disabled, online, cx);
+        let opt_in_rows: Vec<AnyElement> = self
+            .stores
+            .iter()
+            .filter(|s| s.disabled)
+            .map(|s| self.render_opt_in_store_row(s, online, cx))
+            .collect();
         let detected_launchers = self.render_detected_launchers(cx);
-        let detected_roms = self.render_detected_roms(cx);
+        let emulation = self.render_emulation_section(cx);
 
         v_flex()
             .gap_3()
@@ -432,9 +444,13 @@ impl OnboardingView {
                 ))
             })
             .children(detected_launchers)
-            .child(v_flex().children(steam).children(enabled_rows))
-            .children(more_stores)
-            .children(detected_roms)
+            .child(
+                v_flex()
+                    .children(steam)
+                    .children(enabled_rows)
+                    .children(opt_in_rows),
+            )
+            .child(emulation)
             .into_any_element()
     }
 }

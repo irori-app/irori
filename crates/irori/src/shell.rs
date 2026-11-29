@@ -1528,4 +1528,109 @@ pub(crate) mod title_bar_tests {
             Route::Downloads
         );
     }
+
+    struct TourOccludeHarness {
+        title_clicks: Arc<std::sync::atomic::AtomicUsize>,
+        body_clicks: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl Render for TourOccludeHarness {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let title_clicks = self.title_clicks.clone();
+            let body_clicks = self.body_clicks.clone();
+            v_flex()
+                .id("tour-harness-shell")
+                .relative()
+                .size_full()
+                .child(
+                    h_flex()
+                        .id("tour-harness-title-bar")
+                        .debug_selector(|| "tour-harness-title-bar".into())
+                        .h(gpui_kit::component::TITLE_BAR_HEIGHT)
+                        .w_full()
+                        .items_center()
+                        .child(
+                            Button::new("tour-harness-title-btn")
+                                .debug_selector(|| "tour-harness-title-btn".into())
+                                .small()
+                                .label("Close")
+                                .on_click(move |_, _, _| {
+                                    title_clicks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                }),
+                        ),
+                )
+                .child(
+                    div().flex_1().w_full().p_4().child(
+                        Button::new("tour-harness-body-btn")
+                            .debug_selector(|| "tour-harness-body-btn".into())
+                            .small()
+                            .label("Body")
+                            .on_click(move |_, _, _| {
+                                body_clicks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            }),
+                    ),
+                )
+                .when(irori_ui::tour::running(cx), |this| {
+                    this.child(irori_ui::tour::tour(cx))
+                })
+        }
+    }
+
+    #[gpui_kit::test]
+    fn tour_occlude_starts_below_title_bar_and_keeps_title_bar_clickable(cx: &mut TestAppContext) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let _ = start(cx);
+        let title_clicks = Arc::new(AtomicUsize::new(0));
+        let body_clicks = Arc::new(AtomicUsize::new(0));
+        let window = cx.open_window(size(px(1000.), px(700.)), |_, _| TourOccludeHarness {
+            title_clicks: title_clicks.clone(),
+            body_clicks: body_clicks.clone(),
+        });
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        vcx.update(|window, cx| {
+            irori_ui::tour::start(window, cx);
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+
+        let title_bar = vcx
+            .debug_bounds("tour-harness-title-bar")
+            .expect("title bar rendered");
+        let occlude = vcx
+            .debug_bounds("tour-occlude")
+            .expect("tour occlude scrim rendered");
+        assert!(
+            occlude.top() >= title_bar.bottom(),
+            "tour occlude ({occlude:?}) must start at or below title bar ({title_bar:?})"
+        );
+
+        let title_btn = vcx
+            .debug_bounds("tour-harness-title-btn")
+            .expect("title button rendered");
+        vcx.simulate_click(title_btn.center(), gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(
+            title_clicks.load(Ordering::SeqCst),
+            1,
+            "title bar controls must stay clickable during Quick Tour"
+        );
+
+        let body_btn = vcx
+            .debug_bounds("tour-harness-body-btn")
+            .expect("body button rendered");
+        vcx.simulate_click(body_btn.center(), gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(
+            body_clicks.load(Ordering::SeqCst),
+            0,
+            "body controls below the title bar must remain occluded during Quick Tour"
+        );
+
+        // Dismiss the tour so global tour state stays clean for other tests.
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(!vcx.read(irori_ui::tour::running));
+    }
 }
