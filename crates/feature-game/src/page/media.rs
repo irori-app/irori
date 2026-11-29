@@ -97,10 +97,10 @@ impl GamePage {
         let total = videos.len() + shots.len();
         let has_rail = total > 1;
         let page = self.page_rem(window).unwrap_or(super::PAGE_MAX_WIDTH_REM);
-        let side = has_rail && page >= super::info::TWO_COLUMN_REM;
+        let rail_w = (has_rail && page >= 46.).then_some(if page >= 66. { RAIL_REM } else { 13.0 });
         let stage = self.render_media_stage(active, &shots, videos.len(), total, cx);
-        let rail = has_rail.then(|| self.render_media_rail(active, &videos, &shots, side, cx));
-        let inner = if side {
+        let rail = has_rail.then(|| self.render_media_rail(active, &videos, &shots, rail_w, cx));
+        let inner = if rail_w.is_some() {
             h_flex().items_start()
         } else {
             v_flex()
@@ -157,11 +157,8 @@ impl GamePage {
         s = s.keyboard_focusable(cx).relative().w_full();
         s = s.aspect_ratio(16. / 9.).rounded(rad).overflow_hidden();
         s = s.bg(muted).border_1().border_color(border).cursor_pointer();
-        let corner = div()
-            .absolute()
-            .top_2p5()
-            .right_2p5()
-            .child(full.on_click(on_f));
+        let mut corner = div().absolute().top_2p5().right_2p5();
+        corner = corner.child(full.on_click(on_f));
         s = s.child(art).child(corner).on_click(on_s);
         let mut bar = h_flex().w_full().items_center().justify_end().gap_1p5();
         let cnt = div().text_xs().text_color(self.ink.panel_muted);
@@ -185,15 +182,21 @@ impl GamePage {
         active: MediaSelection,
         videos: &[Video],
         shots: &[String],
-        side: bool,
+        rail_w: Option<f32>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let th = cx.theme();
         let (rad, bdr, pri, mbg) = (th.radius, th.border, th.primary, th.muted);
-        let (act, hov, fg) = (th.list_active, th.secondary_hover, th.foreground);
-        let (scrim, muted) = (th.background.opacity(0.72), self.ink.panel_muted);
+        let (act, hov, muted) = (th.list_active, th.secondary_hover, self.ink.panel_muted);
+        let (dk, lt) = (
+            (th.background, th.foreground),
+            (th.foreground, th.background),
+        );
+        let (s_bg, fg) = if th.mode.is_dark() { dk } else { lt };
+        let scrim = s_bg.opacity(0.72);
+        let max_tr = if shots.is_empty() { 4 } else { 2 };
         let mut tr = Vec::new();
-        for (ix, v) in videos.iter().take(4).enumerate() {
+        for (ix, v) in videos.iter().take(max_tr).enumerate() {
             let sel = active == MediaSelection::Trailer(ix);
             let thumb = match v.thumbnail.as_deref() {
                 Some(u) => self.media_art(u, 480, cx),
@@ -259,10 +262,9 @@ impl GamePage {
             st.push(tile.on_click(click).into_any_element());
         }
         let mut col = v_flex().flex_shrink_0().min_w_0().gap_2();
-        col = if side {
-            col.w(rems(RAIL_REM))
-        } else {
-            col.w_full()
+        col = match rail_w {
+            Some(w) => col.w(rems(w)),
+            None => col.w_full(),
         };
         let head = |lbl, r: AnyElement| {
             let h = h_flex().w_full().items_center().justify_between();
@@ -282,7 +284,7 @@ impl GamePage {
             all = all.label(t_args("game.media.all_shots", &[("count", &cnt_s)]));
             all = all.on_click(cx.listener(|t, _, w, cx| t.open_screenshot(0, w, cx)));
             let h = head(t("game.info.tab_screenshots"), all.into_any_element());
-            let cols = if side { 2 } else { 4 };
+            let cols = if rail_w.is_some() { 2 } else { 4 };
             let grid = div().w_full().grid().grid_cols(cols).gap_1p5();
             col = col.child(h).child(grid.children(st));
         }

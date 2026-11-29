@@ -618,20 +618,12 @@ impl GamePage {
                     let full = path.display().to_string();
                     let short = shorten_install_path(&path);
                     let id = self.id.clone();
-                    rows.push(row(
-                        t("game.common.location"),
-                        Button::new("open-install-path")
-                            .xsmall()
-                            .ghost()
-                            .icon(IconName::FolderOpen)
-                            .label(short)
-                            .tooltip(full)
-                            .max_w_full()
-                            .on_click(move |_, window, cx| {
-                                ops::open_install_folder(&id, window, cx)
-                            }),
-                        muted,
-                    ));
+                    let mut loc = Button::new("open-install-path").xsmall().ghost();
+                    loc = loc.px_0().icon(IconName::FolderOpen).label(short);
+                    loc = loc.tooltip(full).max_w_full().min_w_0().flex_shrink(1.);
+                    loc = loc.on_click(move |_, w, cx| ops::open_install_folder(&id, w, cx));
+                    let val = h_flex().w_full().min_w_0().items_center().child(loc);
+                    rows.push(row(t("game.common.location"), val, muted));
                 }
                 if managed && shows(DetailRow::Platform) {
                     rows.push(row(
@@ -791,7 +783,7 @@ impl GamePage {
                                 .w_full()
                                 .justify_between()
                                 .gap_2()
-                                .child(div().text_sm().text_color(muted).child("HowLongToBeat"))
+                                .child(super::section_title("HowLongToBeat", self.ink.text))
                                 .child(change("game.hltb.change_match")),
                         )
                         .child(hltb_bar(h, minutes as f32 / 60., muted, cx))

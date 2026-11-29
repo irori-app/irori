@@ -29,10 +29,10 @@ use crate::i18n::status_label;
 use crate::load::{Load, looks_like_html};
 use crate::state::{ActionInputs, PrimaryAction, completion_percent};
 
-/// Width of the inspector side column, in rem.
+/// Width of the inspector side column, in rem (tightens slightly below 66 rem).
 const SIDE_COLUMN_REM: f32 = 22.;
 /// Pages at least this wide (in rem) use the two-column layout.
-pub(super) const TWO_COLUMN_REM: f32 = 66.;
+const TWO_COLUMN_REM: f32 = 58.;
 
 /// How the body's columns are arranged for the page's width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,6 +188,7 @@ impl GamePage {
             .children(copies)
             .children(possible)
             .children(self.overlay.clone());
+        let side_w = if page >= 66. { SIDE_COLUMN_REM } else { 20.5 };
         let body = match layout {
             Layout::Two => div()
                 .w_full()
@@ -196,7 +197,7 @@ impl GamePage {
                 .items_start()
                 .gap_6()
                 .child(main)
-                .child(side.w(rems(SIDE_COLUMN_REM)).flex_shrink_0()),
+                .child(side.w(rems(side_w)).flex_shrink_0()),
             Layout::Stacked => div()
                 .w_full()
                 .flex()
@@ -629,8 +630,8 @@ mod tests {
     #[test]
     fn columns_follow_the_page_width() {
         assert_eq!(Layout::for_page(120.), Layout::Two);
-        assert_eq!(Layout::for_page(66.), Layout::Two);
-        assert_eq!(Layout::for_page(65.9), Layout::Stacked);
+        assert_eq!(Layout::for_page(58.), Layout::Two);
+        assert_eq!(Layout::for_page(57.9), Layout::Stacked);
         assert_eq!(Layout::for_page(30.), Layout::Stacked);
     }
 

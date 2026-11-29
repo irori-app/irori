@@ -77,8 +77,10 @@ impl GamePage {
             let t = cx.theme();
             (t.mode.is_dark(), t.background, t.border, t.radius_lg)
         };
-        let compact = self.page_rem(window).unwrap_or(super::PAGE_MAX_WIDTH_REM) < HERO_COMPACT_REM;
-        let cover_w = if compact { 7.5 } else { 8.75 };
+        let page_rem = self.page_rem(window).unwrap_or(super::PAGE_MAX_WIDTH_REM);
+        let compact = page_rem < HERO_COMPACT_REM;
+        let tight = compact || self.panel == Some(super::GamePanel::Focus);
+        let (cover_w, logo_h) = if tight { (6.0, 3.5) } else { (8.75, 5.25) };
         let art_url = (!irori_ui::theme::reduce_transparency(cx))
             .then(|| game.hero_art().or_else(|| game.wide_cover_art()))
             .flatten();
@@ -93,13 +95,14 @@ impl GamePage {
             .filter(|l| !l.is_empty() && is_dark);
         let heading: AnyElement = match logo.and_then(|u| art_img(u, 720, true, cx)) {
             Some(logo) => {
-                let mut i = logo.image_cache(&self.image_cache).h(rems(5.25));
+                let mut i = logo.image_cache(&self.image_cache).h(rems(logo_h));
                 i = i.max_w(rems(24.)).object_fit(ObjectFit::Contain);
-                let w = div().h(rems(5.25)).max_w_full().overflow_hidden();
+                let w = div().h(rems(logo_h)).max_w_full().overflow_hidden();
                 w.child(i).into_any_element()
             }
             None => {
-                let mut d = div().text_size(rems(2.35)).line_height(rems(2.65));
+                let (ts, lh) = if tight { (1.75, 2.05) } else { (2.35, 2.65) };
+                let mut d = div().text_size(rems(ts)).line_height(rems(lh));
                 d = d.font_extrabold().text_color(ink.text).line_clamp(2);
                 d.child(game.title.clone()).into_any_element()
             }
@@ -150,34 +153,35 @@ impl GamePage {
             .child(GameCover::new(game.clone()).width(rems(cover_w)));
         let meta_row = (meta.is_some() || !badges.is_empty()).then(|| {
             let m = meta.map(|s| div().text_sm().text_color(ink.muted).line_clamp(2).child(s));
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap_2()
-                .flex_wrap()
-                .children(m)
-                .children(badges)
+            let mut r = h_flex().w_full().items_center().gap_2().flex_wrap();
+            r = r.children(m).children(badges);
+            r
         });
         let mut act = h_flex().id("game-action-bar").w_full().pt_1();
-        act = act.items_center().gap_2p5().flex_wrap();
+        act = act.items_center().gap_2p5().flex_wrap().child(primary);
         let mut id_col = v_flex().flex_1().min_w_0().gap_2p5();
-        id_col = id_col.child(heading).children(meta_row);
         id_col = id_col
-            .child(act.child(primary).child(tools))
-            .child(marker)
-            .children(status);
-        let mut main_row = if compact {
-            v_flex().items_start().gap_3p5()
+            .child(heading)
+            .children(meta_row)
+            .child(act.child(tools));
+        id_col = id_col.child(marker).children(status);
+        let mut main_row = if page_rem < 32. {
+            v_flex().items_start().gap_3()
         } else {
-            h_flex().items_end().gap_6()
+            let d = h_flex().items_end();
+            if tight { d.gap_4() } else { d.gap_6() }
         };
         main_row = main_row.w_full().child(cover).child(id_col);
         let mut top = h_flex().w_full().items_center().justify_between();
         top = top.gap_3().flex_wrap().child(top_left).child(top_right);
         let mut inner = v_flex().relative().w_full().mx_auto();
-        inner = inner.max_w(rems(super::PAGE_MAX_WIDTH_REM));
-        inner = inner.pt_3().pb_5().gap_3p5();
-        inner = if compact { inner.px_4() } else { inner.px_8() };
+        inner = inner.max_w(rems(super::PAGE_MAX_WIDTH_REM)).gap_3();
+        inner = if tight {
+            inner.px_4().pt_2()
+        } else {
+            inner.px_8().pt_3()
+        };
+        inner = if tight { inner.pb_3() } else { inner.pb_5() };
         inner = inner.child(top).child(main_row).child(kpi);
         let (menu_id, shortcuts) = (self.id.clone(), self.shortcuts_exist);
         let (store_url, page) = (self.store_url(game), cx.entity().downgrade());
@@ -186,11 +190,8 @@ impl GamePage {
         root = root.debug_selector(|| "game-hero-banner".into());
         if let Some(img) = banner_art {
             let layer = || div().absolute().top_0().left_0().size_full();
-            let (op, t0, m0) = if is_dark {
-                (0.54, 0.34, 0.70)
-            } else {
-                (0.24, 0.50, 0.82)
-            };
+            let (dk, lt) = ((0.54, 0.34, 0.70), (0.24, 0.50, 0.82));
+            let (op, t0, m0) = if is_dark { dk } else { lt };
             let mut im = img.image_cache(&self.image_cache);
             im = im.absolute().top_0().left_0().size_full();
             im = im.object_fit(ObjectFit::Cover).opacity(op);
@@ -307,7 +308,7 @@ impl GamePage {
         let mut specs = Vec::new();
         if let Some(c) = &compat {
             if let Some(tier) = &c.protondb_tier {
-                let dot = match tier.as_str() {
+                let dot = match tier.to_ascii_lowercase().as_str() {
                     "platinum" | "gold" | "native" => ok,
                     "silver" | "bronze" => warn,
                     "borked" => bad,

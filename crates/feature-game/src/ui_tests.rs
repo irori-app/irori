@@ -697,7 +697,7 @@ fn hero_kpi_badges_tabs_and_cinema_media(cx: &mut TestAppContext) {
         url: None,
     };
     let compat = crate::CompatibilityInfo {
-        protondb_tier: Some("platinum".into()),
+        protondb_tier: Some("Platinum".into()),
         steam_deck: Some(crate::SteamDeckStatus::Verified),
         how_long_to_beat: Some(hltb),
         ..Default::default()

@@ -10,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, px, rems,
+    Styled as _, div, px,
 };
 use irori_core::GameInfo;
 use irori_ui::i18n::t;
@@ -123,8 +123,7 @@ impl GamePage {
         let note = lib.user.left_off.get(&self.id.key())?.text.clone();
         let (eid, cid, title) = (self.id.clone(), self.id.clone(), game.title.clone());
         let th = cx.theme();
-        let mut bar = div().w(px(3.)).h(rems(2.25)).flex_shrink_0();
-        bar = bar.rounded_full().bg(th.primary);
+        let bar = div().w(px(3.)).flex_shrink_0().bg(th.primary);
         let mut txt = div().w_full().text_sm().text_color(self.ink.text);
         txt = txt.child(note);
         let cap = super::caption(t("game.left_off.title"), self.ink.panel_muted);
@@ -141,12 +140,14 @@ impl GamePage {
             irori_ui::journal::set_left_off(cid.clone(), String::new(), w, cx);
         });
         let acts = h_flex().flex_shrink_0().gap_1().child(edit).child(clear);
-        let mut card = h_flex().id("game-left-off-callout");
-        card = card.debug_selector(|| "game-left-off-callout".into());
-        card = card.w_full().items_start().gap_3().px_3p5().py_3();
-        card = card.rounded(th.radius_lg).bg(self.ink.panel);
-        card = card.border_1().border_color(th.border).child(bar);
         let icon = Icon::new(IconName::Bookmark).small().text_color(th.primary);
-        Some(card.child(icon).child(body).child(acts).into_any_element())
+        let mut inner = h_flex().flex_1().min_w_0().items_start().gap_3();
+        inner = inner.px_3p5().py_3().child(icon).child(body).child(acts);
+        let mut card = div().id("game-left-off-callout").flex().flex_row();
+        card = card.debug_selector(|| "game-left-off-callout".into());
+        card = card.items_stretch().w_full().overflow_hidden();
+        card = card.rounded(th.radius_lg).bg(self.ink.panel);
+        card = card.border_1().border_color(th.border);
+        Some(card.child(bar).child(inner).into_any_element())
     }
 }
