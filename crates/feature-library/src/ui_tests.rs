@@ -164,14 +164,15 @@ fn isolate_paths() -> std::path::PathBuf {
     root
 }
 
-/// Start a backend over the in-memory store, install the UI layer and wait
-/// until the library model holds the store's games.
-fn start(cx: &mut TestAppContext) -> TestBackend {
+/// Start a backend over `games`, install the UI layer and wait until the
+/// library model holds every game in `games`.
+fn start_with_games(cx: &mut TestAppContext, games: Vec<Arc<GameInfo>>) -> TestBackend {
     let guard = UI_TEST_LOCK.lock();
     let root = isolate_paths();
     let _ = std::fs::remove_dir_all(&root);
     cx.executor().allow_parking();
-    let store: DynStore = MemoryStore::new();
+    let expected = games.len();
+    let store: DynStore = Arc::new(MemoryStore { games });
     let backend = Backend::start_for_tests(move |_, _| vec![store]).expect("backend starts");
     cx.update(|cx| {
         gpui_kit::init(cx);
@@ -181,12 +182,12 @@ fn start(cx: &mut TestAppContext) -> TestBackend {
     loop {
         cx.run_until_parked();
         let len = cx.read(|cx| models(cx).library.read(cx).snapshot.len());
-        if len == 5 {
+        if len == expected {
             break;
         }
         assert!(
             Instant::now() < deadline,
-            "library never loaded ({len} games)"
+            "library never loaded ({len}/{expected} games)"
         );
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -194,6 +195,12 @@ fn start(cx: &mut TestAppContext) -> TestBackend {
         backend,
         _guard: guard,
     }
+}
+
+/// Start a backend over the in-memory store, install the UI layer and wait
+/// until the library model holds the store's games.
+fn start(cx: &mut TestAppContext) -> TestBackend {
+    start_with_games(cx, MemoryStore::new().games.clone())
 }
 
 #[gpui_kit::test]
@@ -3883,4 +3890,260 @@ fn look_popover_categories_pill_and_open_look_helper(cx: &mut TestAppContext) {
         settle(cx);
     }
     assert!(!backend.settings.app().ui.cover_categories);
+}
+
+#[gpui_kit::test]
+fn collection_dialog_unified_games_pane_shows_tag_matches_exclude_restore_and_manual_search(
+    cx: &mut TestAppContext,
+) {
+    use crate::dialogs::collection::open_collection_dialog;
+    use gpui_kit::component::WindowExt as _;
+
+    let tagged_game = |app: &str, title: &str, tags: &[&str]| {
+        Arc::new(
+            GameInfo {
+                runner: Some(Runner::Gog),
+                app_name: app.into(),
+                title: title.into(),
+                is_installed: true,
+                installable: true,
+                store_tags: tags.iter().map(|s| (*s).to_owned()).collect(),
+                ..Default::default()
+            }
+            .finalize(),
+        )
+    };
+    let _backend = start_with_games(
+        cx,
+        vec![
+            tagged_game("1", "Left 4 Dead 2", &["Zombies", "Co-op"]),
+            tagged_game("2", "Resident Evil 2", &["Zombies", "Horror"]),
+            tagged_game("3", "Hades", &["Roguelike"]),
+        ],
+    );
+    let (window, _view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1400.), px(900.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    settle(cx);
+
+    cx.update_window(window, |_, window, cx| {
+        open_collection_dialog(None, window, cx);
+    })
+    .unwrap();
+    settle(cx);
+
+    // 1. Starts with Games heading and empty state before picking tags or manual games.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("collection-games-heading").is_some(),
+            "Games heading must render"
+        );
+        assert!(
+            vcx.debug_bounds("collection-games-empty").is_some(),
+            "empty hint must render when no tags or games are selected"
+        );
+        assert!(
+            vcx.debug_bounds("collection-games-count").is_none(),
+            "active count badge must stay hidden at 0 games"
+        );
+
+        // Filter tags to "Zombies" and click the chip so both Zombies games match.
+        let tag_input = vcx
+            .debug_bounds("collection-tag-input")
+            .expect("tag filter input must render");
+        vcx.simulate_click(tag_input.center(), Default::default());
+        vcx.simulate_input("Zombies");
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+
+        let zombies_chip = vcx
+            .debug_bounds("collection-tag-zombies")
+            .expect("Zombies tag chip must render after filtering");
+        vcx.simulate_click(zombies_chip.center(), Default::default());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+    }
+    settle(cx);
+
+    // 2. Without searching in the Games pane, both Zombies games appear immediately as By tag rows.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("collection-games-empty").is_none(),
+            "empty hint must disappear once a tag matches games"
+        );
+        assert!(
+            vcx.debug_bounds("collection-games-count").is_some(),
+            "active count badge must appear for tag-matched games"
+        );
+        assert!(
+            vcx.debug_bounds("collection-game-by-tag-gog:1").is_some(),
+            "Left 4 Dead 2 must appear immediately in Games pane as By tag"
+        );
+        assert!(
+            vcx.debug_bounds("collection-game-by-tag-badge-gog:1")
+                .is_some(),
+            "Left 4 Dead 2 must display By tag badge"
+        );
+        assert!(
+            vcx.debug_bounds("collection-game-by-tag-gog:2").is_some(),
+            "Resident Evil 2 must appear immediately in Games pane as By tag"
+        );
+        assert!(
+            vcx.debug_bounds("collection-game-by-tag-gog:3").is_none(),
+            "unmatched game Hades must not appear in unified Games pane"
+        );
+
+        // 3. Exclude Left 4 Dead 2; it moves to the Excluded section with a Restore button.
+        let excl_btn = vcx
+            .debug_bounds("collection-game-exclude-gog:1")
+            .expect("exclude button must render for By tag game");
+        vcx.simulate_click(excl_btn.center(), Default::default());
+    }
+    settle(cx);
+
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("collection-game-by-tag-gog:1").is_none(),
+            "excluded game must leave active By tag rows"
+        );
+        assert!(
+            vcx.debug_bounds("collection-game-by-tag-gog:2").is_some(),
+            "other Zombies game must stay in active By tag rows"
+        );
+        assert!(
+            vcx.debug_bounds("collection-games-excluded-header")
+                .is_some(),
+            "Excluded header must appear when a game is excluded"
+        );
+        assert!(
+            vcx.debug_bounds("collection-game-excluded-gog:1").is_some(),
+            "Left 4 Dead 2 must appear in the Excluded section"
+        );
+
+        // 4. Restore Left 4 Dead 2; it returns to By tag and the Excluded section disappears.
+        let restore_btn = vcx
+            .debug_bounds("collection-game-restore-gog:1")
+            .expect("Restore button must render for excluded game");
+        vcx.simulate_click(restore_btn.center(), Default::default());
+    }
+    settle(cx);
+
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("collection-game-by-tag-gog:1").is_some(),
+            "restored game must return to active By tag rows"
+        );
+        assert!(
+            vcx.debug_bounds("collection-games-excluded-header")
+                .is_none(),
+            "Excluded header must disappear when no games remain excluded"
+        );
+
+        // 5. Search for Hades, add it manually, clear search, and verify manual + By tag coexist.
+        let search_box = vcx
+            .debug_bounds("collection-game-search")
+            .expect("top game search bar must render");
+        vcx.simulate_click(search_box.center(), Default::default());
+        vcx.simulate_input("Hades");
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+
+        let add_btn = vcx
+            .debug_bounds("collection-game-add-gog:3")
+            .expect("Add button must render for matching search result Hades");
+        vcx.simulate_click(add_btn.center(), Default::default());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        assert!(
+            vcx.debug_bounds("collection-game-manual-gog:3").is_some(),
+            "Hades must switch to Added state after clicking Add"
+        );
+
+        // Clear the search query to return to the unified Games list.
+        let clear_search = if cfg!(target_os = "macos") {
+            "cmd-a backspace"
+        } else {
+            "ctrl-a backspace"
+        };
+        vcx.simulate_click(search_box.center(), Default::default());
+        vcx.simulate_keystrokes(clear_search);
+    }
+    settle(cx);
+
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("collection-game-manual-gog:3").is_some(),
+            "manually added Hades must appear in unified Games pane"
+        );
+        assert!(
+            vcx.debug_bounds("collection-game-by-tag-gog:1").is_some(),
+            "By tag Left 4 Dead 2 must stay visible alongside manual games"
+        );
+        assert!(
+            vcx.debug_bounds("collection-game-by-tag-gog:2").is_some(),
+            "By tag Resident Evil 2 must stay visible alongside manual games"
+        );
+
+        // 6. Remove Hades from the unified list; By tag games remain intact.
+        let remove_btn = vcx
+            .debug_bounds("collection-game-remove-gog:3")
+            .expect("Remove button must render for manually added Hades");
+        vcx.simulate_click(remove_btn.center(), Default::default());
+    }
+    settle(cx);
+
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("collection-game-manual-gog:3").is_none(),
+            "removed manual game must disappear from unified Games pane"
+        );
+        assert!(
+            vcx.debug_bounds("collection-game-by-tag-gog:1").is_some(),
+            "By tag Left 4 Dead 2 must remain after removing manual game"
+        );
+        assert!(
+            vcx.debug_bounds("collection-game-by-tag-gog:2").is_some(),
+            "By tag Resident Evil 2 must remain after removing manual game"
+        );
+    }
+
+    cx.update_window(window, |_, window, cx| window.close_dialog(cx))
+        .unwrap();
+    settle(cx);
 }

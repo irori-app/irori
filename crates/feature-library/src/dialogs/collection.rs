@@ -7,6 +7,8 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
+use std::ops::Range;
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -15,19 +17,17 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
+    VirtualListScrollHandle, WindowExt as _, h_flex, v_flex, v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px, rems,
+    IntoElement, ParentElement as _, Pixels, Render, ScrollStrategy, SharedString, Size,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
 use irori_services::search::tag_key;
-use irori_services::smart_categories::{
-    IndexKey, count_matches, format_hex_colour, matches_rules_only,
-};
+use irori_services::smart_categories::{IndexKey, count_matches, format_hex_colour, rule_matches};
 use irori_services::{Condition, Match, Rule, SmartCategory};
 use irori_ui::components::{ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset};
 use irori_ui::i18n::{t, t_args};
@@ -35,6 +35,10 @@ use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::{backend, models};
 
 use super::categories::{NameError, validate_name};
+use super::collection_games::{
+    GameRow, GameRowActions, UnifiedGames, build_search_rows, build_unified_rows, render_game_row,
+    row_sizes,
+};
 use super::collection_look::{
     IconPickerPopover, collection_quick_swatches, initial_wheel_hex, render_colour_picker,
     render_icon_picker,
@@ -126,9 +130,6 @@ pub const POPULAR_TAGS: &[&str] = &[
     "Exploration",
 ];
 
-/// Max search results shown at once in the manual game picker.
-const MAX_GAME_RESULTS: usize = 60;
-
 /// Whether `category` is a simple `Match::Any` tag/genre (or manual-only)
 /// collection that can be edited safely in [`CollectionDialog`] without losing
 /// other rule types or `Match::All` semantics.
@@ -139,37 +140,6 @@ pub(crate) fn is_simple_tag_collection(category: &SmartCategory) -> bool {
             .rules
             .iter()
             .all(|c| matches!(c.rule, Some(Rule::Tags { .. } | Rule::Genre { .. })))
-}
-
-/// Resolve a game key to its display title across primary entries and
-/// secondary copies of combined multi-store entries.
-pub(crate) fn excluded_game_title(snapshot: &irori_services::LibrarySnapshot, key: &str) -> String {
-    snapshot
-        .games
-        .iter()
-        .find(|g| {
-            g.id().key() == key
-                || snapshot
-                    .copies_of(&g.id())
-                    .iter()
-                    .any(|copy| copy.key() == key)
-        })
-        .map(|g| g.title.clone())
-        .unwrap_or_else(|| key.to_owned())
-}
-
-/// All copy keys of the library entry headed by `game` (itself alone when uncombined).
-fn entry_copy_keys(
-    snapshot: &irori_services::LibrarySnapshot,
-    game: &irori_core::GameInfo,
-) -> Vec<String> {
-    let id = game.id();
-    let copies = snapshot.copies_of(&id);
-    if copies.is_empty() {
-        vec![id.key()]
-    } else {
-        copies.iter().map(irori_core::GameId::key).collect()
-    }
 }
 
 /// Extract every tag and genre currently matched by `category`, deduplicated by [`tag_key`].
@@ -347,6 +317,50 @@ pub(crate) fn delete_collection_with_undo(id: String, window: &mut Window, cx: &
     );
 }
 
+/// Inputs that affect rule evaluation and the unified `Games` pane.
+///
+/// Excluding cosmetic fields (`name`, `look`) keeps name edits, colour picks,
+/// and icon changes from re-evaluating the library.
+#[derive(Clone, PartialEq)]
+struct PreviewInput {
+    matching: Match,
+    rules: Vec<Condition>,
+    leave_out: Vec<Condition>,
+    manual_only: bool,
+    included_games: BTreeSet<String>,
+    excluded_games: BTreeSet<String>,
+    index: IndexKey,
+}
+
+impl PreviewInput {
+    fn from_draft(draft: &SmartCategory, index: IndexKey) -> Self {
+        Self {
+            matching: draft.matching.clone(),
+            rules: draft.rules.clone(),
+            leave_out: draft.leave_out.clone(),
+            manual_only: draft.manual_only,
+            included_games: draft.included_games.clone(),
+            excluded_games: draft.excluded_games.clone(),
+            index,
+        }
+    }
+}
+
+struct CollectionPreview {
+    input: PreviewInput,
+    count: usize,
+    rule_matched: HashSet<irori_core::GameId>,
+    unified: UnifiedGames,
+}
+
+struct GamesListCache {
+    input: PreviewInput,
+    query_lower: String,
+    rem_size: Pixels,
+    rows: Vec<GameRow>,
+    sizes: Rc<Vec<Size<Pixels>>>,
+}
+
 /// The hybrid Steam-style collection editor dialog.
 pub struct CollectionDialog {
     id: Option<String>,
@@ -366,7 +380,9 @@ pub struct CollectionDialog {
     included_games: BTreeSet<String>,
     excluded_games: BTreeSet<String>,
     suggestions: Vec<(String, String)>,
-    preview: Option<(SmartCategory, IndexKey, usize)>,
+    preview: Option<CollectionPreview>,
+    games_cache: Option<GamesListCache>,
+    games_scroll: VirtualListScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -484,8 +500,9 @@ impl CollectionDialog {
                     _ => {}
                 },
             ),
-            cx.subscribe_in(&game_search, window, |_, _, event, _, cx| {
+            cx.subscribe_in(&game_search, window, |this, _, event, _, cx| {
                 if matches!(event, InputEvent::Change) {
+                    this.games_scroll.scroll_to_item(0, ScrollStrategy::Top);
                     cx.notify();
                 }
             }),
@@ -509,6 +526,8 @@ impl CollectionDialog {
             excluded_games,
             suggestions,
             preview: None,
+            games_cache: None,
+            games_scroll: VirtualListScrollHandle::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -682,26 +701,110 @@ impl CollectionDialog {
         }
     }
 
-    fn count(&mut self, draft: &SmartCategory, cx: &App) -> usize {
+    fn ensure_preview(&mut self, draft: &SmartCategory, cx: &App) -> usize {
         let inputs = backend(cx).category_inputs();
         let lib = models(cx).library.read(cx);
         let key = IndexKey::new(&lib.snapshot, &lib.user, &inputs);
-        if let Some((d, k, n)) = &self.preview
-            && d == draft
-            && *k == key
+        let input = PreviewInput::from_draft(draft, key);
+        if let Some(prev) = &self.preview
+            && prev.input == input
         {
-            return *n;
+            return prev.count;
         }
-        let n = count_matches(
+        let today = chrono::Local::now().date_naive();
+        let count = count_matches(
             draft,
             &lib.snapshot,
             &lib.user,
             &inputs,
-            chrono::Local::now().date_naive(),
+            today,
             &chrono::Local,
         );
-        self.preview = Some((draft.clone(), key, n));
-        n
+        let rule_matched = rule_matches(
+            draft,
+            &lib.snapshot,
+            &lib.user,
+            &inputs,
+            today,
+            &chrono::Local,
+        );
+        let unified = build_unified_rows(
+            &lib.snapshot,
+            &lib.user,
+            &rule_matched,
+            &self.included_games,
+            &self.excluded_games,
+        );
+        self.preview = Some(CollectionPreview {
+            input,
+            count,
+            rule_matched,
+            unified,
+        });
+        count
+    }
+
+    fn sync_games_list(
+        &mut self,
+        draft: &SmartCategory,
+        query_lower: &str,
+        rem_size: Pixels,
+        cx: &App,
+    ) {
+        self.ensure_preview(draft, cx);
+        let Some(preview) = self.preview.as_ref() else {
+            return;
+        };
+        if let Some(cache) = self.games_cache.as_ref()
+            && cache.input == preview.input
+            && cache.query_lower == query_lower
+            && cache.rem_size == rem_size
+        {
+            return;
+        }
+        let rows = if query_lower.is_empty() {
+            preview.unified.rows.clone()
+        } else {
+            let lib = models(cx).library.read(cx);
+            build_search_rows(
+                &lib.snapshot,
+                query_lower,
+                &preview.rule_matched,
+                &self.included_games,
+                &self.excluded_games,
+            )
+        };
+        let sizes = row_sizes(&rows, rem_size);
+        self.games_cache = Some(GamesListCache {
+            input: preview.input.clone(),
+            query_lower: query_lower.to_owned(),
+            rem_size,
+            rows,
+            sizes,
+        });
+    }
+
+    fn render_games_rows(
+        &mut self,
+        range: Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let Some(cache) = self.games_cache.as_ref() else {
+            return Vec::new();
+        };
+        let actions = GameRowActions {
+            add_manual: Self::add_manual_game,
+            remove_manual: Self::remove_manual_game,
+            exclude: Self::exclude_game,
+            restore: Self::restore_excluded,
+        };
+        let visible: Vec<(usize, GameRow)> = range
+            .filter_map(|ix| cache.rows.get(ix).cloned().map(|row| (ix, row)))
+            .collect();
+        visible
+            .iter()
+            .map(|(ix, row)| render_game_row(*ix, row, actions, cx))
+            .collect()
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -778,292 +881,79 @@ impl CollectionDialog {
         )
     }
 
-    fn render_manual_games_column(
-        &self,
+    fn render_games_column(
+        &mut self,
         draft: &SmartCategory,
+        rem_size: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let query = text(&self.game_search, cx);
         let query_lower = query.to_lowercase();
+        self.sync_games_list(draft, &query_lower, rem_size, cx);
+
+        let active_count = self
+            .preview
+            .as_ref()
+            .map_or(0, |prev| prev.unified.active_count);
+        let sizes = self
+            .games_cache
+            .as_ref()
+            .map(|cache| cache.sizes.clone())
+            .unwrap_or_else(|| Rc::new(Vec::new()));
+        let is_empty = sizes.is_empty();
+
         let theme = cx.theme();
         let primary = theme.primary;
         let active_fg = legible(primary, &[theme.background], TEXT_CONTRAST, cx);
-        let fg = theme.foreground;
         let muted = theme.muted_foreground;
         let border = theme.border;
         let picker_bg = theme.secondary.opacity(0.24);
-        let row_bg = theme.secondary.opacity(0.28);
         let radius = theme.radius;
 
-        let lib = models(cx).library.read(cx);
-        let inputs = backend(cx).category_inputs();
-        let today = chrono::Local::now().date_naive();
-
-        let body_rows: Vec<AnyElement> = if !query_lower.is_empty() {
-            let mut matches: Vec<_> = lib
-                .snapshot
-                .games
-                .iter()
-                .filter(|g| g.title.to_lowercase().contains(&query_lower))
-                .collect();
-            matches.sort_by_cached_key(|g| {
-                let lower = g.title.to_lowercase();
-                (!lower.starts_with(&query_lower), lower)
-            });
-            matches.truncate(MAX_GAME_RESULTS);
-
-            if matches.is_empty() {
-                vec![
-                    div()
-                        .w_full()
-                        .py_6()
-                        .text_xs()
-                        .text_color(muted)
-                        .flex()
-                        .justify_center()
-                        .child(t_args(
-                            "library.filters.no_values",
-                            &[("query", query.as_str())],
-                        ))
-                        .into_any_element(),
-                ]
+        let body: AnyElement = if is_empty {
+            if !query_lower.is_empty() {
+                div()
+                    .debug_selector(|| "collection-games-no-match".into())
+                    .w_full()
+                    .py_6()
+                    .px_3()
+                    .text_xs()
+                    .text_color(muted)
+                    .flex()
+                    .justify_center()
+                    .child(t_args(
+                        "library.collection.no_games_match",
+                        &[("query", query.as_str())],
+                    ))
+                    .into_any_element()
             } else {
-                matches
-                    .into_iter()
-                    .enumerate()
-                    .map(|(ix, game)| {
-                        let primary_key = game.id().key();
-                        let copy_keys = entry_copy_keys(&lib.snapshot, game);
-                        let is_excluded = copy_keys.iter().any(|k| self.excluded_games.contains(k));
-                        let is_included = copy_keys.iter().any(|k| self.included_games.contains(k));
-                        let by_rules = !draft.rules.is_empty()
-                            && matches_rules_only(
-                                draft,
-                                &lib.snapshot,
-                                &lib.user,
-                                &inputs,
-                                &game.id(),
-                                today,
-                                &chrono::Local,
-                            );
-                        let action: AnyElement = if is_excluded {
-                            let restore_keys = copy_keys.clone();
-                            Button::new(SharedString::from(format!("collection-game-act-{ix}")))
-                                .xsmall()
-                                .ghost()
-                                .icon(IconName::Undo2)
-                                .label(t("library.collection.restore"))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.restore_excluded(&restore_keys, cx);
-                                }))
-                                .into_any_element()
-                        } else if is_included {
-                            let rem_keys = copy_keys.clone();
-                            Button::new(SharedString::from(format!("collection-game-act-{ix}")))
-                                .xsmall()
-                                .outline()
-                                .icon(IconName::Check)
-                                .label(t("library.collection.added_game"))
-                                .text_color(active_fg)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.remove_manual_game(&rem_keys, cx);
-                                }))
-                                .into_any_element()
-                        } else if by_rules {
-                            let excl_key = primary_key.clone();
-                            let excl_keys = copy_keys.clone();
-                            h_flex()
-                                .items_center()
-                                .gap_1()
-                                .flex_shrink_0()
-                                .child(
-                                    div()
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .rounded_sm()
-                                        .bg(primary.opacity(0.14))
-                                        .text_xs()
-                                        .text_color(active_fg)
-                                        .child(t("library.collection.by_tag")),
-                                )
-                                .child(
-                                    Button::new(SharedString::from(format!(
-                                        "collection-game-excl-{ix}"
-                                    )))
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(IconName::X)
-                                    .tooltip(t("library.collection.exclude_game"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.exclude_game(excl_key.clone(), &excl_keys, cx);
-                                    })),
-                                )
-                                .into_any_element()
-                        } else {
-                            let add_key = primary_key.clone();
-                            let add_keys = copy_keys.clone();
-                            Button::new(SharedString::from(format!("collection-game-act-{ix}")))
-                                .xsmall()
-                                .outline()
-                                .icon(IconName::Plus)
-                                .label(t("library.collection.add_game"))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.add_manual_game(add_key.clone(), &add_keys, cx);
-                                }))
-                                .into_any_element()
-                        };
-
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(row_bg)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .text_color(fg)
-                                    .truncate()
-                                    .child(game.title.clone()),
-                            )
-                            .child(action)
-                            .into_any_element()
-                    })
-                    .collect()
+                div()
+                    .debug_selector(|| "collection-games-empty".into())
+                    .w_full()
+                    .p_3()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(t("library.collection.games_empty"))
+                    .into_any_element()
             }
         } else {
-            let mut rows: Vec<AnyElement> = Vec::new();
-            let mut included_items: Vec<(String, String)> = self
-                .included_games
-                .iter()
-                .map(|key| (key.clone(), excluded_game_title(&lib.snapshot, key)))
-                .collect();
-            included_items.sort_by_cached_key(|(_, title)| title.to_lowercase());
-
-            for (ix, (key, title)) in included_items.into_iter().enumerate() {
-                let rem_keys = vec![key];
-                rows.push(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .bg(row_bg)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_xs()
-                                .text_color(fg)
-                                .truncate()
-                                .child(title),
-                        )
-                        .child(
-                            Button::new(SharedString::from(format!("collection-included-{ix}")))
-                                .xsmall()
-                                .ghost()
-                                .icon(IconName::X)
-                                .tooltip(t("library.collection.remove_game"))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.remove_manual_game(&rem_keys, cx);
-                                })),
-                        )
-                        .into_any_element(),
-                );
-            }
-
-            if !self.excluded_games.is_empty() {
-                if !rows.is_empty() {
-                    rows.push(
-                        div()
-                            .w_full()
-                            .h(px(1.))
-                            .my_1()
-                            .bg(border)
-                            .into_any_element(),
-                    );
-                }
-                let mut excluded_items: Vec<(String, String)> = self
-                    .excluded_games
-                    .iter()
-                    .map(|key| (key.clone(), excluded_game_title(&lib.snapshot, key)))
-                    .collect();
-                excluded_items.sort_by_cached_key(|(_, title)| title.to_lowercase());
-                let excluded_heading = match excluded_items.len() {
-                    1 => t("library.collection.excluded_one"),
-                    n => t_args(
-                        "library.collection.excluded_other",
-                        &[("count", &n.to_string())],
-                    ),
-                };
-                rows.push(
-                    div()
-                        .px_1()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(muted)
-                        .child(excluded_heading)
-                        .into_any_element(),
-                );
-                for (ix, (key, title)) in excluded_items.into_iter().enumerate() {
-                    let restore_keys = vec![key];
-                    rows.push(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(row_bg)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .truncate()
-                                    .child(title),
-                            )
-                            .child(
-                                Button::new(SharedString::from(format!("collection-restore-{ix}")))
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(IconName::Undo2)
-                                    .label(t("library.collection.restore"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.restore_excluded(&restore_keys, cx);
-                                    })),
-                            )
-                            .into_any_element(),
-                    );
-                }
-            }
-
-            if rows.is_empty() {
-                rows.push(
-                    div()
-                        .w_full()
-                        .p_3()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(t("library.collection.manual_empty"))
-                        .into_any_element(),
-                );
-            }
-            rows
+            div()
+                .size_full()
+                .p_2()
+                .pr_3()
+                .child(
+                    v_virtual_list(
+                        cx.entity(),
+                        "collection-games-virtual-list",
+                        sizes,
+                        |this, range, _, cx| this.render_games_rows(range, cx),
+                    )
+                    .track_scroll(&self.games_scroll)
+                    .size_full(),
+                )
+                .into_any_element()
         };
 
-        let manual_count = self.included_games.len();
         v_flex()
             .flex_1()
             .min_w_0()
@@ -1076,26 +966,33 @@ impl CollectionDialog {
                     .gap_2()
                     .child(
                         div()
+                            .debug_selector(|| "collection-games-heading".into())
                             .text_xs()
                             .font_semibold()
                             .text_color(muted)
-                            .child(t("library.collection.manual_heading")),
+                            .child(t("library.collection.games_heading")),
                     )
-                    .when(manual_count > 0, |el| {
+                    .when(active_count > 0, |el| {
                         el.child(
                             div()
+                                .debug_selector(|| "collection-games-count".into())
                                 .text_xs()
                                 .font_medium()
                                 .text_color(active_fg)
-                                .child(manual_count.to_string()),
+                                .child(active_count.to_string()),
                         )
                     }),
             )
             .child(
-                Input::new(&self.game_search)
-                    .small()
-                    .cleanable(true)
-                    .prefix(Icon::new(IconName::Search).xsmall()),
+                div()
+                    .w_full()
+                    .debug_selector(|| "collection-game-search".into())
+                    .child(
+                        Input::new(&self.game_search)
+                            .small()
+                            .cleanable(true)
+                            .prefix(Icon::new(IconName::Search).xsmall()),
+                    ),
             )
             .child(
                 div()
@@ -1107,16 +1004,14 @@ impl CollectionDialog {
                     .border_color(border)
                     .overflow_hidden()
                     .child(
-                        v_flex()
+                        div()
                             .id("collection-games-picker")
                             .debug_selector(|| "collection-games-picker".into())
+                            .relative()
                             .w_full()
                             .h(rems(15.5))
-                            .overflow_y_scrollbar()
-                            .p_2()
-                            .pr_3()
-                            .gap_1()
-                            .children(body_rows),
+                            .child(body)
+                            .when(!is_empty, |el| el.vertical_scrollbar(&self.games_scroll)),
                     ),
             )
             .into_any_element()
@@ -1124,9 +1019,10 @@ impl CollectionDialog {
 }
 
 impl Render for CollectionDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let rem_size = window.rem_size();
         let draft = self.draft(cx);
-        let count = self.count(&draft, cx);
+        let count = self.ensure_preview(&draft, cx);
         let name = self.name_result(cx);
         let can_save = name.is_ok();
         let query = text(&self.tag_input, cx);
@@ -1148,7 +1044,7 @@ impl Render for CollectionDialog {
 
         let colour_row = self.render_colour_picker(cx);
         let icon_picker = self.render_icon_picker(cx);
-        let manual_column = self.render_manual_games_column(&draft, cx);
+        let games_column = self.render_games_column(&draft, rem_size, cx);
         let has_picked = !self.picked.is_empty();
         let picked_chips: Vec<AnyElement> = self
             .picked
@@ -1251,6 +1147,7 @@ impl Render for CollectionDialog {
                         div()
                             .flex_1()
                             .min_w_0()
+                            .debug_selector(|| "collection-tag-input".into())
                             .child(Input::new(&self.tag_input).small().cleanable(true)),
                     )
                     .child(
@@ -1320,7 +1217,7 @@ impl Render for CollectionDialog {
                     .gap_3()
                     .items_start()
                     .child(tags_column)
-                    .child(manual_column),
+                    .child(games_column),
             )
             .child(
                 h_flex()
@@ -1535,22 +1432,6 @@ mod tests {
             vec![],
         );
         assert!(!is_simple_tag_collection(&match_all_tags));
-    }
-
-    #[test]
-    fn excluded_game_title_resolves_primary_and_secondary_copies() {
-        let steam = crate::filter::tests::game(irori_core::Runner::Steam, "100", "Hades", true);
-        let epic = crate::filter::tests::game(irori_core::Runner::Legendary, "200", "Hades", false);
-        let user = irori_services::UserData::default();
-        let snapshot = irori_services::LibrarySnapshot::new(
-            1,
-            irori_services::copies::group(vec![steam, epic], &user, true),
-            std::collections::HashMap::new(),
-        );
-        assert_eq!(snapshot.games.len(), 1);
-        assert_eq!(excluded_game_title(&snapshot, "steam:100"), "Hades");
-        assert_eq!(excluded_game_title(&snapshot, "legendary:200"), "Hades");
-        assert_eq!(excluded_game_title(&snapshot, "gog:999"), "gog:999");
     }
 
     #[test]

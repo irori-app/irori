@@ -23,6 +23,7 @@ use crate::play_status::EffectiveStatus;
 
 pub use eval::{
     CategoryIndex, HltbTimes, IndexKey, Inputs, Truth, count_matches, days_ago, matches_rules_only,
+    rule_matches,
 };
 
 /// One category of either kind.
