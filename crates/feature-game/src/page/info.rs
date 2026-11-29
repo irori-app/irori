@@ -29,60 +29,26 @@ use crate::i18n::status_label;
 use crate::load::{Load, looks_like_html};
 use crate::state::{ActionInputs, PrimaryAction, completion_percent};
 
-/// Width of the details column, in rem.
-const SIDE_COLUMN_REM: f32 = 24.;
-
-/// About how wide the main column is on a page `page_rem` wide, in rem: the
-/// page less its insets, the other columns and the gaps between them.
-pub(super) fn main_column_rem(page_rem: f32) -> f32 {
-    let layout = Layout::for_page(page_rem);
-    let side = if layout == Layout::Three {
-        SIDE_COLUMN_REM + 2.
-    } else {
-        0.
-    };
-    let cover = if layout == Layout::Stacked {
-        0.
-    } else {
-        layout.cover_rem() + 2.
-    };
-    // `px_8` on both sides, and the strip card's own padding.
-    page_rem - 4. - 1.5 - cover - side
-}
+/// Width of the inspector side column, in rem (tightens slightly below 66 rem).
+const SIDE_COLUMN_REM: f32 = 22.;
+/// Pages at least this wide (in rem) use the two-column layout.
+const TWO_COLUMN_REM: f32 = 58.;
 
 /// How the body's columns are arranged for the page's width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Layout {
-    /// Cover column, main column, details column.
-    Three,
-    /// Cover column and main column; the details close the main column.
+    /// Main content column beside the inspector sidebar.
     Two,
-    /// Everything in one column, the cover column first.
+    /// Single column with the inspector below main content.
     Stacked,
 }
 
 impl Layout {
-    /// Pages at least this wide (in rem) get three columns.
-    const THREE_REM: f32 = 84.;
-    /// Pages at least this wide (in rem) get two columns.
-    const TWO_REM: f32 = 50.;
-
     fn for_page(page_rem: f32) -> Self {
-        if page_rem >= Self::THREE_REM {
-            Layout::Three
-        } else if page_rem >= Self::TWO_REM {
+        if page_rem >= TWO_COLUMN_REM {
             Layout::Two
         } else {
             Layout::Stacked
-        }
-    }
-
-    /// Width of the cover, in rem.
-    fn cover_rem(self) -> f32 {
-        match self {
-            Layout::Three => 16.,
-            Layout::Two => 13.,
-            Layout::Stacked => 11.,
         }
     }
 }
@@ -121,7 +87,7 @@ pub(super) fn changelog_excerpt(text: &str, budget: usize) -> (&str, bool) {
 }
 
 impl GamePage {
-    fn tabs(&self) -> Vec<(InfoTab, SharedString)> {
+    pub(super) fn tabs(&self) -> Vec<(InfoTab, SharedString)> {
         let mut tabs = vec![(InfoTab::About, t("game.info.tab_about"))];
         if let Some(list) = self.achievements.ready().filter(|a| !a.is_empty()) {
             let unlocked = list.iter().filter(|a| a.is_unlocked()).count();
@@ -192,8 +158,10 @@ impl GamePage {
             InfoTab::Extras => self.render_extras(game, window, cx),
             InfoTab::Mods => self.render_mods(game, window, cx),
         };
-        let trailer = self.render_trailer(cx);
-        let strip = self.render_screenshot_strip(window, cx);
+        let left_off = self.render_left_off_callout(game, cx);
+        let media = self.render_media_card(window, cx);
+        let install_setup = self.render_install_setup_card(game, cx);
+        let hltb = self.render_hltb_card(cx);
         let details = self.render_details_panel(game, cx);
         let copies = self.render_copies(cx);
         let possible = self.render_possible_copies(cx);
@@ -201,47 +169,54 @@ impl GamePage {
         let related = self.render_related(game, cx);
         let page = self.page_rem(window).unwrap_or(f32::MAX);
         let layout = Layout::for_page(page);
-        let cover = self.render_cover_column(game, layout.cover_rem(), cx);
+        let compact = page < 45.;
         let main = v_flex()
             .flex_1()
             .min_w_0()
             .w_full()
-            .gap_8()
-            .children(trailer)
-            .children(strip)
+            .gap_5()
+            .children(left_off)
+            .children(media)
             .child(v_flex().w_full().gap_4().child(bar).child(content))
             .child(timeline)
             .children(related);
         let side = v_flex()
             .gap_4()
+            .child(install_setup)
+            .children(hltb)
             .child(details)
             .children(copies)
             .children(possible)
-            .when(game.is_installed, |v| v.children(self.setup.clone()))
             .children(self.overlay.clone());
-        let row = |d: gpui_kit::Div| d.w_full().flex().flex_row().items_start().gap_8();
+        let side_w = if page >= 66. { SIDE_COLUMN_REM } else { 20.5 };
         let body = match layout {
-            Layout::Three => row(div())
-                .child(cover)
+            Layout::Two => div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_start()
+                .gap_6()
                 .child(main)
-                .child(side.w(rems(SIDE_COLUMN_REM)).flex_shrink_0()),
-            Layout::Two => row(div()).child(cover).child(main.child(side.w_full())),
+                .child(side.w(rems(side_w)).flex_shrink_0()),
             Layout::Stacked => div()
                 .w_full()
                 .flex()
                 .flex_col()
                 .items_start()
-                .gap_8()
-                .child(cover)
+                .gap_6()
                 .child(main)
                 .child(side.w_full()),
         };
+        let has_hints = irori_ui::controller_hint::current(cx).active && self.panel.is_none();
         div()
             .id("game-body")
             .w_full()
+            .max_w(rems(super::PAGE_MAX_WIDTH_REM))
+            .mx_auto()
             .flex_shrink_0()
-            .px_8()
-            .pb_8()
+            .when_else(compact, |d| d.px_4(), |d| d.px_8())
+            .pt_5()
+            .when_else(has_hints, |d| d.pb_16(), |d| d.pb_8())
             .child(body)
             .into_any_element()
     }
@@ -654,9 +629,9 @@ mod tests {
 
     #[test]
     fn columns_follow_the_page_width() {
-        assert_eq!(Layout::for_page(120.), Layout::Three);
-        assert_eq!(Layout::for_page(84.), Layout::Three);
-        assert_eq!(Layout::for_page(70.), Layout::Two);
+        assert_eq!(Layout::for_page(120.), Layout::Two);
+        assert_eq!(Layout::for_page(58.), Layout::Two);
+        assert_eq!(Layout::for_page(57.9), Layout::Stacked);
         assert_eq!(Layout::for_page(30.), Layout::Stacked);
     }
 

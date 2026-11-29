@@ -10,6 +10,7 @@ pub mod art;
 pub mod art_picker;
 pub mod categories;
 pub mod components;
+pub mod controller_hint;
 pub mod copies;
 mod cosmic;
 pub mod dates;
@@ -82,6 +83,7 @@ pub fn init(backend: Backend, cx: &mut App) {
     art::install(cx);
     nav::install(cx);
     models::install(cx);
+    controller_hint::install(cx);
     theme::follow_wallpaper(cx);
     appearance::follow(cx);
 }

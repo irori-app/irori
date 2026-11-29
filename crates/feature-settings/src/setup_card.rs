@@ -150,7 +150,7 @@ impl Render for SetupCard {
         let all = {
             let id = self.id.clone();
             Button::new("setup-all")
-                .ghost()
+                .outline()
                 .xsmall()
                 .icon(IconName::Settings)
                 .label(t("settings.setup.all"))
@@ -172,17 +172,20 @@ impl Render for SetupCard {
             1 => t("settings.setup.changed_one"),
             n => t_args("settings.setup.changed_other", &[("count", &n.to_string())]),
         };
-        v_flex()
-            .gap_2()
-            .child(
-                div()
-                    .text_sm()
-                    .font_semibold()
-                    .child(t("settings.setup.title")),
-            )
-            .child(muted(summary, cx).text_xs())
-            .when(count > 0, |v| v.child(panel(cx).children(rows)))
-            .child(h_flex().flex_wrap().gap_1().child(all).children(review))
+        let th = cx.theme();
+        let ttl = div().text_sm().font_semibold().truncate();
+        let ttl = ttl.child(t("settings.setup.title"));
+        let info = v_flex().flex_1().min_w_0().child(ttl);
+        let info = info.child(muted(summary, cx).text_xs().truncate());
+        let mut head = h_flex().w_full().items_center().justify_between();
+        head = head.gap_2().child(info).child(all);
+        let mut card = v_flex().w_full().gap_2().p_3().rounded(th.radius_lg);
+        card = card.bg(th.secondary.opacity(0.45)).border_1();
+        card = card.border_color(th.border).child(head);
+        card.when(count > 0, |v| {
+            v.child(panel(cx).children(rows))
+                .children(review.map(|r| h_flex().child(r)))
+        })
     }
 }
 

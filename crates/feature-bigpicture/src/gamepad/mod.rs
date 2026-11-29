@@ -487,6 +487,16 @@ thread_local! {
     static SYNTHESIZING: Cell<bool> = const { Cell::new(false) };
 }
 
+fn hint_family(kind: ControllerKind) -> irori_ui::controller_hint::HintFamily {
+    match kind {
+        ControllerKind::PlayStation4 | ControllerKind::PlayStation5 => {
+            irori_ui::controller_hint::HintFamily::PlayStation
+        }
+        ControllerKind::Nintendo => irori_ui::controller_hint::HintFamily::Nintendo,
+        _ => irori_ui::controller_hint::HintFamily::Xbox,
+    }
+}
+
 fn on_message(
     message: Message,
     disabled: bool,
@@ -500,6 +510,9 @@ fn on_message(
             let pads: Vec<PadIdentity> = list.iter().map(ControllerInfo::identity).collect();
             let active = cx.active_window().is_some();
             let connected = watch.borrow_mut().update(&pads, active, Instant::now());
+            if list.is_empty() {
+                irori_ui::controller_hint::clear(cx);
+            }
             model.update(cx, |m, cx| {
                 if list.is_empty() {
                     m.last_kind = None;
@@ -529,6 +542,8 @@ fn on_message(
             {
                 return;
             }
+            let shown = bindings::current().display_kind(kind);
+            irori_ui::controller_hint::set_active(hint_family(shown), cx);
             model.update(cx, |m, cx| {
                 if m.last_kind != Some(kind) {
                     m.last_kind = Some(kind);

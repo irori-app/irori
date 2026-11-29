@@ -6,13 +6,12 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::progress::Progress;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement,
-    SharedString, Styled, div, px, relative, rems,
+    SharedString, Styled, div, px, relative,
 };
 use irori_core::util::{format_bytes, unix_now};
 use irori_core::{GameInfo, GameMode};
@@ -26,7 +25,6 @@ use crate::i18n::{platform_label, playtime_label};
 use crate::load::{calendar_date, format_day, parse_date};
 use crate::ops;
 use crate::saves::CloudSupport;
-use crate::state::completion_percent;
 
 /// Share of a row's width its label takes; labels wrap within it.
 const LABEL_SHARE: f32 = 0.38;
@@ -158,7 +156,11 @@ pub(super) fn known_links(
 
 /// The install's size as the store gives it, else as measured on disk
 /// (marked as such), else nothing.
-fn install_size_text(store_bytes: u64, store_text: &str, measured: Option<u64>) -> String {
+pub(super) fn install_size_text(
+    store_bytes: u64,
+    store_text: &str,
+    measured: Option<u64>,
+) -> String {
     if store_bytes > 0 {
         return format_bytes(store_bytes);
     }
@@ -172,6 +174,21 @@ fn install_size_text(store_bytes: u64, store_text: &str, measured: Option<u64>) 
         )
         .to_string(),
         None => String::new(),
+    }
+}
+
+/// Shorten an install path to `…/parent/leaf` for narrow inspector rows.
+pub(super) fn shorten_install_path(path: &std::path::Path) -> String {
+    let parts: Vec<_> = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_string_lossy()),
+            _ => None,
+        })
+        .collect();
+    match parts.as_slice() {
+        [.., parent, leaf] if parts.len() > 2 => format!("…/{parent}/{leaf}"),
+        _ => path.display().to_string(),
     }
 }
 
@@ -189,81 +206,109 @@ fn group(rows: Vec<AnyElement>, cx: &App) -> Option<AnyElement> {
 }
 
 impl GamePage {
-    /// The details panel.
+    /// Size badge for an installed game, or "Not installed".
+    pub(super) fn install_size_badge(&self, game: &GameInfo) -> Option<SharedString> {
+        let Some(i) = game.install.as_ref().filter(|_| game.is_installed) else {
+            return (!game.is_installed).then(|| t("game.hero.not_installed"));
+        };
+        let s = install_size_text(i.install_size_bytes, &i.install_size, self.measured_size);
+        (!s.is_empty()).then(|| SharedString::from(s))
+    }
+
+    /// Inspector Card 1: Installation & setup (size badge, shortened location,
+    /// build/runtime rows, integrated sandbox card, and bordered `SetupCard`).
+    pub(super) fn render_install_setup_card(
+        &self,
+        game: &Arc<GameInfo>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (muted, hidden) = (self.ink.panel_muted, crate::detail_rows::hidden(cx));
+        let shows = |row: DetailRow| row.shown_in(&hidden);
+        let mut rows = self.install_rows(game, muted, &shows, cx);
+        if self.id.runner.manages_installs()
+            && shows(DetailRow::Account)
+            && let Some(acc) = backend(cx)
+                .store(self.id.runner)
+                .and_then(|s| s.game_account(&self.id.app_name))
+        {
+            rows.push(row(t("game.info.account"), text(acc.display_name), muted));
+        }
+        let (a, b) = ("game.inspector.install_setup", "game.inspector.setup");
+        let k = if game.is_installed { a } else { b };
+        let ttl = div()
+            .min_w_0()
+            .child(super::section_title(t(k), self.ink.text));
+        let mut head = h_flex().w_full().items_center().justify_between();
+        head = head.gap_2().child(ttl);
+        if let Some(b) = self.install_size_badge(game) {
+            head = head.child(Tag::secondary().xsmall().child(b));
+        }
+        let mut card = super::panel(self.ink.panel, cx).p_4().gap_3().child(head);
+        if !rows.is_empty() {
+            card = card.child(v_flex().w_full().children(rows));
+        }
+        card = card.children(self.render_sandbox(cx));
+        card = card.children(game.is_installed.then(|| self.setup.clone()).flatten());
+        let mut card = card.id("game-install-setup");
+        card = card.debug_selector(|| "game-install-setup".into());
+        card.into_any_element()
+    }
+
+    /// Inspector Card 2: HowLongToBeat segmented bar and match picker.
+    pub(super) fn render_hltb_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let shown = DetailRow::HowLongToBeat.shown_in(&crate::detail_rows::hidden(cx));
+        let rows = shown.then(|| self.compat_detail_rows(self.ink.panel_muted, cx))?;
+        if rows.is_empty() {
+            return None;
+        }
+        let card = super::panel(self.ink.panel, cx).px_4().py_3().gap_2();
+        Some(card.children(rows).id("game-hltb-card").into_any_element())
+    }
+
+    /// Inspector Card 3: Deduplicated Details (developer, publisher, game modes,
+    /// tags, play dates, reception, inline age rating, and Links with header Edit).
     pub(super) fn render_details_panel(
         &self,
         game: &Arc<GameInfo>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = self.ink.panel_muted;
-        let hidden = crate::detail_rows::hidden(cx);
+        let (muted, hidden) = (self.ink.panel_muted, crate::detail_rows::hidden(cx));
         let shows = |row: DetailRow| row.shown_in(&hidden);
-        let credits = self.credit_rows(game, muted, &shows);
-        let tags = self.tag_rows(game, self.shown_genres(game, cx), muted, &shows);
-        let steam_tags = if shows(DetailRow::SteamTags) {
-            self.steam_tag_rows(game, muted, cx)
-        } else {
-            Vec::new()
-        };
+        let mut credits = self.credit_rows(game, muted, &shows);
+        if let Some(modes) = self.render_game_modes_inline(game, cx) {
+            credits.push(row(irori_ui::game_mode::title(), modes, muted));
+        }
+        let mut tags = Vec::new();
+        if !game.tags.is_empty() && shows(DetailRow::Tags) {
+            tags.push(row(t("game.details.tags"), chips(game.tags.clone()), muted));
+        }
+        if shows(DetailRow::SteamTags) {
+            tags.extend(self.steam_tag_rows(game, muted, cx));
+        }
         let play = self.play_rows(muted, &shows, cx);
-        let install = self.install_rows(game, muted, &shows, cx);
-        let compat = if shows(DetailRow::HowLongToBeat) {
-            self.compat_detail_rows(muted, cx)
-        } else {
-            Vec::new()
-        };
-        let mut steam = if shows(DetailRow::Steam) {
-            self.steam_rows(muted)
-        } else {
-            Vec::new()
-        };
+        let mut steam = Vec::new();
+        if shows(DetailRow::Steam) {
+            steam.extend(self.steam_rows(muted));
+        }
         if shows(DetailRow::SteamReception) {
             steam.extend(self.reception_rows(&|l, v, m| row(l, v, m), muted));
         }
-        let links = if shows(DetailRow::Links) {
-            self.link_rows(game, muted, cx)
-        } else {
-            Vec::new()
-        };
-        let edit_rows = Button::new("details-edit-rows")
-            .ghost()
-            .xsmall()
+        if let Some(age) = self.render_age_rating_inline(game, cx) {
+            steam.push(row(t("game.age_rating.title"), age, muted));
+        }
+        let links = shows(DetailRow::Links).then(|| self.render_links_block(game, muted, cx));
+        let mut edit = Button::new("details-edit-rows").ghost().xsmall();
+        edit = edit
             .icon(IconName::Settings2)
-            .tooltip(t("game.details.edit_rows"))
-            .on_click(|_, window, cx| crate::detail_rows::open_detail_rows_dialog(window, cx));
-        let theme = cx.theme();
-        v_flex()
-            .id("game-details")
-            .w_full()
-            .px_4()
-            .pt_3()
-            .pb_2()
-            .rounded(theme.radius_lg)
-            .bg(self.ink.panel)
-            .border_1()
-            .border_color(theme.border)
-            .child(
-                h_flex()
-                    .w_full()
-                    .pb_2()
-                    .gap_2()
-                    .justify_between()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .child(super::section_title(t("game.info.details"), self.ink.text)),
-                    )
-                    .child(edit_rows),
-            )
-            .children(group(credits, cx))
-            .children(group(tags, cx))
-            .children(group(steam_tags, cx))
-            .children(group(play, cx))
-            .children(group(install, cx))
-            .children(group(compat, cx))
-            .children(group(steam, cx))
-            .children(group(links, cx))
-            .into_any_element()
+            .tooltip(t("game.details.edit_rows"));
+        edit = edit.on_click(|_, w, cx| crate::detail_rows::open_detail_rows_dialog(w, cx));
+        let ttl = super::section_title(t("game.info.details"), self.ink.text);
+        let mut head = h_flex().w_full().pb_2().gap_2().justify_between();
+        head = head.child(div().min_w_0().child(ttl)).child(edit);
+        let mut card = super::panel(self.ink.panel, cx).px_4().py_3().child(head);
+        card = card.children(group(credits, cx)).children(group(tags, cx));
+        card = card.children(group(play, cx)).children(group(steam, cx));
+        card.children(links).id("game-details").into_any_element()
     }
 
     /// The Steam app a game of another store is linked to, with "Link to
@@ -353,40 +398,6 @@ impl GamePage {
                 muted,
             ));
         }
-        if let Some(date) = self
-            .release_date(game)
-            .filter(|_| shows(DetailRow::Released))
-        {
-            rows.push(row(t("game.details.released"), text(date), muted));
-        }
-        rows
-    }
-
-    /// Genres, the platforms the game is offered for, and a ROM's region and
-    /// revision, as chips.
-    fn tag_rows(
-        &self,
-        game: &GameInfo,
-        genres: Vec<String>,
-        muted: Hsla,
-        shows: &dyn Fn(DetailRow) -> bool,
-    ) -> Vec<AnyElement> {
-        let mut rows = Vec::new();
-        if !genres.is_empty() && shows(DetailRow::Genres) {
-            rows.push(row(t("game.details.genres"), chips(genres), muted));
-        }
-        if self.id.runner != irori_core::Runner::Emulation && shows(DetailRow::Platforms) {
-            let platforms: Vec<String> = crate::install::installable_platforms(game)
-                .iter()
-                .map(|p| platform_label(*p).to_string())
-                .collect();
-            if !platforms.is_empty() {
-                rows.push(row(t("game.info.platforms"), chips(platforms), muted));
-            }
-        }
-        if !game.tags.is_empty() && shows(DetailRow::Tags) {
-            rows.push(row(t("game.details.tags"), chips(game.tags.clone()), muted));
-        }
         rows
     }
 
@@ -449,9 +460,9 @@ impl GamePage {
         )]
     }
 
-    /// The Links row: the store page, the pages sources know of and the
-    /// user's own links, each a button opening it, with "Edit links…".
-    fn link_rows(&self, game: &GameInfo, muted: Hsla, cx: &Context<Self>) -> Vec<AnyElement> {
+    /// The Links section: header with "Links" + right-aligned "Edit", followed
+    /// by link pills (store page, compatibility sources, user links).
+    fn render_links_block(&self, game: &GameInfo, muted: Hsla, cx: &Context<Self>) -> AnyElement {
         let store_url = game
             .store_url
             .clone()
@@ -463,7 +474,7 @@ impl GamePage {
             buttons.push(
                 Button::new("link-store-page")
                     .xsmall()
-                    .ghost()
+                    .outline()
                     .icon(IconName::Store)
                     .label(t("game.menu.store_page"))
                     .on_click(move |_, window, cx| {
@@ -483,7 +494,7 @@ impl GamePage {
             buttons.push(
                 Button::new(("game-link", i))
                     .xsmall()
-                    .ghost()
+                    .outline()
                     .icon(IconName::ExternalLink)
                     .label(name)
                     .tooltip(url.to_string())
@@ -492,27 +503,25 @@ impl GamePage {
             );
         }
         let id = self.id.clone();
-        buttons.push(
-            Button::new("game-links-edit")
-                .xsmall()
-                .ghost()
-                .icon(IconName::Pencil)
-                .tooltip(t("game.links.edit"))
-                .on_click(move |_, window, cx| {
-                    crate::links::open_links_dialog(id.clone(), window, cx)
-                })
-                .into_any_element(),
-        );
-        vec![row(
-            t("game.links.title"),
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .gap_1()
-                .flex_wrap()
-                .children(buttons),
-            muted,
-        )]
+        let lbl = super::caption(t("game.links.title"), muted);
+        let mut edit = Button::new("game-links-edit").xsmall().ghost();
+        edit = edit
+            .icon(IconName::Pencil)
+            .label(t("game.links.edit_short"));
+        edit = edit
+            .tooltip(t("game.links.edit"))
+            .on_click(move |_, w, cx| {
+                crate::links::open_links_dialog(id.clone(), w, cx);
+            });
+        let mut head = h_flex().w_full().items_center().justify_between();
+        head = head.gap_2().child(lbl).child(edit);
+        let mut box_ = v_flex().w_full().pt_2().gap_2().border_t_1();
+        box_ = box_.border_color(cx.theme().border).child(head);
+        if !buttons.is_empty() {
+            let row = h_flex().w_full().min_w_0().gap_1p5().flex_wrap();
+            box_ = box_.child(row.children(buttons));
+        }
+        box_.into_any_element()
     }
 
     /// The genres the page shows: the user's own, else the store page's,
@@ -549,7 +558,7 @@ impl GamePage {
         }
     }
 
-    /// Play time, first and last played, achievements and the account.
+    /// First and last played dates (playtime and achievements live in the Hero KPI strip).
     fn play_rows(
         &self,
         muted: Hsla,
@@ -564,36 +573,7 @@ impl GamePage {
             .get(&self.id.key())
             .cloned();
         let now = unix_now() as i64;
-        let minutes = record.as_ref().map_or(0, |r| r.total_minutes);
-        let played = record.as_ref().is_some_and(|r| r.last_played.is_some());
         let mut rows = Vec::new();
-        if shows(DetailRow::Playtime) {
-            let id = self.id.clone();
-            rows.push(row(
-                t("game.info.playtime"),
-                h_flex()
-                    .w_full()
-                    .gap_2()
-                    .justify_between()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(playtime_label(minutes, played)),
-                    )
-                    .child(
-                        Button::new("details-edit-playtime")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::Pencil)
-                            .tooltip(t("game.menu.edit_playtime"))
-                            .on_click(move |_, window, cx| {
-                                crate::playtime_edit::open_playtime_dialog(id.clone(), window, cx)
-                            }),
-                    ),
-                muted,
-            ));
-        }
         if let Some(last) = record
             .as_ref()
             .and_then(|r| r.last_played.as_deref())
@@ -616,47 +596,10 @@ impl GamePage {
                 muted,
             ));
         }
-        if let Some(list) = self
-            .achievements
-            .ready()
-            .filter(|a| !a.is_empty() && shows(DetailRow::Achievements))
-        {
-            let unlocked = list.iter().filter(|a| a.is_unlocked()).count();
-            let percent = completion_percent(unlocked, list.len());
-            rows.push(row(
-                t("game.header.achievements"),
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .child(format!("{unlocked} / {}", list.len())),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(rems(3.))
-                            .child(Progress::new("details-achievements").value(percent as f32)),
-                    ),
-                muted,
-            ));
-        }
-        if self.id.runner.manages_installs()
-            && shows(DetailRow::Account)
-            && let Some(account) = backend(cx)
-                .store(self.id.runner)
-                .and_then(|s| s.game_account(&self.id.app_name))
-        {
-            rows.push(row(
-                t("game.info.account"),
-                text(account.display_name),
-                muted,
-            ));
-        }
         rows
     }
 
-    /// Folder and size, version, language, Wine, saves and offline play.
+    /// Folder (shortened with full path tooltip), version, language, Wine, saves and offline play.
     fn install_rows(
         &self,
         game: &GameInfo,
@@ -672,34 +615,15 @@ impl GamePage {
         match &game.install {
             Some(install) if game.is_installed => {
                 if let Some(path) = game.install_path().filter(|_| shows(DetailRow::Location)) {
-                    let size = install_size_text(
-                        install.install_size_bytes,
-                        &install.install_size,
-                        self.measured_size,
-                    );
+                    let full = path.display().to_string();
+                    let short = shorten_install_path(&path);
                     let id = self.id.clone();
-                    rows.push(row(
-                        t("game.common.location"),
-                        v_flex()
-                            .items_start()
-                            .gap_0p5()
-                            .child(
-                                Button::new("open-install-path")
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(IconName::FolderOpen)
-                                    .label(path.display().to_string())
-                                    .tooltip(t("game.common.open_folder"))
-                                    .max_w_full()
-                                    .on_click(move |_, window, cx| {
-                                        ops::open_install_folder(&id, window, cx)
-                                    }),
-                            )
-                            .when(!size.is_empty(), |c| {
-                                c.child(div().text_xs().text_color(muted).child(size))
-                            }),
-                        muted,
-                    ));
+                    let mut loc = Button::new("open-install-path").xsmall().ghost();
+                    loc = loc.px_0().icon(IconName::FolderOpen).label(short);
+                    loc = loc.tooltip(full).max_w_full().min_w_0().flex_shrink(1.);
+                    loc = loc.on_click(move |_, w, cx| ops::open_install_folder(&id, w, cx));
+                    let val = h_flex().w_full().min_w_0().items_center().child(loc);
+                    rows.push(row(t("game.common.location"), val, muted));
                 }
                 if managed && shows(DetailRow::Platform) {
                     rows.push(row(
@@ -859,7 +783,7 @@ impl GamePage {
                                 .w_full()
                                 .justify_between()
                                 .gap_2()
-                                .child(div().text_sm().text_color(muted).child("HowLongToBeat"))
+                                .child(super::section_title("HowLongToBeat", self.ink.text))
                                 .child(change("game.hltb.change_match")),
                         )
                         .child(hltb_bar(h, minutes as f32 / 60., muted, cx))
@@ -956,12 +880,6 @@ fn hltb_bar(h: &HowLongToBeat, played_hours: f32, muted: Hsla, cx: &App) -> AnyE
                         .child(super::compat::hours(Some(value))),
                 )
         });
-    let link = h.url.as_deref().and_then(irori_ui::web_url).map(|url| {
-        gpui_kit::component::link::Link::new("details-hltb")
-            .href(url)
-            .text_xs()
-            .child(t("game.compat.open_page"))
-    });
     v_flex()
         .w_full()
         .gap_2()
@@ -983,7 +901,6 @@ fn hltb_bar(h: &HowLongToBeat, played_hours: f32, muted: Hsla, cx: &App) -> AnyE
                     )),
             )
         })
-        .children(link)
         .into_any_element()
 }
 
@@ -1062,5 +979,18 @@ mod tests {
         assert_eq!(chip_split(2, 3), (2, None));
         assert_eq!(chip_split(4, 3), (4, None));
         assert_eq!(chip_split(12, 3), (3, Some(9)));
+    }
+
+    #[test]
+    fn shorten_install_path_keeps_tail_components() {
+        use std::path::Path;
+        assert_eq!(
+            super::shorten_install_path(Path::new("/home/edward/.steam/steamapps/common/Crisol")),
+            "…/common/Crisol"
+        );
+        assert_eq!(
+            super::shorten_install_path(Path::new("Games/Crisol")),
+            "Games/Crisol"
+        );
     }
 }

@@ -1,8 +1,4 @@
-//! The page's header (back link, title or logo, and a date · platform ·
-//! genres line) and its cover column: the cover with the primary action
-//! under it at its width, the age rating, the game modes, the sandbox card,
-//! the game's tools, the user's rating and a card of quick facts. The sticky bar keeps the primary action in reach once it
-//! scrolls away.
+//! The page's Hero banner, action bar, sticky bar, and Drawer tools.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -20,18 +16,18 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, BoxShadow, Context, Div, Hsla, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement, Pixels, Role, SharedString, Styled, StyledImage as _, canvas, div,
-    point, px, rems,
+    ObjectFit, ParentElement, Pixels, Role, SharedString, Styled, StyledImage as _, Window, canvas,
+    div, linear_color_stop, linear_gradient, point, px, rems,
 };
 use irori_core::{GameInfo, StatusKind};
 use irori_services::LaunchParams;
 use irori_services::userdata::MAX_RATING;
-use irori_ui::components::{GameCover, ProgressSummary, art_img};
+use irori_ui::components::{ArtImage, GameCover, ProgressSummary, StoreLogo, art_image, art_img};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, art_tint, legible};
+use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, art_tint, legible};
 use irori_ui::{backend, models};
 
-use super::GamePage;
+use super::{GamePage, InfoTab};
 use crate::hooks::{AnticheatStatus, SteamDeckStatus};
 use crate::state::PrimaryAction;
 use crate::{manage, ops, saves};
@@ -40,6 +36,11 @@ use crate::{manage, ops, saves};
 const STICKY_DROP_PX: f32 = 24.0;
 /// Genres shown in the header's line under the title.
 const HEADER_GENRES: usize = 3;
+/// Pixel width decoded for the full-bleed hero banner image.
+const HERO_BANNER_WIDTH: u32 = 1600;
+/// Page width (in rem) below which the hero stacks cover above identity and
+/// collapses the KPI strip to 2x2.
+const HERO_COMPACT_REM: f32 = 45.;
 
 /// Radius that turns a button into a pill.
 const PILL: Pixels = px(999.);
@@ -57,78 +58,151 @@ pub(super) fn rate_label(stars: u8) -> SharedString {
 impl GamePage {
     /// The colour of the game's backdrop art, once known.
     fn art_tint(&self, game: &GameInfo, cx: &mut Context<Self>) -> Option<Hsla> {
-        let url = game.hero_art()?.to_owned();
+        let url = game
+            .hero_art()
+            .or_else(|| game.wide_cover_art())?
+            .to_owned();
         irori_ui::art::ambient(&url, cx).map(|a| art_tint(a.rgb, cx))
     }
 
-    /// The page header: back link, store, title or logo, the details line and
-    /// region tags.
+    /// Full-bleed Hero banner with bounded centered content, action bar, and KPI strip.
     pub(super) fn render_header(
         &mut self,
         game: &Arc<GameInfo>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ink = self.ink;
-        // Store logos are drawn for dark backgrounds (often white lettering);
-        // light themes show the title as text instead.
+        let (is_dark, bg, border, rad_lg) = {
+            let t = cx.theme();
+            (t.mode.is_dark(), t.background, t.border, t.radius_lg)
+        };
+        let page_rem = self.page_rem(window).unwrap_or(super::PAGE_MAX_WIDTH_REM);
+        let compact = page_rem < HERO_COMPACT_REM;
+        let tight = compact || self.panel == Some(super::GamePanel::Focus);
+        let (cover_w, logo_h) = if tight { (6.0, 3.5) } else { (8.75, 5.25) };
+        let art_url = (!irori_ui::theme::reduce_transparency(cx))
+            .then(|| game.hero_art().or_else(|| game.wide_cover_art()))
+            .flatten();
+        let banner_art = art_url.and_then(|u| match art_image(u, HERO_BANNER_WIDTH, false, cx) {
+            ArtImage::Ready(i) => Some(i),
+            ArtImage::Loading | ArtImage::Missing => None,
+        });
+        // Store logos are drawn for dark backgrounds; light themes show text instead.
         let logo = game
             .art_logo
-            .clone()
-            .filter(|l| !l.is_empty() && cx.theme().mode.is_dark())
-            .and_then(|url| art_img(&url, 720, true, cx));
-        let heading = match logo {
-            Some(logo) => div()
-                .h(rems(6.))
-                .max_w_full()
-                .overflow_hidden()
-                .child(
-                    logo.image_cache(&self.image_cache)
-                        .h(rems(6.))
-                        .max_w(rems(28.))
-                        .object_fit(ObjectFit::Contain),
-                )
-                .into_any_element(),
-            None => div()
-                .text_size(rems(2.75))
-                .line_height(rems(3.1))
-                .font_extrabold()
-                .text_color(ink.text)
-                .line_clamp(2)
-                .child(game.title.clone())
-                .into_any_element(),
+            .as_deref()
+            .filter(|l| !l.is_empty() && is_dark);
+        let heading: AnyElement = match logo.and_then(|u| art_img(u, 720, true, cx)) {
+            Some(logo) => {
+                let mut i = logo.image_cache(&self.image_cache).h(rems(logo_h));
+                i = i.max_w(rems(24.)).object_fit(ObjectFit::Contain);
+                let w = div().h(rems(logo_h)).max_w_full().overflow_hidden();
+                w.child(i).into_any_element()
+            }
+            None => {
+                let (ts, lh) = if tight { (1.75, 2.05) } else { (2.35, 2.65) };
+                let mut d = div().text_size(rems(ts)).line_height(rems(lh));
+                d = d.font_extrabold().text_color(ink.text).line_clamp(2);
+                d.child(game.title.clone()).into_any_element()
+            }
         };
-        let meta = self.render_meta_line(game, cx);
-        let tags = (!game.tags.is_empty()).then(|| {
-            h_flex()
-                .gap_2()
-                .flex_wrap()
-                .children(game.tags.iter().map(|g| Tag::secondary().child(g.clone())))
-        });
+        let (meta, badges) = (
+            self.render_meta_line(game, cx),
+            self.render_compat_badges(game, cx),
+        );
         let store = game
             .system
             .as_deref()
             .and_then(irori_engines::systems::get)
             .map_or(game.runner().store_name(), |s| s.name.as_str());
-        let menu_id = self.id.clone();
-        let shortcuts = self.shortcuts_exist;
-        let store_url = self.store_url(game);
-        let page = cx.entity().downgrade();
-        v_flex()
-            .id("game-header")
-            .w_full()
-            .px_8()
-            .pt_4()
-            .pb_6()
-            .gap_3()
-            .child(h_flex().pb_2().child(match self.panel {
-                // Beside the library's covers the way out is the full page.
-                Some(_) => open_page_button(&self.id),
-                None => back_button(cx),
-            }))
-            .child(self.render_store_line(store, cx))
+        let top_left = match self.panel {
+            Some(_) => open_page_button(&self.id),
+            None => back_button(cx),
+        };
+        let top_left = top_left.outline().small().rounded(PILL);
+        let top_right = self.render_hero_store_pill(game, store, cx);
+        let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
+        let mut primary = div().rounded(PILL);
+        if matches!(action, PrimaryAction::Play)
+            && let Some(tint) = self.art_tint(game, cx)
+        {
+            primary = primary.shadow(vec![BoxShadow {
+                color: tint.opacity(0.42),
+                offset: point(px(0.), px(4.)),
+                blur_radius: px(22.),
+                spread_radius: px(0.),
+                inset: false,
+            }]);
+        }
+        let primary = primary.child(self.render_primary(action, game, false, cx));
+        let tools = self.render_tools(game, cx);
+        let (measure, scroll) = (Rc::clone(&self.header_height), self.scroll.clone());
+        let marker = canvas(
+            move |b, _, _| measure.set(b.bottom() - scroll.bounds().top() - scroll.offset().y),
+            |_, _, _, _| {},
+        )
+        .w_full()
+        .h(px(0.));
+        let status = self.render_status_line(game, cx);
+        let kpi = self.render_kpi_strip(game, compact, cx);
+        let mut cover = div().w(rems(cover_w)).flex_shrink_0().rounded(rad_lg);
+        cover = cover.overflow_hidden().shadow_lg().border_1();
+        cover = cover
+            .border_color(border)
+            .child(GameCover::new(game.clone()).width(rems(cover_w)));
+        let meta_row = (meta.is_some() || !badges.is_empty()).then(|| {
+            let m = meta.map(|s| div().text_sm().text_color(ink.muted).line_clamp(2).child(s));
+            let mut r = h_flex().w_full().items_center().gap_2().flex_wrap();
+            r = r.children(m).children(badges);
+            r
+        });
+        let mut act = h_flex().id("game-action-bar").w_full().pt_1();
+        act = act.items_center().gap_2p5().flex_wrap().child(primary);
+        let mut id_col = v_flex().flex_1().min_w_0().gap_2p5();
+        id_col = id_col
             .child(heading)
-            .children(meta.map(|m| div().text_color(ink.muted).line_clamp(2).child(m)))
-            .children(tags)
+            .children(meta_row)
+            .child(act.child(tools));
+        id_col = id_col.child(marker).children(status);
+        let mut main_row = if page_rem < 32. {
+            v_flex().items_start().gap_3()
+        } else {
+            let d = h_flex().items_end();
+            if tight { d.gap_4() } else { d.gap_6() }
+        };
+        main_row = main_row.w_full().child(cover).child(id_col);
+        let mut top = h_flex().w_full().items_center().justify_between();
+        top = top.gap_3().flex_wrap().child(top_left).child(top_right);
+        let mut inner = v_flex().relative().w_full().mx_auto();
+        inner = inner.max_w(rems(super::PAGE_MAX_WIDTH_REM)).gap_3();
+        inner = if tight {
+            inner.px_4().pt_2()
+        } else {
+            inner.px_8().pt_3()
+        };
+        inner = if tight { inner.pb_3() } else { inner.pb_5() };
+        inner = inner.child(top).child(main_row).child(kpi);
+        let (menu_id, shortcuts) = (self.id.clone(), self.shortcuts_exist);
+        let (store_url, page) = (self.store_url(game), cx.entity().downgrade());
+        let mut root = div().id("game-header").relative().w_full();
+        root = root.overflow_hidden().border_b_1().border_color(border);
+        root = root.debug_selector(|| "game-hero-banner".into());
+        if let Some(img) = banner_art {
+            let layer = || div().absolute().top_0().left_0().size_full();
+            let (dk, lt) = ((0.54, 0.34, 0.70), (0.24, 0.50, 0.82));
+            let (op, t0, m0) = if is_dark { dk } else { lt };
+            let mut im = img.image_cache(&self.image_cache);
+            im = im.absolute().top_0().left_0().size_full();
+            im = im.object_fit(ObjectFit::Cover).opacity(op);
+            let s0 = linear_color_stop(bg.opacity(t0), 0.);
+            let s1 = linear_color_stop(bg.opacity(m0), 0.64);
+            let s2 = linear_color_stop(bg.opacity(0.), 0.45);
+            let s3 = linear_color_stop(bg, 1.);
+            let (g1, g2) = (linear_gradient(180., s0, s1), linear_gradient(180., s2, s3));
+            root = root.child(im).child(layer().bg(g1)).child(layer().bg(g2));
+        }
+        root.child(inner)
             .context_menu(move |menu, window, cx| {
                 let menu = super::menu::build_menu(
                     menu,
@@ -145,6 +219,24 @@ impl GamePage {
                 super::menu::rating_submenu(menu, &menu_id, window, cx)
             })
             .into_any_element()
+    }
+
+    fn render_hero_store_pill(
+        &self,
+        game: &GameInfo,
+        store: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if irori_ui::copies::labelled(&self.id, cx).len() >= 2 {
+            return self.render_store_line(store, cx);
+        }
+        let mark = StoreLogo::of_runner(game.runner()).map(|logo| logo.icon().xsmall());
+        let mut p = h_flex().items_center().gap_1p5().px_3().py_1();
+        p = p.rounded(PILL).bg(self.ink.panel).border_1();
+        p = p.border_color(cx.theme().border).text_xs().font_bold();
+        p = p.text_color(self.ink.text).children(mark);
+        let lbl: SharedString = store.to_uppercase().into();
+        p.child(lbl).into_any_element()
     }
 
     /// The store the page's game is from or, for an entry of several stores'
@@ -182,79 +274,6 @@ impl GamePage {
             .into_any_element()
     }
 
-    /// The portrait cover, the primary action under it at its width, progress
-    /// or hints, the game's tools, the user's rating and the facts card.
-    pub(super) fn render_cover_column(
-        &mut self,
-        game: &Arc<GameInfo>,
-        width: f32,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
-        let halo = matches!(action, PrimaryAction::Play)
-            .then(|| self.art_tint(game, cx))
-            .flatten();
-        let primary = self.render_primary(action, game, true, cx);
-        // Play glows in the game's own colour; other actions stay plain.
-        let primary = div()
-            .rounded(cx.theme().radius)
-            .when_some(halo, |d, tint| {
-                d.shadow(vec![BoxShadow {
-                    color: tint.opacity(0.45),
-                    offset: point(px(0.), px(4.)),
-                    blur_radius: px(24.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }])
-            })
-            .child(primary);
-        // Where the primary action ends, in the page's scrolled content: the
-        // sticky bar shows once it has scrolled out of view.
-        let measure = Rc::clone(&self.header_height);
-        let scroll = self.scroll.clone();
-        let marker = canvas(
-            move |bounds, _, _| {
-                measure.set(bounds.bottom() - scroll.bounds().top() - scroll.offset().y);
-            },
-            |_, _, _, _| {},
-        )
-        .w_full()
-        .h(px(0.));
-        let status = self.render_status_line(game, cx);
-        let age_rating = self.render_age_rating(game, cx);
-        let game_modes = self.render_game_modes(game, cx);
-        let sandbox = self.render_sandbox(cx);
-        let tools = self.render_tools(game, cx);
-        let left_off = self.render_left_off(game, cx);
-        let rating = self.render_rating(cx);
-        let facts = self.render_facts(game, cx);
-        // Everything in the column takes the cover's width; long action
-        // labels end in an ellipsis.
-        v_flex()
-            .flex_shrink_0()
-            .w(rems(width))
-            .gap_3()
-            .child(
-                div()
-                    .w(rems(width))
-                    .rounded_lg()
-                    .overflow_hidden()
-                    .shadow_lg()
-                    .child(GameCover::new(game.clone()).width(rems(width))),
-            )
-            .child(primary)
-            .child(marker)
-            .children(status)
-            .children(age_rating)
-            .children(game_modes)
-            .children(sandbox)
-            .child(tools)
-            .child(left_off)
-            .child(rating)
-            .children(facts)
-            .into_any_element()
-    }
-
     /// "Feb 25, 2022 · Windows, Linux · Role-playing · Adventure".
     pub(super) fn render_meta_line(&self, game: &GameInfo, cx: &gpui_kit::App) -> Option<String> {
         let date = self.release_date(game);
@@ -280,142 +299,91 @@ impl GamePage {
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
 
-    /// Score, store and how the game runs on Linux and the Steam Deck, as a
-    /// small card under the rating; nothing when none of it is known.
-    fn render_facts(&self, game: &GameInfo, cx: &Context<Self>) -> Option<AnyElement> {
-        let ink = self.ink;
-        let theme = cx.theme();
-        let row = |label: SharedString, value: AnyElement| {
-            h_flex()
-                .w_full()
-                .items_start()
-                .gap_3()
-                .py_1p5()
-                .text_sm()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(ink.panel_muted)
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .max_w(gpui_kit::relative(0.6))
-                        .child(value),
-                )
-                .into_any_element()
-        };
-        let mut rows = Vec::new();
-        let compat = self.compat.ready();
-        // PCGamingWiki's scores, else the store page's (Steam's
-        // Metacritic, IGDB), else the library's: GamesDB's for GOG and
-        // Epic games, a score learned from the store page for the rest.
-        let score = compat
-            .and_then(|c| c.scores.first())
-            .map(|s| (s.source.clone(), s.score))
-            .or_else(|| {
-                let s = self.extra.ready()?.score.as_ref()?;
-                Some((s.source.clone(), s.score))
-            })
-            .or_else(|| {
-                let gamesdb = matches!(
-                    game.runner(),
-                    irori_core::Runner::Gog | irori_core::Runner::Legendary
-                );
-                game.rating
-                    .map(|r| (if gamesdb { "GOG" } else { "" }.to_string(), r))
-            });
-        if let Some((source, score)) = score {
-            let tag = match score {
-                75.. => Tag::success(),
-                50..75 => Tag::warning(),
-                _ => Tag::danger(),
-            };
-            rows.push(row(
-                t("game.facts.score"),
-                h_flex()
-                    .gap_2()
-                    .child(div().text_xs().text_color(ink.panel_muted).child(source))
-                    .child(tag.xsmall().child(score.to_string()))
-                    .into_any_element(),
-            ));
-        }
-        let store = match self.id.runner {
-            irori_core::Runner::Sideload => t("game.details.added_by_you"),
-            runner => runner.store_name().into(),
-        };
-        rows.push(row(
-            t("game.details.store"),
-            div().truncate().child(store).into_any_element(),
-        ));
-        if let Some(c) = compat {
-            let mut linux: Vec<AnyElement> = Vec::new();
+    /// Clickable compatibility and score chips jumping to [`InfoTab::Compatibility`].
+    fn render_compat_badges(&self, game: &GameInfo, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let th = cx.theme();
+        let (ok, warn, bad, mfg) = (th.success, th.warning, th.danger, th.muted_foreground);
+        let (bdr, rad, hov) = (th.border, th.radius, th.secondary_hover);
+        let (ink, compat, can_jump) = (self.ink, self.compat.ready().cloned(), self.has_compat());
+        let mut specs = Vec::new();
+        if let Some(c) = &compat {
             if let Some(tier) = &c.protondb_tier {
-                let color = match tier.as_str() {
-                    "platinum" | "gold" | "native" => theme.success,
-                    "silver" | "bronze" => theme.warning,
-                    "borked" => theme.danger,
-                    _ => theme.muted_foreground,
+                let dot = match tier.to_ascii_lowercase().as_str() {
+                    "platinum" | "gold" | "native" => ok,
+                    "silver" | "bronze" => warn,
+                    "borked" => bad,
+                    _ => mfg,
                 };
-                linux.push(
-                    h_flex()
-                        .gap_1()
-                        .child(div().size(px(7.)).rounded_full().bg(color))
-                        .child(super::compat::tier_label(tier))
-                        .into_any_element(),
-                );
-            }
-            if !linux.is_empty() {
-                rows.push(row(
-                    t("game.facts.on_linux"),
-                    v_flex()
-                        .items_end()
-                        .gap_0p5()
-                        .children(linux)
-                        .into_any_element(),
-                ));
-            }
-            if let Some(ac) = &c.anticheat {
-                let color = match ac.status {
-                    AnticheatStatus::Supported | AnticheatStatus::Running => theme.success,
-                    AnticheatStatus::Broken | AnticheatStatus::Denied => theme.danger,
-                    _ => theme.warning,
-                };
-                let color = legible(color, &[ink.panel], irori_ui::style::TEXT_CONTRAST, cx);
-                rows.push(row(
-                    t("game.compat.anticheat"),
-                    div()
-                        .text_color(color)
-                        .child(ac.status.label())
-                        .into_any_element(),
-                ));
+                let t_s = super::compat::tier_label(tier);
+                let lbl = t_args("game.header.protondb", &[("tier", &t_s)]);
+                let fg = legible(dot, &[ink.panel], TEXT_CONTRAST, cx);
+                let d = div().size(px(7.)).rounded_full().bg(dot).into_any_element();
+                let b = dot.opacity(0.45);
+                specs.push(("hero-badge-protondb", lbl, b, fg, Some(d), true));
             }
             if let Some(deck) = c.steam_deck.filter(|d| *d != SteamDeckStatus::Unknown) {
-                rows.push(row(
-                    "Steam Deck".into(),
-                    div().child(deck.label()).into_any_element(),
-                ));
+                let (icon, acc) = match deck {
+                    SteamDeckStatus::Verified => (IconName::CircleCheck, ok),
+                    SteamDeckStatus::Playable => (IconName::Info, warn),
+                    SteamDeckStatus::Unsupported => (IconName::Ban, bad),
+                    SteamDeckStatus::Unknown => (IconName::Info, mfg),
+                };
+                let lbl = t_args("game.header.deck", &[("status", &deck.label())]);
+                let ic = Icon::new(icon).xsmall().text_color(acc).into_any_element();
+                specs.push(("hero-badge-deck", lbl, bdr, ink.text, Some(ic), true));
+            }
+            if let Some(ac) = &c.anticheat
+                && matches!(ac.status, AnticheatStatus::Broken | AnticheatStatus::Denied)
+            {
+                let fg = legible(bad, &[ink.panel], TEXT_CONTRAST, cx);
+                let lbl = format!("{} · {}", t("game.compat.anticheat"), ac.status.label()).into();
+                let b = bad.opacity(0.45);
+                specs.push(("hero-badge-anticheat", lbl, b, fg, None, true));
             }
         }
-        Some(
-            v_flex()
-                .w_full()
-                .px_4()
-                .py_1()
-                .rounded(theme.radius_lg)
-                .bg(ink.panel)
-                .border_1()
-                .border_color(theme.border)
-                .children(rows)
-                .into_any_element(),
-        )
+        let c_sc = compat
+            .as_ref()
+            .and_then(|c| c.scores.first())
+            .map(|s| s.score);
+        let e_sc = self
+            .extra
+            .ready()
+            .and_then(|e| e.score.as_ref())
+            .map(|s| s.score);
+        if let Some(s) = c_sc.or(e_sc).or(game.rating) {
+            let acc = match s {
+                75.. => ok,
+                50..75 => warn,
+                _ => bad,
+            };
+            let fg = legible(acc, &[ink.panel], TEXT_CONTRAST, cx);
+            let (lbl, b) = (s.to_string().into(), acc.opacity(0.45));
+            specs.push(("hero-badge-score", lbl, b, fg, None, can_jump));
+        }
+        let mut out = Vec::new();
+        for (id, lbl, b, fg, lead, click) in specs {
+            let mut el = h_flex().id(id).items_center().gap_1p5();
+            el = el.debug_selector(move || id.into());
+            el = el.px_2p5().py_0p5().rounded(rad).bg(ink.panel);
+            el = el.border_1().border_color(b).text_xs().font_semibold();
+            el = el.text_color(fg).children(lead).child(lbl.clone());
+            if click {
+                let f =
+                    cx.listener(|this, _, w, cx| this.select_tab(InfoTab::Compatibility, w, cx));
+                el = el.role(Role::Button).aria_label(lbl).keyboard_focusable(cx);
+                el = el.cursor_pointer().hover(move |s| s.bg(hov)).on_click(f);
+            }
+            out.push(el.into_any_element());
+        }
+        for tag in &game.tags {
+            let t = Tag::secondary().xsmall().child(tag.clone());
+            out.push(t.into_any_element());
+        }
+        out
     }
 
-    /// Favourite, settings, cloud saves, save backups and more actions, as icon
-    /// buttons.
+    /// Favourite, settings, cloud saves, save backups and more actions,
+    /// grouped so they never strand one behind the primary button.
     pub(super) fn render_tools(&self, game: &Arc<GameInfo>, cx: &mut Context<Self>) -> AnyElement {
         let fav = models(cx).library.read(cx).is_favourite(&self.id);
         let settings_id = self.id.clone();
@@ -428,8 +396,23 @@ impl GamePage {
             .store(self.id.runner)
             .is_some_and(|s| s.supports_cloud_saves());
         let cloud = saves::CloudSupport::of(game, store_supports);
+        let fav_color = legible(
+            cx.theme().warning,
+            &[cx.theme().secondary],
+            ICON_CONTRAST,
+            cx,
+        );
+        let show_left_off = self.panel != Some(super::GamePanel::Drawer);
+        let has_note = models(cx)
+            .library
+            .read(cx)
+            .user
+            .left_off
+            .contains_key(&self.id.key());
+        let (lo_id, lo_title) = (self.id.clone(), game.title.clone());
         h_flex()
             .gap_2()
+            .items_center()
             .flex_wrap()
             .child(irori_ui::play_status::button(
                 "game-play-status",
@@ -441,9 +424,9 @@ impl GamePage {
                     .outline()
                     .rounded(PILL)
                     .icon(if fav {
-                        IconName::StarFill
+                        Icon::new(IconName::StarFill).text_color(fav_color)
                     } else {
-                        IconName::Star
+                        Icon::new(IconName::Star)
                     })
                     .accessibility_label(if fav {
                         t("game.hero.favourite")
@@ -500,6 +483,21 @@ impl GamePage {
                         }),
                 )
             })
+            .when(show_left_off, |row| {
+                let k = if has_note {
+                    "game.left_off.edit_short"
+                } else {
+                    "game.left_off.title"
+                };
+                let mut b = Button::new("game-left-off").outline().small().rounded(PILL);
+                b = b
+                    .icon(IconName::Bookmark)
+                    .label(t(k))
+                    .tooltip(t("game.left_off.edit"));
+                row.child(b.on_click(move |_, w, cx| {
+                    irori_ui::journal::open_left_off_editor(lo_id.clone(), &lo_title, w, cx);
+                }))
+            })
             .child(
                 Button::new("game-more")
                     .outline()
@@ -526,22 +524,20 @@ impl GamePage {
             .into_any_element()
     }
 
-    /// "Your rating" and five stars. Choosing the current rating again
-    /// clears it.
-    pub(super) fn render_rating(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// Interactive 5-star row shared by the KPI strip and Drawer.
+    pub(super) fn rating_stars(
+        &self,
+        prefix: &'static str,
+        surfaces: &[Hsla],
+        cx: &Context<Self>,
+    ) -> (u8, AnyElement) {
         let current = models(cx).library.read(cx).rating(&self.id).unwrap_or(0);
-        let ink = self.ink;
-        let lit = legible(cx.theme().warning, &ink.surfaces, ICON_CONTRAST, cx);
-        let unlit = legible(
-            cx.theme().muted_foreground,
-            &ink.surfaces,
-            ICON_CONTRAST,
-            cx,
-        );
+        let lit = legible(cx.theme().warning, surfaces, ICON_CONTRAST, cx);
+        let unlit = legible(cx.theme().muted_foreground, surfaces, ICON_CONTRAST, cx);
         let stars = (1..=MAX_RATING).map(|stars| {
             let on = stars <= current;
             let id = self.id.clone();
-            Button::new(("game-rating", stars as usize))
+            Button::new((prefix, stars as usize))
                 .ghost()
                 .xsmall()
                 .icon(
@@ -563,6 +559,15 @@ impl GamePage {
                     ops::set_rating(&id, next, cx);
                 })
         });
+        (
+            current,
+            h_flex().gap_0p5().children(stars).into_any_element(),
+        )
+    }
+
+    /// "Your rating" and five stars (kept for [`GamePanel::Drawer`]).
+    pub(super) fn render_rating(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (_, stars) = self.rating_stars("game-rating", &self.ink.surfaces, cx);
         h_flex()
             .w_full()
             .gap_2()
@@ -571,58 +576,79 @@ impl GamePage {
             .child(
                 div()
                     .text_xs()
-                    .text_color(ink.muted)
+                    .text_color(self.ink.muted)
                     .child(t("game.rating.label")),
             )
-            .child(h_flex().gap_0p5().children(stars))
+            .child(stars)
             .into_any_element()
     }
 
-    /// Slim bar pinned to the top once the header scrolled away: cover, title, action.
+    /// Slim bar pinned to the top once the hero action bar scrolls away.
     pub(super) fn render_sticky_bar(
         &mut self,
         game: &Arc<GameInfo>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
-        let primary = self.render_primary(action, game, false, cx);
-        let thumb = game
-            .cover_art()
-            .map(str::to_owned)
-            .and_then(|url| art_img(&url, 96, false, cx));
-        let theme = cx.theme();
-        let bar = h_flex()
-            .id("game-sticky-bar")
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .px_8()
-            .py_2()
-            .gap_3()
-            .bg(theme.background)
-            .border_b_1()
-            .border_color(theme.border)
-            .shadow_md()
-            .when_some(thumb, |row, img| {
-                row.child(
-                    img.image_cache(&self.image_cache)
-                        .h(rems(3.))
-                        .w(rems(2.))
-                        .rounded_sm()
-                        .object_fit(ObjectFit::Cover),
-                )
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_semibold()
-                    .child(game.title.clone()),
-            )
-            .child(primary);
+        let primary = match action {
+            PrimaryAction::Play => self.render_play_pill(false, true, cx),
+            other => self.render_primary(other, game, false, cx),
+        };
+        let thumb = game.cover_art().and_then(|u| art_img(u, 96, false, cx));
+        let fav = models(cx).library.read(cx).is_favourite(&self.id);
+        let th = cx.theme();
+        let (bg, border, muted) = (th.background, th.border, th.muted_foreground);
+        let fc = legible(th.warning, &[th.secondary], ICON_CONTRAST, cx);
+        let (sid, sub) = (self.id.clone(), self.sticky_subtitle(game));
+        let (on_k, off_k) = ("game.hero.favourite", "game.hero.add_favourite");
+        let fk = if fav { on_k } else { off_k };
+        let fi = if fav {
+            IconName::StarFill
+        } else {
+            IconName::Star
+        };
+        let fi = Icon::new(fi).when(fav, |i| i.text_color(fc));
+        let mut fav_btn = Button::new("sticky-favourite").outline().rounded(PILL);
+        fav_btn = fav_btn.icon(fi).accessibility_label(t(fk)).selected(fav);
+        let fav_btn = fav_btn.on_click(cx.listener(|this, _, _, cx| this.toggle_favourite(cx)));
+        let mut title = div().min_w_0().truncate().text_sm().font_semibold();
+        title = title.child(game.title.clone());
+        let mut meta = v_flex().flex_1().min_w_0().child(title);
+        if let Some(s) = sub {
+            let m = div().min_w_0().truncate().text_xs().text_color(muted);
+            meta = meta.child(m.child(s));
+        }
+        let mut acts = h_flex().flex_shrink_0().items_center().gap_2();
+        acts = acts.child(fav_btn);
+        if let Some(sec) = ops::settings_section(&self.id) {
+            let mut b = Button::new("sticky-settings").outline().rounded(PILL);
+            b = b.icon(IconName::Settings2);
+            b = b.accessibility_label(t("game.hero.settings"));
+            acts = acts.child(b.on_click(move |_, _, cx| ops::open_settings(&sid, sec, cx)));
+        }
+        let mut inner = h_flex().w_full().mx_auto().px_8().py_2();
+        inner = inner.max_w(rems(super::PAGE_MAX_WIDTH_REM));
+        inner = inner.items_center().gap_3();
+        if let Some(img) = thumb {
+            let mut i = img.image_cache(&self.image_cache).flex_shrink_0();
+            i = i.h(rems(2.75)).w(rems(1.85)).rounded_sm().border_1();
+            inner = inner.child(i.border_color(border).object_fit(ObjectFit::Cover));
+        }
+        let mut bar = div().id("game-sticky-bar").absolute().top_0();
+        bar = bar.left_0().right_0().bg(bg).border_b_1();
+        bar = bar.border_color(border).shadow_md();
+        bar = bar.child(inner.child(meta).child(acts.child(primary)));
         irori_ui::motion::drop_in("game-sticky-bar-in", bar, STICKY_DROP_PX)
+    }
+
+    fn sticky_subtitle(&self, game: &GameInfo) -> Option<String> {
+        let mut parts = vec![game.runner().store_name().to_string()];
+        if let Some(tier) = self.compat.ready().and_then(|c| c.protondb_tier.as_deref()) {
+            let lbl = super::compat::tier_label(tier);
+            parts.push(t_args("game.header.protondb", &[("tier", &lbl)]).to_string());
+        }
+        parts.extend(self.install_size_badge(game).map(String::from));
+        Some(parts.join(" · "))
     }
 
     fn store_url(&self, game: &GameInfo) -> Option<String> {
@@ -666,13 +692,11 @@ impl GamePage {
                 )
                 .into_any_element(),
             PrimaryAction::Play => row
-                .child(self.render_play_button(cx))
-                .when(self.launch_options.len() > 1, |r| {
+                .child(self.render_play_button(stacked, cx))
+                .when(stacked && self.launch_options.len() > 1, |r| {
                     r.child(
-                        div().when(!stacked, |d| d.w(rems(14.))).child(
-                            Select::new(&self.launch_select)
-                                .placeholder(t("game.hero.launch_option_placeholder")),
-                        ),
+                        Select::new(&self.launch_select)
+                            .placeholder(t("game.hero.launch_option_placeholder")),
                     )
                 })
                 .into_any_element(),
@@ -873,7 +897,7 @@ impl GamePage {
     /// Play as a pill in the theme's text colour, the inverse of the page, so
     /// the main action stands out over any art in light themes and dark.
     /// gpui-kit's own buttons only take translucent custom fills.
-    fn render_play_pill(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_play_pill(&self, stacked: bool, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let (fill, ink) = (theme.foreground, theme.background);
         let label = t("game.action.play");
@@ -882,10 +906,9 @@ impl GamePage {
             .role(Role::Button)
             .aria_label(label.clone())
             .keyboard_focusable(cx)
-            .flex_1()
-            .min_w_0()
-            .h(rems(2.75))
-            .px_5()
+            .when_else(stacked, |d| d.flex_1().min_w_0(), |d| d.flex_shrink_0())
+            .h(rems(if compact { 2.25 } else { 2.75 }))
+            .when_else(compact, |d| d.px_4().text_sm(), |d| d.px_6())
             .flex()
             .items_center()
             .justify_center()
@@ -907,8 +930,8 @@ impl GamePage {
     /// Play as a split button: launch options (when the store offers
     /// several), the user's own actions and one-off variants (verbose logs,
     /// no update check).
-    fn render_play_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let play = self.render_play_pill(cx);
+    fn render_play_button(&self, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
+        let play = self.render_play_pill(stacked, false, cx);
         let page = cx.entity();
         let options = if self.launch_options.len() > 1 {
             self.launch_options.clone()
@@ -975,7 +998,8 @@ impl GamePage {
                 menu
             });
         h_flex()
-            .w_full()
+            .when(stacked, |r| r.w_full())
+            .items_center()
             .gap_2()
             .child(play)
             .child(more)

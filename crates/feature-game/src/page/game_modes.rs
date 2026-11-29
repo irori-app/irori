@@ -4,8 +4,8 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, div};
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
+use gpui_kit::{AnyElement, Context, IntoElement, ParentElement, SharedString, Styled};
 use irori_core::{GameInfo, GameMode};
 use irori_ui::i18n::{t, t_args};
 
@@ -23,8 +23,8 @@ pub(super) fn shown(game: &GameInfo, page: Option<&[GameMode]>, own: bool) -> Ve
 }
 
 impl GamePage {
-    /// The card, when any mode is known.
-    pub(super) fn render_game_modes(
+    /// Inline game-mode chips with edit pencil for the Details card.
+    pub(super) fn render_game_modes_inline(
         &self,
         game: &GameInfo,
         cx: &mut Context<Self>,
@@ -44,8 +44,6 @@ impl GamePage {
         if modes.is_empty() {
             return None;
         }
-        let ink = self.ink;
-        let theme = cx.theme();
         let id = self.id.clone();
         let chips = modes.into_iter().map(|mode| {
             let label = irori_ui::game_mode::label(mode);
@@ -59,43 +57,20 @@ impl GamePage {
                     cx.listener(move |_, _, _, cx| cx.emit(GamePageEvent::ShowGameMode(mode))),
                 )
         });
-        Some(
-            v_flex()
-                .w_full()
-                .gap_1p5()
-                .px_3()
-                .py_2()
-                .rounded(theme.radius_lg)
-                .bg(ink.panel)
-                .border_1()
-                .border_color(theme.border)
-                .child(
-                    h_flex()
-                        .w_full()
-                        .gap_2()
-                        .justify_between()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .text_xs()
-                                .text_color(ink.panel_muted)
-                                .truncate()
-                                .child(irori_ui::game_mode::title()),
-                        )
-                        .child(
-                            Button::new("game-modes-edit")
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::Pencil)
-                                .tooltip(t("game.modes.edit"))
-                                .on_click(cx.listener(move |_, _, _, cx| {
-                                    cx.emit(GamePageEvent::RequestEdit(id.clone()))
-                                })),
-                        ),
-                )
-                .child(h_flex().w_full().flex_wrap().gap_1().children(chips))
-                .into_any_element(),
-        )
+        let mut edit = Button::new("game-modes-edit").ghost().xsmall();
+        edit = edit.icon(IconName::Pencil).tooltip(t("game.modes.edit"));
+        edit = edit.on_click(cx.listener(move |_, _, _, cx| {
+            cx.emit(GamePageEvent::RequestEdit(id.clone()));
+        }));
+        let wrap = h_flex()
+            .flex_1()
+            .min_w_0()
+            .flex_wrap()
+            .gap_1()
+            .children(chips);
+        let mut row = h_flex().w_full().min_w_0().items_start().justify_between();
+        row = row.gap_1().child(wrap).child(edit);
+        Some(row.into_any_element())
     }
 }
 

@@ -105,6 +105,10 @@ gpui_kit::actions!(
         BackToGame,
         /// Play or pause the game's trailer.
         ToggleTrailer,
+        /// Switch to the next info tab (RB / Page Down).
+        NextInfoTab,
+        /// Switch to the previous info tab (LB / Page Up).
+        PrevInfoTab,
     ]
 );
 
@@ -122,5 +126,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("escape", CancelLaunch, ctx),
         KeyBinding::new("ctrl-shift-enter", BackToGame, ctx),
         KeyBinding::new("ctrl-alt-p", ToggleTrailer, ctx),
+        KeyBinding::new("pagedown", NextInfoTab, ctx),
+        KeyBinding::new("pageup", PrevInfoTab, ctx),
     ]);
 }

@@ -79,9 +79,8 @@ impl Store for FakeStore {
         (app_name == self.game.app_name).then(|| self.game.clone())
     }
     async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
-        // The Steam game's page names a trailer (never played here: it would
-        // reach the network).
-        let videos = (self.game.runner() == Runner::Steam)
+        let is_steam = self.game.runner() == Runner::Steam;
+        let videos = is_steam
             .then(|| irori_core::Video {
                 name: "Launch trailer".into(),
                 thumbnail: None,
@@ -89,11 +88,35 @@ impl Store for FakeStore {
             })
             .into_iter()
             .collect();
+        let screenshots = if is_steam {
+            vec![
+                "https://example.invalid/s1.jpg".into(),
+                "https://example.invalid/s2.jpg".into(),
+            ]
+        } else {
+            Vec::new()
+        };
         Ok(ExtraInfo {
             description: Some("A test game.".into()),
             videos,
+            screenshots,
             ..Default::default()
         })
+    }
+    async fn achievements(&self, _: &str, _: &str) -> anyhow::Result<Vec<irori_core::Achievement>> {
+        if self.game.runner() != Runner::Steam {
+            return Ok(Vec::new());
+        }
+        let mk = |id: &str, name: &str, u: Option<&str>| irori_core::Achievement {
+            id: id.into(),
+            key: id.into(),
+            visible: true,
+            name: name.into(),
+            unlocked_at: u.map(String::from),
+            ..Default::default()
+        };
+        let a = mk("a1", "First Portal", Some("2026-01-01T00:00:00Z"));
+        Ok(vec![a, mk("a2", "Still Alive", None)])
     }
     async fn install_info(
         &self,
@@ -253,6 +276,14 @@ fn settle() {
 }
 
 fn open_page(cx: &mut TestAppContext, id: GameId) -> (Backend, AnyWindowHandle, Entity<GamePage>) {
+    open_page_with_compat(cx, id, crate::CompatibilityInfo::default())
+}
+
+fn open_page_with_compat(
+    cx: &mut TestAppContext,
+    id: GameId,
+    compat: crate::CompatibilityInfo,
+) -> (Backend, AnyWindowHandle, Entity<GamePage>) {
     // This integration test receives events from the real Tokio backend.
     cx.executor().allow_parking();
     let b = backend();
@@ -263,8 +294,8 @@ fn open_page(cx: &mut TestAppContext, id: GameId) -> (Backend, AnyWindowHandle, 
         crate::init(cx);
         // Keep the compatibility panel off the network.
         crate::install_hooks(
-            crate::GameHooks::new().with_compatibility(Arc::new(|_, _| {
-                gpui_kit::Task::ready(Ok(crate::CompatibilityInfo::default()))
+            crate::GameHooks::new().with_compatibility(Arc::new(move |_, _| {
+                gpui_kit::Task::ready(Ok(compat.clone()))
             })),
             cx,
         );
@@ -655,6 +686,77 @@ fn a_page_without_trailers_has_no_stage(cx: &mut TestAppContext) {
         assert!(!page.read(cx).has_trailer(cx));
         assert!(!irori_ui::trailer::has_trailer(&gog, cx));
     });
+}
+
+#[gpui_kit::test]
+fn hero_kpi_badges_tabs_and_cinema_media(cx: &mut TestAppContext) {
+    let hltb = crate::HowLongToBeat {
+        main: Some(11.),
+        main_extra: Some(14.),
+        completionist: Some(19.),
+        url: None,
+    };
+    let compat = crate::CompatibilityInfo {
+        protondb_tier: Some("Platinum".into()),
+        steam_deck: Some(crate::SteamDeckStatus::Verified),
+        how_long_to_beat: Some(hltb),
+        ..Default::default()
+    };
+    let (_b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    let expected = [
+        "game-hero-banner",
+        "game-kpi-strip",
+        "kpi-playtime",
+        "kpi-achievements",
+        "kpi-hltb",
+        "kpi-rating",
+        "game-install-setup",
+        "game-media-card",
+        "trailer-stage",
+        "hero-badge-deck",
+    ];
+    for sel in expected {
+        assert!(vcx.debug_bounds(sel).is_some(), "missing {sel}");
+    }
+    let click = |vcx: &mut VisualTestContext, sel: &'static str| {
+        let b = vcx.debug_bounds(sel).expect(sel);
+        vcx.simulate_click(b.center(), gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+    };
+    let tab = |vcx: &mut VisualTestContext| vcx.update(|_, cx| page.read(cx).active_tab());
+    click(&mut vcx, "hero-badge-protondb");
+    assert_eq!(tab(&mut vcx), crate::InfoTab::Compatibility);
+    click(&mut vcx, "kpi-achievements");
+    assert_eq!(tab(&mut vcx), crate::InfoTab::Achievements);
+    for (k, exp) in [
+        ("pagedown", crate::InfoTab::Compatibility),
+        ("pageup", crate::InfoTab::Achievements),
+    ] {
+        cx.dispatch_keystroke(handle, Keystroke::parse(k).expect("keystroke"));
+        vcx.run_until_parked();
+        assert_eq!(tab(&mut vcx), exp);
+    }
+    click(&mut vcx, "media-shot-0");
+    assert!(vcx.debug_bounds("media-screenshot-stage").is_some());
+}
+
+#[gpui_kit::test]
+fn controller_hint_bar_follows_gamepad_and_mouse(cx: &mut TestAppContext) {
+    use irori_ui::controller_hint::{HintFamily, set_active};
+    let (_b, handle, _page) = open_page(cx, test_game().id());
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("game-controller-hints").is_none());
+    vcx.update(|_, cx| set_active(HintFamily::PlayStation, cx));
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("game-controller-hints").is_some());
+    let hero = vcx.debug_bounds("game-hero-banner").expect("hero banner");
+    let pt = hero.origin + gpui_kit::point(gpui_kit::px(8.), gpui_kit::px(8.));
+    vcx.simulate_click(pt, gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("game-controller-hints").is_none());
 }
 
 #[test]
