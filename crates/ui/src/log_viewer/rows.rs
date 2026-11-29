@@ -96,6 +96,7 @@ impl LogViewer {
         let show_head = matches!(self.state, LoadState::Loaded) && !self.rows.is_empty();
         v_flex()
             .id("log-body")
+            .debug_selector(|| "log-body".into())
             .flex_1()
             .min_h_0()
             .w_full()
@@ -118,6 +119,7 @@ impl LogViewer {
                 };
                 v.child(
                     h_flex()
+                        .debug_selector(|| "log-table-header".into())
                         .w_full()
                         .px_3()
                         .py_1()

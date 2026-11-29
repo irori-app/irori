@@ -639,6 +639,7 @@ impl Render for LogsHubView {
             .child(
                 h_flex()
                     .flex_1()
+                    .items_stretch()
                     .min_h_0()
                     .min_w_0()
                     .gap_3()
@@ -646,13 +647,16 @@ impl Render for LogsHubView {
                     .child(
                         v_flex()
                             .flex_1()
+                            .h_full()
                             .min_h_0()
                             .min_w_0()
                             .gap_2()
                             .children(self.render_crash_bar(cx))
                             .child(
-                                div()
+                                v_flex()
+                                    .debug_selector(|| "logs-hub-viewer".into())
                                     .flex_1()
+                                    .size_full()
                                     .min_h_0()
                                     .min_w_0()
                                     .child(self.viewer.clone()),

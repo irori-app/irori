@@ -1,13 +1,11 @@
 //! The application settings page (`Route::Settings`).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
@@ -16,7 +14,7 @@ use gpui_kit::{
 };
 use irori_ui::components::{EmptyState, PageHeader};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{backend, models, nav};
+use irori_ui::{models, nav};
 
 use crate::about_system::AboutSystemPanel;
 use crate::appearance::AppearancePreview;

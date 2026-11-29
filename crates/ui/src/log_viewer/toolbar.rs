@@ -35,6 +35,7 @@ impl LogViewer {
         }
         v_flex()
             .id("unified-log-viewer")
+            .debug_selector(|| "unified-log-viewer".into())
             .size_full()
             .min_h_0()
             .min_w_0()
