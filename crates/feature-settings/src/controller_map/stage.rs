@@ -29,10 +29,10 @@ fn readout_line(text: SharedString, color: Hsla, bold: bool) -> AnyElement {
     div()
         .flex_1()
         .min_w_0()
-        .truncate()
         .text_xs()
         .text_color(color)
         .when(bold, |d| d.font_medium())
+        .debug_selector(|| "controller-stage-readout-text".into())
         .child(text)
         .into_any_element()
 }
@@ -160,8 +160,7 @@ impl ButtonMapPanel {
                         && is_rebindable(this.place, entry.job)
                         && let Job::Input(job) = entry.job
                     {
-                        this.editing_job = Some(job);
-                        cx.notify();
+                        this.start_editing(job, window, cx);
                     }
                 }))
                 .when(!under_capsule, |el| {
@@ -234,6 +233,7 @@ impl ButtonMapPanel {
         };
         let stage_top = h_flex()
             .w_full()
+            .flex_wrap()
             .items_center()
             .justify_between()
             .gap_2()
@@ -290,6 +290,7 @@ impl ButtonMapPanel {
         let theme = cx.theme();
         let box_base = h_flex()
             .w_full()
+            .min_w_0()
             .min_h(rems(2.25))
             .px_2p5()
             .py_1p5()
@@ -302,21 +303,19 @@ impl ButtonMapPanel {
                 theme.primary
             } else {
                 theme.border
-            });
+            })
+            .debug_selector(|| "controller-stage-readout".into());
 
         if let Some(job) = self.editing_job {
             return box_base
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(theme.foreground)
-                        .child(t_args(
-                            "settings.controller_map.remapping_prompt",
-                            &[("job", job_label(job).as_ref())],
-                        )),
-                )
+                .child(readout_line(
+                    t_args(
+                        "settings.controller_map.remapping_prompt",
+                        &[("job", job_label(job).as_ref())],
+                    ),
+                    theme.foreground,
+                    false,
+                ))
                 .into_any_element();
         }
 

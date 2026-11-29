@@ -10,6 +10,8 @@
 
 mod rows;
 mod stage;
+#[cfg(test)]
+mod tests;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -22,8 +24,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window, div, rems,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+    rems,
 };
 use irori_bigpicture::gamepad::bindings::{self, ButtonMap};
 use irori_bigpicture::gamepad::drawing::Part;
@@ -282,25 +285,101 @@ pub(crate) struct ButtonMapPanel {
     pub(super) hovered_job: Option<Job>,
     pub(super) hovered_part: Option<Part>,
     pub(super) editing_job: Option<GamepadInput>,
+    focus: FocusHandle,
+    capture: Option<gamepad::ButtonCapture>,
     pub(super) images: Entity<LruImageCache>,
     _subscriptions: Vec<Subscription>,
 }
 
+impl Focusable for ButtonMapPanel {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
 impl ButtonMapPanel {
-    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = models(cx).settings.clone();
-        let mut subscriptions = vec![cx.observe(&settings, |_, _, cx| cx.notify())];
+        let focus = cx.focus_handle();
+        let mut subscriptions = vec![
+            cx.observe(&settings, |_, _, cx| cx.notify()),
+            cx.on_focus_out(&focus, window, |this, _, _, cx| this.stop_editing(cx)),
+            cx.on_focus_lost(window, |this, _, cx| this.stop_editing(cx)),
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.stop_editing(cx);
+                }
+            }),
+        ];
         if let Some(model) = gamepad::model(cx) {
             subscriptions.push(cx.observe(&model, |_, _, cx| cx.notify()));
+        }
+        if let Some(nav) = cx.try_global::<irori_ui::nav::NavigatorHandle>() {
+            let nav = nav.0.clone();
+            subscriptions.push(cx.observe(&nav, |this, _, cx| this.stop_editing(cx)));
         }
         Self {
             place: Place::Screens,
             hovered_job: None,
             hovered_part: None,
             editing_job: None,
+            focus,
+            capture: None,
             // Bounded LRU covering tab switches and hover states smoothly.
             images: LruImageCache::new(16, cx),
             _subscriptions: subscriptions,
+        }
+    }
+
+    pub(super) fn start_editing(
+        &mut self,
+        job: GamepadInput,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.editing_job = Some(job);
+        let handle = window.window_handle();
+        let view = cx.entity().downgrade();
+        self.capture = Some(gamepad::capture_buttons(cx, move |button, _, cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    this.on_physical_button(button, window, cx);
+                });
+            });
+        }));
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn stop_editing(&mut self, cx: &mut Context<Self>) {
+        if self.editing_job.take().is_some() | self.capture.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn on_physical_button(
+        &mut self,
+        button: PadButton,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(job) = self.editing_job else {
+            self.capture = None;
+            return;
+        };
+        if !bindings::REBINDABLE.contains(&button) {
+            return;
+        }
+        self.assign(job, button, window, cx);
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.editing_job.is_some()
+            && event.keystroke.key.eq_ignore_ascii_case("escape")
+            && !event.keystroke.modifiers.modified()
+        {
+            cx.stop_propagation();
+            self.stop_editing(cx);
         }
     }
 
@@ -334,7 +413,7 @@ impl ButtonMapPanel {
         match ButtonMap::assigning(&prefs, job, button, Self::actual_kind(cx)) {
             Some(next) => {
                 Self::save(next, cx);
-                self.editing_job = None;
+                self.stop_editing(cx);
             }
             None => window.push_notification(
                 Notification::error(t("settings.controller_map.stranded"))
@@ -567,8 +646,7 @@ impl Render for ButtonMapPanel {
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let next = ButtonMap::reset(&ButtonMapPanel::prefs(cx));
                                     ButtonMapPanel::save(next, cx);
-                                    this.editing_job = None;
-                                    cx.notify();
+                                    this.stop_editing(cx);
                                 })),
                         ),
                 )
@@ -594,7 +672,7 @@ impl Render for ButtonMapPanel {
                             this.place = place;
                             this.hovered_job = None;
                             this.hovered_part = None;
-                            this.editing_job = None;
+                            this.stop_editing(cx);
                             cx.notify();
                         })),
                 )
@@ -698,70 +776,30 @@ impl Render for ButtonMapPanel {
             .children(custom_panel)
             .children(fixed_panel);
 
-        v_flex().w_full().gap_3().children(paused_banner).child(
-            v_flex()
-                .w_full()
-                .gap_3()
-                .when(disabled, |v| v.opacity(0.55))
-                .child(prefs_bar)
-                .child(tabs_bar)
-                .child(
-                    h_flex()
-                        .w_full()
-                        .gap_4()
-                        .flex_wrap()
-                        .items_start()
-                        .child(self.render_drawing_stage(&map, actual, shown, cx))
-                        .child(bindings_col),
-                ),
-        )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_tab_lights_its_parts_including_left_stick() {
-        let map = ButtonMap::default();
-        let xbox = ControllerKind::Xbox;
-        let screens = lit_parts(Place::Screens, &map, xbox);
-        assert!(screens.contains(&Part::Button(PadButton::South)));
-        assert!(screens.contains(&Part::Button(PadButton::Guide)));
-        assert!(
-            screens.contains(&Part::LeftStick),
-            "Move uses both D-pad and left stick"
-        );
-        assert!(screens.contains(&Part::Button(PadButton::DPadUp)));
-
-        let move_parts = parts_for_job(Job::Move, &map, xbox);
-        assert!(move_parts.contains(&Part::LeftStick));
-        assert!(move_parts.contains(&Part::Button(PadButton::DPadUp)));
-
-        let guide = lit_parts(Place::Guide, &map, xbox);
-        assert!(guide.contains(&Part::Button(PadButton::Guide)));
-        assert!(
-            guide.contains(&Part::Button(PadButton::West)),
-            "Guide + X saves a clip"
-        );
-        assert!(!guide.contains(&Part::Button(PadButton::South)));
-        assert!(!guide.contains(&Part::LeftStick));
-
-        for place in Place::ALL {
-            assert!(!entries(place).is_empty());
-        }
-    }
-
-    #[test]
-    fn every_text_is_translated() {
-        crate::i18n::register();
-        for place in Place::ALL {
-            assert!(!place.label().is_empty());
-            for e in entries(place) {
-                assert_ne!(t(e.text).as_ref(), e.text, "{}", e.text);
-                assert!(!job_title(e.job).is_empty());
-            }
-        }
+        v_flex()
+            .w_full()
+            .gap_3()
+            .track_focus(&self.focus)
+            .when(self.editing_job.is_some(), |el| {
+                el.capture_key_down(cx.listener(Self::on_key_down))
+            })
+            .children(paused_banner)
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_3()
+                    .when(disabled, |v| v.opacity(0.55))
+                    .child(prefs_bar)
+                    .child(tabs_bar)
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_4()
+                            .flex_wrap()
+                            .items_start()
+                            .child(self.render_drawing_stage(&map, actual, shown, cx))
+                            .child(bindings_col),
+                    ),
+            )
     }
 }

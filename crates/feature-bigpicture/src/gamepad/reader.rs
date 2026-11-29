@@ -43,10 +43,20 @@ pub(crate) struct SharedConfig {
     /// Guide held across that may have had its release taken by another
     /// program.
     pub focus_changes: AtomicU64,
+    /// Raw physical button capture is active (e.g. button remapping in Settings):
+    /// send raw [`PadButton`] presses and suppress normal navigation, holds,
+    /// directional repeat, and chords until cleared.
+    pub capturing: Arc<AtomicBool>,
 }
 
 impl SharedConfig {
-    pub fn new(disabled: bool, initial_ms: u32, repeat_ms: u32, chords: Chords) -> Self {
+    pub fn new(
+        disabled: bool,
+        initial_ms: u32,
+        repeat_ms: u32,
+        chords: Chords,
+        capturing: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             disabled: AtomicBool::new(disabled),
             initial_ms: AtomicU32::new(initial_ms),
@@ -57,6 +67,7 @@ impl SharedConfig {
             hold_ms: AtomicU32::new(1000),
             big_picture: AtomicBool::new(false),
             focus_changes: AtomicU64::new(0),
+            capturing,
         }
     }
 
@@ -117,6 +128,11 @@ fn pack(chords: Chords) -> u8 {
 pub(crate) enum Message {
     Input {
         input: GamepadInput,
+        kind: ControllerKind,
+    },
+    /// A raw physical button press intercepted during remapping capture.
+    RawButton {
+        button: PadButton,
         kind: ControllerKind,
     },
     Controllers(Vec<ControllerInfo>),
@@ -290,12 +306,20 @@ pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         }
 
         let now = Instant::now();
-        if let Some(input) = reader.repeater.poll(now) {
-            let kind = reader.held_kind();
-            reader.emit(input, kind);
-        }
-        if reader.hold.poll(now) {
-            reader.send_hold(HoldEvent::Completed);
+        if reader.shared.capturing.load(Ordering::Acquire) {
+            reader.repeater.reset();
+            if reader.hold.cancel() {
+                reader.holding = None;
+                reader.send_hold(HoldEvent::Cancelled);
+            }
+        } else {
+            if let Some(input) = reader.repeater.poll(now) {
+                let kind = reader.held_kind();
+                reader.emit(input, kind);
+            }
+            if reader.hold.poll(now) {
+                reader.send_hold(HoldEvent::Completed);
+            }
         }
         if battery_due.is_some_and(|due| now >= due) {
             reader.last_battery = now;
@@ -461,6 +485,22 @@ impl Reader {
                 if device.ignored {
                     return;
                 }
+                if self.shared.capturing.load(Ordering::Acquire) {
+                    let kind = device.kind;
+                    self.repeater.reset();
+                    self.guide.reset();
+                    if self.hold.cancel() {
+                        self.holding = None;
+                        self.send_hold(HoldEvent::Cancelled);
+                    }
+                    if let Some(mapped) = super::bindings::input(button, kind)
+                        && !self.dedupe.accept(mapped, usize::from(id), Instant::now())
+                    {
+                        return;
+                    }
+                    let _ = self.tx.unbounded_send(Message::RawButton { button, kind });
+                    return;
+                }
                 // `None`: the user gave this button no job.
                 let input = super::bindings::input(button, device.kind);
                 if input == Some(GamepadInput::Guide) {
@@ -504,7 +544,15 @@ impl Reader {
                 };
                 let button = face_fix(button, device.swap_north_west);
                 let input = super::bindings::input(button, device.kind);
+                let capturing = self.shared.capturing.load(Ordering::Acquire);
                 if self.holding == Some(button) {
+                    if capturing {
+                        self.holding = None;
+                        if self.hold.cancel() {
+                            self.send_hold(HoldEvent::Cancelled);
+                        }
+                        return;
+                    }
                     match self.hold.release(usize::from(id), Instant::now()) {
                         HoldRelease::NotHeld => {}
                         HoldRelease::Tap => {
@@ -527,6 +575,9 @@ impl Reader {
                     }
                 }
                 match input {
+                    Some(GamepadInput::Guide) if capturing => {
+                        self.guide.reset();
+                    }
                     Some(GamepadInput::Guide)
                         if self.guide.release(usize::from(id), Instant::now()) =>
                     {
@@ -564,7 +615,9 @@ impl Reader {
                         (false, false) => GamepadInput::Down,
                     };
                     if pressed {
-                        self.press(id, Source::Stick, input);
+                        if !self.shared.capturing.load(Ordering::Acquire) {
+                            self.press(id, Source::Stick, input);
+                        }
                     } else {
                         self.release(id, Source::Stick, input);
                     }
