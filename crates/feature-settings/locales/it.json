@@ -1578,7 +1578,6 @@
   "settings.renodx.error.addon_taken": "Un’altra mod RenoDX, {file}, è già nella cartella del gioco, quindi Irori non l’ha toccata. Rimuovila prima.",
   "settings.renodx.error.file_taken": "{file} è già nella cartella del gioco e non è di Irori, quindi Irori non l’ha toccato.",
   "settings.optiscaler.label": "OptiScaler",
-  "settings.optiscaler.help": "Ponte di upscaling per DLSS, XeSS e FSR, con FakeNVAPI e OptiPatcher dalle versioni ufficiali di OptiScaler su GitHub. Premi Ins nel gioco per aprire l’overlay.",
   "settings.optiscaler.unsupported": "OptiScaler può essere aggiunto ai giochi Windows installati da Irori.",
   "settings.optiscaler.checking": "Controllo di OptiScaler…",
   "settings.optiscaler.install": "Installa OptiScaler",

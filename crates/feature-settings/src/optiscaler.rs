@@ -65,7 +65,6 @@ enum Busy {
 /// [`LanguageStamp`] reports a language change.
 struct Labels {
     label: SharedString,
-    help: SharedString,
     unsupported: SharedString,
     checking: SharedString,
     install: SharedString,
@@ -103,7 +102,6 @@ impl Labels {
     fn load() -> Self {
         Self {
             label: t("settings.optiscaler.label"),
-            help: t("settings.optiscaler.help"),
             unsupported: t("settings.optiscaler.unsupported"),
             checking: t("settings.optiscaler.checking"),
             install: t("settings.optiscaler.install"),
@@ -205,6 +203,30 @@ fn proxy_items() -> Vec<ChoiceItem> {
             ChoiceItem::new(name.clone(), name)
         })
         .collect()
+}
+
+/// Summary text under the not-installed OptiScaler row, interpolating the
+/// active menu shortcut key so it never contradicts `Menu shortcut key`.
+pub(crate) fn not_installed_help(
+    status: &OptiscalerStatus,
+    config: &OptiscalerConfig,
+    global_shortcut: Option<&str>,
+) -> String {
+    let shortcut = config
+        .shortcut_key
+        .as_deref()
+        .or(global_shortcut)
+        .unwrap_or("");
+    let key_name = vk_display_name(shortcut);
+    let mut help = t_args("settings.optiscaler.help", &[("key", key_name.as_ref())]).to_string();
+    if let Some(error) = &status.catalog_error {
+        help.push('\n');
+        help.push_str(&t_args(
+            "settings.optiscaler.catalog_failed",
+            &[("error", error)],
+        ));
+    }
+    help
 }
 
 /// Summary text under the installed OptiScaler row.
@@ -1139,14 +1161,8 @@ impl OptiscalerPanel {
                 field_row(row, control, cx).into_any_element()
             }
             None => {
-                let mut help = self.labels.help.to_string();
-                if let Some(error) = &status.catalog_error {
-                    help.push('\n');
-                    help.push_str(&t_args(
-                        "settings.optiscaler.catalog_failed",
-                        &[("error", error)],
-                    ));
-                }
+                let help =
+                    not_installed_help(status, &self.config, self.global_shortcut.as_deref());
                 let row = RowState {
                     label: self.labels.label.clone(),
                     help: help.into(),
@@ -1603,6 +1619,42 @@ mod tests {
             let text = step_text(step);
             assert!(!text.is_empty(), "{step:?} returned empty text");
         }
+    }
+
+    #[test]
+    fn not_installed_help_follows_active_shortcut_key() {
+        crate::i18n::register();
+        let status = OptiscalerStatus::default();
+        let mut cfg = OptiscalerConfig::default();
+
+        let default_help = not_installed_help(&status, &cfg, None);
+        assert!(default_help.contains("Insert"), "{default_help}");
+        assert!(!default_help.contains("FakeNVAPI"), "{default_help}");
+        assert!(!default_help.contains("GitHub"), "{default_help}");
+
+        let inherited_help = not_installed_help(&status, &cfg, Some("0x24"));
+        assert!(inherited_help.contains("Home"), "{inherited_help}");
+        assert!(!inherited_help.contains("Insert"), "{inherited_help}");
+
+        cfg.shortcut_key = Some("0x2E".into());
+        let override_help = not_installed_help(&status, &cfg, Some("0x24"));
+        assert!(override_help.contains("Delete"), "{override_help}");
+        assert!(!override_help.contains("Insert"), "{override_help}");
+        assert!(!override_help.contains("Home"), "{override_help}");
+
+        let err_status = OptiscalerStatus {
+            catalog_error: Some("offline".into()),
+            ..Default::default()
+        };
+        let err_help = not_installed_help(&err_status, &cfg, None);
+        assert!(err_help.contains("Delete"), "{err_help}");
+        assert!(err_help.contains("offline"), "{err_help}");
+
+        let labels = Labels::load();
+        assert!(!labels.channel_help.contains("optiscaler/OptiScaler"));
+        assert!(!labels.driver_help.contains("FakeNVAPI"));
+        assert!(!labels.optipatcher_help.contains("OptiPatcher.asi"));
+        assert!(!labels.shortcut_help.contains("ShortcutKey"));
     }
 
     #[test]

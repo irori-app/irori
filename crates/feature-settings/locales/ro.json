@@ -1578,7 +1578,6 @@
   "settings.renodx.error.addon_taken": "Alt mod RenoDX, {file}, se află deja în folderul jocului, așa că Irori nu l-a atins. Elimină-l mai întâi.",
   "settings.renodx.error.file_taken": "{file} se află deja în folderul jocului și nu este al lui Irori, așa că Irori nu l-a atins.",
   "settings.optiscaler.label": "OptiScaler",
-  "settings.optiscaler.help": "Punte de upscaling pentru DLSS, XeSS și FSR, împreună cu FakeNVAPI și OptiPatcher din versiunile oficiale OptiScaler de pe GitHub. Apasă Insert în joc pentru a deschide meniul suprapus.",
   "settings.optiscaler.unsupported": "OptiScaler poate fi adăugat la jocurile Windows instalate de Irori.",
   "settings.optiscaler.checking": "Se verifică OptiScaler…",
   "settings.optiscaler.install": "Instalează OptiScaler",

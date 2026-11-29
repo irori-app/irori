@@ -2468,3 +2468,111 @@ fn field_row_help_wraps_within_card_without_overlapping_control(cx: &mut TestApp
         }
     }
 }
+
+#[gpui_kit::test]
+fn renodx_not_installed_controls_stay_within_card_bounds(cx: &mut TestAppContext) {
+    use std::sync::Arc;
+
+    use gpui_kit::{
+        Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, VisualTestContext,
+        Window, div, rems,
+    };
+    use irori_reshade::renodx::{Catalog, DOWNLOADS_URL};
+    use irori_services::RenodxStatus;
+
+    let index = serde_json::json!({"games": [{"title": "Hades II", "mods": [
+        {"id": "hades2", "title": "Hades II",
+         "artifacts": [{"name": "renodx-hades2.addon64", "arch": "x64"}]}
+    ]}]});
+    let release = serde_json::json!({"assets": [{
+        "name": "renodx-hades2.addon64",
+        "digest": format!("sha256:{}", "a".repeat(64)),
+        "updated_at": "2026-11-10T00:00:00Z",
+        "browser_download_url": format!("{DOWNLOADS_URL}renodx-hades2.addon64"),
+    }]});
+    let catalog = Arc::new(
+        Catalog::parse(
+            index.to_string().as_bytes(),
+            release.to_string().as_bytes(),
+            DOWNLOADS_URL,
+        )
+        .expect("catalog"),
+    );
+
+    struct Host {
+        width: f32,
+        panel: Entity<crate::renodx::RenodxPanel>,
+    }
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().w(rems(self.width)).child(self.panel.clone())
+        }
+    }
+
+    for width in [48.0_f32, 32.0_f32, 26.0_f32] {
+        let status = RenodxStatus {
+            catalog: Some(catalog.clone()),
+            suggested: vec!["hades2".into()],
+            ..Default::default()
+        };
+        let (handle, _) = open(cx, move |window, cx| {
+            let id = GameId::new(Runner::Sideload, "renodx-layout-test");
+            let panel = cx.new(|cx| {
+                let mut p = crate::renodx::RenodxPanel::new(id, window, cx);
+                p.set_status_for_test(status, window, cx);
+                p
+            });
+            Host { width, panel }
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        let card = vcx.debug_bounds("renodx-panel-card").expect("card bounds");
+        let select = vcx
+            .debug_bounds("renodx-select-wrap")
+            .expect("select bounds");
+        let actions = vcx.debug_bounds("renodx-actions").expect("actions bounds");
+
+        assert!(
+            select.left() >= card.left() && select.right() <= card.right(),
+            "width={width}rem: select {select:?} escaped card {card:?} horizontally"
+        );
+        assert!(
+            select.top() >= card.top() && select.bottom() <= card.bottom(),
+            "width={width}rem: select {select:?} escaped card {card:?} vertically"
+        );
+        assert!(
+            actions.top() >= select.bottom(),
+            "width={width}rem: actions {actions:?} overlapped select {select:?}"
+        );
+        assert!(
+            actions.bottom() <= card.bottom(),
+            "width={width}rem: actions {actions:?} escaped below card {card:?}"
+        );
+        let install = vcx.debug_bounds("renodx-install").expect("renodx-install");
+        let choose = vcx.debug_bounds("renodx-choose").expect("renodx-choose");
+        let list = vcx.debug_bounds("renodx-list").expect("renodx-list");
+        for (btn_id, btn) in [
+            ("renodx-install", install),
+            ("renodx-choose", choose),
+            ("renodx-list", list),
+        ] {
+            assert!(
+                btn.left() >= card.left()
+                    && btn.right() <= card.right()
+                    && btn.top() >= select.bottom()
+                    && btn.bottom() <= card.bottom(),
+                "width={width}rem: {btn_id} {btn:?} escaped card {card:?} (select={select:?})"
+            );
+        }
+        if width >= 32.0 {
+            assert_eq!(
+                install.top(),
+                list.top(),
+                "width={width}rem: actions should fit on a single second row below select"
+            );
+        }
+    }
+}

@@ -1578,7 +1578,6 @@
   "settings.renodx.error.addon_taken": "В папке игры уже есть другой мод RenoDX, {file}, поэтому Irori его не тронул. Сначала удалите его.",
   "settings.renodx.error.file_taken": "{file} уже лежит в папке игры и не принадлежит Irori, поэтому Irori его не тронул.",
   "settings.optiscaler.label": "OptiScaler",
-  "settings.optiscaler.help": "Мост масштабирования для DLSS, XeSS и FSR, а также FakeNVAPI и OptiPatcher из официальных релизов OptiScaler на GitHub. Нажмите Insert в игре, чтобы открыть оверлей.",
   "settings.optiscaler.unsupported": "OptiScaler можно добавить к играм для Windows, установленным через Irori.",
   "settings.optiscaler.checking": "Проверка OptiScaler…",
   "settings.optiscaler.install": "Установить OptiScaler",

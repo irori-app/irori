@@ -1578,7 +1578,6 @@
   "settings.renodx.error.addon_taken": "En annan RenoDX-modd, {file}, finns redan i spelets mapp, så Irori lät den vara. Ta bort den först.",
   "settings.renodx.error.file_taken": "{file} finns redan i spelets mapp och tillhör inte Irori, så Irori lät den vara.",
   "settings.optiscaler.label": "OptiScaler",
-  "settings.optiscaler.help": "Uppskalningsbrygga för DLSS, XeSS och FSR samt FakeNVAPI och OptiPatcher från OptiScalers officiella GitHub-utgåvor. Tryck Insert i spelet för att öppna överlägget.",
   "settings.optiscaler.unsupported": "OptiScaler kan läggas till Windows-spel som Irori har installerat.",
   "settings.optiscaler.checking": "Kontrollerar OptiScaler…",
   "settings.optiscaler.install": "Installera OptiScaler",
