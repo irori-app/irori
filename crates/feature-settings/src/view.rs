@@ -7,7 +7,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -28,7 +29,7 @@ use crate::hud::{HudPanel, HudPanelScope};
 use crate::i18n::{LanguageStamp, english};
 use crate::logs::LogViewer;
 use crate::registry::FieldSection;
-use crate::storage::StoragePanel;
+use crate::storage::{STORAGE_MAX_WIDTH_REM, StoragePanel};
 use crate::widgets::{
     group_header, group_heading, nav_button_with_dot, panel, sidebar_section_label,
 };
@@ -118,7 +119,7 @@ impl SettingsSection {
             "controller" | "controllers" | "gamepad" | "buttons" => SettingsSection::Controller,
             "hud" | "mangohud" | "metal-hud" | "performance-hud" => SettingsSection::PerformanceHud,
             "appearance" | "accessibility" | "theme" => SettingsSection::Appearance,
-            "storage" | "disks" | "cleanup" => SettingsSection::Storage,
+            "storage" | "storage-caches" | "disks" | "cleanup" => SettingsSection::Storage,
             "advanced" => SettingsSection::Advanced,
             "backup" | "restore" | "export" | "sync" | "saves" | "ludusavi" | "save-backups" => {
                 SettingsSection::Backup
@@ -267,7 +268,7 @@ impl SettingsSection {
                 "appearance theme colors accent translucency font size layout covers library accessibility reduce motion"
             }
             SettingsSection::Storage => {
-                "storage disk drive space size free clean cleanup delete prefix cache"
+                "storage disk drive space size free clean cleanup delete prefix cache artwork stores"
             }
             SettingsSection::Backup => {
                 "game saves save backups ludusavi snapshots cloud backup restore sync export csv json schedule automatic computers devices webdav rclone settings library reset defaults factory redefinir danger"
@@ -351,7 +352,7 @@ impl SettingsView {
         // upload history, so it stays the same in every language.
         let log =
             cx.new(|cx| LogViewer::new(Paths::get().launcher_log_file(), "Irori log", window, cx));
-        let storage = cx.new(StoragePanel::new);
+        let storage = cx.new(|cx| StoragePanel::new(window, cx));
         let accounts = models(cx).accounts.clone();
         let default_defaults_tab = crate::layout::supported_defaults_tabs()
             .first()
@@ -443,6 +444,14 @@ impl SettingsView {
             return;
         }
         let target = SettingsSection::from_id(id);
+        if matches!(id, "storage-caches" | "cleanup") {
+            self.open(target, false, window, cx);
+            let focus =
+                (id == "storage-caches").then_some(irori_services::storage::CleanupKind::ArtCache);
+            self.storage
+                .update(cx, |s, cx| s.open_cleanup_focus(focus, window, cx));
+            return;
+        }
         if !force
             && target == self.section
             && self.query.is_empty()
@@ -560,6 +569,11 @@ impl SettingsView {
     #[cfg(test)]
     pub(crate) fn backup_panel(&self) -> &Entity<BackupPanel> {
         &self.backup
+    }
+
+    #[cfg(test)]
+    pub(crate) fn storage_panel(&self) -> &Entity<StoragePanel> {
+        &self.storage
     }
 
     fn set_subtab(&mut self, tab: &'static str, window: &mut Window, cx: &mut Context<Self>) {
@@ -987,17 +1001,45 @@ impl SettingsView {
 
     fn header_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         match self.section {
-            SettingsSection::Storage => Some(
-                Button::new("storage-rescan")
-                    .outline()
-                    .icon(IconName::RefreshCw)
-                    .label(t("settings.storage.rescan"))
-                    .loading(self.storage.read(cx).loading())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.storage.update(cx, |s, cx| s.load(true, window, cx))
-                    }))
-                    .into_any_element(),
-            ),
+            SettingsSection::Storage => {
+                let s = self.storage.read(cx);
+                let freeable = s.selected_cleanup_bytes();
+                let loading = s.loading();
+                let cleaning = s.cleaning();
+                Some(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Button::new("storage-rescan")
+                                .outline()
+                                .icon(IconName::RefreshCw)
+                                .label(t("settings.storage.rescan"))
+                                .loading(loading)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.storage.update(cx, |s, cx| s.load(true, window, cx))
+                                })),
+                        )
+                        .when(freeable > 0, |row| {
+                            row.child(
+                                Button::new("storage-header-free-up")
+                                    .primary()
+                                    .icon(IconName::BrushCleaning)
+                                    .label(t_args(
+                                        "settings.storage.header_free_up",
+                                        &[("size", &irori_core::util::format_bytes(freeable))],
+                                    ))
+                                    .loading(cleaning)
+                                    .disabled(cleaning)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.storage.update(cx, |s, cx| {
+                                            s.confirm_selected_from_header(window, cx)
+                                        })
+                                    })),
+                            )
+                        })
+                        .into_any_element(),
+                )
+            }
             _ => None,
         }
     }
@@ -1095,6 +1137,11 @@ impl Render for SettingsView {
                     | SettingsSection::Logs => div().into_any_element(),
                 }
             };
+            let max_width = if !searching && section == SettingsSection::Storage {
+                rems(STORAGE_MAX_WIDTH_REM)
+            } else {
+                rems(52.)
+            };
             div()
                 .id("settings-content")
                 .flex_1()
@@ -1104,7 +1151,7 @@ impl Render for SettingsView {
                 .child(
                     v_flex()
                         .w_full()
-                        .max_w(rems(52.))
+                        .max_w(max_width)
                         .p_5()
                         .pb_10()
                         .gap_2()
