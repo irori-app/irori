@@ -18,7 +18,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Window, div, rems,
+    PathPromptOptions, Render, SharedString, Styled as _, Window, div, rems,
 };
 use irori_engines::systems;
 use irori_services::{RomPlan, RomSource, RomSourceKind};
@@ -85,6 +85,18 @@ impl RomSourcesDialog {
         }
     }
 
+    #[cfg(test)]
+    fn with_found(sources: Vec<RomSource>, plan: RomPlan) -> Self {
+        Self {
+            found: Some(Found {
+                picked: vec![true; plan.add.len()],
+                sources,
+                plan,
+            }),
+            adding: false,
+        }
+    }
+
     fn picked(&self) -> Vec<PathBuf> {
         self.found
             .as_ref()
@@ -101,7 +113,34 @@ impl RomSourcesDialog {
     }
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let folders = self.picked();
+        self.add_folders(self.picked(), window, cx);
+    }
+
+    fn pick_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.adding {
+            return;
+        }
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: Some(t("manage.emulators.folders.add")),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            if paths.is_empty() {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.add_folders(paths, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn add_folders(&mut self, folders: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         if folders.is_empty() || self.adding {
             return;
         }
@@ -213,6 +252,7 @@ impl Render for RomSourcesDialog {
             );
         }
         let nothing = found.plan.add.is_empty();
+        let needs_emulators = nothing && !found.plan.unplayable.is_empty();
         v_flex()
             .gap_3()
             .child(div().text_sm().child(if found.sources.is_empty() {
@@ -257,6 +297,7 @@ impl Render for RomSourcesDialog {
             })
             .child(
                 DialogFooter::new()
+                    .flex_wrap()
                     .child(
                         Button::new("rom-sources-cancel")
                             .ghost()
@@ -267,9 +308,36 @@ impl Render for RomSourcesDialog {
                             })
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
+                    .when(nothing, |d| {
+                        let setup_btn = Button::new("rom-sources-setup")
+                            .debug_selector(|| "rom-sources-setup".into())
+                            .label(t("manage.rom_sources.set_up"))
+                            .disabled(self.adding)
+                            .when(needs_emulators, |b| b.primary())
+                            .on_click(|_, window, cx| {
+                                window.close_dialog(cx);
+                                super::open_emulation_setup(window, cx);
+                            });
+                        let pick_btn = Button::new("rom-sources-pick-folder")
+                            .debug_selector(|| "rom-sources-pick-folder".into())
+                            .icon(IconName::FolderPlus)
+                            .label(t("manage.rom_sources.pick_folder"))
+                            .loading(self.adding)
+                            .disabled(self.adding)
+                            .when(!needs_emulators, |b| b.primary())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.pick_folder(window, cx)),
+                            );
+                        if needs_emulators {
+                            d.child(pick_btn).child(setup_btn)
+                        } else {
+                            d.child(setup_btn).child(pick_btn)
+                        }
+                    })
                     .when(!nothing, |d| {
                         d.child(
                             Button::new("rom-sources-add")
+                                .debug_selector(|| "rom-sources-add".into())
                                 .primary()
                                 .icon(IconName::FolderPlus)
                                 .label(if picked == 1 {
@@ -286,5 +354,97 @@ impl Render for RomSourcesDialog {
                         )
                     }),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{
+        Bounds, Modifiers, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, px, size,
+    };
+
+    use super::*;
+
+    struct EmptyHost;
+
+    impl Render for EmptyHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full()
+        }
+    }
+
+    fn open_dialog_window(
+        cx: &mut TestAppContext,
+        sources: Vec<RomSource>,
+        plan: RomPlan,
+    ) -> VisualTestContext {
+        crate::ui_tests::setup(cx);
+        let (handle, _) = cx.update(|cx| {
+            crate::i18n::register();
+            let bounds = Bounds::centered(None, size(px(900.), px(700.)), cx);
+            let opts = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            };
+            gpui_kit::open_window(opts, cx, |_, cx| cx.new(|_| EmptyHost)).expect("window opens")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|window, cx| {
+            let dialog = cx.new(|_| RomSourcesDialog::with_found(sources, plan));
+            let width = window.rem_size() * 36.;
+            window.open_dialog(cx, move |d, _, _| {
+                d.title(t("manage.rom_sources.title"))
+                    .width(width)
+                    .child(dialog.clone())
+            });
+        });
+        vcx.run_until_parked();
+        vcx.update(|w, cx| _ = w.draw(cx));
+        vcx
+    }
+
+    #[gpui_kit::test]
+    fn empty_state_offers_pick_folder_and_emulation_setup(cx: &mut TestAppContext) {
+        let mut vcx = open_dialog_window(cx, Vec::new(), RomPlan::default());
+
+        assert!(
+            vcx.debug_bounds("rom-sources-pick-folder").is_some(),
+            "empty state renders Pick a folder action"
+        );
+        let setup_bounds = vcx
+            .debug_bounds("rom-sources-setup")
+            .expect("empty state renders Set up emulation action");
+        assert!(vcx.debug_bounds("rom-sources-add").is_none());
+
+        // Clicking Set up emulation replaces the empty Find ROMs dialog with the setup guide.
+        vcx.simulate_click(setup_bounds.center(), Modifiers::none());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| _ = w.draw(cx));
+        assert!(
+            vcx.debug_bounds("setup-add-folder").is_some(),
+            "clicking Set up emulation opens the emulation setup dialog"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn non_empty_state_shows_add_button_without_empty_actions(cx: &mut TestAppContext) {
+        let root = PathBuf::from("/tmp/Games/ROMs");
+        let ps2_dir = root.join("ps2");
+        let sources = vec![RomSource {
+            root,
+            kind: RomSourceKind::Folder,
+            systems: vec![("ps2".into(), ps2_dir.clone())],
+            unknown: Vec::new(),
+        }];
+        let plan = RomPlan {
+            add: vec![("ps2".into(), ps2_dir)],
+            already: 0,
+            unplayable: Vec::new(),
+        };
+        let mut vcx = open_dialog_window(cx, sources, plan);
+
+        assert!(vcx.debug_bounds("rom-sources-add").is_some());
+        assert!(vcx.debug_bounds("rom-sources-pick-folder").is_none());
+        assert!(vcx.debug_bounds("rom-sources-setup").is_none());
     }
 }

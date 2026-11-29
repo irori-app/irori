@@ -56,8 +56,9 @@ pub struct RomEntry {
 /// looked at again, so a newer Irori recognises what an older one didn't
 /// (1: disc images by their marker files; 2: Dreamcast, PS Vita and Switch,
 /// and the tracks a `.gdi` lists; 3: DOOM's WADs aren't Wii games; 4: DOOM
-/// standalone IWADs; 5: local eXo collections).
-pub const DETECTION_RULES: u32 = 5;
+/// standalone IWADs; 5: local eXo collections; 6: require `.iso.gz` for PS2
+/// and exclude `.tar.*` compound archives).
+pub const DETECTION_RULES: u32 = 6;
 
 /// What a file was detected as last time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1003,5 +1004,45 @@ mod tests {
         let nested = dir.path().join("Duke");
         touch(&nested.join("DUKE3D/DUKE3D.EXE"), b"MZ");
         assert!(dos_program(&nested).unwrap().ends_with("DUKE3D/DUKE3D.EXE"));
+    }
+
+    #[test]
+    fn skips_tar_archives_even_with_stale_cache_and_keeps_iso_gz() {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = dir.path().join("Downloads");
+        let tarball = downloads.join("homelab-kit-fenix-latest.tar.gz");
+        let iso_gz = downloads.join("Shadow of the Colossus (USA).iso.gz");
+        touch(&tarball, b"\x1f\x8b\x08\x00tar");
+        touch(&iso_gz, b"\x1f\x8b\x08\x00iso");
+
+        let meta = std::fs::metadata(&tarball).unwrap();
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
+        let mut stale_cache = ScanCache::new();
+        stale_cache.insert(
+            tarball.clone(),
+            Seen {
+                size: meta.len(),
+                mtime,
+                system: Some("ps2".to_string()),
+                rules: 5,
+            },
+        );
+
+        let found = scan(
+            std::slice::from_ref(&downloads),
+            &stale_cache,
+            &dir.path().join("playlists"),
+            &|_| {},
+        );
+        assert_eq!(found.entries.len(), 1, "{:?}", found.entries);
+        assert_eq!(found.entries[0].system, "ps2");
+        assert_eq!(found.entries[0].path, iso_gz);
+        assert_eq!(found.cache[&tarball].system, None);
+        assert_eq!(found.cache[&tarball].rules, DETECTION_RULES);
+        assert_eq!(found.unrecognized, 0);
     }
 }
