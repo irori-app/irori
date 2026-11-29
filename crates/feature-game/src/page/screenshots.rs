@@ -6,46 +6,23 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent, ObjectFit,
     ParentElement, StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, rems,
 };
-use irori_ui::components::{ArtImage, art_image, art_img, art_loading};
+use irori_ui::components::art_img;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::KeyboardFocusable as _;
 
 use super::GamePage;
 
-/// Pixel width screenshots are decoded at in the strip and the filmstrip.
+/// Pixel width screenshots are decoded at in the filmstrip.
 const THUMB_WIDTH: u32 = 640;
 /// Largest pixel width screenshots are decoded at in the viewer.
 const FULL_WIDTH: u32 = 1920;
-/// Narrowest a strip tile gets before the strip shows one fewer, in rem.
-const MIN_TILE_REM: f32 = 8.5;
-/// Gap between strip tiles (`gap_3`), in rem.
-const GAP_REM: f32 = 0.75;
-/// Most tiles the strip shows, so screenshots stay large on wide windows.
-const MAX_TILES: usize = 5;
 /// Height of a filmstrip thumbnail in the viewer, in rem.
 const FILMSTRIP_REM: f32 = 4.5;
-
-/// Tiles of the strip that fit `available` rem, at least one.
-fn strip_tiles(available: f32) -> usize {
-    let fit = ((available + GAP_REM) / (MIN_TILE_REM + GAP_REM)).floor();
-    (fit.max(1.) as usize).min(MAX_TILES)
-}
-
-/// How many tiles to show of `count` screenshots when `fit` fit, and how
-/// many the last tile stands for beyond itself ("+N"), if any.
-fn strip_layout(count: usize, fit: usize) -> (usize, Option<usize>) {
-    if count <= fit {
-        (count, None)
-    } else {
-        (fit, Some(count - fit + 1))
-    }
-}
 
 impl GamePage {
     pub(super) fn screenshots(&self) -> Vec<String> {
@@ -53,99 +30,6 @@ impl GamePage {
             .ready()
             .map(|e| e.screenshots.clone())
             .unwrap_or_default()
-    }
-
-    /// The screenshot strip, or nothing when the store has none.
-    pub(super) fn render_screenshot_strip(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let shots = self.screenshots();
-        if shots.is_empty() {
-            return None;
-        }
-        // The strip shares the page with the cover and details columns.
-        let fit = self
-            .page_rem(window)
-            .map_or(4, |page| strip_tiles(super::info::main_column_rem(page)));
-        let (shown, more) = strip_layout(shots.len(), fit);
-        let theme = cx.theme();
-        let (scrim, on_scrim) = (theme.background.opacity(0.72), theme.foreground);
-        let tiles: Vec<AnyElement> = shots
-            .iter()
-            .take(shown)
-            .enumerate()
-            .map(|(index, url)| {
-                let content = match art_image(url, THUMB_WIDTH, false, cx) {
-                    ArtImage::Ready(img) => img
-                        .image_cache(&self.image_cache)
-                        .size_full()
-                        .object_fit(ObjectFit::Cover)
-                        .into_any_element(),
-                    ArtImage::Loading => art_loading(),
-                    ArtImage::Missing => irori_ui::components::art_missing(cx),
-                };
-                let extra = more.filter(|_| index + 1 == shown);
-                div()
-                    .id(("screenshot", index))
-                    .keyboard_focusable(cx)
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .aspect_ratio(16. / 9.)
-                    .rounded_md()
-                    .overflow_hidden()
-                    .bg(cx.theme().muted)
-                    .cursor_pointer()
-                    .child(content)
-                    .when_some(extra, |d, n| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .bg(scrim)
-                                .text_color(on_scrim)
-                                .text_2xl()
-                                .font_bold()
-                                .child(t_args(
-                                    "game.screenshots.more",
-                                    &[("count", &n.to_string())],
-                                )),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_screenshot(index, window, cx)
-                    }))
-                    .into_any_element()
-            })
-            .collect();
-        Some(
-            v_flex()
-                .w_full()
-                .gap_3()
-                .child(super::section_title(
-                    t("game.info.tab_screenshots"),
-                    self.ink.text,
-                ))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .gap_3()
-                        .p_3()
-                        .rounded(cx.theme().radius_lg)
-                        .bg(self.ink.panel)
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .children(tiles),
-                )
-                .into_any_element(),
-        )
     }
 
     pub(super) fn open_screenshot(
@@ -345,27 +229,5 @@ impl GamePage {
                     .children(thumbs),
             )
             .into_any_element()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{MAX_TILES, strip_layout, strip_tiles};
-
-    #[test]
-    fn tiles_fill_the_width() {
-        assert_eq!(strip_tiles(0.), 1);
-        assert_eq!(strip_tiles(8.5), 1);
-        assert_eq!(strip_tiles(18.5), 2);
-        assert_eq!(strip_tiles(37.), 4);
-        assert_eq!(strip_tiles(500.), MAX_TILES);
-    }
-
-    #[test]
-    fn the_last_tile_counts_the_rest() {
-        assert_eq!(strip_layout(3, 4), (3, None));
-        assert_eq!(strip_layout(4, 4), (4, None));
-        // Three tiles, the fourth standing for itself and 13 more.
-        assert_eq!(strip_layout(17, 4), (4, Some(14)));
     }
 }

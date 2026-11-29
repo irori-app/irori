@@ -579,13 +579,30 @@ impl GamePage {
         });
         self.timeline.filter.query = self.journal_query.read(cx).value().to_string();
         let body = if !show_list {
-            div()
-                .text_sm()
-                .text_color(ink.panel_muted)
-                .when(!self.timeline.data.is_loading(), |d| {
-                    d.child(t("game.timeline.empty"))
-                })
-                .into_any_element()
+            if self.timeline.data.is_loading() {
+                div().into_any_element()
+            } else {
+                let mut msg = div().flex_1().min_w_0().text_sm();
+                msg = msg
+                    .text_color(ink.panel_muted)
+                    .child(t("game.timeline.empty"));
+                let mut btn = Button::new("timeline-empty-journal").outline().xsmall();
+                btn = btn
+                    .icon(IconName::Plus)
+                    .label(t("game.timeline.write_journal_note"));
+                let on_click = cx.listener(|this, _, w, cx| {
+                    this.timeline.mode = TimelineMode::Journal;
+                    this.open_note(Local::now().date_naive(), None, w, cx);
+                    cx.notify();
+                });
+                let mut row = h_flex().w_full().items_center().justify_between();
+                row = row
+                    .gap_3()
+                    .flex_wrap()
+                    .child(msg)
+                    .child(btn.on_click(on_click));
+                row.into_any_element()
+            }
         } else {
             let user = models(cx).library.read(cx).user.clone();
             self.timeline.sync(

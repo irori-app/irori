@@ -5,9 +5,9 @@
 //! drawn: the logos are the boards' trademarks.
 
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement, Styled, div, rems};
+use gpui_kit::{AnyElement, Context, IntoElement, ParentElement, Styled, div};
 use irori_core::{AgeRating, GameInfo, age_rating};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 
 use super::GamePage;
 
@@ -31,8 +31,8 @@ pub(super) fn visible_descriptors<'a>(rating: &'a AgeRating, ui_language: &str) 
 }
 
 impl GamePage {
-    /// The card, when any board rated the game.
-    pub(super) fn render_age_rating(
+    /// Compact inline age-rating badge + other regional ratings for Details.
+    pub(super) fn render_age_rating_inline(
         &self,
         game: &GameInfo,
         cx: &mut Context<Self>,
@@ -45,73 +45,28 @@ impl GamePage {
         let (first, others) = irori_ui::age_rating::arrange(&all, &preferred)?;
         let ink = self.ink;
         let theme = cx.theme();
-        let badge = v_flex()
-            .flex_shrink_0()
-            .min_w(rems(3.5))
-            .items_center()
-            .px_2()
-            .py_1()
-            .rounded(theme.radius)
-            .border_2()
-            .border_color(ink.text)
-            .text_color(ink.text)
-            .child(div().text_xs().font_semibold().child(first.system.name()))
-            .child(
-                div()
-                    .text_lg()
-                    .font_extrabold()
-                    .line_height(rems(1.4))
-                    .child(first.rating.clone()),
-            );
+        let mut badge = h_flex().flex_shrink_0().items_center().gap_1();
+        badge = badge.px_2().py_0p5().rounded(theme.radius).border_1();
+        badge = badge.border_color(ink.text).text_color(ink.text);
+        badge = badge.child(div().text_xs().font_semibold().child(first.system.name()));
+        badge = badge.child(div().text_xs().font_extrabold().child(first.rating.clone()));
         let ui_language = irori_ui::i18n::language();
         let shown_descriptors = visible_descriptors(first, &ui_language);
         let descriptors = (!shown_descriptors.is_empty()).then(|| {
-            div()
-                .text_xs()
-                .text_color(ink.text)
-                .line_clamp(4)
-                .child(shown_descriptors.join(&t("game.age_rating.separator")))
+            let mut d = div().text_xs().text_color(ink.panel_muted).line_clamp(3);
+            d = d.child(shown_descriptors.join(&t("game.age_rating.separator")));
+            d
         });
         let also = (!others.is_empty()).then(|| {
             let list: Vec<String> = others.iter().map(|r| r.title()).collect();
-            div()
-                .text_xs()
-                .text_color(ink.panel_muted)
-                .line_clamp(2)
-                .child(t_args(
-                    "game.age_rating.also",
-                    &[("ratings", &list.join(" · "))],
-                ))
+            let mut d = div().min_w_0().text_xs().text_color(ink.panel_muted);
+            d = d.truncate().child(list.join(" · "));
+            d
         });
-        Some(
-            h_flex()
-                .w_full()
-                .items_start()
-                .gap_3()
-                .px_3()
-                .py_2()
-                .rounded(theme.radius_lg)
-                .bg(ink.panel)
-                .border_1()
-                .border_color(theme.border)
-                .child(badge)
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(ink.panel_muted)
-                                .truncate()
-                                .child(t("game.age_rating.title")),
-                        )
-                        .children(descriptors)
-                        .children(also),
-                )
-                .into_any_element(),
-        )
+        let mut top = h_flex().w_full().min_w_0().items_center().gap_2();
+        top = top.flex_wrap().child(badge).children(also);
+        let col = v_flex().w_full().min_w_0().gap_1().child(top);
+        Some(col.children(descriptors).into_any_element())
     }
 }
 
