@@ -545,17 +545,27 @@ mod tests {
         assert_eq!(found.len(), 2, "{found:?}");
 
         assert_eq!(found[0].kind, SourceKind::Folder);
-        assert_eq!(found[0].root, home.join("Games/ROMs"));
         assert_eq!(
-            found[0].systems,
-            vec![("ps2".to_string(), home.join("Games/ROMs/ps2"))]
+            identity(&found[0].root),
+            identity(&home.join("Games").join("ROMs"))
+        );
+        assert_eq!(found[0].systems.len(), 1);
+        assert_eq!(found[0].systems[0].0, "ps2");
+        assert_eq!(
+            identity(&found[0].systems[0].1),
+            identity(&home.join("Games").join("ROMs").join("ps2"))
         );
 
         assert_eq!(found[1].kind, SourceKind::Folder);
-        assert_eq!(found[1].root, disk.join("games/roms"));
         assert_eq!(
-            found[1].systems,
-            vec![("snes".to_string(), disk.join("games/roms/snes"))]
+            identity(&found[1].root),
+            identity(&disk.join("games").join("roms"))
+        );
+        assert_eq!(found[1].systems.len(), 1);
+        assert_eq!(found[1].systems[0].0, "snes");
+        assert_eq!(
+            identity(&found[1].systems[0].1),
+            identity(&disk.join("games").join("roms").join("snes"))
         );
     }
 }
