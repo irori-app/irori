@@ -22,7 +22,7 @@ use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 pub(crate) struct RowState {
     pub label: SharedString,
     pub help: SharedString,
-    /// Optional inline link placed beside the help line.
+    /// Optional link placed below the help line.
     pub help_link: Option<AnyElement>,
     /// `(id_key, text)` shown in a wrapped tooltip when hovering the label or its info icon.
     pub tooltip: Option<(SharedString, SharedString)>,
@@ -108,21 +108,20 @@ pub(crate) fn field_row(state: RowState, control: AnyElement, cx: &App) -> Div {
         .min_w_0()
         .flex_1()
         .child(label)
-        .when(
-            !state.help.is_empty() || state.help_link.is_some(),
-            |this| {
-                this.child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .flex_wrap()
-                        .when(!state.help.is_empty(), |r| {
-                            r.child(div().text_xs().text_color(muted).child(state.help))
-                        })
-                        .when_some(state.help_link, |r, link| r.child(link)),
-                )
-            },
-        )
+        .when(!state.help.is_empty(), |this| {
+            this.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(muted)
+                    .debug_selector(|| "field-row-help".into())
+                    .child(state.help),
+            )
+        })
+        .when_some(state.help_link, |this, link| {
+            this.child(h_flex().w_full().min_w_0().items_center().child(link))
+        })
         .when_some(state.disabled_reason, |this, reason| {
             this.child(
                 h_flex()

@@ -2431,3 +2431,40 @@ fn advanced_subtabs_order_igdb_and_render_imports_panel(cx: &mut TestAppContext)
     assert!(vcx.debug_bounds("import-row-lutris").is_some());
     assert!(vcx.debug_bounds("import-row-bottles").is_some());
 }
+
+#[gpui_kit::test]
+fn field_row_help_wraps_within_card_without_overlapping_control(cx: &mut TestAppContext) {
+    use crate::widgets::{RowState, field_row};
+    use gpui_kit::{
+        Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _,
+        VisualTestContext, Window, div, rems,
+    };
+    struct Row(bool);
+    impl Render for Row {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let ln = div().debug_selector(|| "ln".into()).child("Get free key");
+            let state = RowState {
+                label: "SteamGridDB API key".into(),
+                help: "Optional free API key from steamgriddb.com to browse and apply community covers, banners, and logos inside Irori across all installed games.".into(),
+                help_link: self.0.then(|| ln.into_any_element()),
+                ..Default::default()
+            };
+            let c = div().w_32().h_6().debug_selector(|| "row-ctrl".into());
+            let card = div().w(rems(32.)).debug_selector(|| "row-card".into());
+            card.child(field_row(state, c.into_any_element(), cx))
+        }
+    }
+    for with_link in [false, true] {
+        let (h, _) = open(cx, move |_, _| Row(with_link));
+        let mut vcx = VisualTestContext::from_window(h, cx);
+        vcx.update(|w, cx| drop(w.draw(cx)));
+        let card = vcx.debug_bounds("row-card").expect("card");
+        let help = vcx.debug_bounds("field-row-help").expect("help");
+        let ctrl = vcx.debug_bounds("row-ctrl").expect("ctrl");
+        assert!(help.right() <= ctrl.left() && help.right() <= card.right());
+        assert!(ctrl.right() <= card.right() && help.size.height > ctrl.size.height);
+        if let Some(link) = with_link.then(|| vcx.debug_bounds("ln").expect("link")) {
+            assert!(link.right() <= ctrl.left() && link.right() <= card.right());
+        }
+    }
+}
