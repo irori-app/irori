@@ -1,0 +1,43 @@
+[package]
+name = "irori-recomp"
+description = "PC recompilations store backend for Irori: catalog, GitHub release installs, BYOD linking, and launching"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-depot.workspace = true
+irori-mods.workspace = true
+irori-recomp-api.workspace = true
+irori-runtime.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+flate2.workspace = true
+tar.workspace = true
+xz2.workspace = true
+zstd.workspace = true
+bzip2.workspace = true
+zip.workspace = true
+fs4.workspace = true
+reqwest.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+junction = "1"
+
+[dev-dependencies]
+irori-depot = { workspace = true, features = ["test-server"] }
+sha2.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

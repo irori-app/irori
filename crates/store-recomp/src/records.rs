@@ -1,0 +1,299 @@
+//! Persistent state, filesystem layout, and `GameInfo` conversions for `RecompStore`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use irori_core::{GameInfo, InstallPlatform, InstalledInfo, Paths, Runner};
+use irori_recomp_api::{BootSpec, CatalogEntry, FileMode, StartIs};
+use serde::{Deserialize, Serialize};
+
+use crate::metadata;
+
+/// Filesystem and endpoint layout (customizable for offline tests).
+#[derive(Debug, Clone)]
+pub struct Layout {
+    pub config: PathBuf,
+    pub cache: PathBuf,
+    pub data: PathBuf,
+    /// Optional catalog URL override for tests.
+    pub catalog_url: Option<String>,
+    /// Optional GitHub API base override (e.g. `http://127.0.0.1:PORT`) for tests.
+    pub github_api_base: Option<String>,
+}
+
+impl Layout {
+    pub fn default_paths() -> Self {
+        let paths = Paths::get();
+        Self {
+            config: paths.store_config_dir(Runner::Recomp),
+            cache: paths.store_cache_dir(Runner::Recomp),
+            data: paths.data.join("recomp-data"),
+            catalog_url: None,
+            github_api_base: None,
+        }
+    }
+
+    pub fn installed_file(&self) -> PathBuf {
+        self.config.join("installed.json")
+    }
+
+    pub fn manifest_file(&self, app: &str) -> PathBuf {
+        self.config
+            .join("manifests")
+            .join(format!("{}.json", irori_core::paths::sanitize(app)))
+    }
+
+    pub fn catalog_file(&self) -> PathBuf {
+        self.cache.join("catalog.json")
+    }
+
+    pub fn catalog_tag_file(&self) -> PathBuf {
+        self.cache.join("catalog.tag.json")
+    }
+
+    pub fn release_cache_file(&self, owner: &str, repo: &str) -> PathBuf {
+        let key = irori_core::paths::sanitize(&format!("{owner}__{repo}"));
+        self.cache.join("releases").join(format!("{key}.json"))
+    }
+
+    pub fn github_state_file(&self) -> PathBuf {
+        self.cache.join("github-rate.json")
+    }
+
+    /// Persistent per-port data directory (`<data>/recomp-data/<app>`), kept
+    /// outside the volatile release folder so saves/mods survive updates and
+    /// default uninstalls.
+    pub fn app_data_dir(&self, app: &str) -> PathBuf {
+        self.data.join(irori_core::paths::sanitize(app))
+    }
+
+    pub fn preserved_dir(&self, app: &str) -> PathBuf {
+        self.app_data_dir(app).join("preserved")
+    }
+}
+
+/// Mechanism used to bind a player's original ROM, ISO, or game folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkKind {
+    Symlink,
+    HardLink,
+    Junction,
+    Copy,
+    FlagOrEnv,
+}
+
+/// BYOD setup state for an installed recompilation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ByodState {
+    #[default]
+    NotNeeded,
+    Pending,
+    Linked {
+        /// User's original ROM, ISO, or folder path (never modified or deleted).
+        source: String,
+        /// Relative path inside `install_path` when placed in-folder.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relative_target: Option<String>,
+        link_kind: LinkKind,
+    },
+}
+
+/// List of relative paths installed from a release archive so uninstall can
+/// distinguish port binaries from player-created saves, mods, and textures.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReleaseManifest {
+    pub files: Vec<String>,
+}
+
+/// One installed recompilation persisted in `installed.json`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InstalledRecord {
+    pub title: String,
+    pub origin: Option<String>,
+    pub repo: Option<String>,
+    pub store_url: Option<String>,
+    pub version: String,
+    pub tag: String,
+    pub asset_name: String,
+    pub sha256: Option<String>,
+    pub platform: InstallPlatform,
+    pub install_path: String,
+    pub executable: String,
+    pub size: u64,
+    pub art_cover: Option<String>,
+    pub art_background: Option<String>,
+    pub art_logo: Option<String>,
+    pub needs: Option<String>,
+    pub player_note: Option<String>,
+    pub boot: Option<BootSpec>,
+    pub byod: ByodState,
+    pub first_run_shown: bool,
+    pub pinned_version: bool,
+}
+
+impl InstalledRecord {
+    pub fn to_installed_info(&self) -> InstalledInfo {
+        InstalledInfo {
+            install_path: self.install_path.clone(),
+            executable: self.executable.clone(),
+            version: self.version.clone(),
+            platform: self.platform,
+            install_size: if self.size > 0 {
+                irori_core::util::format_bytes(self.size)
+            } else {
+                String::new()
+            },
+            install_size_bytes: self.size,
+            pinned_version: self.pinned_version,
+            ..Default::default()
+        }
+    }
+
+    pub fn resolve(&self, rel: &str) -> PathBuf {
+        let p = Path::new(rel);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            Path::new(&self.install_path).join(p)
+        }
+    }
+
+    pub fn executable_path(&self) -> Option<PathBuf> {
+        (!self.executable.trim().is_empty()).then(|| self.resolve(&self.executable))
+    }
+
+    pub fn needs_handoff(&self) -> bool {
+        self.boot
+            .as_ref()
+            .and_then(|b| b.start_is)
+            .is_some_and(|s| s == StartIs::Launcher)
+    }
+
+    pub fn file_mode(&self) -> FileMode {
+        self.boot
+            .as_ref()
+            .and_then(|b| b.files.as_ref())
+            .map(|f| f.how)
+            .unwrap_or(FileMode::Unknown)
+    }
+
+    pub fn requirement_text(&self) -> Option<&str> {
+        self.boot
+            .as_ref()
+            .and_then(|b| b.files.as_ref())
+            .and_then(|f| f.what.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| self.needs.as_deref().filter(|s| !s.trim().is_empty()))
+    }
+
+    pub fn to_game_info(&self, app_name: &str, entry: Option<&CatalogEntry>) -> GameInfo {
+        let genres = entry.map(metadata::entry_genres).unwrap_or_default();
+        let tags = entry
+            .map(|e| metadata::entry_tags(e, &genres))
+            .unwrap_or_default();
+        let platforms = entry
+            .map(|e| metadata::entry_platforms(e, Some(self.platform)))
+            .unwrap_or_else(|| vec![self.platform]);
+        let latest = entry
+            .and_then(|e| metadata::clean_opt(&e.tag).or_else(|| metadata::clean_opt(&e.version)));
+        GameInfo {
+            runner: Some(Runner::Recomp),
+            app_name: app_name.to_string(),
+            title: self.title.clone(),
+            alt_titles: entry
+                .map(|e| metadata::entry_alt_titles(&self.title, e))
+                .unwrap_or_default(),
+            developer: entry.and_then(metadata::entry_developer),
+            publisher: entry.and_then(metadata::entry_publisher),
+            description: entry.and_then(|e| e.best_blurb().map(str::to_owned)),
+            store_url: self
+                .store_url
+                .clone()
+                .or_else(|| entry.and_then(CatalogEntry::repo_url)),
+            art_cover: self
+                .art_cover
+                .clone()
+                .or_else(|| entry.and_then(|e| metadata::clean_opt(&e.cover))),
+            art_background: self
+                .art_background
+                .clone()
+                .or_else(|| entry.and_then(|e| metadata::clean_opt(&e.hero))),
+            art_logo: self
+                .art_logo
+                .clone()
+                .or_else(|| entry.and_then(|e| metadata::clean_opt(&e.logo))),
+            art_icon: entry.and_then(|e| metadata::clean_opt(&e.icon)),
+            is_installed: true,
+            install: Some(self.to_installed_info()),
+            installable: true,
+            can_run_offline: true,
+            is_linux_native: self.platform == InstallPlatform::Linux
+                || entry.is_some_and(|e| e.supports_system("linux")),
+            is_mac_native: self.platform == InstallPlatform::Mac
+                || entry.is_some_and(|e| e.supports_system("macos")),
+            platforms,
+            version: latest.or_else(|| Some(self.version.clone())),
+            genres,
+            release_date: entry.and_then(metadata::entry_release_date),
+            rating: entry.and_then(metadata::entry_rating),
+            game_modes: entry.map(metadata::entry_game_modes).unwrap_or_default(),
+            system: self
+                .origin
+                .clone()
+                .or_else(|| entry.and_then(|e| metadata::clean_opt(&e.origin))),
+            tags,
+            ..Default::default()
+        }
+        .finalize()
+    }
+}
+
+/// Convert a catalog entry into a `GameInfo` so `Backend::game(&id)` and
+/// `InstallSheet` can work directly on uninstalled catalog items without
+/// placing them in the user's library grid.
+pub fn catalog_game_info(entry: &CatalogEntry, installed: Option<&InstalledRecord>) -> GameInfo {
+    let platforms = metadata::entry_platforms(entry, installed.map(|r| r.platform));
+    let title = if entry.name.trim().is_empty() {
+        entry.id.clone()
+    } else {
+        entry.name.clone()
+    };
+    let genres = metadata::entry_genres(entry);
+    let tags = metadata::entry_tags(entry, &genres);
+    GameInfo {
+        runner: Some(Runner::Recomp),
+        app_name: entry.id.clone(),
+        alt_titles: metadata::entry_alt_titles(&title, entry),
+        title,
+        developer: metadata::entry_developer(entry),
+        publisher: metadata::entry_publisher(entry),
+        description: entry.best_blurb().map(str::to_owned),
+        store_url: entry.repo_url(),
+        art_cover: metadata::clean_opt(&entry.cover),
+        art_background: metadata::clean_opt(&entry.hero),
+        art_logo: metadata::clean_opt(&entry.logo),
+        art_icon: metadata::clean_opt(&entry.icon),
+        is_installed: installed.is_some(),
+        install: installed.map(InstalledRecord::to_installed_info),
+        installable: !platforms.is_empty() && entry.github_repo().is_some(),
+        can_run_offline: true,
+        is_linux_native: entry.supports_system("linux"),
+        is_mac_native: entry.supports_system("macos"),
+        platforms,
+        version: metadata::clean_opt(&entry.tag).or_else(|| metadata::clean_opt(&entry.version)),
+        genres,
+        release_date: metadata::entry_release_date(entry),
+        rating: metadata::entry_rating(entry),
+        game_modes: metadata::entry_game_modes(entry),
+        system: metadata::clean_opt(&entry.origin),
+        tags,
+        ..Default::default()
+    }
+    .finalize()
+}
+
+pub type InstalledMap = BTreeMap<String, InstalledRecord>;

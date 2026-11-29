@@ -98,6 +98,9 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
     let emulation = irori_emulation::EmulationStore::new(bus.clone(), settings.clone());
     let _ = EMULATION.set(emulation.clone());
     stores.push(emulation);
+    let recomp = irori_recomp::RecompStore::new(bus.clone(), settings.clone());
+    let _ = RECOMP.set(recomp.clone());
+    stores.push(recomp);
     let sideload = irori_sideload::SideloadStore::new(bus, settings.clone());
     let _ = SIDELOAD.set(sideload.clone());
     let _ = SETTINGS.set(settings);
@@ -143,6 +146,10 @@ pub static LAUNCHERS: once_cell::sync::OnceCell<Arc<irori_launchers::LaunchersSt
 
 /// The ROM library store (scan state for the setup guide).
 pub static EMULATION: once_cell::sync::OnceCell<Arc<irori_emulation::EmulationStore>> =
+    once_cell::sync::OnceCell::new();
+
+/// The PC recompilations store (catalog, BYOD linking, and first-run guidance).
+pub static RECOMP: once_cell::sync::OnceCell<Arc<irori_recomp::RecompStore>> =
     once_cell::sync::OnceCell::new();
 
 /// The concrete sideload store (the library's add/edit app dialogs need its
