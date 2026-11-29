@@ -2419,7 +2419,7 @@
   "settings.hud.shortcut.side_right": "R",
   "settings.hud.shortcut.side_right_tooltip": "Use right modifier keys (Shift_R, Control_R, Alt_R)",
   "settings.hud.shortcut.wayland_note": "On pure Wayland native windows, global hotkeys may require an XWayland game or compositor support.",
-  "settings.hud.steam.card_subtitle": "Paste into a game’s Launch Options in Steam.",
+  "settings.hud.steam.card_subtitle": "Other games get the HUD automatically; only Steam needs this in Launch Options.",
   "settings.hud.steam.copied": "Steam launch options copied to clipboard",
   "settings.hud.steam.copy": "Copy launch options",
   "settings.hud.steam.description": "Steam starts games in its own process tree, so Irori cannot inject HUD variables directly. Copy the launch options below into the game's Properties in Steam.",

@@ -2365,7 +2365,7 @@
   "settings.hud.shortcut.side_right": "D",
   "settings.hud.shortcut.side_right_tooltip": "Usar modificadores direitos (Shift_R, Control_R, Alt_R)",
   "settings.hud.shortcut.wayland_note": "Em janelas nativas puras do Wayland, atalhos globais podem exigir um jogo XWayland ou suporte do compositor.",
-  "settings.hud.steam.card_subtitle": "Cole nas Opções de inicialização do jogo no Steam.",
+  "settings.hud.steam.card_subtitle": "Outros jogos já herdam o HUD automaticamente; só a Steam precisa disso nas Opções de inicialização.",
   "settings.hud.steam.copied": "Opções de inicialização do Steam copiadas para a área de transferência",
   "settings.hud.steam.copy": "Copiar opções de inicialização",
   "settings.hud.steam.description": "O Steam inicia os jogos na sua própria árvore de processos, então o Irori não pode injetar variáveis do HUD diretamente. Copie as opções de inicialização abaixo nas Propriedades do jogo no Steam.",
