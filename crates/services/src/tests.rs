@@ -2291,3 +2291,158 @@ fn vndb_fills_what_others_leave_only_while_on() {
     assert_eq!(info.details_from, None);
     b.settings.update_app(|s| s.vndb = false);
 }
+
+#[test]
+fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountingStore {
+        runner: Runner,
+        disconnects: Arc<AtomicUsize>,
+        active_calls: Arc<AtomicUsize>,
+        logged_in: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    #[irori_core::async_trait]
+    impl irori_core::Store for CountingStore {
+        fn runner(&self) -> Runner {
+            self.runner
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<irori_core::UserInfo> {
+            self.logged_in
+                .load(Ordering::Relaxed)
+                .then(|| irori_core::UserInfo {
+                    account_id: "1".into(),
+                    display_name: "Player".into(),
+                })
+        }
+        fn login_flow(&self) -> irori_core::LoginFlow {
+            irori_core::LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<irori_core::UserInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            self.logged_in.store(false, Ordering::Relaxed);
+            Ok(())
+        }
+        async fn disconnect(&self) -> anyhow::Result<()> {
+            self.disconnects.fetch_add(1, Ordering::Relaxed);
+            self.logged_in.store(false, Ordering::Relaxed);
+            Ok(())
+        }
+        async fn set_active(&self, active: bool) -> anyhow::Result<()> {
+            self.active_calls.fetch_add(1, Ordering::Relaxed);
+            self.logged_in.store(active, Ordering::Relaxed);
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<irori_core::GameInfo>> {
+            Vec::new()
+        }
+        fn game(&self, _: &str) -> Option<Arc<irori_core::GameInfo>> {
+            None
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<irori_core::ExtraInfo> {
+            Ok(irori_core::ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: irori_core::InstallPlatform,
+            _: &irori_core::InstallInfoQuery,
+        ) -> anyhow::Result<irori_core::InstallInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &irori_core::InstallRequest,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &irori_core::UpdateRequest,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn repair(
+            &self,
+            _: &str,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn import(
+            &self,
+            _: &str,
+            _: &std::path::Path,
+            _: irori_core::InstallPlatform,
+        ) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn set_install_path(&self, _: &str, _: &std::path::Path) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &irori_core::LaunchRequest,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::LaunchPlan> {
+            anyhow::bail!("unused")
+        }
+    }
+
+    isolate_paths();
+    let gog_disc = Arc::new(AtomicUsize::new(0));
+    let steam_disc = Arc::new(AtomicUsize::new(0));
+    let steam_active = Arc::new(AtomicUsize::new(0));
+    let gog_store: irori_core::DynStore = Arc::new(CountingStore {
+        runner: Runner::Gog,
+        disconnects: gog_disc.clone(),
+        active_calls: Arc::new(AtomicUsize::new(0)),
+        logged_in: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+    });
+    let steam_store: irori_core::DynStore = Arc::new(CountingStore {
+        runner: Runner::Steam,
+        disconnects: steam_disc.clone(),
+        active_calls: steam_active.clone(),
+        logged_in: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+    });
+    let b = Backend::start_headless(|_, _| vec![gog_store, steam_store]).unwrap();
+    let rt = b.runtime();
+
+    let cookies = irori_core::Paths::get().store_window_dir(Runner::Gog);
+    std::fs::create_dir_all(&cookies).unwrap();
+    std::fs::write(cookies.join("Cookies"), "secret").unwrap();
+
+    rt.block_on(b.disconnect_store(Runner::Gog)).unwrap();
+    assert_eq!(gog_disc.load(Ordering::Relaxed), 1);
+    assert!(!cookies.exists(), "disconnect removes store window cookies");
+
+    rt.block_on(b.disconnect_all_stores(&[Runner::Steam]))
+        .unwrap();
+    assert_eq!(steam_disc.load(Ordering::Relaxed), 1);
+    assert!(!b.settings.app().steam_local);
+
+    let connected = rt.block_on(b.connect_steam_local()).unwrap();
+    assert!(connected);
+    assert!(b.settings.app().steam_local);
+    assert!(steam_active.load(Ordering::Relaxed) >= 1);
+}

@@ -10,6 +10,7 @@ pub(crate) mod launchers;
 mod sources;
 mod welcome;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
@@ -17,20 +18,26 @@ use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::tag::Tag;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions,
-    Render, SharedString, Styled as _, Subscription, Window, div, rems,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    px, rems,
 };
-use irori_core::{Paths, json_store};
+use irori_core::settings::same_folder;
+use irori_core::util::format_bytes;
+use irori_core::{Paths, Runner, json_store};
 use irori_ui::hooks::{self, ImportSummary};
 use irori_ui::i18n::{LANGUAGES, Language, t, t_args};
 use irori_ui::{Route, backend, models, navigate};
 
-use crate::accounts::{StoreCard, store_cards};
-use crate::common::{backend_op, card};
+use crate::accounts::{AccountSection, StoreCard, classify_card, store_cards};
+use crate::common::{backend_op, card, notify_error, notify_success};
 pub(crate) use folder::DriveChoice;
 use launchers::{Imports, Launcher};
 
@@ -102,7 +109,8 @@ pub(super) fn signed_in_display_name(card: &StoreCard) -> Option<String> {
         .or_else(|| card.user.clone())
 }
 
-/// Names of stores with an actually signed-in account, for Step 4's summary.
+/// Names of stores with an actually signed-in account (used in tests).
+#[cfg(test)]
 pub(super) fn signed_in_store_names(stores: &[StoreCard]) -> Vec<&'static str> {
     stores
         .iter()
@@ -186,6 +194,9 @@ pub struct OnboardingView {
     /// Other launchers with data here, each with its 1-click import.
     pub(super) launchers: Imports,
     pub(super) stores: Vec<StoreCard>,
+    pub(super) disconnecting: BTreeSet<Runner>,
+    pub(super) disconnecting_all: bool,
+    pub(super) steam_ops: Entity<crate::steam_library::SteamLibraryOps>,
     /// Addable ROM systems detected in common folders.
     pub(super) rom_systems: usize,
     pub(super) install_path: String,
@@ -236,6 +247,7 @@ impl OnboardingView {
     pub(crate) fn with_heroic(heroic: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::i18n::register();
         let m = models(cx).clone();
+        let steam_ops = crate::steam_library::steam_library_ops(cx);
         let current = language_index(&m.settings.read(cx).app.ui_language);
         let choices: Vec<LanguageChoice> = LANGUAGES.iter().map(LanguageChoice).collect();
         let language = cx.new(|cx| {
@@ -267,6 +279,7 @@ impl OnboardingView {
                 this.stores = store_cards(cx);
                 cx.notify();
             }),
+            cx.observe(&steam_ops, |_, _, cx| cx.notify()),
         ];
         Self {
             focus: cx.focus_handle(),
@@ -275,6 +288,9 @@ impl OnboardingView {
             heroic,
             launchers: Imports::default(),
             stores: store_cards(cx),
+            disconnecting: BTreeSet::new(),
+            disconnecting_all: false,
+            steam_ops,
             rom_systems: 0,
             install_path: m.settings.read(cx).app.default_install_path.clone(),
             drives: Vec::new(),
@@ -308,12 +324,112 @@ impl OnboardingView {
         }
     }
 
+    fn go_to_step(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if ix < STEPS.len() && ix != self.ix {
+            self.ix = ix;
+            cx.notify();
+        }
+    }
+
+    fn connected_source_labels(&self) -> Vec<String> {
+        self.stores
+            .iter()
+            .filter(|s| classify_card(s) == AccountSection::Connected)
+            .map(|s| {
+                if s.runner == Runner::Steam
+                    && !store_is_signed_in(s)
+                    && let Some(client) = s.steam_client.as_ref().filter(|c| c.read_at.is_some())
+                {
+                    return format!("Steam ({})", client.games);
+                }
+                s.runner.store_name().to_string()
+            })
+            .collect()
+    }
+
     pub(crate) fn finish(&mut self, cx: &mut Context<Self>) {
         if let Err(e) = mark_onboarding_done() {
             tracing::warn!("saving onboarding state: {e:#}");
         }
+        if self
+            .stores
+            .iter()
+            .any(|s| classify_card(s) == AccountSection::Connected)
+        {
+            irori_ui::models::refresh_library(false, cx);
+        }
         cx.emit(OnboardingEvent::Finished);
         navigate(Route::Library, cx);
+    }
+
+    pub(super) fn disconnect_store(
+        &mut self,
+        runner: Runner,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.disconnecting.insert(runner) {
+            return;
+        }
+        cx.notify();
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move { b.disconnect_store(runner).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.disconnecting.remove(&runner);
+                match result {
+                    Ok(()) => notify_success(
+                        t_args(
+                            "manage.accounts.disconnected",
+                            &[("store", runner.store_name())],
+                        ),
+                        window,
+                        cx,
+                    ),
+                    Err(e) => notify_error(
+                        t_args(
+                            "manage.accounts.disconnect_failed",
+                            &[("store", runner.store_name())],
+                        ),
+                        &e,
+                        window,
+                        cx,
+                    ),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn disconnect_all_stores(
+        &mut self,
+        runners: Vec<Runner>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if runners.is_empty() || self.disconnecting_all {
+            return;
+        }
+        self.disconnecting_all = true;
+        cx.notify();
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move { b.disconnect_all_stores(&runners).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.disconnecting_all = false;
+                match result {
+                    Ok(()) => notify_success(t("manage.accounts.disconnected_all"), window, cx),
+                    Err(e) => {
+                        notify_error(t("manage.accounts.disconnect_all_failed"), &e, window, cx)
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn run_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -399,58 +515,249 @@ impl OnboardingView {
     }
 
     fn render_done(&self, cx: &mut Context<Self>) -> AnyElement {
-        let signed_in = signed_in_store_names(&self.stores);
-        let text = if signed_in.is_empty() {
+        let theme = cx.theme();
+        let (muted, border, bg, secondary, primary, radius) = (
+            theme.muted_foreground,
+            theme.border,
+            theme.background,
+            theme.secondary,
+            theme.primary,
+            theme.radius,
+        );
+        let connected = self.connected_source_labels();
+        let subtitle = if connected.is_empty() {
             t("manage.onboarding.done.no_stores")
         } else {
-            t_args(
-                "manage.onboarding.done.stores",
-                &[("stores", &signed_in.join(", "))],
-            )
+            t("manage.onboarding.done.connected_subtitle")
         };
+        let sources_value: SharedString = if connected.is_empty() {
+            t("manage.onboarding.done.summary_none")
+        } else {
+            connected.join(", ").into()
+        };
+        let folder_value = self
+            .drives
+            .iter()
+            .find(|d| same_folder(&self.install_path, &d.path))
+            .and_then(|d| d.free.map(|f| format!("{} ({})", d.path, format_bytes(f))))
+            .unwrap_or_else(|| self.install_path.clone());
+        let lang_code = models(cx).settings.read(cx).app.ui_language.clone();
+        let lang_name = LANGUAGES[language_index(&lang_code)].native_name;
+        let palette_keys = if cfg!(target_os = "macos") {
+            "⌘K"
+        } else {
+            "Ctrl+K"
+        };
+
+        let summary_box = |label: SharedString, value: SharedString| {
+            v_flex()
+                .flex_1()
+                .min_w(rems(11.))
+                .gap_1()
+                .p_3()
+                .rounded(radius)
+                .border_1()
+                .border_color(border)
+                .bg(bg)
+                .child(div().text_xs().text_color(muted).child(label))
+                .child(div().text_xs().font_semibold().truncate().child(value))
+        };
+
+        let action_card =
+            |id: &'static str, icon: IconName, title: SharedString, desc: SharedString| {
+                h_flex()
+                    .id(id)
+                    .debug_selector(move || id.into())
+                    .flex_1()
+                    .min_w(rems(15.))
+                    .items_start()
+                    .gap_3()
+                    .p_3p5()
+                    .rounded(radius)
+                    .border_1()
+                    .border_color(border)
+                    .bg(bg)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(secondary).border_color(primary.opacity(0.5)))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .p_2()
+                            .rounded(radius)
+                            .bg(secondary)
+                            .child(Icon::new(icon).small().text_color(primary)),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(div().text_sm().font_semibold().child(title))
+                            .child(div().text_xs().text_color(muted).child(desc)),
+                    )
+            };
+
         v_flex()
-            .gap_4()
+            .gap_5()
             .child(
                 v_flex()
                     .gap_1p5()
                     .child(
-                        div()
-                            .text_xl()
-                            .font_semibold()
-                            .child(t("manage.onboarding.done.title")),
+                        h_flex().child(
+                            Tag::success()
+                                .xsmall()
+                                .child(t("manage.onboarding.steps.done")),
+                        ),
                     )
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(text),
-                    ),
+                            .text_2xl()
+                            .font_bold()
+                            .child(t("manage.onboarding.done.title")),
+                    )
+                    .child(div().text_sm().text_color(muted).child(subtitle)),
             )
             .child(
                 h_flex()
                     .flex_wrap()
-                    .gap_2()
+                    .gap_2p5()
+                    .child(summary_box(
+                        t("manage.onboarding.done.summary_sources"),
+                        sources_value,
+                    ))
+                    .child(summary_box(
+                        t("manage.onboarding.done.summary_folder"),
+                        folder_value.into(),
+                    ))
+                    .child(summary_box(
+                        t("manage.onboarding.done.summary_language"),
+                        lang_name.into(),
+                    )),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_3()
                     .child(
-                        Button::new("onboarding-take-tour")
-                            .outline()
-                            .icon(IconName::Compass)
-                            .label(t("manage.onboarding.done.take_tour"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.finish(cx);
-                                irori_ui::tour::start(window, cx);
-                            })),
+                        action_card(
+                            "onboarding-take-tour",
+                            IconName::Compass,
+                            t("manage.onboarding.done.take_tour"),
+                            t("manage.onboarding.done.take_tour_desc"),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.finish(cx);
+                            irori_ui::tour::start(window, cx);
+                        })),
                     )
                     .child(
-                        Button::new("onboarding-getting-started")
-                            .ghost()
-                            .icon(IconName::Sparkles)
-                            .label(t("manage.onboarding.done.getting_started"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.finish(cx);
-                                hub::open_getting_started(window, cx);
-                            })),
+                        action_card(
+                            "onboarding-getting-started",
+                            IconName::Sparkles,
+                            t("manage.onboarding.done.getting_started"),
+                            t("manage.onboarding.done.getting_started_desc"),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.finish(cx);
+                            hub::open_getting_started(window, cx);
+                        })),
                     ),
             )
+            .child(
+                div()
+                    .p_3()
+                    .rounded(radius)
+                    .bg(secondary)
+                    .border_1()
+                    .border_color(border)
+                    .text_xs()
+                    .text_color(muted)
+                    .child(t_args(
+                        "manage.onboarding.done.tip",
+                        &[("keys", palette_keys)],
+                    )),
+            )
+            .into_any_element()
+    }
+
+    fn render_stepper(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let (primary, primary_fg, secondary, border, fg, muted) = (
+            theme.primary,
+            theme.primary_foreground,
+            theme.secondary,
+            theme.border,
+            theme.foreground,
+            theme.muted_foreground,
+        );
+        h_flex()
+            .flex_shrink_0()
+            .gap_3()
+            .children(STEPS.iter().enumerate().map(|(i, s)| {
+                let done = i < self.ix;
+                let active = i == self.ix;
+                let label = match s {
+                    OnboardingStep::Welcome => t("manage.onboarding.steps.welcome"),
+                    OnboardingStep::Sources => t("manage.onboarding.steps.sources"),
+                    OnboardingStep::InstallFolder => t("manage.onboarding.steps.folder"),
+                    OnboardingStep::Done => t("manage.onboarding.steps.done"),
+                };
+                let badge: AnyElement = if done {
+                    Icon::new(IconName::Check)
+                        .xsmall()
+                        .text_color(primary_fg)
+                        .into_any_element()
+                } else {
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(if active { primary_fg } else { muted })
+                        .child((i + 1).to_string())
+                        .into_any_element()
+                };
+                v_flex()
+                    .id(("onboarding-step", i))
+                    .debug_selector(move || format!("onboarding-step-{i}"))
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1p5()
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| this.go_to_step(i, cx)))
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .w_5()
+                                    .h_5()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .flex_shrink_0()
+                                    .when(done || active, |d| d.bg(primary))
+                                    .when(!done && !active, |d| {
+                                        d.bg(secondary).border_1().border_color(border)
+                                    })
+                                    .child(badge),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .truncate()
+                                    .text_color(if active || done { fg } else { muted })
+                                    .when(active, |d| d.font_semibold())
+                                    .child(label),
+                            ),
+                    )
+                    .child(div().w_full().h_1().rounded_full().bg(if i <= self.ix {
+                        primary
+                    } else {
+                        border
+                    }))
+            }))
             .into_any_element()
     }
 }
@@ -470,59 +777,72 @@ impl Render for OnboardingView {
             OnboardingStep::Done => t("manage.onboarding.finish"),
             _ => t("manage.onboarding.continue"),
         };
-        let theme = cx.theme();
-        let step_bar = h_flex().gap_1p5().children((0..STEPS.len()).map(|i| {
-            div().flex_1().h_1().rounded_full().bg(if i <= self.ix {
-                theme.primary
-            } else {
-                theme.muted
-            })
-        }));
+        let stepper = self.render_stepper(cx);
+        let footer_status: Option<SharedString> = (step == OnboardingStep::Sources).then(|| {
+            let count = self.connected_source_labels().len();
+            match count {
+                0 => t("manage.onboarding.sources.none_connected"),
+                1 => t("manage.onboarding.sources.connected_one"),
+                n => t_args(
+                    "manage.onboarding.sources.connected_other",
+                    &[("count", &n.to_string())],
+                ),
+            }
+        });
+        let muted = cx.theme().muted_foreground;
+        let max_body_h = (window.viewport_size().height - window.rem_size() * 10.5).max(px(160.));
         div()
             .id("onboarding")
             .track_focus(&self.focus)
             .key_context("Onboarding")
             .on_key_down(cx.listener(Self::on_key))
             .size_full()
-            .overflow_y_scrollbar()
             .flex()
             .justify_center()
+            .items_start()
             .child(
                 v_flex()
                     .w_full()
-                    .max_w(rems(42.))
+                    .max_w(rems(48.))
                     .px_6()
-                    .py_10()
-                    .gap_5()
+                    .py_5()
+                    .gap_4()
+                    .child(stepper)
                     .child(
-                        v_flex()
-                            .gap_2()
-                            .child(div().text_xs().text_color(theme.muted_foreground).child(
-                                t_args(
-                                    "manage.onboarding.step",
-                                    &[
-                                        ("current", &(self.ix + 1).to_string()),
-                                        ("total", &STEPS.len().to_string()),
-                                    ],
-                                ),
-                            ))
-                            .child(step_bar),
+                        div()
+                            .id("onboarding-body")
+                            .debug_selector(|| "onboarding-body".into())
+                            .max_h(max_body_h)
+                            .overflow_y_scrollbar()
+                            .child(
+                                card(cx)
+                                    .debug_selector(|| "onboarding-card".into())
+                                    .p_6()
+                                    .gap_4()
+                                    .child(content),
+                            ),
                     )
-                    .child(card(cx).p_6().gap_4().child(content))
                     .child(
                         h_flex()
-                            .gap_2()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_2p5()
                             .child(
                                 Button::new("onboarding-skip")
+                                    .debug_selector(|| "onboarding-skip".into())
                                     .ghost()
                                     .label(t("manage.onboarding.skip"))
                                     .when(last, |b| b.disabled(true))
                                     .on_click(cx.listener(|this, _, _, cx| this.finish(cx))),
                             )
                             .child(div().flex_1())
+                            .when_some(footer_status, |row, status| {
+                                row.child(div().text_xs().text_color(muted).child(status))
+                            })
                             .when(self.ix > 0, |this| {
                                 this.child(
                                     Button::new("onboarding-back")
+                                        .debug_selector(|| "onboarding-back".into())
                                         .label(t("manage.onboarding.back"))
                                         .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
                                 )
@@ -594,7 +914,7 @@ mod tests {
                 user: user.map(str::to_string),
                 games: 0,
                 disabled: false,
-                hidden: false,
+                steam_local: true,
                 expired: None,
                 local: !runner.has_account(),
                 accounts,

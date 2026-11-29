@@ -2216,3 +2216,348 @@ fn downloads_view_draws_irori_banner_states_and_clears_restarting_on_failure(
         "restarting must clear after a failed restart"
     );
 }
+
+#[gpui_kit::test]
+fn onboarding_step2_supports_steam_opt_in_and_store_disconnect(cx: &mut TestAppContext) {
+    setup_with(cx, || {
+        vec![
+            TestStore::signed_out(Runner::Steam),
+            TestStore::signed_in(Runner::Gog, "Alice"),
+            TestStore::signed_out(Runner::Legendary),
+        ]
+    });
+    let _settings_guard = SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_local = false);
+    });
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1000.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| OnboardingView::with_heroic(false, window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    click(&mut vcx, "onboarding-next");
+    assert!(
+        vcx.debug_bounds("onboarding-steam-connect").is_some(),
+        "Step 2 exposes 1-click Connect for Steam when steam_local is off"
+    );
+    assert!(
+        vcx.debug_bounds("login-steam").is_some(),
+        "Step 2 keeps Log in for Steam when steam_local is off"
+    );
+    assert!(
+        vcx.debug_bounds("onboarding-disconnect-gog").is_some(),
+        "signed-in store exposes Disconnect in Step 2"
+    );
+    assert!(
+        vcx.debug_bounds("onboarding-disconnect-all").is_some(),
+        "Step 2 exposes Disconnect all when at least one store is connected"
+    );
+
+    // Restore shared test setting so parallel tests keep default steam_local = true.
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_local = true);
+    });
+}
+
+#[gpui_kit::test]
+fn accounts_page_exposes_disconnect_actions_and_steam_one_click_connect(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+
+    setup_with(cx, || {
+        vec![
+            TestStore::signed_in(Runner::Legendary, "EpicPlayer"),
+            TestStore::local_found(Runner::Steam),
+        ]
+    });
+    let _settings_guard = SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_local = true);
+    });
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1400.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("disconnect-legendary").is_some());
+    assert!(vcx.debug_bounds("disconnect-steam").is_some());
+    assert!(vcx.debug_bounds("accounts-disconnect-all").is_some());
+
+    // Clicking Disconnect opens the confirmation dialog.
+    click(&mut vcx, "disconnect-legendary");
+    assert!(
+        vcx.update(|window, cx| window.has_active_dialog(cx)),
+        "clicking Disconnect asks for confirmation"
+    );
+    vcx.update(|window, cx| window.close_dialog(cx));
+    vcx.run_until_parked();
+
+    // Turning steam_local off returns Steam to Available with 1-click Connect.
+    vcx.update(|window, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_local = false);
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("connect-steam").is_some());
+    assert!(vcx.debug_bounds("disconnect-steam").is_none());
+
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_local = true);
+    });
+}
+
+#[gpui_kit::test]
+fn stores_page_offers_steam_connect_without_false_connected_badge(cx: &mut TestAppContext) {
+    setup_with(cx, || vec![TestStore::signed_out(Runner::Steam)]);
+    let _settings_guard = SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_local = false);
+    });
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1200.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| crate::StoresView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert!(
+        vcx.debug_bounds("store-connected-steam").is_none(),
+        "disconnected Steam must not show a false Connected badge"
+    );
+    assert!(
+        vcx.debug_bounds("store-connect-steam").is_some(),
+        "Stores page offers 1-click Connect for disconnected Steam"
+    );
+
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_local = true);
+    });
+}
+
+#[gpui_kit::test]
+fn onboarding_step2_keeps_footer_visible_on_compact_window(cx: &mut TestAppContext) {
+    setup_with(cx, || {
+        vec![
+            TestStore::signed_out(Runner::Steam),
+            TestStore::signed_out(Runner::Legendary),
+            TestStore::signed_out(Runner::Gog),
+            TestStore::signed_out(Runner::Nile),
+            TestStore::signed_out(Runner::Zoom),
+            TestStore::signed_out(Runner::Itch),
+            TestStore::signed_out(Runner::Xbox),
+        ]
+    });
+
+    // Non-maximized compact window height (640 px) with Heroic row shown:
+    // Skip / Back / Continue must remain inside the viewport without scrolling.
+    let compact_opts = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1000.), px(640.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(compact_opts, cx, |window, cx| {
+            cx.new(|cx| OnboardingView::with_heroic(true, window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    click(&mut vcx, "onboarding-next");
+    let skip = vcx.debug_bounds("onboarding-skip").expect("skip button");
+    let back = vcx.debug_bounds("onboarding-back").expect("back button");
+    let next = vcx.debug_bounds("onboarding-next").expect("next button");
+    assert!(
+        skip.bottom() <= px(640.) && back.bottom() <= px(640.) && next.bottom() <= px(640.),
+        "onboarding footer must stay visible without scrolling on compact window: skip={skip:?}, back={back:?}, next={next:?}"
+    );
+
+    // Tall / maximized window height (1200 px): footer sits right below the card.
+    vcx.simulate_resize(size(px(1400.), px(1200.)));
+    vcx.run_until_parked();
+    let card = vcx
+        .debug_bounds("onboarding-card")
+        .expect("onboarding card");
+    let next_tall = vcx.debug_bounds("onboarding-next").expect("next button");
+    assert!(
+        next_tall.top() >= card.bottom() && next_tall.top() - card.bottom() < px(64.),
+        "on tall windows, footer stays close below the card: card={card:?}, next={next_tall:?}"
+    );
+
+    // Step 2 store tiles sit in a 2-column grid (Epic and GOG share the same row).
+    let epic = vcx
+        .debug_bounds("login-legendary")
+        .expect("Epic login button");
+    let gog = vcx.debug_bounds("login-gog").expect("GOG login button");
+    assert_eq!(
+        epic.top(),
+        gog.top(),
+        "Epic and GOG sit side by side in the 2-column grid"
+    );
+
+    // Clicking the named stepper jumps directly to Step 4 (Done).
+    click(&mut vcx, "onboarding-step-3");
+    assert!(vcx.debug_bounds("onboarding-take-tour").is_some());
+    assert!(vcx.debug_bounds("onboarding-getting-started").is_some());
+}
+
+#[gpui_kit::test]
+fn steam_library_dialog_offers_installed_only_when_steam_local_is_off(cx: &mut TestAppContext) {
+    use irori_core::{AppSettings, EventBus};
+
+    let dir = tempfile::tempdir().expect("temp dir").keep();
+    let steam = dir.join("Steam");
+    std::fs::create_dir_all(steam.join("steamapps")).expect("mkdir");
+    let data = steam.join("irori");
+    std::fs::create_dir_all(data.join("cache")).expect("mkdir");
+    let app = Arc::new(AppSettings::default());
+    let dead = "http://127.0.0.1:9".to_string();
+    let store = irori_steam::SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || app.clone()),
+        steam,
+        &data,
+        irori_steam_api::Endpoints {
+            api: dead.clone(),
+            store: dead.clone(),
+            login: dead.clone(),
+            assets: dead,
+        },
+    );
+    let registered: DynStore = store.clone();
+    setup_with(cx, move || vec![registered]);
+    let _settings_guard = SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    cx.update(|cx| {
+        // Skip the 250ms dialog SlideDown entrance animation so simulating a
+        // click on a slow runner never misses the card mid-slide.
+        cx.set_reduce_motion(true);
+        crate::install_steam_library_store(store.clone(), cx);
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_local = false);
+    });
+    let (handle, _view) = cx.update(|cx| {
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                Default::default(),
+                size(px(1200.), px(900.)),
+            ))),
+            ..WindowOptions::default()
+        };
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| OnboardingView::with_heroic(false, window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    click(&mut vcx, "onboarding-next");
+    click(&mut vcx, "onboarding-steam-connect");
+
+    let footer = vcx
+        .debug_bounds("steam-library-dialog-footer")
+        .expect("dialog footer rendered");
+    let cancel = vcx
+        .debug_bounds("steam-library-dialog-cancel")
+        .expect("cancel button rendered");
+    let confirm = vcx
+        .debug_bounds("steam-library-dialog-confirm")
+        .expect("primary confirm button rendered");
+    assert!(
+        cancel.left() >= footer.left()
+            && confirm.right() <= footer.right()
+            && cancel.top() == confirm.top(),
+        "footer has a single clean row of 2 buttons: footer={footer:?}, cancel={cancel:?}, confirm={confirm:?}"
+    );
+    assert!(
+        vcx.debug_bounds("steam-library-dialog-warning").is_some(),
+        "remote debugging warning renders when Read full library once is selected"
+    );
+    assert!(
+        vcx.debug_bounds("steam-library-dialog-installed-only")
+            .is_some(),
+        "Installed games only radio card renders when steam_local is off"
+    );
+
+    // Selecting Installed games only hides the remote-debugging warning.
+    click(&mut vcx, "steam-library-dialog-installed-only");
+    assert!(
+        vcx.debug_bounds("steam-library-dialog-warning").is_none(),
+        "remote debugging warning hides when Installed games only is selected"
+    );
+
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_local = true);
+    });
+}

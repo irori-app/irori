@@ -1,5 +1,5 @@
 //! Step 1 of first-run onboarding: brand lockup, live language picker,
-//! OS-adapted summary, and a compact 2x2 overview of Irori's core pillars.
+//! OS-adapted summary, and a compact 3x2 overview of Irori's core pillars.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::select::Select;
@@ -119,6 +119,21 @@ impl OnboardingView {
             .flex_wrap()
             .gap_3()
             .child(highlight_tile(
+                IconName::Cpu,
+                t("manage.onboarding.highlight.recomp.title"),
+                t("manage.onboarding.highlight.recomp.body"),
+                cx,
+            ))
+            .child(highlight_tile(
+                IconName::Tag,
+                t("manage.onboarding.highlight.deals_news.title"),
+                t("manage.onboarding.highlight.deals_news.body"),
+                cx,
+            ));
+        let row_3 = h_flex()
+            .flex_wrap()
+            .gap_3()
+            .child(highlight_tile(
                 IconName::Zap,
                 t("manage.onboarding.highlight.play.title"),
                 platform_play_highlight(),
@@ -152,7 +167,7 @@ impl OnboardingView {
                             .child(platform_welcome_description()),
                     ),
             )
-            .child(v_flex().gap_3().child(row_1).child(row_2))
+            .child(v_flex().gap_3().child(row_1).child(row_2).child(row_3))
             .into_any_element()
     }
 }

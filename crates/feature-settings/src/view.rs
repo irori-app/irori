@@ -249,7 +249,7 @@ impl SettingsSection {
     pub fn search_keywords(self) -> &'static str {
         match self {
             SettingsSection::Accounts => {
-                "accounts login sign in logout store epic gog amazon zoom itch xbox steam friends hide show turn off region market country microsoft store"
+                "accounts login sign in logout disconnect unlink auto-detect startup store epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store"
             }
             SettingsSection::WineManager => {
                 "wine proton ge-proton umu runner prefix prefixes bottle download version rollback"

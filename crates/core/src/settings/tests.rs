@@ -268,20 +268,13 @@ fn deals_show_unless_turned_off() {
 #[test]
 fn ui_prefs_from_older_files_keep_defaults() {
     let ui: UiPrefs = serde_json::from_str(r#"{"fontSize":18}"#).unwrap();
-    assert_eq!(ui.stores, ShownStores::default());
     assert!(ui.big_picture_in_game_mode);
     assert_eq!(ui.big_picture_zoom(), 1.0);
+    // Legacy `stores` objects from v1.3.1 configs are ignored cleanly.
     let ui: UiPrefs = serde_json::from_str(
         r#"{"stores":{"epic":false},"bigPictureScale":400,"bigPictureInGameMode":false}"#,
     )
     .unwrap();
-    assert!(!ui.stores.shows(Runner::Legendary));
-    assert!(ui.stores.shows(Runner::Gog));
-    assert!(ui.stores.shows(Runner::Sideload));
-    let mut stores = ui.stores;
-    stores.set(Runner::Legendary, true);
-    stores.set(Runner::Sideload, false);
-    assert_eq!(stores, ShownStores::default());
     assert_eq!(ui.big_picture_zoom(), 2.0);
     assert!(!ui.big_picture_in_game_mode);
     let ui: UiPrefs = serde_json::from_str(
@@ -295,6 +288,18 @@ fn ui_prefs_from_older_files_keep_defaults() {
     assert!(ui.big_picture_fullscreen, "fullscreen unless turned off");
     let ui: UiPrefs = serde_json::from_str(r#"{"bigPictureFullscreen":false}"#).unwrap();
     assert!(!ui.big_picture_fullscreen);
+}
+
+#[test]
+fn steam_local_defaults_on_for_legacy_configs_and_round_trips() {
+    let legacy: AppSettings = serde_json::from_str(r#"{"iroriUi":{"stores":{"steam":false}}}"#)
+        .expect("legacy config with removed stores key still parses");
+    assert!(legacy.steam_local);
+    let off: AppSettings =
+        serde_json::from_str(r#"{"iroriSteamLocal":false}"#).expect("steam_local parses");
+    assert!(!off.steam_local);
+    let serialized = serde_json::to_string(&off).expect("serializes");
+    assert!(serialized.contains(r#""iroriSteamLocal":false"#));
 }
 
 #[test]

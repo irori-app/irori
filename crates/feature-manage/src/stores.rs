@@ -274,8 +274,19 @@ impl StoresView {
         let theme = cx.theme();
         let runner = data.runner;
         let is_steam = runner == Runner::Steam;
-        let connected = data.user.is_some() || data.steam_client.is_some();
-        let can_login = data.user.is_none() && !data.disabled;
+        let connected = if is_steam {
+            (data.steam_local && data.user.is_some())
+                || data.accounts.iter().any(|a| a.signed_in)
+                || (data.steam_local
+                    && data
+                        .steam_client
+                        .as_ref()
+                        .is_some_and(|c| c.steam_found && c.read_at.is_some()))
+        } else {
+            data.user.is_some() || data.accounts.iter().any(|a| a.signed_in)
+        };
+        let can_connect_steam = is_steam && !connected && !data.disabled;
+        let can_login = !is_steam && !connected && !data.disabled;
 
         Some(
             card(cx)
@@ -302,7 +313,15 @@ impl StoresView {
                                 .child(runner.store_name()),
                         )
                         .when(connected, |hdr| {
-                            hdr.child(Tag::success().xsmall().child(t("manage.stores.connected")))
+                            hdr.child(
+                                div()
+                                    .debug_selector(move || {
+                                        format!("store-connected-{}", runner.id())
+                                    })
+                                    .child(
+                                        Tag::success().xsmall().child(t("manage.stores.connected")),
+                                    ),
+                            )
                         }),
                 )
                 .child(
@@ -338,6 +357,16 @@ impl StoresView {
                                 .on_click(move |_, _, cx| cx.open_url(url)),
                         )
                         .child(div().flex_1())
+                        .when(can_connect_steam, |row| {
+                            row.child(
+                                Button::new("store-connect-steam")
+                                    .debug_selector(|| "store-connect-steam".into())
+                                    .label(t("manage.accounts.connect"))
+                                    .on_click(|_, window, cx| {
+                                        crate::accounts::connect_steam_one_click(window, cx);
+                                    }),
+                            )
+                        })
                         .when(can_login, |row| {
                             row.child(
                                 Button::new("login")
@@ -370,7 +399,7 @@ impl Render for StoresView {
                 let mut sorted: Vec<StoreCard> = self
                     .cards
                     .iter()
-                    .filter(|c| ACCOUNT_STORES.contains(&c.runner) && !c.hidden)
+                    .filter(|c| ACCOUNT_STORES.contains(&c.runner))
                     .cloned()
                     .collect();
                 // Show Steam first among storefronts for fast access.

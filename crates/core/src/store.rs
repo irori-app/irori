@@ -210,6 +210,18 @@ pub trait Store: Send + Sync + 'static {
 
     async fn logout(&self) -> Result<()>;
 
+    /// Disconnect the store completely: log out every account and stop local
+    /// background integration without deleting installed game files on disk.
+    async fn disconnect(&self) -> Result<()> {
+        self.logout().await
+    }
+
+    /// Notify the store when its active state changes in settings. Local
+    /// stores stop filesystem watchers while inactive and rescan when active.
+    async fn set_active(&self, _active: bool) -> Result<()> {
+        Ok(())
+    }
+
     /// Every account: the signed-in ones, and signed-out ones that games
     /// installed with them still belong to. Stores with one login list
     /// [`Store::user`].
