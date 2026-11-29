@@ -46,14 +46,13 @@ pub enum SettingsSection {
     Appearance,
     Storage,
     Advanced,
-    Saves,
     Backup,
     Logs,
     About,
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 14] = [
+    pub const ALL: [SettingsSection; 13] = [
         SettingsSection::Accounts,
         SettingsSection::WineManager,
         SettingsSection::Emulators,
@@ -64,7 +63,6 @@ impl SettingsSection {
         SettingsSection::Appearance,
         SettingsSection::Storage,
         SettingsSection::Advanced,
-        SettingsSection::Saves,
         SettingsSection::Backup,
         SettingsSection::Logs,
         SettingsSection::About,
@@ -101,7 +99,6 @@ impl SettingsSection {
             SettingsSection::Appearance => "appearance",
             SettingsSection::Storage => "storage",
             SettingsSection::Advanced => "advanced",
-            SettingsSection::Saves => "saves",
             SettingsSection::Backup => "backup",
             SettingsSection::Logs => "logs",
             SettingsSection::About => "about",
@@ -123,8 +120,9 @@ impl SettingsSection {
             "appearance" | "accessibility" | "theme" => SettingsSection::Appearance,
             "storage" | "disks" | "cleanup" => SettingsSection::Storage,
             "advanced" => SettingsSection::Advanced,
-            "saves" | "ludusavi" | "save-backups" => SettingsSection::Saves,
-            "backup" | "restore" | "export" | "sync" => SettingsSection::Backup,
+            "backup" | "restore" | "export" | "sync" | "saves" | "ludusavi" | "save-backups" => {
+                SettingsSection::Backup
+            }
             "logs" | "log" => SettingsSection::Logs,
             "about" | "system" | "systeminfo" | "system-info" => SettingsSection::About,
             _ => SettingsSection::General,
@@ -154,7 +152,6 @@ impl SettingsSection {
             SettingsSection::Appearance => "settings.page.appearance",
             SettingsSection::Storage => "settings.page.storage",
             SettingsSection::Advanced => "settings.page.advanced",
-            SettingsSection::Saves => "settings.page.saves",
             SettingsSection::Backup => "settings.page.backup",
             SettingsSection::Logs => "settings.page.logs",
             SettingsSection::About => "settings.page.about",
@@ -188,7 +185,7 @@ impl SettingsSection {
             FieldSection::Controller => SettingsSection::Controller,
             FieldSection::Appearance => SettingsSection::Appearance,
             FieldSection::Advanced => SettingsSection::Advanced,
-            FieldSection::Saves => SettingsSection::Saves,
+            FieldSection::Saves => SettingsSection::Backup,
             FieldSection::Wine
             | FieldSection::Performance
             | FieldSection::Gpu
@@ -215,7 +212,6 @@ impl SettingsSection {
             SettingsSection::Appearance => "settings.page.appearance_description",
             SettingsSection::Storage => "settings.page.storage_description",
             SettingsSection::Advanced => "settings.page.advanced_description",
-            SettingsSection::Saves => "settings.page.saves_description",
             SettingsSection::Backup => "settings.page.backup_description",
             SettingsSection::Logs => "settings.page.logs_description",
             SettingsSection::About => "settings.page.about_description",
@@ -236,8 +232,7 @@ impl SettingsSection {
             SettingsSection::Appearance => IconName::Palette,
             SettingsSection::Storage => IconName::HardDrive,
             SettingsSection::Advanced => IconName::Wrench,
-            SettingsSection::Saves => IconName::DatabaseBackup,
-            SettingsSection::Backup => IconName::ArchiveRestore,
+            SettingsSection::Backup => IconName::DatabaseBackup,
             SettingsSection::Logs => IconName::ScrollText,
             SettingsSection::About => IconName::Info,
         }
@@ -274,9 +269,8 @@ impl SettingsSection {
             SettingsSection::Storage => {
                 "storage disk drive space size free clean cleanup delete prefix cache"
             }
-            SettingsSection::Saves => "game saves save backups ludusavi snapshots cloud restore",
             SettingsSection::Backup => {
-                "backup restore sync export csv json schedule automatic computers devices settings library"
+                "game saves save backups ludusavi snapshots cloud backup restore sync export csv json schedule automatic computers devices webdav rclone settings library reset defaults factory redefinir danger"
             }
             SettingsSection::Advanced => {
                 "advanced helpers binaries caches reset logs import heroic lutris bottles faugus playnite igdb steamgriddb launchbox"
@@ -294,7 +288,6 @@ impl SettingsSection {
             SettingsSection::Controller => Some(FieldSection::Controller),
             SettingsSection::Appearance => Some(FieldSection::Appearance),
             SettingsSection::Advanced => Some(FieldSection::Advanced),
-            SettingsSection::Saves => Some(FieldSection::Saves),
             _ => None,
         }
     }
@@ -438,6 +431,17 @@ impl SettingsView {
             self.open(target, false, window, cx);
             return;
         }
+        let alias_tab = match id {
+            "saves" | "ludusavi" | "save-backups" => Some(crate::backup::BackupTab::Saves),
+            "restore" | "export" => Some(crate::backup::BackupTab::Library),
+            "sync" => Some(crate::backup::BackupTab::Sync),
+            _ => None,
+        };
+        if let Some(tab) = alias_tab {
+            self.backup.update(cx, |b, cx| b.set_tab(tab, cx));
+            self.open(SettingsSection::Backup, false, window, cx);
+            return;
+        }
         let target = SettingsSection::from_id(id);
         if !force
             && target == self.section
@@ -471,10 +475,10 @@ impl SettingsView {
             }
             SettingsSection::Backup => {
                 let backup_tab = match tab {
+                    "saves" | "ludusavi" | "save-backups" => Some(crate::backup::BackupTab::Saves),
                     "sync" => Some(crate::backup::BackupTab::Sync),
-                    "export" => Some(crate::backup::BackupTab::Export),
-                    "backup_restore" | "backup" | "restore" => {
-                        Some(crate::backup::BackupTab::BackupRestore)
+                    "library" | "backup_restore" | "backup" | "restore" | "export" => {
+                        Some(crate::backup::BackupTab::Library)
                     }
                     _ => None,
                 };
@@ -492,6 +496,12 @@ impl SettingsView {
         };
         if !spec.supported_on_host() || spec.scope == crate::registry::Scope::GameOnly {
             return false;
+        }
+        if spec.section == FieldSection::Saves {
+            self.open(SettingsSection::Backup, false, window, cx);
+            self.backup
+                .update(cx, |b, cx| b.reveal_field(spec.path, window, cx));
+            return true;
         }
         let target = SettingsSection::from_field_section(spec.section);
         if let Some(tab) = crate::layout::subtab_of(spec) {
@@ -1073,8 +1083,7 @@ impl Render for SettingsView {
                         .into_any_element(),
                     SettingsSection::General
                     | SettingsSection::Controller
-                    | SettingsSection::Advanced
-                    | SettingsSection::Saves => self.app_form.clone().into_any_element(),
+                    | SettingsSection::Advanced => self.app_form.clone().into_any_element(),
                     SettingsSection::Storage => self.storage.clone().into_any_element(),
                     SettingsSection::GameDefaults => self.defaults_form.clone().into_any_element(),
                     SettingsSection::PerformanceHud => self.hud.clone().into_any_element(),
