@@ -172,6 +172,7 @@ fn stores_can_install_in_folders_of_their_own() {
         "~/Games/Irori/Epic Games"
     );
     assert_eq!(app.install_folder(Runner::Itch), "~/Games/Irori/itch.io");
+    assert_eq!(app.install_folder(Runner::Recomp), "~/Games/Irori/Recomp");
     // Games Irori doesn't download keep the folder itself.
     assert_eq!(app.install_folder(Runner::Sideload), "~/Games/Irori/");
     assert_eq!(app.install_folder(Runner::Steam), "~/Games/Irori/");
@@ -748,4 +749,45 @@ fn generic_tray_icon_defaults_off_and_round_trips() {
     assert!(app.generic_tray_icon);
     let json = serde_json::to_value(&app).unwrap();
     assert_eq!(json["iroriGenericTrayIcon"], Value::Bool(true));
+}
+
+#[test]
+fn recomp_store_prefs_defaults_and_round_trip() {
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(ui.recomps, RecompStorePrefs::default());
+    assert_eq!(ui.recomps.layout, RecompLayout::Grid);
+    assert_eq!(ui.recomps.sort, RecompSortPref::Popular);
+    assert!(!ui.recomps.native_only);
+    assert!(!ui.recomps.hide_installed);
+    assert!(!ui.recomps.consoles_only);
+    assert!(!ui.recomps.steam_deck_only);
+
+    let custom = UiPrefs {
+        recomps: RecompStorePrefs {
+            layout: RecompLayout::Wide,
+            sort: RecompSortPref::Downloads,
+            native_only: true,
+            hide_installed: true,
+            consoles_only: true,
+            steam_deck_only: true,
+        },
+        ..UiPrefs::default()
+    };
+    let value = serde_json::to_value(&custom).unwrap();
+    assert_eq!(value["recomps"]["layout"], Value::String("wide".into()));
+    assert_eq!(value["recomps"]["sort"], Value::String("downloads".into()));
+    assert_eq!(value["recomps"]["nativeOnly"], Value::Bool(true));
+    assert_eq!(value["recomps"]["hideInstalled"], Value::Bool(true));
+    assert_eq!(value["recomps"]["consolesOnly"], Value::Bool(true));
+    assert_eq!(value["recomps"]["steamDeckOnly"], Value::Bool(true));
+    let back: UiPrefs = serde_json::from_value(value).unwrap();
+    assert_eq!(back.recomps, custom.recomps);
+
+    let unknown: UiPrefs = serde_json::from_str(
+        r#"{"recomps":{"layout":"carousel","sort":"magic","consolesOnly":true}}"#,
+    )
+    .unwrap();
+    assert_eq!(unknown.recomps.layout, RecompLayout::Grid);
+    assert_eq!(unknown.recomps.sort, RecompSortPref::Popular);
+    assert!(unknown.recomps.consoles_only);
 }

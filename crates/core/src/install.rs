@@ -250,6 +250,10 @@ pub struct RemoveArgs {
     pub delete_files: bool,
     /// Also remove per-game settings and logs.
     pub remove_settings: bool,
+    /// Also delete preserved per-port user data (saves, mods, texture packs)
+    /// for `Runner::Recomp`; original ROM/ISO copies are never deleted.
+    #[serde(default)]
+    pub remove_user_data: bool,
 }
 
 /// The saves changed both on this device and in the cloud since the last

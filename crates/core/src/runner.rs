@@ -33,10 +33,12 @@ pub enum Runner {
     /// Games of official third-party launchers (Battle.net, EA app, Ubisoft
     /// Connect, Rockstar). Read-only: the launcher installs and updates them.
     Launchers,
+    /// Native PC recompilations installed from official GitHub releases.
+    Recomp,
 }
 
 impl Runner {
-    pub const ALL: [Runner; 10] = [
+    pub const ALL: [Runner; 11] = [
         Runner::Legendary,
         Runner::Gog,
         Runner::Nile,
@@ -47,6 +49,7 @@ impl Runner {
         Runner::Sideload,
         Runner::Emulation,
         Runner::Launchers,
+        Runner::Recomp,
     ];
 
     /// Stable identifier used in paths, IDs and config keys.
@@ -62,6 +65,7 @@ impl Runner {
             Runner::Sideload => "sideload",
             Runner::Emulation => "emulation",
             Runner::Launchers => "launchers",
+            Runner::Recomp => "recomp",
         }
     }
 
@@ -78,6 +82,7 @@ impl Runner {
             Runner::Sideload => "Added manually",
             Runner::Emulation => "Emulated",
             Runner::Launchers => "Other launchers",
+            Runner::Recomp => "Recomp",
         }
     }
 
@@ -94,6 +99,7 @@ impl Runner {
             Runner::Sideload => "Other",
             Runner::Emulation => "Emulated",
             Runner::Launchers => "Launchers",
+            Runner::Recomp => "Recomp",
         }
     }
 
@@ -109,6 +115,7 @@ impl Runner {
             "sideload" => Runner::Sideload,
             "emulation" => Runner::Emulation,
             "launchers" => Runner::Launchers,
+            "recomp" | "recomps" => Runner::Recomp,
             _ => return None,
         })
     }
@@ -117,7 +124,11 @@ impl Runner {
     pub fn has_account(self) -> bool {
         !matches!(
             self,
-            Runner::Sideload | Runner::Steam | Runner::Emulation | Runner::Launchers
+            Runner::Sideload
+                | Runner::Steam
+                | Runner::Emulation
+                | Runner::Launchers
+                | Runner::Recomp
         )
     }
 

@@ -167,9 +167,12 @@ pub fn gamesdb_store(runner: Runner) -> Option<&'static str> {
         Runner::Nile => Some("amazon"),
         Runner::Zoom => Some("zoom"),
         Runner::Itch => Some("itch"),
-        Runner::Xbox | Runner::Steam | Runner::Sideload | Runner::Emulation | Runner::Launchers => {
-            None
-        }
+        Runner::Xbox
+        | Runner::Steam
+        | Runner::Sideload
+        | Runner::Emulation
+        | Runner::Launchers
+        | Runner::Recomp => None,
     }
 }
 
@@ -221,9 +224,12 @@ pub fn umu_store(runner: Runner) -> Option<&'static str> {
         Runner::Nile => Some("amazon"),
         Runner::Zoom => Some("zoomplatform"),
         Runner::Itch => Some("itchio"),
-        Runner::Xbox | Runner::Steam | Runner::Sideload | Runner::Emulation | Runner::Launchers => {
-            None
-        }
+        Runner::Xbox
+        | Runner::Steam
+        | Runner::Sideload
+        | Runner::Emulation
+        | Runner::Launchers
+        | Runner::Recomp => None,
     }
 }
 

@@ -1135,6 +1135,7 @@ fn uninstall_all(games: Vec<Arc<GameInfo>>, window: &mut Window, cx: &mut gpui_k
         remove_prefix: false,
         delete_files: true,
         remove_settings: false,
+        remove_user_data: false,
     };
     let task = irori_ui::run(cx, async move {
         let mut failed = Vec::new();

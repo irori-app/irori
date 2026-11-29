@@ -60,7 +60,11 @@ pub(crate) fn store_site(runner: Runner) -> Option<StoreSite> {
             blurb: t("manage.stores.blurb.xbox"),
         },
         // Steam's games come from its own client and store opens in the browser.
-        Runner::Steam | Runner::Sideload | Runner::Emulation | Runner::Launchers => {
+        Runner::Steam
+        | Runner::Sideload
+        | Runner::Emulation
+        | Runner::Launchers
+        | Runner::Recomp => {
             return None;
         }
     })

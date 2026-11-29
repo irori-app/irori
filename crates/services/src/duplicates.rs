@@ -220,6 +220,7 @@ impl Backend {
                     delete_files: false,
                     remove_prefix: false,
                     remove_settings: true,
+                    remove_user_data: false,
                 },
             )
             .await?;
