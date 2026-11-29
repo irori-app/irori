@@ -716,6 +716,52 @@ impl PageRow {
     }
 }
 
+/// Info tabs shown beside the game page's action list, switched with the
+/// shoulder buttons (`LB`/`RB`) when the game log isn't showing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum PagePaneTab {
+    #[default]
+    Overview,
+    Achievements,
+    Compatibility,
+    Details,
+}
+
+impl PagePaneTab {
+    pub const ALL: [PagePaneTab; 4] = [
+        PagePaneTab::Overview,
+        PagePaneTab::Achievements,
+        PagePaneTab::Compatibility,
+        PagePaneTab::Details,
+    ];
+
+    pub fn label(self) -> SharedString {
+        t(match self {
+            PagePaneTab::Overview => "bigpicture.page.tab.overview",
+            PagePaneTab::Achievements => "bigpicture.page.tab.achievements",
+            PagePaneTab::Compatibility => "bigpicture.page.tab.compatibility",
+            PagePaneTab::Details => "bigpicture.page.tab.details",
+        })
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            PagePaneTab::Overview => "bp-pane-overview",
+            PagePaneTab::Achievements => "bp-pane-achievements",
+            PagePaneTab::Compatibility => "bp-pane-compatibility",
+            PagePaneTab::Details => "bp-pane-details",
+        }
+    }
+
+    /// Move `step` tabs forward (`1`) or back (`-1`), wrapping around [`Self::ALL`].
+    pub fn step(self, step: isize) -> Self {
+        let len = Self::ALL.len() as isize;
+        let ix = Self::ALL.iter().position(|t| *t == self).unwrap_or(0) as isize;
+        let next = (ix + step).rem_euclid(len) as usize;
+        Self::ALL.get(next).copied().unwrap_or(Self::Overview)
+    }
+}
+
 /// The game page's rows: the main command (with Play, Play with logs),
 /// Update and Cancel download when they apply, the install platform,
 /// Favourite, Game settings, Show log (for installed games, which have run
@@ -1732,5 +1778,29 @@ mod tests {
         assert_eq!(req.dependencies, vec!["vcredist"]);
         assert_eq!(req.path, Path::new("/games"));
         assert!(req.dlcs.is_empty());
+    }
+
+    #[test]
+    fn page_pane_tabs_cycle_both_directions_with_unique_ids() {
+        assert_eq!(PagePaneTab::default(), PagePaneTab::Overview);
+        assert_eq!(PagePaneTab::Overview.step(1), PagePaneTab::Achievements);
+        assert_eq!(
+            PagePaneTab::Achievements.step(1),
+            PagePaneTab::Compatibility
+        );
+        assert_eq!(PagePaneTab::Compatibility.step(1), PagePaneTab::Details);
+        assert_eq!(PagePaneTab::Details.step(1), PagePaneTab::Overview);
+
+        assert_eq!(PagePaneTab::Overview.step(-1), PagePaneTab::Details);
+        assert_eq!(PagePaneTab::Details.step(-1), PagePaneTab::Compatibility);
+        assert_eq!(
+            PagePaneTab::Compatibility.step(-1),
+            PagePaneTab::Achievements
+        );
+        assert_eq!(PagePaneTab::Achievements.step(-1), PagePaneTab::Overview);
+
+        let ids: std::collections::HashSet<_> =
+            PagePaneTab::ALL.into_iter().map(PagePaneTab::id).collect();
+        assert_eq!(ids.len(), PagePaneTab::ALL.len());
     }
 }

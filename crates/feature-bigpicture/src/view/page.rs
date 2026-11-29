@@ -1,5 +1,9 @@
-//! A game's page: its cover and title, a list of actions to move through
-//! (rows with a value change it with Left and Right), and its details.
+//! A game's 10-foot page: portrait cover, store mark, dark wordmark or light
+//! title, metadata and cached compatibility pills above two columns: the
+//! controller-driven action list on the left and the `LB`/`RB` tabbed info
+//! pane (or live log) on the right (`preview`).
+
+mod preview;
 
 use std::sync::Arc;
 
@@ -8,15 +12,19 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, ClickEvent, Context, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Role, SharedString, SpringAnimation,
-    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, Hsla,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Role, SharedString,
+    SpringAnimation, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div,
+    rems,
 };
-use irori_core::GameInfo;
-use irori_ui::components::GameCover;
+use irori_core::settings::{GameSettings, GameSettingsOverrides};
+use irori_core::{ControllerSupport, GameInfo};
+use irori_services::GameAchievements;
+use irori_ui::components::{GameCover, StoreLogo, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::motion::{QUICK, rise_in};
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
 
 use super::home::SCROLL_SPRING;
 use super::{BigPictureView, Colors};
@@ -31,8 +39,46 @@ use crate::text::{self, store_name};
 const ROW_H: f32 = 3.25;
 const COMPACT_ROW_H: f32 = 2.75;
 const CAPTION_H: f32 = 2.25;
-/// Pages narrower than this (in rem) leave out the details panel.
+/// Pages narrower than this (in rem) leave out the right info pane.
 const DETAILS_FROM: f32 = 56.0;
+/// Portrait cover width in the 10-foot header, in rem.
+const COVER_W: f32 = 7.5;
+const COMPACT_COVER_W: f32 = 5.0;
+/// Logo height and max width in the 10-foot header, in rem.
+const LOGO_H: f32 = 5.0;
+const LOGO_MAX_W: f32 = 22.0;
+
+/// Cached ProtonDB and Steam Deck ratings read off disk off the UI thread.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct CachedCompat {
+    pub protondb: Option<&'static str>,
+    pub steam_deck: Option<&'static str>,
+}
+
+/// Locally cached game details loaded asynchronously when a game page opens
+/// so `render` never blocks on disk or network I/O.
+#[derive(Debug, Clone, Default)]
+pub(super) struct PageExtras {
+    pub compat: Option<CachedCompat>,
+    pub achievements: Option<GameAchievements>,
+    pub hltb_main_hours: Option<u32>,
+    pub overrides_count: Option<usize>,
+}
+
+/// Number of per-game settings keys differing from `defaults`.
+pub(super) fn count_effective_overrides(
+    defaults: &GameSettings,
+    overrides: &GameSettingsOverrides,
+) -> usize {
+    if overrides.0.is_empty() {
+        return 0;
+    }
+    GameSettingsOverrides::diff(defaults, &overrides.apply(defaults))
+        .0
+        .keys()
+        .filter(|k| k.as_str() != "savesPathFound")
+        .count()
+}
 
 /// `a` moved toward `b` by `t` (0…1).
 fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
@@ -42,6 +88,87 @@ fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
         l: a.l + (b.l - a.l) * t,
         a: a.a + (b.a - a.a) * t,
     }
+}
+
+/// Theme token colour for a ProtonDB tier label.
+pub(super) fn protondb_color(tier: &str, c: Colors) -> Hsla {
+    match tier {
+        "Native" => c.blue,
+        "Platinum" | "Gold" => c.green,
+        "Silver" | "Bronze" => c.yellow,
+        "Borked" => c.danger,
+        _ => c.muted_foreground,
+    }
+}
+
+/// Icon, translated label, and semantic colour for a Steam Deck status label.
+pub(super) fn deck_badge(status: &str, c: Colors) -> Option<(IconName, SharedString, Hsla)> {
+    let (icon, key, color) = match status {
+        "Verified" => (
+            IconName::CircleCheck,
+            "bigpicture.page.deck_verified",
+            c.green,
+        ),
+        "Playable" => (IconName::Info, "bigpicture.page.deck_playable", c.yellow),
+        "Unsupported" => (IconName::Ban, "bigpicture.page.deck_unsupported", c.danger),
+        _ => return None,
+    };
+    Some((icon, t(key), color))
+}
+
+pub(super) fn genres(game: &GameInfo) -> &[String] {
+    if !game.genres.is_empty() {
+        &game.genres
+    } else {
+        game.extra.as_ref().map_or(&[], |e| e.genres.as_slice())
+    }
+}
+
+pub(super) fn release_date(game: &GameInfo) -> Option<&str> {
+    game.release_date
+        .as_deref()
+        .or_else(|| game.extra.as_ref().and_then(|e| e.release_date.as_deref()))
+}
+
+/// Compact semantic pill used for cached ProtonDB and Steam Deck badges.
+pub(super) fn compat_pill(
+    icon: Option<IconName>,
+    dot: bool,
+    label: SharedString,
+    accent: Hsla,
+    c: Colors,
+    cx: &App,
+) -> AnyElement {
+    let dark = c.background.l < 0.5;
+    let text_color = legible(accent, &[c.background], TEXT_CONTRAST, cx);
+    let icon_color = legible(accent, &[c.background], ICON_CONTRAST, cx);
+    h_flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_0p5()
+        .rounded_full()
+        .bg(accent.opacity(if dark { 0.16 } else { 0.12 }))
+        .border_1()
+        .border_color(accent.opacity(if dark { 0.36 } else { 0.32 }))
+        .text_xs()
+        .font_semibold()
+        .text_color(text_color)
+        .when(dot, |d| {
+            d.child(
+                div()
+                    .flex_shrink_0()
+                    .size_1p5()
+                    .rounded_full()
+                    .bg(icon_color),
+            )
+        })
+        .when_some(icon, |d, icon| {
+            d.child(Icon::new(icon).xsmall().text_color(icon_color))
+        })
+        .child(label)
+        .into_any_element()
 }
 
 impl BigPictureView {
@@ -65,10 +192,10 @@ impl BigPictureView {
             .as_ref()
             .map_or(0, |p| p.ix.min(rows.len().saturating_sub(1)));
         let row_h = if m.compact { COMPACT_ROW_H } else { ROW_H };
-        let cover_w = if m.compact { 5.0 } else { 8.5 };
+        let cover_w = if m.compact { COMPACT_COVER_W } else { COVER_W };
         let header_h = cover_w * 1.5;
         // Padding and gaps around the header and list.
-        let list_h = m.height - m.top_bar - m.hints - header_h - 2.75;
+        let list_h = m.height - m.top_bar - m.hints - header_h - 2.25;
         let caption_before = rows.iter().position(|r| r.starts_manage());
         let content = rows.len() as f32 * row_h + caption_before.map_or(0.0, |_| CAPTION_H);
         let scroll = end_scroll(
@@ -89,10 +216,12 @@ impl BigPictureView {
                         .flex()
                         .items_end()
                         .pb_1()
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(c.foreground.opacity(0.6))
-                        .child(t("bigpicture.page.manage"))
+                        .text_xs()
+                        .font_bold()
+                        .text_color(c.foreground.opacity(0.55))
+                        .child(SharedString::from(
+                            t("bigpicture.page.manage").to_uppercase(),
+                        ))
                         .into_any_element(),
                 );
             }
@@ -100,72 +229,13 @@ impl BigPictureView {
         }
 
         let key = game.id().key();
-        let header = h_flex()
-            .h(rems(header_h))
-            .flex_shrink_0()
-            .gap_6()
-            .items_end()
-            .child(
-                GameCover::new(game.clone())
-                    .width(rems(cover_w))
-                    .radius(c.radius_lg),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .pb_1()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_bold()
-                            .text_color(c.foreground.opacity(0.65))
-                            .child(SharedString::from(store_name(game.runner()).to_uppercase())),
-                    )
-                    .child(
-                        div()
-                            .id("bp-page-title")
-                            .role(Role::Heading)
-                            .text_size(rems(if m.compact { 2.0 } else { 3.25 }))
-                            .line_height(rems(if m.compact { 2.6 } else { 4.1 }))
-                            .font_extrabold()
-                            .line_clamp(if m.compact { 1 } else { 2 })
-                            .child(game.title.clone()),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_3()
-                            .min_w_0()
-                            .items_center()
-                            .text_lg()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_color(c.foreground.opacity(0.8))
-                                    .child(Self::meta_line(&game, state, false, cx)),
-                            )
-                            .when_some(Self::status_pill(&game, state, cx), |d, pill| {
-                                d.child(div().flex_shrink_0().child(pill))
-                            }),
-                    )
-                    .when_some(facts_line(&game).filter(|_| !m.compact), |d, facts| {
-                        d.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(c.foreground.opacity(0.6))
-                                .child(facts),
-                        )
-                    }),
-            );
+        let header = self.render_page_header(&game, state, c, m, window, cx);
 
         // The log shows on narrow pages too: it is what the user asked for.
         let details = if show_log {
             Some(self.render_log(c, window, cx))
         } else {
-            (m.width >= DETAILS_FROM).then(|| self.render_details(&game, c, m, cx))
+            (m.width >= DETAILS_FROM).then(|| self.render_preview(&game, state, c, m, window, cx))
         };
         let body = h_flex()
             .flex_1()
@@ -178,7 +248,7 @@ impl BigPictureView {
                     .id("bp-page-actions")
                     .role(Role::Menu)
                     .w(rems(if details.is_some() {
-                        (m.width * 0.4).clamp(24.0, 36.0)
+                        (m.width * 0.32).clamp(21.0, 26.0)
                     } else {
                         m.width - 2.0 * m.gutter
                     }))
@@ -207,12 +277,154 @@ impl BigPictureView {
                 .size_full()
                 .px(rems(m.gutter))
                 .pt_2()
-                .pb_4()
-                .gap_5()
+                .pb_3()
+                .gap_4()
                 .child(header)
                 .child(body),
             16.,
         )
+    }
+
+    fn render_page_header(
+        &self,
+        game: &Arc<GameInfo>,
+        state: GameState,
+        c: Colors,
+        m: Metrics,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let cover_w = if m.compact { COMPACT_COVER_W } else { COVER_W };
+        let header_h = cover_w * 1.5;
+        let is_dark = c.background.l < 0.5;
+        // Store wordmarks are designed for dark backdrops; light themes show the bold title.
+        let logo = Some(game)
+            .filter(|_| is_dark && !m.compact)
+            .and_then(|g| g.art_logo.as_deref())
+            .filter(|url| !url.is_empty())
+            .and_then(|url| art_img(url, physical_width(rems(LOGO_MAX_W), window), true, cx));
+
+        let heading = match logo {
+            Some(logo) => div()
+                .id("bp-page-title")
+                .role(Role::Heading)
+                .aria_label(SharedString::from(game.title.clone()))
+                .h(rems(LOGO_H))
+                .max_w_full()
+                .overflow_hidden()
+                .child(
+                    logo.image_cache(&self.image_cache)
+                        .h(rems(LOGO_H))
+                        .max_w(rems(LOGO_MAX_W))
+                        .object_fit(ObjectFit::Contain),
+                )
+                .into_any_element(),
+            None => div()
+                .id("bp-page-title")
+                .role(Role::Heading)
+                .text_size(rems(if m.compact { 2.0 } else { 2.75 }))
+                .line_height(rems(if m.compact { 2.5 } else { 3.3 }))
+                .font_extrabold()
+                .text_color(c.foreground)
+                .line_clamp(if m.compact { 1 } else { 2 })
+                .child(game.title.clone())
+                .into_any_element(),
+        };
+
+        let compat = self.page.as_ref().and_then(|p| p.extras.compat);
+        let mut pills: Vec<AnyElement> = Self::status_pill(game, state, cx)
+            .map(|p| div().flex_shrink_0().child(p).into_any_element())
+            .into_iter()
+            .collect();
+        if let Some(tier) = compat.and_then(|cc| cc.protondb) {
+            pills.push(compat_pill(
+                None,
+                true,
+                t_args("bigpicture.page.protondb_badge", &[("tier", tier)]),
+                protondb_color(tier, c),
+                c,
+                cx,
+            ));
+        }
+        if let Some((icon, label, color)) = compat
+            .and_then(|cc| cc.steam_deck)
+            .and_then(|s| deck_badge(s, c))
+        {
+            pills.push(compat_pill(Some(icon), false, label, color, c, cx));
+        }
+        if let Some(support) = (!m.compact).then_some(game.controller_support).flatten() {
+            let key = match support {
+                ControllerSupport::Full => "bigpicture.details.controller_full",
+                ControllerSupport::Partial => "bigpicture.details.controller_partial",
+            };
+            pills.push(compat_pill(
+                Some(IconName::Gamepad2),
+                false,
+                t(key),
+                c.foreground,
+                c,
+                cx,
+            ));
+        }
+
+        let subtitle = facts_line(game).unwrap_or_else(|| Self::meta_line(game, state, false, cx));
+
+        h_flex()
+            .min_h(rems(header_h))
+            .flex_shrink_0()
+            .gap_6()
+            .items_end()
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .rounded(c.radius_lg)
+                    .overflow_hidden()
+                    .shadow_lg()
+                    .border_1()
+                    .border_color(c.foreground.opacity(0.16))
+                    .child(
+                        GameCover::new(game.clone())
+                            .width(rems(cover_w))
+                            .radius(c.radius_lg),
+                    ),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .pb_1()
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .items_center()
+                            .text_xs()
+                            .font_bold()
+                            .text_color(c.foreground.opacity(0.68))
+                            .when_some(StoreLogo::of_runner(game.runner()), |d, logo| {
+                                d.child(logo.icon().xsmall().text_color(c.foreground.opacity(0.68)))
+                            })
+                            .child(SharedString::from(store_name(game.runner()).to_uppercase())),
+                    )
+                    .child(heading)
+                    .child(
+                        h_flex()
+                            .gap_2p5()
+                            .min_w_0()
+                            .items_center()
+                            .flex_wrap()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_base()
+                                    .text_color(c.foreground.opacity(0.78))
+                                    .child(subtitle),
+                            )
+                            .children(pills),
+                    ),
+            )
+            .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -254,8 +466,7 @@ impl BigPictureView {
             matches!(row, PageRow::Action(_)) && ix == 0 && self.pending.contains(&game.id());
         let (fg, bg) = (c.foreground, c.background);
 
-        // On the focused row's light highlight the "Off" pill takes the
-        // highlight's own text colour.
+        // On the focused row's highlight, secondary pills and values use its ink.
         let ink = if focused { bg } else { fg };
         let toggle = |on: bool| {
             div()
@@ -281,8 +492,45 @@ impl BigPictureView {
         };
         let trailing: Option<AnyElement> = match row {
             PageRow::Action(_) if pending => Some(Spinner::new().into_any_element()),
-            PageRow::Action(GameAction::Uninstall) | PageRow::Settings => {
+            PageRow::Action(GameAction::Play) => game.install.as_ref().map(|install| {
+                div()
+                    .flex_shrink_0()
+                    .text_sm()
+                    .font_semibold()
+                    .text_color(ink.opacity(0.75))
+                    .child(install.platform.label())
+                    .into_any_element()
+            }),
+            PageRow::Action(GameAction::Uninstall) => {
                 Some(Icon::new(IconName::ChevronRight).into_any_element())
+            }
+            PageRow::Settings => {
+                let count = self.page.as_ref().and_then(|p| p.extras.overrides_count);
+                let summary = count.map(|n| match n {
+                    0 => t("bigpicture.page.settings_defaults"),
+                    1 => t("bigpicture.page.settings_override_one"),
+                    other => t_args(
+                        "bigpicture.page.settings_override_other",
+                        &[("count", &other.to_string())],
+                    ),
+                });
+                Some(
+                    h_flex()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .items_center()
+                        .when_some(summary, |d, text| {
+                            d.child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(ink.opacity(0.75))
+                                    .child(text),
+                            )
+                        })
+                        .child(Icon::new(IconName::ChevronRight).small())
+                        .into_any_element(),
+                )
             }
             PageRow::Action(_) => None,
             PageRow::Platform => {
@@ -293,8 +541,10 @@ impl BigPictureView {
                     .unwrap_or_else(|| default_platform(game));
                 Some(
                     h_flex()
-                        .gap_3()
+                        .flex_shrink_0()
+                        .gap_2()
                         .items_center()
+                        .text_sm()
                         .child(Icon::new(IconName::ChevronLeft).small())
                         .child(div().font_bold().child(current.label()))
                         .child(Icon::new(IconName::ChevronRight).small())
@@ -312,8 +562,9 @@ impl BigPictureView {
                 } else {
                     div()
                         .min_w_0()
-                        .max_w(rems(12.))
+                        .max_w(rems(10.))
                         .truncate()
+                        .text_sm()
                         .font_bold()
                         .child(t_args("bigpicture.log.filter_value", &[("text", &query)]))
                         .into_any_element()
@@ -325,6 +576,9 @@ impl BigPictureView {
                 Some(
                     div()
                         .flex_shrink_0()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(ink.opacity(0.75))
                         .child(if minutes > 0 {
                             text::playtime(minutes)
                         } else {
@@ -342,13 +596,14 @@ impl BigPictureView {
             .aria_selected(focused)
             .when(focused, |d| d.aria_active_descendant())
             .w_full()
-            .h(rems(row_h))
+            .h_full()
             .px_4()
-            .gap_4()
+            .gap_3()
             .items_center()
             .rounded(c.radius_lg)
             .cursor_pointer()
-            .text_xl()
+            .text_lg()
+            .font_semibold()
             .text_color(fg)
             .when(!focused, |d| d.hover(|s| s.bg(c.foreground.opacity(0.08))))
             .when(disabled, |d| d.opacity(0.5))
@@ -368,7 +623,7 @@ impl BigPictureView {
                 this.focus.focus(window, cx);
                 cx.notify();
             }));
-        if focused {
+        let inner = if focused {
             // The highlight comes up quickly, its text turning with it.
             element
                 .with_animation(
@@ -379,147 +634,46 @@ impl BigPictureView {
                 .into_any_element()
         } else {
             element.into_any_element()
-        }
-    }
-
-    fn render_details(
-        &self,
-        game: &GameInfo,
-        c: Colors,
-        m: Metrics,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let library = models(cx).library.read(cx);
-        let id = game.id();
-        let mut facts: Vec<(SharedString, SharedString)> = Vec::new();
-        let mut push = |key: &str, value: Option<String>| {
-            if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
-                facts.push((t(key), value.into()));
-            }
         };
-        push(
-            "bigpicture.details.store",
-            Some(store_name(game.runner()).to_string()),
-        );
-        push(
-            "bigpicture.details.system",
-            game.system
-                .as_deref()
-                .and_then(irori_engines::systems::get)
-                .map(|s| s.name.clone()),
-        );
-        push("bigpicture.details.developer", game.developer.clone());
-        push(
-            "bigpicture.details.controller",
-            game.controller_support.map(|c| {
-                t(match c {
-                    irori_core::ControllerSupport::Full => "bigpicture.details.controller_full",
-                    irori_core::ControllerSupport::Partial => {
-                        "bigpicture.details.controller_partial"
-                    }
-                })
-                .to_string()
-            }),
-        );
-        push("bigpicture.details.publisher", game.publisher.clone());
-        push(
-            "bigpicture.details.released",
-            game.release_date
-                .clone()
-                .or_else(|| game.extra.as_ref().and_then(|e| e.release_date.clone()))
-                .map(|d| d.chars().take(10).collect()),
-        );
-        let genres = if game.genres.is_empty() {
-            game.extra
-                .as_ref()
-                .map(|e| e.genres.clone())
-                .unwrap_or_default()
-        } else {
-            game.genres.clone()
-        };
-        push("bigpicture.details.genres", Some(genres.join(", ")));
-        push(
-            "bigpicture.details.last_played",
-            library
-                .last_played(&id)
-                .and_then(text::last_played)
-                .map(|s| s.to_string()),
-        );
-        let minutes = library.playtime_minutes(&id);
-        push(
-            "bigpicture.details.playtime",
-            (minutes > 0).then(|| text::playtime(minutes).to_string()),
-        );
-        if let Some(install) = &game.install {
-            push(
-                "bigpicture.details.size",
-                Some(install.install_size.clone()),
-            );
-            push("bigpicture.details.version", Some(install.version.clone()));
-            push(
-                "bigpicture.details.platform",
-                Some(install.platform.label().to_string()),
-            );
-        }
-        let description = text::description(game);
-        let label_w = 9.0_f32.min(m.width * 0.12);
-
-        v_flex()
-            .id("bp-page-details")
-            .role(Role::Region)
-            .flex_1()
-            .min_w_0()
-            .max_h_full()
-            .p_6()
-            .gap_4()
-            .rounded(c.radius_lg)
-            .bg(c.background.opacity(0.6))
-            .border_1()
-            .border_color(c.foreground.opacity(0.08))
-            .overflow_y_scroll()
-            .when_some(description, |d, text| {
-                d.child(
-                    div()
-                        .text_base()
-                        .line_clamp(if m.compact { 3 } else { 5 })
-                        .text_color(c.foreground.opacity(0.85))
-                        .child(text),
-                )
-            })
-            .child(
-                v_flex()
-                    .gap_2()
-                    .children(facts.into_iter().map(|(label, value)| {
-                        h_flex()
-                            .gap_4()
-                            .items_start()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .w(rems(label_w))
-                                    .flex_shrink_0()
-                                    .truncate()
-                                    .text_color(c.foreground.opacity(0.6))
-                                    .child(label),
-                            )
-                            .child(div().flex_1().min_w_0().line_clamp(2).child(value))
-                    })),
-            )
+        div()
+            .w_full()
+            .h(rems(row_h))
+            .py_0p5()
+            .child(inner)
             .into_any_element()
     }
 }
 
-/// Release year and genres under the title ("2022 · Role-playing · Action").
+/// Release year and genres under the title ("2026 · Action · Adventure").
 fn facts_line(game: &GameInfo) -> Option<SharedString> {
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(date) = game
-        .release_date
-        .as_deref()
-        .or_else(|| game.extra.as_ref().and_then(|e| e.release_date.as_deref()))
+    let mut parts: Vec<String> = release_date(game)
         .filter(|d| d.len() >= 4)
-    {
-        parts.push(date.chars().take(4).collect());
-    }
-    parts.extend(game.genres.iter().take(3).cloned());
+        .map(|d| d.chars().take(4).collect())
+        .into_iter()
+        .collect();
+    parts.extend(genres(game).iter().take(3).cloned());
     (!parts.is_empty()).then(|| parts.join(" · ").into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn effective_overrides_skip_default_values_and_internal_keys() {
+        let defaults = GameSettings::default();
+        assert_eq!(
+            count_effective_overrides(&defaults, &GameSettingsOverrides::default()),
+            0
+        );
+        let overrides: GameSettingsOverrides = serde_json::from_value(json!({
+            "enableEsync": !defaults.enable_esync,
+            "showFps": defaults.show_fps,
+            "launcherArgs": "-vulkan",
+            "savesPathFound": { "prefix": "/p", "proton": true, "path": "/s", "gogSaves": [] }
+        }))
+        .unwrap();
+        assert_eq!(count_effective_overrides(&defaults, &overrides), 2);
+    }
 }

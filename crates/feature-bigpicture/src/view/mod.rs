@@ -69,9 +69,9 @@ use crate::layout::home::{Dir, grid_move, wall_step};
 use crate::layout::wheel::{WheelTravel, WheelView};
 use crate::layout::{GridStep, HomeLayout, Metrics, grid_step};
 use crate::model::{
-    Chip, GameAction, GameState, LibraryFilter, PageRow, Row, Show, StatusFilter, build_rows,
-    cover_action, cycle, disabled_reason, install_platforms, library_games, main_action, page_rows,
-    show_options,
+    Chip, GameAction, GameState, LibraryFilter, PagePaneTab, PageRow, Row, Show, StatusFilter,
+    build_rows, cover_action, cycle, disabled_reason, install_platforms, library_games,
+    main_action, page_rows, show_options,
 };
 use crate::theme::ShelfKind;
 use irori_services::{LibrarySnapshot, UserData};
@@ -101,13 +101,19 @@ impl Tab {
 }
 
 /// The game page over the tabs.
-#[derive(Debug, Clone, PartialEq, Eq)]
 struct GamePage {
     id: GameId,
     /// Focused row.
     ix: usize,
     /// Platform the Install row installs for, when chosen.
     platform: Option<InstallPlatform>,
+    /// Active info tab in the right preview pane (when the game log is off).
+    pane_tab: PagePaneTab,
+    /// Locally cached compat, achievements, HLTB, and override count loaded
+    /// off the UI thread so `render` never blocks on disk or network I/O.
+    extras: page::PageExtras,
+    /// Background loader cancelled automatically when the page closes or switches.
+    _load_task: Option<Task<()>>,
 }
 
 /// What covers the screen above the tabs and pages.
@@ -219,7 +225,7 @@ type ShowKey = (u64, usize);
 /// Where the focus is and what is open, for the navigation sounds.
 type NavKey = (
     Tab,
-    Option<(GameId, usize)>,
+    Option<(GameId, usize, PagePaneTab)>,
     (bool, bool, bool),
     Option<Overlay>,
     Option<welcome::WelcomeState>,
@@ -268,6 +274,7 @@ impl BigPictureView {
                 let ui = settings.read(cx).app.ui.clone();
                 irori_ui::theme::set_zoom(ui.big_picture_zoom(), cx);
                 this.look.follow_settings(&ui);
+                this.refresh_page_overrides(cx);
                 this.refresh(cx);
                 this.schedule_idle(cx);
                 cx.notify();
@@ -588,7 +595,7 @@ impl BigPictureView {
     fn nav_key(&self) -> NavKey {
         (
             self.tab,
-            self.page.as_ref().map(|p| (p.id.clone(), p.ix)),
+            self.page.as_ref().map(|p| (p.id.clone(), p.ix, p.pane_tab)),
             (
                 self.show_log,
                 self.settings.is_some(),
@@ -846,8 +853,18 @@ impl BigPictureView {
             return;
         };
         if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) {
-            // The shoulders (Page Up and Down) page through the log.
-            self.scroll_log_page(input == GamepadInput::NextPage, cx);
+            if self.log.is_some() {
+                // The shoulders (Page Up and Down) page through the log.
+                self.scroll_log_page(input == GamepadInput::NextPage, cx);
+            } else if let Some(page) = &mut self.page {
+                let step = if input == GamepadInput::NextPage {
+                    1
+                } else {
+                    -1
+                };
+                page.pane_tab = page.pane_tab.step(step);
+                cx.notify();
+            }
             return;
         }
         let state = Self::game_state(&game, cx);
@@ -881,12 +898,113 @@ impl BigPictureView {
     }
 
     fn open_page(&mut self, id: GameId, cx: &mut Context<Self>) {
+        let b = irori_ui::backend(cx);
+        let defaults = models(cx).settings.read(cx).app.game.clone();
+        let initial_extras = page::PageExtras {
+            compat: None,
+            achievements: None,
+            hltb_main_hours: b.hltb_times().hours.get(&id.key()).copied(),
+            overrides_count: b
+                .settings
+                .cached_overrides(&id)
+                .map(|o| page::count_effective_overrides(&defaults, &o)),
+        };
+        let game = models(cx)
+            .library
+            .read(cx)
+            .snapshot
+            .get(&id)
+            .cloned()
+            .or_else(|| self.find_game(&id).cloned());
+        let load_task = Self::load_page_extras(id.clone(), game.clone(), cx);
         self.page = Some(GamePage {
             id,
             ix: 0,
             platform: None,
+            pane_tab: PagePaneTab::Overview,
+            extras: initial_extras,
+            _load_task: Some(load_task),
         });
+        if let Some(game) = game
+            && self.hero.as_ref().map(|h| h.id()) != Some(game.id())
+        {
+            self.hero_task = None;
+            self.hero_prev = self.hero.take();
+            self.hero = Some(game);
+            self.hero_gen += 1;
+        }
         self.after_focus_change(cx);
+    }
+
+    fn set_pane_tab(&mut self, tab: PagePaneTab, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(page) = &mut self.page {
+            page.pane_tab = tab;
+        }
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn refresh_page_overrides(&mut self, cx: &mut Context<Self>) {
+        let Some(page) = &mut self.page else { return };
+        if let Some(overrides) = irori_ui::backend(cx).settings.cached_overrides(&page.id) {
+            let defaults = models(cx).settings.read(cx).app.game.clone();
+            page.extras.overrides_count =
+                Some(page::count_effective_overrides(&defaults, &overrides));
+        }
+    }
+
+    /// Load locally cached compat, achievements, HLTB, and per-game settings
+    /// overrides off the UI thread (zero network calls).
+    fn load_page_extras(
+        id: GameId,
+        game: Option<Arc<GameInfo>>,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        let b = irori_ui::backend(cx);
+        let defaults = models(cx).settings.read(cx).app.game.clone();
+        let (key, read_id) = (id.key(), id.clone());
+        let read_task = irori_ui::run(cx, async move {
+            let compat = match game.as_ref() {
+                Some(g) => b
+                    .cached_compat(g)
+                    .await
+                    .flatten()
+                    .map(|c| page::CachedCompat {
+                        protondb: c
+                            .protondb
+                            .map(|t| t.label())
+                            .filter(|l| !matches!(*l, "Pending" | "Unknown")),
+                        steam_deck: c.steam_deck.map(|d| d.label()).filter(|l| *l != "Unknown"),
+                    }),
+                None => None,
+            };
+            let achievements = b.achievement_index().await.games.get(&key).cloned();
+            let b_set = b.clone();
+            let overrides_count = b
+                .spawn_blocking(move || b_set.settings.overrides(&read_id))
+                .await
+                .ok()
+                .map(|o| page::count_effective_overrides(&defaults, &o));
+            let hltb_main_hours = b.hltb_times().hours.get(&key).copied();
+            Ok(page::PageExtras {
+                compat,
+                achievements,
+                hltb_main_hours,
+                overrides_count,
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(extras) = read_task.await {
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(page) = &mut this.page
+                        && page.id == id
+                    {
+                        page.extras = extras;
+                        cx.notify();
+                    }
+                });
+            }
+        })
     }
 
     /// Alt on a cover: the focused game's main command without opening its

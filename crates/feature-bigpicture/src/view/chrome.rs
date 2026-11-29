@@ -407,6 +407,8 @@ impl BigPictureView {
             }
             if self.log.is_some() {
                 out.push((vec![PrevPage, NextPage], t("bigpicture.hint.scroll_log")));
+            } else {
+                out.push((vec![PrevPage, NextPage], t("bigpicture.hint.switch_info")));
             }
             out.push(one(Back, "bigpicture.hint.back"));
             out.push(one(Menu, "bigpicture.hint.menu"));
