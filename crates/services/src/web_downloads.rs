@@ -204,6 +204,11 @@ impl Backend {
         aria2::discover_aria2(&custom).await
     }
 
+    /// Open a native terminal window running the suggested `aria2c` install command.
+    pub fn open_aria2_install_in_terminal(&self, command: &str) -> Result<()> {
+        aria2_download::open_command_in_terminal(command)
+    }
+
     /// Download and verify Windows `aria2c.exe` into `<data>/tools/aria2`.
     pub async fn install_aria2(&self, cancel: CancellationToken) -> Result<PathBuf> {
         self.ensure_online()?;

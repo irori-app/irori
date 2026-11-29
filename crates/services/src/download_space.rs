@@ -200,11 +200,19 @@ pub(crate) fn merge_install_disks(
 }
 
 impl Backend {
+    /// Available and total bytes on the disk holding `path` (or its nearest
+    /// existing ancestor). Reads the disk, so call it off the UI thread.
+    pub fn space_at(&self, path: &Path) -> Option<(u64, u64)> {
+        let existing = path.ancestors().find(|p| p.is_dir())?;
+        let free = fs4::available_space(existing).ok()?;
+        let total = fs4::total_space(existing).ok().unwrap_or(0);
+        Some((free, total))
+    }
+
     /// Available bytes on the disk holding `path` (or its nearest existing ancestor).
     /// Reads the disk, so call it off the UI thread.
     pub fn free_space_at(&self, path: &Path) -> Option<u64> {
-        let existing = path.ancestors().find(|p| p.is_dir())?;
-        fs4::available_space(existing).ok()
+        self.space_at(path).map(|(free, _)| free)
     }
 
     /// What the queue still downloads to each disk, against the space free

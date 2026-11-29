@@ -33,6 +33,7 @@ These crates live inside the workspace with their upstream licenses preserved in
 | `assets/fonts/` | Manrope font family | SIL OFL 1.1 | [`assets/fonts/OFL-Manrope.txt`](assets/fonts/OFL-Manrope.txt) |
 | `assets/brand/stores/` | Store, launcher, and emulator SVG marks (Simple Icons 16.38.1) | CC0 1.0 (marks remain trademarks of their owners) | [`assets/brand/stores/NOTICE.md`](assets/brand/stores/NOTICE.md) |
 | `assets/brand/` | Irori logo marks and banners | Original project artwork | [`assets/brand/README.md`](assets/brand/README.md) |
+| Packaging (`Flatpak`, `AppImage`, `macOS`, optional Windows download) | [aria2](https://github.com/aria2/aria2) (`aria2c` 1.37.0, opt-in BitTorrent engine) | GPL-2.0-or-later | Official upstream release tarball/binary |
 
 ## Behavioral References
 

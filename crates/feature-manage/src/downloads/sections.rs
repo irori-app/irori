@@ -3,7 +3,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::chart::AreaChart;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -400,8 +399,8 @@ impl DownloadsView {
         )
     }
 
-    /// Rate sparkline plus the current download/disk rates, time left and
-    /// what limits the speed.
+    /// Current disk rate, time left, estimated finish, and bottleneck for the
+    /// active store download (transfer speed chart lives in the Bento strip below).
     fn render_rates(
         &self,
         progress: Option<InstallProgress>,
@@ -422,18 +421,10 @@ impl DownloadsView {
             theme.foreground
         };
         let progress = progress.unwrap_or_default();
-        let stat = |label: SharedString, value: String, dot: Option<gpui_kit::Hsla>| {
+        let stat = |label: SharedString, value: String| {
             v_flex()
                 .gap_0p5()
-                .child(
-                    h_flex()
-                        .gap_1()
-                        .items_center()
-                        .when_some(dot, |row, color| {
-                            row.child(div().size(rems(0.45)).rounded_full().bg(color))
-                        })
-                        .child(div().text_xs().text_color(label_color).child(label)),
-                )
+                .child(div().text_xs().text_color(label_color).child(label))
                 .child(
                     div()
                         .text_base()
@@ -442,68 +433,17 @@ impl DownloadsView {
                         .child(value),
                 )
         };
-        let chart: AnyElement = if self.speeds.len() >= 2 {
-            const MIB: f64 = 1024.0 * 1024.0;
-            let data: Vec<(usize, f64, f64)> = self
-                .speeds
-                .samples()
-                .enumerate()
-                .map(|(ix, s)| (ix, s.download as f64 / MIB, s.disk as f64 / MIB))
-                .collect();
-            AreaChart::new(data)
-                .id("download-rates")
-                .x(|d: &(usize, f64, f64)| d.0.to_string())
-                .y(|d: &(usize, f64, f64)| d.1)
-                .stroke(theme.chart_1)
-                .fill(theme.chart_1.opacity(0.25))
-                .name(t("manage.downloads.chart.download"))
-                .y(|d: &(usize, f64, f64)| d.2)
-                .stroke(theme.chart_2)
-                .fill(theme.chart_2.opacity(0.0))
-                .name(t("manage.downloads.chart.disk"))
-                .x_axis(false)
-                .y_axis(false)
-                .grid(false)
-                .point_count(self.speeds.capacity())
-                .appear(false)
-                .into_any_element()
-        } else {
-            div()
-                .size_full()
-                .flex()
-                .items_center()
-                .text_xs()
-                .text_color(label_color)
-                .child(t("manage.downloads.measuring"))
-                .into_any_element()
-        };
-        let web_speed = {
-            let w = &models(cx).downloads.read(cx).web;
-            if w.paused { 0 } else { w.total_speed }
-        };
-        let total_download_rate = match progress.download_speed {
-            Some(s) => Some(s.saturating_add(web_speed)),
-            None if web_speed > 0 => Some(web_speed),
-            None => None,
-        };
         h_flex()
+            .flex_wrap()
             .gap_6()
             .items_end()
-            .child(div().flex_1().min_w_0().h(rems(5.)).child(chart))
-            .child(stat(
-                t("manage.downloads.stat.download"),
-                format::rate(total_download_rate),
-                Some(theme.chart_1),
-            ))
             .child(stat(
                 t("manage.downloads.stat.disk"),
                 format::rate(progress.disk_speed),
-                Some(theme.chart_2),
             ))
             .child(stat(
                 t("manage.downloads.stat.time_left"),
                 format::eta(progress.eta_secs),
-                None,
             ))
             .child(stat(
                 t("manage.downloads.stat.finishes"),
@@ -511,12 +451,10 @@ impl DownloadsView {
                     .current
                     .map(|secs| format::finish_from_now(secs).to_string())
                     .unwrap_or_else(|| "—".to_string()),
-                None,
             ))
             .child(stat(
                 t("manage.downloads.stat.limit"),
                 format::bottleneck(progress.bottleneck).to_string(),
-                None,
             ))
     }
 

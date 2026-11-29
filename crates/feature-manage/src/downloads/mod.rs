@@ -11,6 +11,7 @@ mod queue;
 mod sections;
 mod space;
 mod speed;
+mod telemetry;
 mod updates;
 mod web_completed;
 mod web_section;
@@ -71,7 +72,7 @@ pub struct DownloadsView {
     focus: FocusHandle,
     queue: QueuePresentation,
     speeds: SpeedHistory,
-    /// Web download IDs currently running a silent setup installer.
+    /// Web download IDs currently running a setup installer.
     installing_web: HashSet<WebDownloadId>,
     /// Unqueued game updates plus non-skipped, not-yet-running component updates.
     pending_updates: usize,
@@ -303,12 +304,46 @@ impl DownloadsView {
         } else if matches!(app_update.install, SelfInstall::Downloading { .. }) {
             parts.push(t("manage.downloads.summary.downloading"));
         }
-        let waiting = self.queue.waiting.len()
-            + if self.queue.current.is_some() {
-                web.active.len()
+        let web_running_count = web
+            .active
+            .iter()
+            .filter(|w| match w.state {
+                WebDownloadState::Extracting | WebDownloadState::Installing => true,
+                WebDownloadState::FetchingMetadata | WebDownloadState::Running => !web.paused,
+                _ => false,
+            })
+            .count();
+        let store_running_count =
+            usize::from(self.queue.current.as_ref().is_some_and(|c| !c.paused));
+        let total_running = store_running_count + web_running_count;
+        let total_active =
+            usize::from(self.queue.current.is_some()) + self.queue.waiting.len() + web.active.len();
+        let (also_running, waiting) = if total_running > 0 {
+            (
+                total_running.saturating_sub(1),
+                total_active.saturating_sub(total_running),
+            )
+        } else {
+            (
+                0,
+                total_active
+                    .saturating_sub(usize::from(self.queue.current.is_some() || web_active)),
+            )
+        };
+        if also_running > 0 {
+            let count = also_running.to_string();
+            parts.push(if also_running == 1 {
+                t_args(
+                    "manage.downloads.summary.also_downloading_one",
+                    &[("count", &count)],
+                )
             } else {
-                web.active.len().saturating_sub(1)
-            };
+                t_args(
+                    "manage.downloads.summary.also_downloading_other",
+                    &[("count", &count)],
+                )
+            });
+        }
         if waiting > 0 {
             let count = waiting.to_string();
             parts.push(if waiting == 1 {
@@ -591,16 +626,11 @@ impl Render for DownloadsView {
         let alerts = self.render_update_alerts(&report, &failed_stores);
         let irori = self.render_irori(cx);
         let current = self.render_current(window, cx);
-        let web_only_speed = self.render_web_only_speed(cx);
+        let telemetry = self.render_telemetry(window, cx);
         let web_active = self.render_web_active(cx);
         let (has_web_active, has_web_finished) = {
             let w = &m.downloads.read(cx).web;
             (!w.active.is_empty(), !w.finished.is_empty())
-        };
-        let disk_strip = if self.queue.has_active() || has_web_active {
-            space::render(&self.disks, cx)
-        } else {
-            None
         };
         let game_updates = self.render_game_updates(games, cx);
         let component_updates = self.render_component_updates(&report, cx);
@@ -650,10 +680,8 @@ impl Render for DownloadsView {
                 })
                 .when(show_idle_banner, |d| d.child(self.render_idle_banner(cx)))
                 .children(irori)
-                .when(current.is_some() || disk_strip.is_some(), |this| {
-                    this.child(v_flex().gap_2().children(current).children(disk_strip))
-                })
-                .children(web_only_speed)
+                .children(current)
+                .children(telemetry)
                 .children(web_active)
                 .when(!self.queue.waiting.is_empty(), |this| {
                     this.child(self.render_queue(cx))
@@ -768,5 +796,14 @@ impl DownloadsView {
 
     pub(crate) fn set_install_disks_for_tests(&mut self, disks: Vec<irori_services::QueueDisk>) {
         self.install_disks = disks;
+    }
+
+    pub(crate) fn set_disks_for_tests(&mut self, disks: Vec<irori_services::QueueDisk>) {
+        self.disks = disks;
+    }
+
+    pub(crate) fn record_web_speed_for_tests(&mut self, speed: u64, bytes_done: u64) {
+        self.speeds
+            .record_combined(None, None, true, speed, bytes_done);
     }
 }

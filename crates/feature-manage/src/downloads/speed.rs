@@ -139,12 +139,23 @@ impl SpeedHistory {
         (n > 0).then(|| sum / n)
     }
 
-    pub fn len(&self) -> usize {
-        self.samples.len()
+    /// Peak download rate over the kept window, or `None` until a nonzero rate
+    /// was seen.
+    pub fn peak_download(&self) -> Option<u64> {
+        self.samples
+            .iter()
+            .map(|s| s.download)
+            .filter(|&d| d > 0)
+            .max()
     }
 
-    pub fn capacity(&self) -> usize {
-        self.capacity
+    /// Most recent recorded download rate in bytes per second, if any.
+    pub fn latest_download(&self) -> Option<u64> {
+        self.samples.back().map(|s| s.download)
+    }
+
+    pub fn len(&self) -> usize {
+        self.samples.len()
     }
 }
 
@@ -228,5 +239,29 @@ mod tests {
         let sample = h.samples().next().copied().unwrap();
         assert_eq!(sample.download, 4_000);
         assert_eq!(sample.disk, 500);
+    }
+
+    #[test]
+    fn tracks_peak_download_rate_across_window() {
+        let id = GameId::new(Runner::Gog, "a");
+        let mut h = SpeedHistory::new(3);
+        assert_eq!(h.peak_download(), None);
+        assert_eq!(h.latest_download(), None);
+
+        h.record(Some(&id), p(0, 10));
+        assert_eq!(h.peak_download(), None, "zero samples are not a peak");
+        assert_eq!(h.latest_download(), Some(0));
+
+        h.record(Some(&id), p(500, 10));
+        h.record(Some(&id), p(1_200, 10));
+        h.record(Some(&id), p(800, 10));
+        assert_eq!(h.peak_download(), Some(1_200));
+        assert_eq!(h.latest_download(), Some(800));
+
+        // Sliding window evicts 500, then 1_200.
+        h.record(Some(&id), p(600, 10));
+        h.record(Some(&id), p(700, 10));
+        assert_eq!(h.peak_download(), Some(800));
+        assert_eq!(h.latest_download(), Some(700));
     }
 }

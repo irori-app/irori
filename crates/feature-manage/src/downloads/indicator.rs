@@ -46,7 +46,9 @@ pub(crate) struct Indicator {
     pub eta: Option<u64>,
     /// The queue (or its current download) is paused.
     pub paused: bool,
-    /// Downloads waiting after the current one.
+    /// Other active/transferring downloads running concurrently alongside the featured one.
+    pub also_running: usize,
+    /// Downloads waiting in the queue (queued or paused) after the featured one.
     pub waiting: usize,
     /// Unqueued game updates plus non-skipped component updates, shown on the
     /// sidebar badge when the download queue is idle.
@@ -85,28 +87,38 @@ impl Indicator {
         let store_running = store_current.filter(|_| !store_paused);
         let store_progress = store_running.and(progress).unwrap_or_default();
 
+        let web_item_running = |w: &irori_services::WebDownload| match w.state {
+            WebDownloadState::Extracting | WebDownloadState::Installing => true,
+            WebDownloadState::FetchingMetadata | WebDownloadState::Running => !web.paused,
+            _ => false,
+        };
         let web_all_paused = web.paused
             || (!web.active.is_empty()
                 && web
                     .active
                     .iter()
                     .all(|w| w.state == WebDownloadState::Paused));
-        let web_running = (!web_all_paused)
-            .then(|| {
-                web.active.iter().find(|w| w.state.is_busy()).or_else(|| {
-                    web.active
-                        .iter()
-                        .find(|w| w.state != WebDownloadState::Paused)
-                })
+        let web_running = web.active.iter().find(|w| web_item_running(w));
+        let web_primary = web_running
+            .or_else(|| {
+                (!web_all_paused)
+                    .then(|| {
+                        web.active
+                            .iter()
+                            .find(|w| w.state != WebDownloadState::Paused)
+                    })
+                    .flatten()
             })
-            .flatten();
-        let web_primary = web_running.or_else(|| web.active.first());
+            .or_else(|| web.active.first());
 
         let total_active = queue.active.len() + web.active.len();
+        let store_running_count = usize::from(store_running.is_some());
+        let web_running_count = web.active.iter().filter(|w| web_item_running(w)).count();
+        let total_running = store_running_count + web_running_count;
         let combined_paused = match (!queue.active.is_empty(), !web.active.is_empty()) {
-            (true, true) => store_paused && web_all_paused,
+            (true, true) => store_paused && web_all_paused && web_running_count == 0,
             (true, false) => store_paused,
-            (false, true) => web_all_paused,
+            (false, true) => web_all_paused && web_running_count == 0,
             (false, false) => false,
         };
 
@@ -114,37 +126,48 @@ impl Indicator {
         let web_speed = if web_all_paused { 0 } else { web.total_speed };
         let combined_speed = store_speed.saturating_add(web_speed);
 
-        let (title, percent, eta) = if let Some(cur) = store_running {
+        let (title, percent, eta, featured_running) = if let Some(cur) = store_running {
             (
                 Some(cur.title.clone()),
                 store_progress
                     .percent
                     .map(|p| p.clamp(0.0, 100.0).floor() as u8),
                 store_progress.eta_secs,
+                true,
             )
         } else if let Some(w) = web_running {
             let pct = w
                 .progress_percent()
                 .map(|p| p.clamp(0.0, 100.0).floor() as u8);
             let eta = w.state.is_network_active().then_some(w.eta_secs).flatten();
-            (Some(w.title.clone()), pct, eta)
+            (Some(w.title.clone()), pct, eta, true)
         } else if let Some(cur) = store_current {
-            (Some(cur.title.clone()), None, None)
+            (Some(cur.title.clone()), None, None, false)
         } else if let Some(w) = web_primary {
-            (Some(w.title.clone()), None, None)
+            (Some(w.title.clone()), None, None, false)
         } else {
-            (None, None, None)
+            (None, None, None, false)
+        };
+
+        let (also_running, waiting) = if featured_running {
+            (
+                total_running.saturating_sub(1),
+                total_active.saturating_sub(total_running),
+            )
+        } else {
+            (0, total_active.saturating_sub(usize::from(title.is_some())))
         };
 
         Self {
-            title: title.clone(),
+            title,
             percent,
             speed: (combined_speed > 0).then(|| (combined_speed / SPEED_STEP).max(1) * SPEED_STEP),
             eta: eta
                 .filter(|s| *s > 0)
                 .map(|s| if s > 60 { s.div_ceil(60) * 60 } else { s }),
             paused: combined_paused,
-            waiting: total_active.saturating_sub(usize::from(title.is_some())),
+            also_running,
+            waiting,
             pending_updates,
             countdown: queue.countdown,
         }
@@ -152,7 +175,39 @@ impl Indicator {
 
     /// Anything to show: a download running, paused or waiting.
     pub fn is_active(&self) -> bool {
-        self.title.is_some() || self.waiting > 0
+        self.title.is_some() || self.also_running > 0 || self.waiting > 0
+    }
+
+    /// Secondary status text for concurrent transfers and queued items in the
+    /// downloads popover (empty when only the featured item exists).
+    pub(crate) fn secondary_summary(&self) -> Option<SharedString> {
+        let mut parts: Vec<SharedString> = Vec::new();
+        if self.also_running > 0 {
+            let count = self.also_running.to_string();
+            parts.push(if self.also_running == 1 {
+                t_args(
+                    "manage.downloads.summary.also_downloading_one",
+                    &[("count", &count)],
+                )
+            } else {
+                t_args(
+                    "manage.downloads.summary.also_downloading_other",
+                    &[("count", &count)],
+                )
+            });
+        }
+        if self.waiting > 0 {
+            let count = self.waiting.to_string();
+            parts.push(if self.waiting == 1 {
+                t_args("manage.downloads.summary.waiting_one", &[("count", &count)])
+            } else {
+                t_args(
+                    "manage.downloads.summary.waiting_other",
+                    &[("count", &count)],
+                )
+            });
+        }
+        (!parts.is_empty()).then(|| parts.join(" · ").into())
     }
 
     /// The sidebar badge: the percent of the running download, else how
@@ -161,7 +216,7 @@ impl Indicator {
         if let Some(p) = self.percent {
             return Some(format!("{p}%"));
         }
-        let queued = self.waiting + usize::from(self.title.is_some());
+        let queued = self.also_running + self.waiting + usize::from(self.title.is_some());
         if queued > 0 {
             return Some(queued.to_string());
         }
@@ -280,12 +335,13 @@ impl Render for DownloadsPill {
             _ if s.paused => t("manage.downloads.pill.paused"),
             _ => t("manage.downloads.pill.title"),
         };
-        let more = (s.waiting > 0).then(|| {
+        let extra = s.also_running + s.waiting;
+        let more = (extra > 0).then(|| {
             div()
                 .flex_shrink_0()
                 .text_xs()
                 .text_color(muted)
-                .child(format!("+{}", s.waiting))
+                .child(format!("+{extra}"))
         });
         let trigger = Button::new("title-downloads")
             .ghost()
@@ -407,17 +463,7 @@ impl Render for DownloadsPanel {
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
-        let waiting = (s.waiting > 0).then(|| {
-            let count = s.waiting.to_string();
-            if s.waiting == 1 {
-                t_args("manage.downloads.summary.waiting_one", &[("count", &count)])
-            } else {
-                t_args(
-                    "manage.downloads.summary.waiting_other",
-                    &[("count", &count)],
-                )
-            }
-        });
+        let secondary = s.secondary_summary();
         let (close_open, close_add, paused, active) = (
             self.close.clone(),
             self.close.clone(),
@@ -426,7 +472,7 @@ impl Render for DownloadsPanel {
         );
         let countdown = s.countdown.map(|c| when_done::countdown_banner(&c, cx));
         v_flex()
-            .w(gpui_kit::rems(19.))
+            .w(gpui_kit::rems(21.))
             .gap_3()
             .children(countdown)
             .child(match &s.title {
@@ -455,7 +501,7 @@ impl Render for DownloadsPanel {
                     .child(t("manage.downloads.summary.idle"))
                     .into_any_element(),
             })
-            .children(waiting.map(|w| div().text_xs().text_color(muted).child(w)))
+            .children(secondary.map(|line| div().text_xs().text_color(muted).child(line)))
             .child(
                 h_flex()
                     .gap_2()
@@ -650,7 +696,8 @@ mod tests {
         assert_eq!(both.title.as_deref(), Some("A"));
         assert_eq!(both.percent, Some(40));
         assert_eq!(both.speed, Some(5 * SPEED_STEP));
-        assert_eq!(both.waiting, 1);
+        assert_eq!(both.also_running, 1);
+        assert_eq!(both.waiting, 0);
 
         let paused_store = DownloadQueueSnapshot {
             active: vec![item(Runner::Gog, "a", DownloadState::Paused)],
@@ -668,6 +715,7 @@ mod tests {
         assert_eq!(paused_store_running_web.speed, Some(2 * SPEED_STEP));
         assert_eq!(paused_store_running_web.eta, Some(45));
         assert!(!paused_store_running_web.paused);
+        assert_eq!(paused_store_running_web.also_running, 0);
         assert_eq!(paused_store_running_web.waiting, 1);
         assert_eq!(paused_store_running_web.badge().as_deref(), Some("58%"));
 
@@ -689,8 +737,65 @@ mod tests {
         assert_eq!(both_paused.title.as_deref(), Some("A"));
         assert_eq!(both_paused.percent, None);
         assert_eq!(both_paused.speed, None);
+        assert_eq!(both_paused.also_running, 0);
         assert_eq!(both_paused.waiting, 1);
         assert_eq!(both_paused.badge().as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn separates_concurrent_running_downloads_from_waiting_items() {
+        crate::i18n::register();
+        let make_web = |id: &str, title: &str, state: WebDownloadState, speed: u64| {
+            irori_services::WebDownload {
+                id: id.into(),
+                title: title.into(),
+                state,
+                bytes_total: 1_000,
+                bytes_done: 250,
+                download_speed: speed,
+                ..Default::default()
+            }
+        };
+
+        let two_running = WebDownloadSnapshot {
+            active: vec![
+                make_web("w1", "Game One", WebDownloadState::Running, SPEED_STEP),
+                make_web("w2", "Game Two", WebDownloadState::Running, SPEED_STEP),
+            ],
+            finished: Vec::new(),
+            paused: false,
+            total_speed: 2 * SPEED_STEP,
+        };
+        let ind =
+            Indicator::from_snapshots(&DownloadQueueSnapshot::default(), &two_running, None, 0);
+        assert_eq!(ind.title.as_deref(), Some("Game One"));
+        assert_eq!(ind.also_running, 1);
+        assert_eq!(ind.waiting, 0);
+        assert_eq!(
+            ind.secondary_summary().as_deref(),
+            Some("1 more downloading")
+        );
+
+        let mixed = WebDownloadSnapshot {
+            active: vec![
+                make_web("w1", "Game One", WebDownloadState::Running, SPEED_STEP),
+                make_web("w2", "Game Two", WebDownloadState::Running, SPEED_STEP),
+                make_web("w3", "Game Three", WebDownloadState::Running, SPEED_STEP),
+                make_web("w4", "Game Four", WebDownloadState::Queued, 0),
+                make_web("w5", "Game Five", WebDownloadState::Paused, 0),
+            ],
+            finished: Vec::new(),
+            paused: false,
+            total_speed: 3 * SPEED_STEP,
+        };
+        let mixed_ind =
+            Indicator::from_snapshots(&DownloadQueueSnapshot::default(), &mixed, None, 0);
+        assert_eq!(mixed_ind.also_running, 2);
+        assert_eq!(mixed_ind.waiting, 2);
+        assert_eq!(
+            mixed_ind.secondary_summary().as_deref(),
+            Some("2 more downloading · 2 waiting")
+        );
     }
 
     #[gpui_kit::test]

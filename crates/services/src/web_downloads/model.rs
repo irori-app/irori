@@ -113,8 +113,10 @@ pub enum PostAction {
     None,
     /// Portable or installed game added to the library, ready to launch in one click.
     Play(GameId),
-    /// Detected silent-capable setup program (Inno Setup, NSIS, or MSI).
+    /// Detected setup program (Inno Setup, NSIS, or MSI).
     InstallSetup { installer: PathBuf, kind: String },
+    /// Installer finished without an auto-detected game executable; offer the Add game dialog.
+    AddToLibrary,
     /// Non-game file or archive requiring manual handling.
     ShowInFolder,
 }
@@ -286,7 +288,13 @@ pub enum Aria2Status {
     },
     Missing {
         can_auto_install: bool,
+        /// Raw shell command (such as `sudo pacman -S aria2` or `brew install aria2`)
+        /// shown in a copyable monospace block when available.
+        install_command: Option<String>,
+        /// Plain-language fallback guidance or distro-specific note.
         install_hint: String,
+        /// Whether a supported terminal emulator is available outside Flatpak.
+        can_open_terminal: bool,
     },
 }
 

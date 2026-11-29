@@ -1,5 +1,6 @@
 //! Sub-sections of the `+ Add download` modal: opt-in BitTorrent consent and
-//! `aria2c` readiness card, torrent/magnet file picker, and collapsible options.
+//! copyable `aria2c` readiness card, torrent/magnet file picker, and direct
+//! `After download` option switches.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -22,24 +23,6 @@ use irori_ui::i18n::{t, t_args};
 use super::add_dialog::{AddDownloadDialog, PreviewState};
 
 impl AddDownloadDialog {
-    pub(super) fn options_summary(&self) -> SharedString {
-        let mut parts: Vec<SharedString> = Vec::new();
-        if self.auto_extract {
-            parts.push(t("manage.downloads.add.summary.extract"));
-            if self.delete_archive_after_extract {
-                parts.push(t("manage.downloads.add.summary.trash_archive"));
-            }
-        }
-        if self.auto_add_to_library {
-            parts.push(t("manage.downloads.add.summary.add_library"));
-        }
-        if parts.is_empty() {
-            t("manage.downloads.add.summary.none")
-        } else {
-            parts.join(" · ").into()
-        }
-    }
-
     pub(super) fn render_bt_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.is_bt_source() {
             return None;
@@ -161,48 +144,49 @@ impl AddDownloadDialog {
         }
         let Some(Aria2Status::Missing {
             can_auto_install,
+            install_command,
             install_hint,
+            can_open_terminal,
         }) = &self.aria2_status
         else {
             return None;
         };
         let can_auto = *can_auto_install;
+        let can_terminal = *can_open_terminal;
+        let command = install_command.clone();
         let hint = install_hint.clone();
-        let action: AnyElement = if can_auto {
-            Button::new("add-aria2-install")
-                .primary()
-                .small()
-                .label(t("manage.downloads.add.bt.install_aria2"))
-                .loading(self.installing_aria2)
-                .disabled(self.installing_aria2)
-                .on_click(cx.listener(|this, _, window, cx| this.install_aria2(window, cx)))
-                .into_any_element()
-        } else {
-            Button::new("add-aria2-recheck")
-                .outline()
-                .small()
-                .label(t("manage.downloads.add.bt.check_again"))
-                .on_click(cx.listener(|this, _, window, cx| this.check_aria2_status(window, cx)))
-                .into_any_element()
-        };
-        let body = if can_auto {
+        let warning = theme.warning;
+        let primary = theme.primary;
+        let mono = theme.mono_font_family.clone();
+        let copied = self.aria2_copied;
+
+        let body: SharedString = if can_auto {
             t("manage.downloads.add.bt.aria2_auto_body")
+        } else if !hint.trim().is_empty() {
+            hint.into()
         } else {
             t("manage.downloads.add.bt.aria2_manual_body")
         };
+
         Some(
             v_flex()
-                .p_3()
-                .gap_2()
+                .id("add-aria2-missing-card")
+                .debug_selector(|| "add-aria2-missing-card".into())
+                .p_4()
+                .gap_3()
                 .rounded(radius_lg)
                 .bg(bg)
                 .border_1()
-                .border_color(border)
+                .border_color(warning.opacity(0.45))
                 .child(
                     h_flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
+                        .items_start()
+                        .gap_2p5()
+                        .child(
+                            div().pt_0p5().flex_shrink_0().child(
+                                Icon::new(IconName::CircleAlert).small().text_color(warning),
+                            ),
+                        )
                         .child(
                             v_flex()
                                 .flex_1()
@@ -210,28 +194,110 @@ impl AddDownloadDialog {
                                 .gap_0p5()
                                 .child(
                                     div()
-                                        .text_sm()
-                                        .font_medium()
+                                        .text_xs()
+                                        .font_semibold()
                                         .child(t("manage.downloads.add.bt.aria2_missing_title")),
                                 )
                                 .child(div().text_xs().text_color(muted).child(body)),
-                        )
-                        .child(action),
+                        ),
                 )
-                .when(!can_auto && !hint.trim().is_empty(), |box_el| {
-                    box_el.child(
-                        div()
-                            .px_2p5()
-                            .py_1p5()
-                            .rounded(radius)
-                            .bg(group_box)
-                            .border_1()
-                            .border_color(border)
-                            .text_xs()
-                            .text_color(fg)
-                            .child(hint),
-                    )
+                .when(!can_auto, |box_el| {
+                    box_el.when_some(command.clone(), |box_el, cmd| {
+                        let box_cmd = cmd.clone();
+                        let btn_cmd = cmd.clone();
+                        box_el.child(
+                            h_flex()
+                                .id("add-aria2-cmd-box")
+                                .debug_selector(|| "add-aria2-cmd-box".into())
+                                .cursor_pointer()
+                                .px_3p5()
+                                .py_2()
+                                .gap_3()
+                                .items_center()
+                                .justify_between()
+                                .rounded(radius)
+                                .bg(group_box)
+                                .border_1()
+                                .border_color(border)
+                                .hover(move |s| s.border_color(primary))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.copy_aria2_command(&box_cmd, window, cx);
+                                }))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_xs()
+                                        .font_family(mono.clone())
+                                        .text_color(fg)
+                                        .child(cmd),
+                                )
+                                .child(
+                                    Button::new("add-aria2-copy")
+                                        .debug_selector(|| "add-aria2-copy".into())
+                                        .outline()
+                                        .xsmall()
+                                        .icon(if copied {
+                                            IconName::Check
+                                        } else {
+                                            IconName::Copy
+                                        })
+                                        .label(if copied {
+                                            t("manage.updates.irori_copied")
+                                        } else {
+                                            t("manage.downloads.add.bt.copy")
+                                        })
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.copy_aria2_command(&btn_cmd, window, cx);
+                                        })),
+                                ),
+                        )
+                    })
                 })
+                .child(
+                    h_flex()
+                        .items_center()
+                        .flex_wrap()
+                        .gap_2()
+                        .when(can_auto, |row| {
+                            row.child(
+                                Button::new("add-aria2-install")
+                                    .primary()
+                                    .small()
+                                    .label(t("manage.downloads.add.bt.install_aria2"))
+                                    .loading(self.installing_aria2)
+                                    .disabled(self.installing_aria2)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.install_aria2(window, cx)
+                                    })),
+                            )
+                        })
+                        .when(!can_auto, |row| {
+                            row.when_some(can_terminal.then_some(command).flatten(), |row, cmd| {
+                                row.child(
+                                    Button::new("add-aria2-open-terminal")
+                                        .debug_selector(|| "add-aria2-open-terminal".into())
+                                        .outline()
+                                        .small()
+                                        .icon(IconName::Terminal)
+                                        .label(t("manage.downloads.add.bt.open_terminal"))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.open_aria2_in_terminal(cmd.clone(), window, cx);
+                                        })),
+                                )
+                            })
+                            .child(
+                                Button::new("add-aria2-recheck")
+                                    .outline()
+                                    .small()
+                                    .label(t("manage.downloads.add.bt.check_again"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.check_aria2_status(window, cx)
+                                    })),
+                            )
+                        }),
+                )
                 .into_any_element(),
         )
     }
@@ -434,135 +500,102 @@ impl AddDownloadDialog {
         }
     }
 
-    pub(super) fn render_more_options(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_after_download(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let radius_lg = theme.radius_lg;
         let border = theme.border;
-        let muted_bg = theme.muted.opacity(0.35);
+        let bg = theme.background;
         let muted = theme.muted_foreground;
-        let body_bg = theme.background.opacity(0.6);
-        let more_open = self.more_open;
         let auto_extract = self.auto_extract;
         let trash_after = self.delete_archive_after_extract;
         let auto_add = self.auto_add_to_library;
 
+        let option_card = |id: &'static str,
+                           title: SharedString,
+                           subtitle: SharedString,
+                           dimmed: bool,
+                           switch: Switch| {
+            h_flex()
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .flex_1()
+                .min_w(rems(10.))
+                .rounded(radius_lg)
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .p_3()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .when(dimmed, |d| d.opacity(0.55))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(div().text_xs().font_medium().truncate().child(title))
+                        .child(div().text_xs().text_color(muted).truncate().child(subtitle)),
+                )
+                .child(div().flex_shrink_0().child(switch))
+        };
+
         v_flex()
-            .rounded(radius_lg)
-            .border_1()
-            .border_color(border)
-            .overflow_hidden()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .font_medium()
+                    .text_color(muted)
+                    .child(t("manage.downloads.add.after_download")),
+            )
             .child(
                 h_flex()
-                    .id("add-more-toggle")
-                    .px_3()
-                    .py_2()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(muted_bg))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.more_open = !this.more_open;
-                        cx.notify();
-                    }))
-                    .child(
-                        h_flex()
-                            .gap_1p5()
-                            .items_center()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(muted)
-                            .child(
-                                Icon::new(if more_open {
-                                    IconName::ChevronDown
-                                } else {
-                                    IconName::ChevronRight
-                                })
-                                .xsmall(),
-                            )
-                            .child(t("manage.downloads.add.more_options")),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .truncate()
-                            .child(self.options_summary()),
-                    ),
+                    .w_full()
+                    .flex_wrap()
+                    .gap_2p5()
+                    .items_stretch()
+                    .child(option_card(
+                        "add-opt-extract-card",
+                        t("manage.downloads.add.option.extract"),
+                        t("manage.downloads.add.option.extract_help"),
+                        false,
+                        Switch::new("add-opt-extract")
+                            .small()
+                            .checked(auto_extract)
+                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                this.auto_extract = *on;
+                                cx.notify();
+                            })),
+                    ))
+                    .child(option_card(
+                        "add-opt-trash-card",
+                        t("manage.downloads.add.option.trash_archive"),
+                        t("manage.downloads.add.option.trash_archive_help"),
+                        !auto_extract,
+                        Switch::new("add-opt-trash")
+                            .small()
+                            .checked(auto_extract && trash_after)
+                            .disabled(!auto_extract)
+                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                this.delete_archive_after_extract = *on;
+                                cx.notify();
+                            })),
+                    ))
+                    .child(option_card(
+                        "add-opt-add-library-card",
+                        t("manage.downloads.add.option.add_library"),
+                        t("manage.downloads.add.option.add_library_help"),
+                        false,
+                        Switch::new("add-opt-add-library")
+                            .small()
+                            .checked(auto_add)
+                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                this.auto_add_to_library = *on;
+                                cx.notify();
+                            })),
+                    )),
             )
-            .when(more_open, |box_el| {
-                box_el.child(
-                    v_flex()
-                        .px_3()
-                        .py_2p5()
-                        .gap_2p5()
-                        .border_t_1()
-                        .border_color(border)
-                        .bg(body_bg)
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .child(t("manage.downloads.add.option.extract")),
-                                )
-                                .child(
-                                    Switch::new("add-opt-extract")
-                                        .small()
-                                        .checked(auto_extract)
-                                        .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                            this.auto_extract = *on;
-                                            cx.notify();
-                                        })),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(t("manage.downloads.add.option.trash_archive")),
-                                )
-                                .child(
-                                    Switch::new("add-opt-trash")
-                                        .small()
-                                        .checked(auto_extract && trash_after)
-                                        .disabled(!auto_extract)
-                                        .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                            this.delete_archive_after_extract = *on;
-                                            cx.notify();
-                                        })),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .child(t("manage.downloads.add.option.add_library")),
-                                )
-                                .child(
-                                    Switch::new("add-opt-add-library")
-                                        .small()
-                                        .checked(auto_add)
-                                        .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                            this.auto_add_to_library = *on;
-                                            cx.notify();
-                                        })),
-                                ),
-                        ),
-                )
-            })
             .into_any_element()
     }
 }

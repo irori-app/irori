@@ -112,6 +112,36 @@ jobs:
           sudo apt-get install -y zsync desktop-file-utils patchelf
           echo "IRORI_APPIMAGETOOL=$tools/appimagetool" >> "$GITHUB_ENV"
           echo "IRORI_APPIMAGE_RUNTIME=$tools/runtime-$ARCH" >> "$GITHUB_ENV"
+      - name: Build bundled aria2c (opt-in BitTorrent engine)
+        run: |
+          aria2_dir="$RUNNER_TEMP/aria2-build"
+          mkdir -p "$aria2_dir"
+          curl -fsSLo "$aria2_dir/aria2-1.37.0.tar.xz" \
+            "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz"
+          printf '%s  %s\n' "60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b" \
+            "$aria2_dir/aria2-1.37.0.tar.xz" | sha256sum -c
+          tar -xf "$aria2_dir/aria2-1.37.0.tar.xz" -C "$aria2_dir"
+          cd "$aria2_dir/aria2-1.37.0"
+          ./configure \
+            --enable-bittorrent \
+            --disable-metalink \
+            --disable-nls \
+            --without-gnutls \
+            --without-libnettle \
+            --without-libgmp \
+            --without-libgcrypt \
+            --without-libcares \
+            --without-libssh2 \
+            --without-sqlite3 \
+            --without-libuv \
+            --without-libxml2 \
+            --without-libexpat \
+            --with-openssl \
+            --with-libz
+          make -j"$(nproc)"
+          strip src/aria2c
+          ./src/aria2c --version | grep -q 'BitTorrent'
+          echo "IRORI_ARIA2_BIN=$aria2_dir/aria2-1.37.0/src/aria2c" >> "$GITHUB_ENV"
       - name: Tarball and AppImage
         run: |
           python packaging/package.py --platform linux --binary-dir target/release --output dist --appimage
@@ -124,6 +154,7 @@ jobs:
           "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
+          squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
           set +e
           squashfs-root/usr/bin/irori-sign-in --unsupported 2> error.txt
           status=$?
@@ -253,6 +284,7 @@ jobs:
           "$appimage" --version | grep -E '^irori [0-9]+\.[0-9]+\.[0-9]+'
           IRORI_HOME="$RUNNER_TEMP/irori-home" "$appimage" list
           cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null
+          squashfs-root/usr/bin/aria2c --version | grep -q 'BitTorrent'
           set +e
           squashfs-root/usr/bin/irori-sign-in --unsupported 2> error.txt
           status=$?
@@ -416,6 +448,40 @@ jobs:
         with:
           python-version: '3.12'
       - run: cargo build --locked --release -p irori -p irori-sign-in
+      - name: Build bundled aria2c (opt-in BitTorrent engine)
+        run: |
+          aria2_dir="$RUNNER_TEMP/aria2-build"
+          mkdir -p "$aria2_dir"
+          curl -fsSLo "$aria2_dir/aria2-1.37.0.tar.xz" \
+            "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz"
+          printf '%s  %s\n' "60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b" \
+            "$aria2_dir/aria2-1.37.0.tar.xz" | shasum -a 256 -c
+          tar -xf "$aria2_dir/aria2-1.37.0.tar.xz" -C "$aria2_dir"
+          cd "$aria2_dir/aria2-1.37.0"
+          PKG_CONFIG=/usr/bin/false \
+          CFLAGS="-O2 -mmacosx-version-min=12.0" \
+          CXXFLAGS="-O2 -mmacosx-version-min=12.0" \
+          ./configure \
+            --with-appletls \
+            --enable-bittorrent \
+            --disable-metalink \
+            --disable-nls \
+            --without-openssl \
+            --without-gnutls \
+            --without-libnettle \
+            --without-libgmp \
+            --without-libgcrypt \
+            --without-libcares \
+            --without-libssh2 \
+            --without-sqlite3 \
+            --without-libuv \
+            --without-libxml2 \
+            --without-libexpat \
+            --with-libz
+          make -j"$(sysctl -n hw.ncpu)"
+          strip src/aria2c
+          ./src/aria2c --version | grep -q 'BitTorrent'
+          echo "IRORI_ARIA2_BIN=$aria2_dir/aria2-1.37.0/src/aria2c" >> "$GITHUB_ENV"
       - name: Import the Developer ID certificate
         if: env.SIGNED == 'true'
         env:
@@ -472,6 +538,7 @@ jobs:
         run: |
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/irori" dist/*.dmg
           "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/irori" --version
+          "$RUNNER_TEMP/irori/Irori.app/Contents/MacOS/aria2c" --version | grep -q 'BitTorrent'
           hdiutil detach "$RUNNER_TEMP/irori"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

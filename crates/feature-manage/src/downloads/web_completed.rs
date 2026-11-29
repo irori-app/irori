@@ -169,6 +169,22 @@ impl DownloadsView {
                             .into_any_element(),
                     )
                 }
+                PostAction::AddToLibrary => {
+                    let add_path = reveal_path.clone();
+                    let sel_key = key.clone();
+                    Some(
+                        Button::new(ElementId::Name(format!("web-add-library-{key}").into()))
+                            .debug_selector(move || format!("web-add-library-{sel_key}"))
+                            .small()
+                            .outline()
+                            .icon(IconName::Plus)
+                            .label(t("manage.downloads.web.add_to_library"))
+                            .on_click(move |_, window, cx| {
+                                irori_ui::hooks::add_to_library(add_path.clone(), window, cx);
+                            })
+                            .into_any_element(),
+                    )
+                }
                 PostAction::Play(_) | PostAction::ShowInFolder | PostAction::None => {
                     let show_path = reveal_path.clone();
                     Some(

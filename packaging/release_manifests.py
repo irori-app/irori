@@ -85,7 +85,7 @@ sha256sums=('{linux_sha}')
 
 package_{name}() {{
   depends=(gcc-libs glibc fontconfig freetype2 libxkbcommon libxkbcommon-x11 libxcb wayland
-           vulkan-icd-loader systemd-libs)
+           vulkan-icd-loader systemd-libs aria2)
   optdepends=('{sign_in}: sign in to stores in a window instead of the browser'
               'umu-launcher: run Windows games with umu'
               'wine: run Windows games with the system Wine'
@@ -208,8 +208,10 @@ Source0:        https://github.com/{repo}/releases/download/v%{{version}}/Irori-
 Source1:        https://github.com/{repo}/releases/download/v%{{version}}/Irori-%{{version}}-linux-arm64.tar.gz
 ExclusiveArch:  x86_64 aarch64
 # The sign-in window pulls in WebKitGTK; Irori signs in through the browser
-# without it, so it is only recommended.
+# without it, so it is only recommended. aria2 powers opt-in BitTorrent downloads
+# (disabled by default until enabled by the user).
 Recommends:     irori-sign-in = %{{version}}-%{{release}}
+Recommends:     aria2
 Suggests:       wine
 Suggests:       umu-launcher
 Suggests:       gamemode

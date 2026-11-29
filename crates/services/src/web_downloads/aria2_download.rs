@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use irori_core::install::ignore_progress;
 use irori_core::process::CancellationToken;
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+use irori_core::process::CommandSpec;
 use irori_core::{Paths, host};
 use irori_runtime::download::{self, DigestKind};
 
@@ -214,8 +216,18 @@ fn extract_program(archive: &Path, program: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Discover `aria2c` using user override, managed tools dir, `PATH`,
-/// platform package directories, and Flatpak host discovery.
+/// Locate a bundled `aria2c` sitting directly next to the `irori` executable
+/// (AppImage `usr/bin/aria2c`, macOS `Irori.app/Contents/MacOS/aria2c`,
+/// Flatpak `/app/bin/aria2c`, or portable Windows `aria2c.exe`).
+pub(crate) fn adjacent_aria2_path(current_exe: Option<&Path>, bin: &str) -> Option<PathBuf> {
+    let dir = current_exe?.parent()?;
+    let candidate = dir.join(bin);
+    is_program(&candidate).then_some(candidate)
+}
+
+/// Discover `aria2c` using user override, managed tools dir, adjacent bundled
+/// binary, Flatpak `/app/bin`, `PATH`, platform package directories, and
+/// Flatpak host discovery.
 pub async fn discover_aria2(custom_path: &str) -> Aria2Status {
     let bin = program_name();
     let trimmed = custom_path.trim();
@@ -240,6 +252,14 @@ pub async fn discover_aria2(custom_path: &str) -> Aria2Status {
 
     if let Some(status) = discover_managed_aria2(&managed_dir(), bin, VERSION, offered()) {
         return status;
+    }
+
+    if let Some(adjacent) = adjacent_aria2_path(std::env::current_exe().ok().as_deref(), bin) {
+        return Aria2Status::Ready {
+            path: adjacent,
+            on_host: false,
+            update_available: false,
+        };
     }
 
     if host::is_flatpak() {
@@ -284,9 +304,13 @@ pub async fn discover_aria2(custom_path: &str) -> Aria2Status {
         };
     }
 
+    let guidance = platform_install_guidance();
+    let can_open_terminal = guidance.command.is_some() && can_open_in_terminal();
     Aria2Status::Missing {
         can_auto_install: offered(),
-        install_hint: platform_install_hint(),
+        install_command: guidance.command,
+        install_hint: guidance.hint,
+        can_open_terminal,
     }
 }
 
@@ -354,54 +378,336 @@ fn extra_candidate_paths(bin: &str) -> Vec<PathBuf> {
     out
 }
 
-fn platform_install_hint() -> String {
+/// Raw shell command plus plain-language fallback guidance for installing `aria2c`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InstallGuidance {
+    pub command: Option<String>,
+    pub hint: String,
+}
+
+/// Host Linux environment inputs used to resolve the right `aria2` install command.
+pub(crate) struct LinuxEnv<'a> {
+    pub os_release: Option<&'a str>,
+    pub ostree_booted: bool,
+    pub has_bin: &'a dyn Fn(&str) -> bool,
+}
+
+fn platform_install_guidance() -> InstallGuidance {
     if cfg!(windows) {
-        "Install aria2 from Irori or run: winget install aria2.aria2".into()
+        InstallGuidance {
+            command: Some("winget install aria2.aria2".into()),
+            hint: "Install aria2 from Irori or run winget install aria2.aria2".into(),
+        }
     } else if cfg!(target_os = "macos") {
-        "Install aria2 with Homebrew: brew install aria2".into()
+        InstallGuidance {
+            command: Some("brew install aria2".into()),
+            hint: "Install aria2 with Homebrew, then check again.".into(),
+        }
     } else {
-        let paths: &[&str] = if host::is_flatpak() {
+        let is_flatpak = host::is_flatpak();
+        let paths: &[&str] = if is_flatpak {
             &["/run/host/etc/os-release", "/run/host/usr/lib/os-release"]
         } else {
             &["/etc/os-release", "/usr/lib/os-release"]
         };
         let os_release = paths.iter().find_map(|p| std::fs::read_to_string(p).ok());
-        linux_install_hint_for(os_release.as_deref())
+        let ostree_booted = if is_flatpak {
+            Path::new("/run/host/run/ostree-booted").exists()
+        } else {
+            Path::new("/run/ostree-booted").exists()
+        };
+        let has_bin = |name: &str| {
+            if is_flatpak {
+                false
+            } else {
+                which::which(name).is_ok()
+            }
+        };
+        linux_aria2_guidance(&LinuxEnv {
+            os_release: os_release.as_deref(),
+            ostree_booted,
+            has_bin: &has_bin,
+        })
     }
 }
 
-/// Distro-specific Linux package install hint parsed from `os-release`
-/// (`ID`, then each `ID_LIKE`), falling back to a generic package-manager note.
-pub(crate) fn linux_install_hint_for(os_release: Option<&str>) -> String {
-    match os_release.and_then(linux_aria2_command_for) {
-        Some(cmd) => format!("Install aria2 with: {cmd}"),
-        None => "Install aria2 with your package manager (e.g. apt, dnf, or pacman install aria2)"
-            .into(),
-    }
-}
-
-pub(crate) fn linux_aria2_command_for(os_release: &str) -> Option<&'static str> {
-    let field = |key: &str| {
-        os_release.lines().find_map(|line| {
+/// Resolve the distro-appropriate `aria2` install command and fallback hint
+/// from `os-release`, ostree state, and available package managers in `PATH`.
+pub(crate) fn linux_aria2_guidance(env: &LinuxEnv<'_>) -> InstallGuidance {
+    let field = |raw: &str, key: &str| -> Option<String> {
+        raw.lines().find_map(|line| {
             let value = line.strip_prefix(key)?.strip_prefix('=')?;
             Some(value.trim().trim_matches(['"', '\'']).to_ascii_lowercase())
         })
     };
-    let likes = field("ID_LIKE").unwrap_or_default();
-    let ids = field("ID")
-        .into_iter()
-        .chain(likes.split_whitespace().map(str::to_string));
-    ids.into_iter().find_map(|id| {
-        Some(match id.as_str() {
-            "arch" => "sudo pacman -S aria2",
-            "debian" | "ubuntu" => "sudo apt install aria2",
-            "fedora" | "rhel" => "sudo dnf install aria2",
+    let id = env
+        .os_release
+        .and_then(|raw| field(raw, "ID"))
+        .unwrap_or_default();
+    let variant = env
+        .os_release
+        .and_then(|raw| field(raw, "VARIANT_ID"))
+        .unwrap_or_default();
+    let likes = env
+        .os_release
+        .and_then(|raw| field(raw, "ID_LIKE"))
+        .unwrap_or_default();
+
+    // SteamOS and ChimeraOS use immutable root filesystems where `pacman`
+    // changes are blocked or wiped across OS updates.
+    if matches!(id.as_str(), "steamos" | "chimeraos") {
+        if (env.has_bin)("brew") {
+            return InstallGuidance {
+                command: Some("brew install aria2".into()),
+                hint: "Install aria2 with Homebrew, or use the official Irori Flatpak (bundles aria2c)."
+                    .into(),
+            };
+        }
+        return InstallGuidance {
+            command: None,
+            hint: "Use the official Irori Flatpak (bundles aria2c), or install Homebrew and run: brew install aria2"
+                .into(),
+        };
+    }
+
+    // Universal Blue & Fedora Atomic / Silverblue / Kinoite / ostree desktops.
+    let is_ublue = matches!(id.as_str(), "bazzite" | "aurora" | "bluefin")
+        || matches!(variant.as_str(), "bazzite" | "aurora" | "bluefin");
+    let is_fedora_atomic = is_ublue
+        || matches!(
+            variant.as_str(),
+            "silverblue"
+                | "kinoite"
+                | "sericea"
+                | "onyx"
+                | "sway-atomic"
+                | "budgie-atomic"
+                | "cosmic-atomic"
+                | "iot"
+        )
+        || env.ostree_booted;
+    if is_fedora_atomic {
+        if is_ublue || (env.has_bin)("brew") {
+            return InstallGuidance {
+                command: Some("brew install aria2".into()),
+                hint: "Install aria2 with Homebrew (or layer it with rpm-ostree install aria2 and reboot)."
+                    .into(),
+            };
+        }
+        return InstallGuidance {
+            command: Some("rpm-ostree install aria2".into()),
+            hint: "Layer aria2 with rpm-ostree and reboot, or install with Homebrew (brew install aria2)."
+                .into(),
+        };
+    }
+
+    // openSUSE MicroOS / Aeon / Kalpa transactional desktops.
+    if matches!(
+        id.as_str(),
+        "opensuse-microos" | "opensuse-aeon" | "opensuse-kalpa"
+    ) || matches!(variant.as_str(), "microos" | "aeon" | "kalpa")
+    {
+        return InstallGuidance {
+            command: Some("sudo transactional-update pkg install aria2".into()),
+            hint: "Install aria2 with transactional-update and reboot, then check again.".into(),
+        };
+    }
+
+    // NixOS declarative systems.
+    if id == "nixos" {
+        return InstallGuidance {
+            command: Some("nix-shell -p aria2".into()),
+            hint: "Add pkgs.aria2 to environment.systemPackages in configuration.nix, or run temporarily:"
+                .into(),
+        };
+    }
+
+    // Direct ID match, then ID_LIKE match.
+    let from_id = |name: &str| -> Option<&'static str> {
+        Some(match name {
+            "arch" | "cachyos" | "endeavouros" | "manjaro" | "garuda" => "sudo pacman -S aria2",
+            "debian" | "ubuntu" | "linuxmint" | "pop" | "elementary" | "zorin" | "kali"
+            | "raspbian" => "sudo apt install aria2",
+            "fedora" | "rhel" | "centos" | "rocky" | "almalinux" | "nobara" | "mageia" => {
+                "sudo dnf install aria2"
+            }
             "opensuse" | "suse" | "opensuse-tumbleweed" | "opensuse-leap" => {
                 "sudo zypper install aria2"
             }
+            "void" => "sudo xbps-install -S aria2",
+            "solus" => "sudo eopkg install aria2",
             "gentoo" => "sudo emerge net-misc/aria2",
             "alpine" => "sudo apk add aria2",
             _ => return None,
         })
-    })
+    };
+    let os_cmd = from_id(id.as_str()).or_else(|| likes.split_whitespace().find_map(from_id));
+    if let Some(cmd) = os_cmd {
+        return InstallGuidance {
+            command: Some(cmd.into()),
+            hint: "Install aria2c using your system package manager, then check again:".into(),
+        };
+    }
+
+    // Fallback: inspect available package managers in PATH.
+    if let Some(cmd) = detect_package_manager_command(env.has_bin) {
+        return InstallGuidance {
+            command: Some(cmd.into()),
+            hint: "Install aria2c using your system package manager, then check again:".into(),
+        };
+    }
+
+    InstallGuidance {
+        command: None,
+        hint: "Install aria2 with your package manager (e.g. apt, dnf, or pacman install aria2)"
+            .into(),
+    }
+}
+
+fn detect_package_manager_command(has_bin: &dyn Fn(&str) -> bool) -> Option<&'static str> {
+    if has_bin("rpm-ostree") {
+        return Some(if has_bin("brew") {
+            "brew install aria2"
+        } else {
+            "rpm-ostree install aria2"
+        });
+    }
+    if has_bin("transactional-update") {
+        return Some("sudo transactional-update pkg install aria2");
+    }
+    for (bin, cmd) in [
+        ("brew", "brew install aria2"),
+        ("apt", "sudo apt install aria2"),
+        ("apt-get", "sudo apt-get install aria2"),
+        ("dnf", "sudo dnf install aria2"),
+        ("pacman", "sudo pacman -S aria2"),
+        ("zypper", "sudo zypper install aria2"),
+        ("xbps-install", "sudo xbps-install -S aria2"),
+        ("eopkg", "sudo eopkg install aria2"),
+        ("apk", "sudo apk add aria2"),
+        ("emerge", "sudo emerge net-misc/aria2"),
+        ("nix-shell", "nix-shell -p aria2"),
+    ] {
+        if has_bin(bin) {
+            return Some(cmd);
+        }
+    }
+    None
+}
+
+/// Supported Linux terminal emulators searched in preference order.
+pub(crate) const LINUX_TERMINALS: &[&str] = &[
+    "xdg-terminal-exec",
+    "konsole",
+    "ptyxis",
+    "kgx",
+    "gnome-terminal",
+    "xfce4-terminal",
+    "cosmic-term",
+    "kitty",
+    "alacritty",
+    "ghostty",
+    "wezterm",
+    "foot",
+    "x-terminal-emulator",
+];
+
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+const TERMINAL_WRAPPER_SCRIPT: &str = r#"printf '$ %s\n\n' "$1"; sh -c "$1"; status=$?; printf '\nDone (exit %s). Press Enter to close... ' "$status"; read -r _"#;
+
+/// Whether Irori can launch an interactive terminal to run an install command.
+pub fn can_open_in_terminal() -> bool {
+    if host::is_flatpak() || cfg!(windows) {
+        return false;
+    }
+    if cfg!(target_os = "macos") {
+        return true;
+    }
+    detect_linux_terminal().is_some()
+}
+
+fn detect_linux_terminal() -> Option<(&'static str, PathBuf)> {
+    LINUX_TERMINALS
+        .iter()
+        .find_map(|&name| which::which(name).ok().map(|path| (name, path)))
+}
+
+/// Build the [`CommandSpec`] that opens `terminal_name` (at `terminal_path`)
+/// and executes `command` interactively, pausing before closing.
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+pub(crate) fn build_linux_terminal_spec(
+    terminal_name: &str,
+    terminal_path: &Path,
+    command: &str,
+) -> CommandSpec {
+    let tail = ["sh", "-c", TERMINAL_WRAPPER_SCRIPT, "--", command];
+    match terminal_name {
+        "xdg-terminal-exec" | "foot" => CommandSpec::new(terminal_path).args(tail),
+        "ptyxis" | "kgx" | "gnome-terminal" | "kitty" => {
+            CommandSpec::new(terminal_path).arg("--").args(tail)
+        }
+        "xfce4-terminal" => CommandSpec::new(terminal_path).arg("-x").args(tail),
+        "wezterm" => CommandSpec::new(terminal_path)
+            .args(["start", "--"])
+            .args(tail),
+        // konsole, cosmic-term, alacritty, ghostty, x-terminal-emulator
+        _ => CommandSpec::new(terminal_path).arg("-e").args(tail),
+    }
+}
+
+/// Open a user-visible terminal window running `command` (outside Flatpak).
+pub fn open_command_in_terminal(command: &str) -> Result<()> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        bail!("No install command is available to run in a terminal");
+    }
+    if host::is_flatpak() {
+        bail!("Opening a host terminal is not supported inside Flatpak; copy the command instead");
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let status = std::process::Command::new("osascript")
+            .args([
+                "-e",
+                "on run argv",
+                "-e",
+                "tell application \"Terminal\"",
+                "-e",
+                "activate",
+                "-e",
+                "do script (item 1 of argv)",
+                "-e",
+                "end tell",
+                "-e",
+                "end run",
+                "--",
+                trimmed,
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .context("Could not open Terminal.app")?;
+        drop(status);
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let (name, path) = detect_linux_terminal()
+            .context("No supported terminal emulator was found on this system")?;
+        let spec = build_linux_terminal_spec(name, &path, trimmed);
+        let mut cmd = std::process::Command::new(&spec.program);
+        cmd.args(&spec.args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        cmd.spawn()
+            .with_context(|| format!("Could not launch {name}"))?;
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        let _ = trimmed;
+        bail!("Opening a terminal is not used on Windows; use Install aria2c instead");
+    }
 }

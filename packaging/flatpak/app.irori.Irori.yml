@@ -86,6 +86,38 @@ modules:
           /app/lib32
           /app/lib/i386-linux-gnu
 
+  # Opt-in BitTorrent engine (BitTorrent remains disabled by default until
+  # explicitly enabled by the user). Installs /app/bin/aria2c.
+  - name: aria2
+    buildsystem: autotools
+    config-opts:
+      - --enable-bittorrent
+      - --disable-metalink
+      - --disable-nls
+      - --without-gnutls
+      - --without-libnettle
+      - --without-libgmp
+      - --without-libgcrypt
+      - --without-libcares
+      - --without-libssh2
+      - --without-sqlite3
+      - --without-libuv
+      - --without-libxml2
+      - --without-libexpat
+      - --with-openssl
+      - --with-libz
+    cleanup:
+      - /share/doc
+      - /share/man
+      - /share/locale
+      - /share/bash-completion
+      - /include
+      - /lib/pkgconfig
+    sources:
+      - type: archive
+        url: https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0.tar.xz
+        sha256: 60a420ad7085eb616cb6e2bdf0a7206d68ff3d37fb5a956dc44242eb2f79b66b
+
   - name: irori
     buildsystem: simple
     build-options:

@@ -492,7 +492,7 @@ impl ItchStore {
         let log = staging.join("setup.log");
         let _ = tokio::fs::remove_file(&log).await;
         let native = cfg!(windows);
-        let argv = setup::command(kind, file, dir, &log, native);
+        let argv = setup::command(kind, file, dir, &log, native, true);
         (ctx.step)("Running the installer");
         (ctx.progress)(InstallProgress::default());
         log_line(ctx, &format!("running {kind:?} setup: {}", argv.join(" ")));

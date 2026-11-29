@@ -30,6 +30,7 @@ mod tests {
             Path::new(r"C:\Games\My Game"),
             Path::new(r"C:\dl\setup.log"),
             true,
+            true,
         );
         assert_eq!(argv.last().unwrap(), r"/D=C:\Games\My Game");
     }

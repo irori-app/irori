@@ -636,33 +636,177 @@ fn missing_rar_tool_note_surfaces_install_hint_when_available() {
 }
 
 #[test]
-fn linux_aria2_install_hint_follows_os_release_and_falls_back() {
+fn linux_aria2_guidance_covers_traditional_immutable_and_path_fallbacks() {
+    let none = |_: &str| false;
+    let check = |os_release: Option<&str>, ostree: bool, has_bin: &dyn Fn(&str) -> bool| {
+        aria2_download::linux_aria2_guidance(&aria2_download::LinuxEnv {
+            os_release,
+            ostree_booted: ostree,
+            has_bin,
+        })
+    };
+
+    // Standard distros
     assert_eq!(
-        aria2_download::linux_install_hint_for(Some("ID=ubuntu\nID_LIKE=debian\n")),
-        "Install aria2 with: sudo apt install aria2"
+        check(Some("ID=ubuntu\nID_LIKE=debian\n"), false, &none)
+            .command
+            .as_deref(),
+        Some("sudo apt install aria2")
     );
     assert_eq!(
-        aria2_download::linux_install_hint_for(Some("ID=cachyos\nID_LIKE=\"arch\"\n")),
-        "Install aria2 with: sudo pacman -S aria2"
+        check(Some("ID=cachyos\nID_LIKE=\"arch\"\n"), false, &none)
+            .command
+            .as_deref(),
+        Some("sudo pacman -S aria2")
     );
     assert_eq!(
-        aria2_download::linux_install_hint_for(Some("ID=fedora\n")),
-        "Install aria2 with: sudo dnf install aria2"
+        check(Some("ID=fedora\n"), false, &none).command.as_deref(),
+        Some("sudo dnf install aria2")
     );
     assert_eq!(
-        aria2_download::linux_install_hint_for(Some("ID=\"opensuse-tumbleweed\"\n")),
-        "Install aria2 with: sudo zypper install aria2"
+        check(Some("ID=mageia\n"), false, &none).command.as_deref(),
+        Some("sudo dnf install aria2")
     );
     assert_eq!(
-        aria2_download::linux_install_hint_for(Some("ID=alpine\n")),
-        "Install aria2 with: sudo apk add aria2"
+        check(Some("ID=\"opensuse-tumbleweed\"\n"), false, &none)
+            .command
+            .as_deref(),
+        Some("sudo zypper install aria2")
     );
     assert_eq!(
-        aria2_download::linux_install_hint_for(Some("ID=nixos\n")),
-        "Install aria2 with your package manager (e.g. apt, dnf, or pacman install aria2)"
+        check(Some("ID=void\n"), false, &none).command.as_deref(),
+        Some("sudo xbps-install -S aria2")
     );
     assert_eq!(
-        aria2_download::linux_install_hint_for(None),
-        "Install aria2 with your package manager (e.g. apt, dnf, or pacman install aria2)"
+        check(Some("ID=solus\n"), false, &none).command.as_deref(),
+        Some("sudo eopkg install aria2")
     );
+    assert_eq!(
+        check(Some("ID=alpine\n"), false, &none).command.as_deref(),
+        Some("sudo apk add aria2")
+    );
+    assert_eq!(
+        check(Some("ID=nixos\n"), false, &none).command.as_deref(),
+        Some("nix-shell -p aria2")
+    );
+
+    // Immutable / Atomic desktops
+    assert_eq!(
+        check(Some("ID=bazzite\nID_LIKE=fedora\n"), true, &none)
+            .command
+            .as_deref(),
+        Some("brew install aria2")
+    );
+    assert_eq!(
+        check(Some("ID=fedora\nVARIANT_ID=silverblue\n"), true, &|bin| bin
+            == "brew")
+        .command
+        .as_deref(),
+        Some("brew install aria2")
+    );
+    assert_eq!(
+        check(Some("ID=fedora\nVARIANT_ID=kinoite\n"), true, &none)
+            .command
+            .as_deref(),
+        Some("rpm-ostree install aria2")
+    );
+    assert_eq!(
+        check(Some("ID=aurora\n"), true, &none).command.as_deref(),
+        Some("brew install aria2")
+    );
+    assert_eq!(
+        check(Some("ID=bluefin\n"), true, &none).command.as_deref(),
+        Some("brew install aria2")
+    );
+    assert_eq!(
+        check(Some("ID=opensuse-aeon\n"), false, &none)
+            .command
+            .as_deref(),
+        Some("sudo transactional-update pkg install aria2")
+    );
+    assert_eq!(
+        check(Some("ID=opensuse-microos\n"), false, &none)
+            .command
+            .as_deref(),
+        Some("sudo transactional-update pkg install aria2")
+    );
+
+    // SteamOS and ChimeraOS must NOT suggest broken `sudo pacman -S aria2`.
+    let steamos = check(Some("ID=steamos\nID_LIKE=arch\n"), false, &none);
+    assert_eq!(steamos.command, None);
+    assert!(
+        !steamos.hint.contains("pacman"),
+        "SteamOS hint must not suggest pacman: {}",
+        steamos.hint
+    );
+    let steamos_brew = check(Some("ID=steamos\nID_LIKE=arch\n"), false, &|b| b == "brew");
+    assert_eq!(steamos_brew.command.as_deref(), Some("brew install aria2"));
+    let chimera = check(Some("ID=chimeraos\nID_LIKE=arch\n"), false, &none);
+    assert_eq!(chimera.command, None);
+
+    // PATH package-manager fallback when os-release is missing or unknown.
+    assert_eq!(
+        check(Some("ID=customlinux\n"), false, &|b| b == "xbps-install")
+            .command
+            .as_deref(),
+        Some("sudo xbps-install -S aria2")
+    );
+    assert_eq!(
+        check(None, false, &|b| b == "pacman").command.as_deref(),
+        Some("sudo pacman -S aria2")
+    );
+    let unknown = check(None, false, &none);
+    assert_eq!(unknown.command, None);
+    assert!(unknown.hint.contains("package manager"));
+}
+
+#[test]
+fn adjacent_aria2_discovery_finds_bundled_binary_next_to_irori() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("irori");
+    std::fs::write(&exe, b"irori").unwrap();
+    let bin = if cfg!(windows) {
+        "aria2c.exe"
+    } else {
+        "aria2c"
+    };
+    assert_eq!(aria2_download::adjacent_aria2_path(Some(&exe), bin), None);
+
+    let aria = dir.path().join(bin);
+    std::fs::write(&aria, b"aria2c").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut perms = std::fs::metadata(&aria).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&aria, perms).unwrap();
+    }
+    assert_eq!(
+        aria2_download::adjacent_aria2_path(Some(&exe), bin),
+        Some(aria)
+    );
+}
+
+#[test]
+fn terminal_launcher_builds_expected_args_for_every_supported_emulator() {
+    let cmd = "sudo pacman -S aria2";
+    for &term in aria2_download::LINUX_TERMINALS {
+        let path = PathBuf::from(format!("/usr/bin/{term}"));
+        let spec = aria2_download::build_linux_terminal_spec(term, &path, cmd);
+        assert_eq!(spec.program, path);
+        let args: Vec<String> = spec
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(args.last().map(String::as_str), Some(cmd), "{term}");
+        assert!(args.iter().any(|a| a == "sh"), "{term}");
+        match term {
+            "wezterm" => assert_eq!(&args[..2], ["start", "--"]),
+            "xfce4-terminal" => assert_eq!(args[0], "-x"),
+            "ptyxis" | "kgx" | "gnome-terminal" | "kitty" => assert_eq!(args[0], "--"),
+            "xdg-terminal-exec" | "foot" => assert_eq!(args[0], "sh"),
+            _ => assert_eq!(args[0], "-e"),
+        }
+    }
 }

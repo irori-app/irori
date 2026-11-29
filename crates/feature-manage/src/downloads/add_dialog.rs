@@ -1,9 +1,9 @@
-//! Minimalist `+ Add download` modal for direct HTTP/HTTPS links, `.torrent`
+//! `+ Add download` modal (`42rem`) for direct HTTP/HTTPS links, `.torrent`
 //! files, and `magnet:` links.
 //!
-//! Single smart input box with automatic kind detection, opt-in BitTorrent
-//! consent and `aria2c` readiness check, torrent/magnet file picker, compact
-//! destination folder row with free space, and collapsed-by-default options.
+//! Single smart input box with integrated kind pill, opt-in BitTorrent
+//! consent and copyable `aria2c` readiness card, torrent/magnet file picker,
+//! destination folder row with free-space bar, and 3 direct post-download switches.
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -15,14 +15,14 @@ use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Task,
-    Window, div,
+    App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
+    Subscription, Task, Window, div, relative, rems,
 };
 use irori_core::process::CancellationToken;
 use irori_core::util::format_bytes;
@@ -56,7 +56,7 @@ pub fn open_add_download_dialog(initial_input: Option<String>, window: &mut Wind
     let dialog = cx.new(|cx| AddDownloadDialog::new(prefill, window, cx));
     let footer = cx.new(|cx| AddDownloadFooter::new(dialog.clone(), cx));
     let width =
-        (window.rem_size() * 34.).min(window.viewport_size().width - window.rem_size() * 2.);
+        (window.rem_size() * 42.).min(window.viewport_size().width - window.rem_size() * 2.);
     let focus = Cell::new(true);
     window.open_dialog(cx, move |d, window, cx| {
         if focus.replace(false) {
@@ -95,19 +95,21 @@ pub(super) struct AddDownloadDialog {
     pub(super) aria2_status: Option<Aria2Status>,
     pub(super) checking_aria2: bool,
     pub(super) installing_aria2: bool,
+    pub(super) aria2_copied: bool,
+    aria2_copy_reset: Option<Task<()>>,
     install_cancel: Option<CancellationToken>,
     pub(super) preview: PreviewState,
     preview_task: Option<Task<()>>,
     destination: PathBuf,
     free_space: Option<u64>,
-    pub(super) more_open: bool,
+    total_space: Option<u64>,
     pub(super) auto_extract: bool,
     pub(super) delete_archive_after_extract: bool,
     pub(super) auto_add_to_library: bool,
     last_bt_enabled: bool,
     last_aria2_path: String,
     submitting: bool,
-    error: Option<SharedString>,
+    pub(super) error: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -146,12 +148,14 @@ impl AddDownloadDialog {
             aria2_status: None,
             checking_aria2: false,
             installing_aria2: false,
+            aria2_copied: false,
+            aria2_copy_reset: None,
             install_cancel: None,
             preview: PreviewState::Idle,
             preview_task: None,
             destination,
             free_space: None,
-            more_open: false,
+            total_space: None,
             auto_extract: prefs.auto_extract,
             delete_archive_after_extract: prefs.delete_archive_after_extract,
             auto_add_to_library: prefs.auto_add_to_library,
@@ -170,10 +174,52 @@ impl AddDownloadDialog {
 
     fn cleanup(&mut self, cx: &mut Context<Self>) {
         self.preview_task = None;
+        self.aria2_copy_reset = None;
         if let Some(cancel) = self.install_cancel.take() {
             cancel.cancel();
         }
         backend(cx).cancel_torrent_preview();
+    }
+
+    pub(super) fn copy_aria2_command(
+        &mut self,
+        command: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.write_to_clipboard(ClipboardItem::new_string(command.to_string()));
+        self.aria2_copied = true;
+        cx.notify();
+        self.aria2_copy_reset = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.aria2_copied = false;
+                this.aria2_copy_reset = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(super) fn open_aria2_in_terminal(
+        &mut self,
+        command: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.error = None;
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move {
+            tokio::task::spawn_blocking(move || b.open_aria2_install_in_terminal(&command)).await?
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Err(err) = task.await {
+                let _ = this.update_in(cx, |this, _, cx| {
+                    this.error = Some(format!("{err:#}").into());
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     pub(super) fn bittorrent_enabled(&self, cx: &App) -> bool {
@@ -439,6 +485,7 @@ impl AddDownloadDialog {
             let _ = this.update_in(cx, |this, _, cx| {
                 this.destination = path;
                 this.free_space = None;
+                this.total_space = None;
                 this.refresh_free_space(cx);
                 cx.notify();
             });
@@ -450,12 +497,13 @@ impl AddDownloadDialog {
         let dest = self.destination.clone();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            Ok(tokio::task::spawn_blocking(move || b.free_space_at(&dest)).await?)
+            Ok(tokio::task::spawn_blocking(move || b.space_at(&dest)).await?)
         });
         cx.spawn(async move |this, cx| {
-            if let Ok(free) = task.await {
+            if let Ok(space) = task.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.free_space = free;
+                    this.free_space = space.map(|(free, _)| free);
+                    this.total_space = space.and_then(|(_, total)| (total > 0).then_some(total));
                     cx.notify();
                 });
             }
@@ -539,13 +587,26 @@ impl AddDownloadDialog {
 
     fn detected_kind_label(&self) -> Option<SharedString> {
         match &self.detected {
-            Some(DownloadSource::DirectUrl(_)) => Some(t("manage.downloads.add.kind.link")),
+            Some(DownloadSource::DirectUrl(url)) => {
+                Some(if url.scheme().eq_ignore_ascii_case("https") {
+                    SharedString::new_static("HTTPS")
+                } else {
+                    SharedString::new_static("HTTP")
+                })
+            }
             Some(DownloadSource::LocalTorrent(_) | DownloadSource::RemoteTorrentUrl(_)) => {
-                Some(t("manage.downloads.add.kind.torrent"))
+                Some(t("manage.downloads.add.torrent_button"))
             }
             Some(DownloadSource::Magnet { .. }) => Some(t("manage.downloads.add.kind.magnet")),
             None => None,
         }
+    }
+
+    fn used_space_fraction(&self) -> Option<f32> {
+        let free = self.free_space?;
+        let total = self.total_space.filter(|&t| t > 0)?;
+        let used = total.saturating_sub(free) as f64 / total as f64;
+        Some(used.clamp(0.0, 1.0) as f32)
     }
 }
 
@@ -554,110 +615,172 @@ impl Render for AddDownloadDialog {
         let kind_pill = self.detected_kind_label();
         let bt_notice = self.render_bt_notice(cx);
         let preview = self.render_preview(cx);
-        let more_options = self.render_more_options(cx);
+        let after_download = self.render_after_download(cx);
         let free_text = self.free_space.map(|free| {
             t_args(
                 "manage.downloads.space.idle_free",
                 &[("free", &format_bytes(free))],
             )
         });
-        let radius = cx.theme().radius;
-        let radius_lg = cx.theme().radius_lg;
-        let bg = cx.theme().background;
-        let border = cx.theme().border;
-        let muted = cx.theme().muted;
-        let muted_fg = cx.theme().muted_foreground;
+        let used_fraction = self.used_space_fraction();
+        let low_space = used_fraction.is_some_and(|used| used > 0.9);
+        let theme = cx.theme();
+        let radius_lg = theme.radius_lg;
+        let bg = theme.background;
+        let group_box = theme.group_box;
+        let border = theme.border;
+        let muted_fg = theme.muted_foreground;
+        let primary = theme.primary;
+        let danger = theme.danger;
+        let mono = theme.mono_font_family.clone();
+
+        let source_input =
+            Input::new(&self.input)
+                .large()
+                .cleanable(true)
+                .when_some(kind_pill, |inp, pill| {
+                    inp.prefix(
+                        div()
+                            .flex_shrink_0()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_full()
+                            .bg(primary.opacity(0.15))
+                            .text_xs()
+                            .font_medium()
+                            .text_color(primary)
+                            .child(pill),
+                    )
+                });
 
         v_flex()
             .id("add-download-form")
-            .gap_3p5()
+            .debug_selector(|| "add-download-form".into())
+            .gap_5()
+            .pt_1()
+            .pb_2()
             .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
+                div()
+                    .text_xs()
+                    .text_color(muted_fg)
+                    .child(t("manage.downloads.add.subtitle")),
+            )
+            .child(
+                v_flex()
+                    .gap_1p5()
                     .child(
                         h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1p5()
                             .items_center()
-                            .child(div().flex_1().min_w_0().child(Input::new(&self.input)))
-                            .when_some(kind_pill, |row, pill| {
-                                row.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded(radius)
-                                        .bg(muted)
-                                        .text_xs()
-                                        .font_medium()
-                                        .text_color(muted_fg)
-                                        .child(pill),
-                                )
-                            }),
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .child(t("manage.downloads.add.source_label")),
+                            )
+                            .child(
+                                Button::new("add-pick-torrent")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::FolderOpen)
+                                    .label(t("manage.downloads.add.browse_torrent"))
+                                    .tooltip(t("manage.downloads.add.pick_torrent"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.pick_torrent_file(window, cx)
+                                    })),
+                            ),
                     )
-                    .child(
-                        Button::new("add-pick-torrent")
-                            .outline()
-                            .icon(IconName::FolderOpen)
-                            .label(t("manage.downloads.add.torrent_button"))
-                            .tooltip(t("manage.downloads.add.pick_torrent"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.pick_torrent_file(window, cx)
-                            })),
-                    ),
+                    .child(div().w_full().min_w_0().child(source_input)),
             )
             .children(bt_notice)
             .children(preview)
             .child(
-                h_flex()
-                    .px_3()
-                    .py_2()
-                    .gap_2()
-                    .items_center()
-                    .justify_between()
-                    .rounded(radius_lg)
-                    .bg(bg)
-                    .border_1()
-                    .border_color(border)
+                v_flex()
+                    .gap_1p5()
                     .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2()
-                            .items_center()
-                            .child(Icon::new(IconName::Folder).small().text_color(muted_fg))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .child(self.destination.display().to_string()),
-                            )
-                            .when_some(free_text, |row, free| {
-                                row.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .text_color(muted_fg)
-                                        .child(format!("· {free}")),
-                                )
-                            }),
+                        div()
+                            .text_xs()
+                            .font_medium()
+                            .text_color(muted_fg)
+                            .child(t("manage.downloads.add.save_to")),
                     )
                     .child(
-                        Button::new("add-change-folder")
-                            .ghost()
-                            .xsmall()
-                            .label(t("manage.downloads.add.change_folder"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.pick_destination(window, cx)
-                                }),
+                        h_flex()
+                            .px_3p5()
+                            .py_2p5()
+                            .gap_3()
+                            .items_center()
+                            .justify_between()
+                            .rounded(radius_lg)
+                            .bg(bg)
+                            .border_1()
+                            .border_color(border)
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_xs()
+                                            .font_family(mono)
+                                            .child(self.destination.display().to_string()),
+                                    )
+                                    .when_some(free_text, |col, free| {
+                                        col.child(
+                                            h_flex()
+                                                .items_center()
+                                                .gap_2p5()
+                                                .when_some(used_fraction, |row, used| {
+                                                    row.child(
+                                                        div()
+                                                            .w(rems(6.))
+                                                            .h_1p5()
+                                                            .rounded_full()
+                                                            .bg(group_box)
+                                                            .overflow_hidden()
+                                                            .child(
+                                                                div()
+                                                                    .h_full()
+                                                                    .w(relative(used))
+                                                                    .rounded_full()
+                                                                    .bg(if low_space {
+                                                                        danger
+                                                                    } else {
+                                                                        primary
+                                                                    }),
+                                                            ),
+                                                    )
+                                                })
+                                                .child(
+                                                    div()
+                                                        .flex_shrink_0()
+                                                        .text_xs()
+                                                        .text_color(if low_space {
+                                                            danger
+                                                        } else {
+                                                            muted_fg
+                                                        })
+                                                        .child(free),
+                                                ),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                Button::new("add-change-folder")
+                                    .outline()
+                                    .small()
+                                    .label(t("manage.downloads.add.change_folder"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.pick_destination(window, cx)
+                                    })),
                             ),
                     ),
             )
-            .child(more_options)
+            .child(after_download)
     }
 }
 
@@ -697,7 +820,7 @@ impl Render for AddDownloadFooter {
                     .gap_2()
                     .child(
                         Button::new("add-download-cancel")
-                            .ghost()
+                            .outline()
                             .label(t("manage.downloads.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
@@ -717,7 +840,10 @@ impl Render for AddDownloadFooter {
 
 #[cfg(test)]
 mod tests {
-    use super::is_download_link_text;
+    use super::*;
+    use gpui_kit::{
+        Bounds, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, px, size,
+    };
 
     #[test]
     fn recognizes_http_https_and_magnet_links() {
@@ -732,5 +858,96 @@ mod tests {
         assert!(!is_download_link_text("file:///etc/passwd"));
         assert!(!is_download_link_text("just some notes"));
         assert!(!is_download_link_text("https://a.test\nhttps://b.test"));
+    }
+
+    #[gpui_kit::test]
+    fn renders_direct_after_download_switches_and_copyable_aria2_command(cx: &mut TestAppContext) {
+        crate::ui_tests::setup(cx);
+        cx.update(|cx| {
+            let settings = models(cx).settings.clone();
+            settings.update(cx, |m, cx| {
+                std::sync::Arc::make_mut(&mut m.app)
+                    .web_downloads
+                    .bittorrent = true;
+                cx.notify();
+            });
+        });
+
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1200.), px(900.)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, dialog) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| {
+                    AddDownloadDialog::new(
+                        Some(
+                            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Demo"
+                                .into(),
+                        ),
+                        window,
+                        cx,
+                    )
+                })
+            })
+            .expect("window opens")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+
+        // Inject a missing aria2c state with copyable command + terminal launcher.
+        vcx.update(|window, cx| {
+            dialog.update(cx, |d, cx| {
+                d.checking_aria2 = false;
+                d.aria2_status = Some(Aria2Status::Missing {
+                    can_auto_install: false,
+                    install_command: Some("sudo pacman -S aria2".into()),
+                    install_hint: "Install aria2c using your system package manager, then check again:".into(),
+                    can_open_terminal: true,
+                });
+                cx.notify();
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+
+        // All 3 After download switches are directly visible without More options.
+        assert!(vcx.debug_bounds("add-opt-extract-card").is_some());
+        assert!(vcx.debug_bounds("add-opt-trash-card").is_some());
+        assert!(vcx.debug_bounds("add-opt-add-library-card").is_some());
+        assert!(vcx.debug_bounds("add-aria2-cmd-box").is_some());
+        assert!(vcx.debug_bounds("add-aria2-copy").is_some());
+        assert!(vcx.debug_bounds("add-aria2-open-terminal").is_some());
+
+        // Clicking Copy writes ONLY the raw shell command to the clipboard and flips copied feedback.
+        let copy_bounds = vcx
+            .debug_bounds("add-aria2-copy")
+            .expect("copy button bounds");
+        vcx.simulate_click(copy_bounds.center(), gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+        let copied_text = vcx.read(|cx| cx.read_from_clipboard().and_then(|c| c.text()));
+        assert_eq!(copied_text.as_deref(), Some("sudo pacman -S aria2"));
+        assert!(vcx.read(|cx| dialog.read(cx).aria2_copied));
+
+        // Inside Flatpak (`can_open_terminal: false`), Open in terminal is hidden.
+        vcx.update(|window, cx| {
+            dialog.update(cx, |d, cx| {
+                d.aria2_status = Some(Aria2Status::Missing {
+                    can_auto_install: false,
+                    install_command: Some("brew install aria2".into()),
+                    install_hint: "Install aria2 with Homebrew.".into(),
+                    can_open_terminal: false,
+                });
+                cx.notify();
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        assert!(vcx.debug_bounds("add-aria2-cmd-box").is_some());
+        assert!(vcx.debug_bounds("add-aria2-open-terminal").is_none());
     }
 }

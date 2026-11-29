@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::{Arc, Once};
+use std::sync::{Arc, Once, RwLock};
 
 use anyhow::{Result, bail};
 use futures::future::BoxFuture;
@@ -43,6 +43,11 @@ impl PowerSystem for FakePower {
     }
 }
 
+/// Coordinates tests that temporarily mutate shared `Paths` settings on disk
+/// (such as toggling `xbox`) so parallel `setup_with` calls never read a
+/// transient state from the process-wide test config directory.
+static SHARED_SETTINGS_LOCK: RwLock<()> = RwLock::new(());
+
 pub(crate) fn setup(cx: &mut TestAppContext) {
     setup_with(cx, Vec::new);
 }
@@ -55,7 +60,12 @@ fn setup_with(cx: &mut TestAppContext, stores: impl FnOnce() -> Vec<DynStore>) {
         let dir = tempfile::tempdir().expect("temp dir").keep();
         Paths::init(Paths::under(&dir));
     });
-    let backend = Backend::start_for_tests(|_, _| stores()).expect("backend starts");
+    let backend = {
+        let _guard = SHARED_SETTINGS_LOCK
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        Backend::start_for_tests(|_, _| stores()).expect("backend starts")
+    };
     // Never probe the host's real power manager (`logind`/D-Bus) asynchronously
     // during UI tests, which would race header layout and click assertions.
     backend.set_power_system(Arc::new(FakePower));
@@ -646,6 +656,197 @@ fn downloads_empty_renders_multiple_disk_pills(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui_kit::test]
+fn downloads_bento_telemetry_is_side_by_side_wide_and_stacks_narrow(cx: &mut TestAppContext) {
+    setup(cx);
+    let sample_disks = || {
+        vec![irori_services::QueueDisk {
+            folder: std::path::PathBuf::from("/mnt/games"),
+            label: Some("/mnt/games · NVMe Games".into()),
+            needed: 143_u64 << 30,
+            free: Some(412_u64 << 30),
+            total: Some(930_u64 << 30),
+        }]
+    };
+    let sample_web = || irori_services::WebDownloadSnapshot {
+        active: vec![
+            irori_services::WebDownload {
+                id: "w1".into(),
+                title: "First Archive".into(),
+                state: irori_services::WebDownloadState::Running,
+                bytes_total: 100 << 20,
+                bytes_done: 45 << 20,
+                download_speed: 50 << 20,
+                ..Default::default()
+            },
+            irori_services::WebDownload {
+                id: "w2".into(),
+                title: "Second Archive".into(),
+                state: irori_services::WebDownloadState::Running,
+                bytes_total: 100 << 20,
+                bytes_done: 20 << 20,
+                download_speed: 33 << 20,
+                ..Default::default()
+            },
+        ],
+        finished: Vec::new(),
+        paused: false,
+        total_speed: 83 << 20,
+    };
+
+    cx.update(|cx| {
+        let downloads = models(cx).downloads.clone();
+        downloads.update(cx, |m, cx| {
+            m.web = sample_web();
+            cx.notify();
+        });
+    });
+
+    // Wide window: Transfer rate (~60%) sits to the left of Storage (~40%).
+    let wide_opts = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1280.), px(800.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (wide_handle, wide_view) = cx.update(|cx| {
+        gpui_kit::open_window(wide_opts, cx, |window, cx| {
+            cx.new(|cx| DownloadsView::new(window, cx))
+        })
+        .expect("wide window opens")
+    });
+    let mut wide = VisualTestContext::from_window(wide_handle, cx);
+    wide.run_until_parked();
+    wide.update(|window, cx| {
+        wide_view.update(cx, |v, cx| {
+            v.set_disks_for_tests(sample_disks());
+            v.record_web_speed_for_tests(60 << 20, 10 << 20);
+            v.record_web_speed_for_tests(83 << 20, 45 << 20);
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    let summary = wide.read(|cx| wide_view.read(cx).summary_for_tests(cx));
+    assert!(
+        summary.contains("1 more downloading") && !summary.contains("waiting"),
+        "concurrent downloads summary should not say waiting: {summary}"
+    );
+    let speed_wide = wide
+        .debug_bounds("downloads-telemetry-speed")
+        .expect("speed bento card rendered wide");
+    let storage_wide = wide
+        .debug_bounds("downloads-telemetry-storage")
+        .expect("storage bento card rendered wide");
+    assert!(
+        speed_wide.right() <= storage_wide.left(),
+        "wide Bento cards should sit side by side: speed={speed_wide:?}, storage={storage_wide:?}"
+    );
+    assert!(
+        speed_wide.size.width > storage_wide.size.width,
+        "Transfer rate card (~60%) should be wider than Storage card (~40%)"
+    );
+
+    // Narrow window: Bento stacks vertically.
+    let narrow_opts = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(720.), px(800.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (narrow_handle, narrow_view) = cx.update(|cx| {
+        gpui_kit::open_window(narrow_opts, cx, |window, cx| {
+            cx.new(|cx| DownloadsView::new(window, cx))
+        })
+        .expect("narrow window opens")
+    });
+    let mut narrow = VisualTestContext::from_window(narrow_handle, cx);
+    narrow.run_until_parked();
+    narrow.update(|window, cx| {
+        narrow_view.update(cx, |v, cx| {
+            v.set_disks_for_tests(sample_disks());
+            v.record_web_speed_for_tests(83 << 20, 45 << 20);
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    let speed_narrow = narrow
+        .debug_bounds("downloads-telemetry-speed")
+        .expect("speed bento card rendered narrow");
+    let storage_narrow = narrow
+        .debug_bounds("downloads-telemetry-storage")
+        .expect("storage bento card rendered narrow");
+    assert!(
+        speed_narrow.bottom() <= storage_narrow.top(),
+        "narrow Bento cards should stack vertically: speed={speed_narrow:?}, storage={storage_narrow:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn downloads_installing_row_exposes_visible_cancel_and_add_to_library_fallback(
+    cx: &mut TestAppContext,
+) {
+    setup(cx);
+    cx.update(|cx| {
+        let downloads = models(cx).downloads.clone();
+        downloads.update(cx, |m, cx| {
+            m.web = irori_services::WebDownloadSnapshot {
+                active: vec![irori_services::WebDownload {
+                    id: "inst1".into(),
+                    title: "Repack Setup".into(),
+                    state: irori_services::WebDownloadState::Installing,
+                    ..Default::default()
+                }],
+                finished: vec![irori_services::WebDownload {
+                    id: "done1".into(),
+                    title: "Custom Folder Game".into(),
+                    state: irori_services::WebDownloadState::Done,
+                    post_action: irori_services::PostAction::AddToLibrary,
+                    ..Default::default()
+                }],
+                paused: false,
+                total_speed: 0,
+            };
+            cx.notify();
+        });
+    });
+
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1100.), px(800.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| DownloadsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+
+    assert!(
+        vcx.debug_bounds("web-cancel-install-inst1").is_some(),
+        "visible Cancel button must be rendered directly on active Installing row"
+    );
+    assert!(
+        vcx.debug_bounds("web-add-library-done1").is_some(),
+        "completed download with AddToLibrary fallback must expose Add to library button"
+    );
+}
+
 /// A store with fixed accounts and no games.
 struct TestStore {
     runner: Runner,
@@ -1007,6 +1208,9 @@ fn accounts_opt_in_stores_show_turn_off_and_xbox_shows_region(cx: &mut TestAppCo
             TestStore::signed_out(Runner::Xbox),
         ]
     });
+    let _settings_guard = SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
     cx.update(|cx| {
         irori_ui::backend(cx).settings.update_app(|s| s.xbox = true);
     });

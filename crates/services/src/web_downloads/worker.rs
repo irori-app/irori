@@ -57,16 +57,38 @@ impl Backend {
             .insert(id.clone(), RunningWebTask::new(cancel.clone()));
 
         let outcome = post_process::run_setup_installer(self, &item, &installer, &cancel).await;
+        let mut cleanup_item = None;
+        let mut user_canceled = false;
         {
             let mut state = self.web_downloads.lock();
             let final_stop = state.running.remove(id).and_then(|r| r.stop);
             match (final_stop, &outcome) {
                 (Some(StopReason::Remove), _) => {
+                    user_canceled = true;
                     if let Some(active) = state.active.iter_mut().find(|w| &w.id == id) {
                         active.state = WebDownloadState::Canceled;
                     }
                 }
-                (Some(StopReason::Pause { .. }), Err(_)) => {
+                (Some(StopReason::Cancel { delete_files: true }), _) => {
+                    user_canceled = true;
+                    if let Some(finished) = state.move_to_finished(
+                        id,
+                        WebDownloadState::Canceled,
+                        PostAction::None,
+                        None,
+                        None,
+                    ) {
+                        cleanup_item = Some(finished);
+                    }
+                }
+                (
+                    Some(StopReason::Cancel {
+                        delete_files: false,
+                    }),
+                    _,
+                )
+                | (Some(StopReason::Pause { .. }), Err(_)) => {
+                    user_canceled = true;
                     state.move_to_finished(
                         id,
                         WebDownloadState::Done,
@@ -76,8 +98,10 @@ impl Backend {
                     );
                 }
                 (_, Ok((install_dir, post_action))) => {
-                    if let Some(active) = state.active.iter_mut().find(|w| &w.id == id) {
-                        active.installed_dir = Some(install_dir.clone());
+                    if let Some(active) = state.active.iter_mut().find(|w| &w.id == id)
+                        && let Some(dir) = install_dir
+                    {
+                        active.installed_dir = Some(dir.clone());
                     }
                     state.move_to_finished(
                         id,
@@ -99,9 +123,15 @@ impl Backend {
             }
             state.save();
         }
+        if let Some(item) = cleanup_item {
+            self.spawn_cleanup_files(item);
+        }
         self.bus.emit(Event::DownloadQueueChanged);
         self.queue_ran();
 
+        if user_canceled {
+            return Ok(None);
+        }
         match outcome {
             Ok((_, PostAction::Play(game_id))) => Ok(Some(game_id)),
             Ok((_, _)) => Ok(None),

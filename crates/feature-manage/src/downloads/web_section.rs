@@ -1,9 +1,7 @@
-//! Active `Links & torrents` section and web-only transfer rate card for
-//! [`DownloadsView`].
+//! Active `Links & torrents` section for [`DownloadsView`].
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::chart::AreaChart;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -18,7 +16,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
 use super::{DownloadsView, list_card};
-use crate::common::{backend_op, card};
+use crate::common::backend_op;
 use crate::format;
 
 pub(super) fn web_icon(kind: WebDownloadKind) -> IconName {
@@ -120,76 +118,6 @@ fn progress_bytes(item: &WebDownload) -> Option<String> {
 }
 
 impl DownloadsView {
-    /// Clean aggregate speed card shown when only direct links / torrents are active.
-    pub(super) fn render_web_only_speed(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.queue.has_active() {
-            return None;
-        }
-        let web = models(cx).downloads.read(cx).web.clone();
-        let transferring = web.active.iter().any(|w| w.state.is_network_active());
-        if web.active.is_empty() || web.paused || !transferring {
-            return None;
-        }
-        let theme = cx.theme();
-        let chart: AnyElement = if self.speeds.len() >= 2 {
-            const MIB: f64 = 1024.0 * 1024.0;
-            let data: Vec<(usize, f64)> = self
-                .speeds
-                .samples()
-                .enumerate()
-                .map(|(ix, s)| (ix, s.download as f64 / MIB))
-                .collect();
-            AreaChart::new(data)
-                .id("web-download-rates")
-                .x(|d: &(usize, f64)| d.0.to_string())
-                .y(|d: &(usize, f64)| d.1)
-                .stroke(theme.chart_1)
-                .fill(theme.chart_1.opacity(0.22))
-                .name(t("manage.downloads.chart.download"))
-                .x_axis(false)
-                .y_axis(false)
-                .grid(false)
-                .point_count(self.speeds.capacity())
-                .appear(false)
-                .into_any_element()
-        } else {
-            div()
-                .size_full()
-                .flex()
-                .items_center()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(t("manage.downloads.measuring"))
-                .into_any_element()
-        };
-        Some(
-            card(cx)
-                .id("web-only-speed")
-                .child(
-                    h_flex()
-                        .items_baseline()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(theme.muted_foreground)
-                                .child(t("manage.downloads.web.transfer_rate")),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .text_color(theme.primary)
-                                .child(format::rate(Some(web.total_speed))),
-                        ),
-                )
-                .child(div().w_full().h(rems(3.75)).child(chart))
-                .into_any_element(),
-        )
-    }
-
     /// Active `Links & torrents` section: only active/queued/fetching/paused/extracting/installing items.
     pub(super) fn render_web_active(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let web = models(cx).downloads.read(cx).web.clone();
@@ -260,6 +188,7 @@ impl DownloadsView {
                 | WebDownloadState::Running
                 | WebDownloadState::Paused
         );
+        let installing = item.state == WebDownloadState::Installing;
         let show_bar = !matches!(item.state, WebDownloadState::Queued) || item.bytes_done > 0;
         let progress_pct = match item.state {
             WebDownloadState::FetchingMetadata
@@ -270,6 +199,8 @@ impl DownloadsView {
         let status_right = active_status_right(item, globally_paused);
         let meta = active_meta_line(item, globally_paused);
         let toggle_id = id.clone();
+        let cancel_install_id = id.clone();
+        let cancel_install_key = key.clone();
         let menu_id = id.clone();
         let title = item.title.clone();
 
@@ -327,6 +258,24 @@ impl DownloadsView {
                     .gap_1()
                     .flex_shrink_0()
                     .items_center()
+                    .when(installing, |row| {
+                        let cancel_id = cancel_install_id.clone();
+                        let sel_key = cancel_install_key.clone();
+                        row.child(
+                            Button::new(ElementId::Name(
+                                format!("web-cancel-install-{cancel_install_key}").into(),
+                            ))
+                            .debug_selector(move || format!("web-cancel-install-{sel_key}"))
+                            .outline()
+                            .small()
+                            .icon(IconName::X)
+                            .label(t("manage.downloads.cancel"))
+                            .on_click(move |_, _, cx| {
+                                let id = cancel_id.clone();
+                                backend_op(cx, move |b| b.cancel_web_download(&id, false));
+                            }),
+                        )
+                    })
                     .when(pausable, |row| {
                         row.child(
                             Button::new(ElementId::Name(

@@ -93,14 +93,16 @@ pub(crate) fn maybe_trash_archive(item: &WebDownload, archive: &Path, app: &AppS
     }
 }
 
-/// Execute a detected setup installer (`Inno`, `NSIS`, or `MSI`) into
-/// `<default_install_path>/<CleanTitle>` and register the installed game.
+/// Execute a detected setup installer (`Inno`, `NSIS`, or `MSI`) interactively
+/// with `<default_install_path>/<CleanTitle>` pre-filled, then scan the final
+/// destination (reading the Inno Setup log if the user chose a different
+/// folder) and register the installed game or fall back to `Add to library`.
 pub(crate) async fn run_setup_installer(
     backend: &Backend,
     item: &WebDownload,
     installer: &Path,
     cancel: &CancellationToken,
-) -> Result<(PathBuf, PostAction)> {
+) -> Result<(Option<PathBuf>, PostAction)> {
     let name = installer
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -124,22 +126,27 @@ pub(crate) async fn run_setup_installer(
 
     let log_dir = irori_core::Paths::get().logs_dir().join("web-installs");
     tokio::fs::create_dir_all(&log_dir).await?;
-    let log_file = log_dir.join(format!("{}.log", item.id.as_str()));
+    let runtime_log = log_dir.join(format!("{}.log", item.id.as_str()));
+    let setup_log = log_dir.join(format!("{}-setup.log", item.id.as_str()));
+    let _ = tokio::fs::remove_file(&setup_log).await;
 
-    let result = run_setup_process(
+    let (result, wine_prefix) = run_setup_process(
         backend,
         item,
         kind,
         installer,
         &install_dir,
-        &log_file,
+        &setup_log,
+        &runtime_log,
         cancel,
     )
     .await?;
     if result.aborted || cancel.is_cancelled() {
+        let _ = tokio::fs::remove_dir(&install_dir).await;
         bail!("Installation cancelled");
     }
     if !result.success() {
+        let _ = tokio::fs::remove_dir(&install_dir).await;
         bail!(
             "Installer exited with code {}: {}",
             result.code.map_or_else(|| "none".into(), |c| c.to_string()),
@@ -147,35 +154,79 @@ pub(crate) async fn run_setup_installer(
         );
     }
 
-    let bridge = backend.sideload_bridge.read().clone();
-    let post_action = if let Some(b) = &bridge
-        && let Some(mut candidate) = b.scan_extracted(&install_dir).await
-    {
-        candidate.title = clean_title.clone();
-        register_candidate(backend, b, candidate, &clean_title).await
+    let logged_dir = if kind == Setup::Inno {
+        tokio::fs::read(&setup_log).await.ok().and_then(|bytes| {
+            let text = setup::decode_setup_log(&bytes);
+            setup::parse_inno_install_dir(&text, cfg!(windows), wine_prefix.as_deref())
+        })
     } else {
-        PostAction::ShowInFolder
+        None
     };
-    Ok((install_dir, post_action))
+
+    let scan_dir = match logged_dir.filter(|p| p.is_dir()) {
+        Some(dir) => {
+            if canonical_key(&dir) != canonical_key(&install_dir) {
+                let _ = tokio::fs::remove_dir(&install_dir).await;
+            }
+            dir
+        }
+        None => install_dir.clone(),
+    };
+
+    let bridge = backend.sideload_bridge.read().clone();
+    if let Some(b) = &bridge {
+        let mut found = b.scan_extracted(&scan_dir).await;
+        if found.is_none()
+            && canonical_key(&scan_dir) != canonical_key(&install_dir)
+            && install_dir.is_dir()
+        {
+            found = b.scan_extracted(&install_dir).await;
+        }
+        if let Some(mut candidate) = found {
+            candidate.title = clean_title.clone();
+            let post_action = register_candidate(backend, b, candidate, &clean_title).await;
+            let final_action = match post_action {
+                PostAction::Play(id) => PostAction::Play(id),
+                _ => PostAction::AddToLibrary,
+            };
+            return Ok((Some(scan_dir), final_action));
+        }
+    }
+
+    let has_files = dir_has_entries(&scan_dir).await;
+    if !has_files {
+        let _ = tokio::fs::remove_dir(&scan_dir).await;
+    }
+    Ok((has_files.then_some(scan_dir), PostAction::AddToLibrary))
 }
 
+async fn dir_has_entries(dir: &Path) -> bool {
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return false;
+    };
+    entries.next_entry().await.ok().flatten().is_some()
+}
+
+#[allow(clippy::too_many_arguments)] // keeps setup/runtime logs and prefix context explicit without a one-off struct
 async fn run_setup_process(
     backend: &Backend,
     item: &WebDownload,
     kind: Setup,
     installer: &Path,
     install_dir: &Path,
-    log_file: &Path,
+    setup_log: &Path,
+    runtime_log: &Path,
     cancel: &CancellationToken,
-) -> Result<irori_core::process::ExecResult> {
+) -> Result<(irori_core::process::ExecResult, Option<PathBuf>)> {
     #[cfg(windows)]
     {
-        let _ = (backend, item);
-        let mut spec = setup::command_spec(kind, installer, install_dir, log_file, true);
+        let _ = (backend, item, runtime_log);
+        let mut spec = setup::command_spec(kind, installer, install_dir, setup_log, true, false);
         if let Some(dir) = installer.parent().filter(|p| !p.as_os_str().is_empty()) {
             spec = spec.cwd(dir);
         }
-        crate::games::run_windows_command_spec(&spec, cancel.clone()).await
+        let res = crate::games::run_windows_command_spec(&spec, cancel.clone()).await?;
+        Ok((res, None))
     }
     #[cfg(not(windows))]
     {
@@ -193,19 +244,21 @@ async fn run_setup_process(
             ..Default::default()
         };
         let settings = backend.settings.game(&game_id);
+        let prefix = irori_runtime::prefix_path(&app, &settings, &game);
         let target = irori_runtime::Target {
             id: &game_id,
             game: &game,
             platform: irori_core::InstallPlatform::Windows,
         };
-        let argv = setup::command(kind, installer, install_dir, log_file, false);
+        let argv = setup::command(kind, installer, install_dir, setup_log, false, false);
         let ctx = irori_core::OpContext {
             cancel: cancel.clone(),
-            log_file: (!app.disable_logs).then(|| log_file.to_path_buf()),
+            log_file: (!app.disable_logs).then(|| runtime_log.to_path_buf()),
             settings: Some(Arc::new(settings.clone())),
             ..irori_core::OpContext::detached()
         };
-        irori_runtime::run_in_prefix(&app, &settings, target, argv, true, ctx).await
+        let res = irori_runtime::run_in_prefix(&app, &settings, target, argv, true, ctx).await?;
+        Ok((res, Some(prefix)))
     }
 }
 
