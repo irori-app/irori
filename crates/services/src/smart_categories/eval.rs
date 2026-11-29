@@ -255,6 +255,38 @@ pub fn matches_rules_only<Tz: TimeZone>(
         == Truth::Yes
 }
 
+/// Every library entry matching `category`'s dynamic rules alone, ignoring
+/// manual `included_games` and `excluded_games`.
+///
+/// Each returned [`GameId`] is the primary [`GameInfo::id`] of a matching
+/// entry in `library.games`.
+pub fn rule_matches<Tz: TimeZone>(
+    category: &SmartCategory,
+    library: &LibrarySnapshot,
+    user: &UserData,
+    inputs: &Inputs,
+    today: NaiveDate,
+    tz: &Tz,
+) -> HashSet<GameId> {
+    if category.rules.is_empty() && category.manual_only {
+        return HashSet::new();
+    }
+    let facts = Facts::new(library, user, inputs, today, tz);
+    let compiled = Compiled::new(category, user);
+    let mut matched = HashSet::new();
+    for (ix, entry) in library.games.iter().enumerate() {
+        let entry_copies = copies(library, entry);
+        if entry_copies
+            .iter()
+            .fold(Truth::No, |t, c| t.or(compiled.test_rules(&facts, c, ix)))
+            == Truth::Yes
+        {
+            matched.insert(entry.id());
+        }
+    }
+    matched
+}
+
 /// Every copy of the entry `entry` heads (itself alone when it has none).
 fn copies<'a>(library: &'a LibrarySnapshot, entry: &'a Arc<GameInfo>) -> Vec<&'a Arc<GameInfo>> {
     let ids = library.copies_of(&entry.id());

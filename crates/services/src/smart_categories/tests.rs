@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{FixedOffset, NaiveDate};
@@ -977,7 +977,7 @@ fn hybrid_and_manual_only_collections_round_trip_and_evaluate_cleanly() {
     hybrid.excluded_games.insert("steam:10".into());
     assert_eq!(members(hybrid.clone(), &lib, &user), ["gog:20"]);
 
-    // 4. `matches_rules_only` distinguishes tag matches from manually pinned games.
+    // 4. `matches_rules_only` and `rule_matches` distinguish tag matches from manually pinned games.
     let inputs = Inputs::default();
     let tz = FixedOffset::east_opt(0).unwrap();
     let today = day(2026, 11, 10);
@@ -999,10 +999,18 @@ fn hybrid_and_manual_only_collections_round_trip_and_evaluate_cleanly() {
         today,
         &tz,
     ));
+    let matched_ids = rule_matches(&hybrid, &lib, &user, &inputs, today, &tz);
+    assert_eq!(
+        matched_ids,
+        HashSet::from([GameId::new(Runner::Steam, "10")])
+    );
+    assert!(rule_matches(&manual, &lib, &user, &inputs, today, &tz).is_empty());
 
-    // 5. Multi-store combined entry: manually including one copy includes every copy.
+    // 5. Multi-store combined entry: manually including one copy includes every copy,
+    // and `rule_matches` returns the primary entry ID when any copy matches a tag.
     let copy_a = game(Runner::Steam, "100", "Hades");
-    let copy_b = game(Runner::Legendary, "200", "Hades");
+    let mut copy_b = game(Runner::Legendary, "200", "Hades");
+    copy_b.store_tags = vec!["Roguelike".into()];
     let combined_lib = library(vec![copy_a, copy_b], &user);
     let mut manual_multi = category(Match::Any, vec![], vec![]);
     manual_multi.manual_only = true;
@@ -1010,5 +1018,16 @@ fn hybrid_and_manual_only_collections_round_trip_and_evaluate_cleanly() {
     assert_eq!(
         members(manual_multi, &combined_lib, &user),
         ["legendary:200", "steam:100"]
+    );
+    let roguelike = category(
+        Match::Any,
+        vec![Rule::Tags {
+            tags: vec!["Roguelike".into()],
+        }],
+        vec![],
+    );
+    assert_eq!(
+        rule_matches(&roguelike, &combined_lib, &user, &inputs, today, &tz),
+        HashSet::from([combined_lib.games[0].id()])
     );
 }
