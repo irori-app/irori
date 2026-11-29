@@ -204,6 +204,7 @@ fn main() -> Result<()> {
         }
         if let Some(recomp) = stores::RECOMP.get() {
             irori_manage::install_recomp_store(recomp.clone(), cx);
+            irori_game::install_recomp_store(recomp.clone(), cx);
         }
         if let Some(sideload) = stores::SIDELOAD.get() {
             irori_library::install_sideload_store(sideload.clone(), cx);

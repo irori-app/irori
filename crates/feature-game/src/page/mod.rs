@@ -619,6 +619,20 @@ impl GamePage {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                let result = match result {
+                    Ok(mut info) => {
+                        crate::recomp_setup::merge_compat(&this.id, &mut info, cx);
+                        Ok(info)
+                    }
+                    Err(err) => {
+                        let mut fallback = CompatibilityInfo::default();
+                        if crate::recomp_setup::merge_compat(&this.id, &mut fallback, cx) {
+                            Ok(fallback)
+                        } else {
+                            Err(err)
+                        }
+                    }
+                };
                 this.compat = Load::from_result(result);
                 cx.notify();
             });

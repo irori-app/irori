@@ -363,6 +363,11 @@ impl LibraryView {
             skip_version_check: self.skip_version_check.remove(id),
             ..Default::default()
         };
+        if irori_ui::hooks::before_launch(id, &params, window, cx) {
+            self.launching.remove(id);
+            cx.notify();
+            return;
+        }
         let task = {
             let params = params.clone();
             irori_ui::run(cx, async move { b.launch_with(&launch_id, params).await })

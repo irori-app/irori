@@ -45,6 +45,9 @@ impl BigPictureView {
         };
         let (task, error_title): (Task<Result<()>>, SharedString) = match action {
             GameAction::Play => {
+                if irori_ui::hooks::before_launch(&id, &retry, window, cx) {
+                    return;
+                }
                 let id = id.clone();
                 (
                     irori_ui::run(cx, async move { b.launch(&id, None, Vec::new()).await }),
@@ -52,6 +55,9 @@ impl BigPictureView {
                 )
             }
             GameAction::PlayWithLog => {
+                if irori_ui::hooks::before_launch(&id, &verbose, window, cx) {
+                    return;
+                }
                 self.show_log = true;
                 let id = id.clone();
                 let params = verbose.clone();

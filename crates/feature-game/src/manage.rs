@@ -4,16 +4,20 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::alert::Alert;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::radio::RadioGroup;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement, Render, SharedString,
-    Styled, Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, Render,
+    SharedString, Styled, Window, div,
 };
 use irori_core::{GameId, GameInfo, InstallPlatform, RemoveArgs, Runner};
 use irori_ui::i18n::{t, t_args};
@@ -196,8 +200,14 @@ impl Render for ImportForm {
 
 /// Choices of an uninstall, owned by the open dialog.
 pub struct UninstallOptions {
+    id: GameId,
+    title: String,
+    sideload: bool,
     is_dlc: bool,
+    is_recomp: bool,
     uses_wine: bool,
+    install_path: Option<String>,
+    install_size: Option<String>,
     prefix: Option<PathBuf>,
     prefix_is_shared: bool,
     /// Other installed games playing in the prefix, found after the dialog
@@ -206,6 +216,7 @@ pub struct UninstallOptions {
     remove_prefix: bool,
     delete_files: bool,
     remove_settings: bool,
+    remove_user_data: bool,
 }
 
 impl UninstallOptions {
@@ -215,6 +226,7 @@ impl UninstallOptions {
             remove_prefix: self.remove_prefix && self.uses_wine && !self.keeps_prefix(),
             delete_files: self.delete_files,
             remove_settings: self.remove_settings && !self.is_dlc,
+            remove_user_data: self.remove_user_data && self.is_recomp && !self.is_dlc,
         }
     }
 
@@ -223,69 +235,205 @@ impl UninstallOptions {
     fn keeps_prefix(&self) -> bool {
         self.prefix_is_shared || !self.sharing.is_empty()
     }
+
+    fn confirm(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let args = self.args();
+        let b = backend(cx);
+        let id = self.id.clone();
+        let title = self.title.clone();
+        let sideload = self.sideload;
+        window.close_dialog(cx);
+        run_reporting(
+            window,
+            cx,
+            t_args("game.uninstall.failed", &[("title", &title)]),
+            async move { b.uninstall(&id, args).await },
+            move |_, _, cx| {
+                if sideload {
+                    navigate(Route::Library, cx);
+                }
+            },
+        )
+        .detach();
+    }
 }
 
 impl Render for UninstallOptions {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let option = |check: Checkbox, help: SharedString| {
+        let (muted, border, card_bg, radius, radius_lg) = {
+            let theme = cx.theme();
+            (
+                theme.muted_foreground,
+                theme.border,
+                theme.group_box,
+                theme.radius,
+                theme.radius_lg,
+            )
+        };
+        let option = |check: Checkbox, help: SharedString| -> AnyElement {
             v_flex()
                 .gap_1()
                 .child(check)
                 .child(div().pl_6().text_xs().text_color(muted).child(help))
+                .into_any_element()
         };
-        v_flex()
-            .gap_3()
-            .child(option(
-                Checkbox::new("uninstall-delete-files")
-                    .label(t("game.uninstall.delete_files"))
-                    .checked(self.delete_files)
+
+        let mut rows: Vec<AnyElement> = Vec::new();
+        let (delete_label, delete_help) = if self.is_recomp && !self.is_dlc {
+            (
+                t("game.uninstall.delete_port_files"),
+                t("game.uninstall.delete_port_files_help"),
+            )
+        } else {
+            (
+                t("game.uninstall.delete_files"),
+                t("game.uninstall.delete_files_help"),
+            )
+        };
+        rows.push(option(
+            Checkbox::new("uninstall-delete-files")
+                .label(delete_label)
+                .checked(self.delete_files)
+                .on_change(cx.listener(|this, v: &bool, _, cx| {
+                    this.delete_files = *v;
+                    cx.notify();
+                })),
+            delete_help,
+        ));
+        if self.uses_wine && !self.is_dlc {
+            let path = self
+                .prefix
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            let help = if self.prefix_is_shared {
+                t_args("game.uninstall.prefix_shared_help", &[("path", &path)])
+            } else if !self.sharing.is_empty() {
+                t_args(
+                    "game.uninstall.prefix_used_help",
+                    &[("path", &path), ("games", &self.sharing.join(", "))],
+                )
+            } else {
+                t_args("game.uninstall.prefix_help", &[("path", &path)])
+            };
+            rows.push(option(
+                Checkbox::new("uninstall-remove-prefix")
+                    .label(t("game.uninstall.delete_prefix"))
+                    .checked(self.remove_prefix && !self.keeps_prefix())
+                    .disabled(self.keeps_prefix())
                     .on_change(cx.listener(|this, v: &bool, _, cx| {
-                        this.delete_files = *v;
+                        this.remove_prefix = *v;
                         cx.notify();
                     })),
-                t("game.uninstall.delete_files_help"),
-            ))
-            .when(self.uses_wine && !self.is_dlc, |col| {
-                let path = self
-                    .prefix
-                    .as_ref()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_default();
-                let help = if self.prefix_is_shared {
-                    t_args("game.uninstall.prefix_shared_help", &[("path", &path)])
-                } else if !self.sharing.is_empty() {
-                    t_args(
-                        "game.uninstall.prefix_used_help",
-                        &[("path", &path), ("games", &self.sharing.join(", "))],
+                help,
+            ));
+        }
+        if self.is_recomp && !self.is_dlc {
+            rows.push(option(
+                Checkbox::new("uninstall-remove-user-data")
+                    .label(t("game.uninstall.remove_user_data"))
+                    .checked(self.remove_user_data)
+                    .on_change(cx.listener(|this, v: &bool, _, cx| {
+                        this.remove_user_data = *v;
+                        cx.notify();
+                    })),
+                t("game.uninstall.remove_user_data_help"),
+            ));
+        }
+        if !self.is_dlc {
+            rows.push(option(
+                Checkbox::new("uninstall-remove-settings")
+                    .label(t("game.uninstall.remove_settings"))
+                    .checked(self.remove_settings)
+                    .on_change(cx.listener(|this, v: &bool, _, cx| {
+                        this.remove_settings = *v;
+                        cx.notify();
+                    })),
+                t("game.uninstall.remove_settings_help"),
+            ));
+        }
+
+        let location_bar = self.install_path.as_ref().map(|path| {
+            h_flex()
+                .w_full()
+                .px_3p5()
+                .py_2p5()
+                .gap_2p5()
+                .items_center()
+                .rounded(radius)
+                .border_1()
+                .border_color(border)
+                .bg(card_bg)
+                .child(
+                    Icon::new(IconName::HardDrive)
+                        .small()
+                        .flex_shrink_0()
+                        .text_color(muted),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(muted)
+                        .truncate()
+                        .child(SharedString::from(path.clone())),
+                )
+                .when_some(self.install_size.clone(), |row, size| {
+                    row.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .font_medium()
+                            .text_color(muted)
+                            .child(SharedString::from(size)),
                     )
-                } else {
-                    t_args("game.uninstall.prefix_help", &[("path", &path)])
-                };
-                col.child(option(
-                    Checkbox::new("uninstall-remove-prefix")
-                        .label(t("game.uninstall.delete_prefix"))
-                        .checked(self.remove_prefix && !self.keeps_prefix())
-                        .disabled(self.keeps_prefix())
-                        .on_change(cx.listener(|this, v: &bool, _, cx| {
-                            this.remove_prefix = *v;
-                            cx.notify();
-                        })),
-                    help,
-                ))
+                })
+        });
+
+        v_flex()
+            .gap_4()
+            .when(self.is_recomp && !self.is_dlc, |col| {
+                col.child(
+                    Alert::info(
+                        "uninstall-recomp-safe",
+                        t("game.uninstall.recomp_safe_body"),
+                    )
+                    .title(t("game.uninstall.recomp_safe_title")),
+                )
             })
-            .when(!self.is_dlc, |col| {
-                col.child(option(
-                    Checkbox::new("uninstall-remove-settings")
-                        .label(t("game.uninstall.remove_settings"))
-                        .checked(self.remove_settings)
-                        .on_change(cx.listener(|this, v: &bool, _, cx| {
-                            this.remove_settings = *v;
-                            cx.notify();
-                        })),
-                    t("game.uninstall.remove_settings_help"),
-                ))
-            })
+            .children(location_bar)
+            .child(
+                v_flex()
+                    .w_full()
+                    .rounded(radius_lg)
+                    .border_1()
+                    .border_color(border)
+                    .bg(card_bg)
+                    .children(rows.into_iter().enumerate().map(|(ix, row)| {
+                        div()
+                            .px_4()
+                            .py_3()
+                            .when(ix > 0, |d| d.border_t_1().border_color(border))
+                            .child(row)
+                    })),
+            )
+            .child(
+                DialogFooter::new()
+                    .child(
+                        Button::new("uninstall-cancel")
+                            .outline()
+                            .label(t("game.common.cancel"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("uninstall-confirm")
+                            .danger()
+                            .icon(IconName::Trash)
+                            .label(t("game.uninstall.confirm"))
+                            .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
+                    ),
+            )
     }
 }
 
@@ -324,15 +472,32 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         .is_some_and(|p| irori_runtime::prefix_is_shared(&app, &game, p));
     let is_dlc = game.is_dlc;
     let asked = prefix.clone().filter(|_| !prefix_is_shared && !is_dlc);
+    let install_path = game.install_path().map(|p| p.display().to_string());
+    let install_size = game.install.as_ref().and_then(|i| {
+        if i.install_size_bytes > 0 {
+            Some(irori_core::util::format_bytes(i.install_size_bytes))
+        } else {
+            let trimmed = i.install_size.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        }
+    });
+    let sideload = id.runner == Runner::Sideload;
     let options = cx.new(|_| UninstallOptions {
+        id: id.clone(),
+        title: title.clone(),
+        sideload,
         is_dlc,
+        is_recomp: id.runner == Runner::Recomp,
         uses_wine,
+        install_path,
+        install_size,
         prefix,
         prefix_is_shared,
         sharing: Vec::new(),
         remove_prefix: false,
         delete_files: true,
         remove_settings: false,
+        remove_user_data: false,
     });
     // Which other games play in the prefix: their settings are read off
     // the UI thread, and the box can't be ticked once some are found.
@@ -358,35 +523,12 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         .detach();
     }
     let heading = t_args("game.uninstall.title", &[("title", &title)]);
-    let sideload = id.runner == Runner::Sideload;
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let options = options.clone();
-        let id = id.clone();
-        let title = title.clone();
-        alert
+    let width = window.rem_size() * 42.;
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
             .title(heading.clone())
+            .width(width)
             .child(options.clone())
-            .confirm()
-            .ok_text(t("game.uninstall.confirm"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, window, cx| {
-                let args = options.read(cx).args();
-                let b = backend(cx);
-                let id = id.clone();
-                run_reporting(
-                    window,
-                    cx,
-                    t_args("game.uninstall.failed", &[("title", &title)]),
-                    async move { b.uninstall(&id, args).await },
-                    move |_, _, cx| {
-                        if sideload {
-                            navigate(Route::Library, cx);
-                        }
-                    },
-                )
-                .detach();
-                true
-            })
     });
 }
 
@@ -507,4 +649,43 @@ pub fn open_cancel_download_dialog(id: GameId, window: &mut Window, cx: &mut App
                 ),
         )
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UninstallOptions;
+
+    fn recomp_opts(is_recomp: bool, remove_user_data: bool) -> UninstallOptions {
+        UninstallOptions {
+            id: irori_core::GameId::new(
+                if is_recomp {
+                    irori_core::Runner::Recomp
+                } else {
+                    irori_core::Runner::Gog
+                },
+                "shipwright",
+            ),
+            title: "Ship of Harkinian".into(),
+            sideload: false,
+            is_dlc: false,
+            is_recomp,
+            uses_wine: false,
+            install_path: Some("/games/Ship of Harkinian".into()),
+            install_size: Some("30.6 MiB".into()),
+            prefix: None,
+            prefix_is_shared: false,
+            sharing: Vec::new(),
+            remove_prefix: false,
+            delete_files: true,
+            remove_settings: false,
+            remove_user_data,
+        }
+    }
+
+    #[test]
+    fn recomp_uninstall_preserves_user_data_by_default() {
+        assert!(!recomp_opts(true, false).args().remove_user_data);
+        assert!(recomp_opts(true, true).args().remove_user_data);
+        assert!(!recomp_opts(false, true).args().remove_user_data);
+    }
 }

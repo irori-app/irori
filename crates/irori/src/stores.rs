@@ -219,6 +219,8 @@ pub fn hooks() -> Hooks {
         play: Some(Arc::new(|id, window, cx| {
             irori_game::ops::play(&id, None, window, cx).detach()
         })),
+        before_launch: Some(Arc::new(irori_game::before_recomp_launch)),
+        resolve_launch_error: Some(Arc::new(irori_game::resolve_recomp_launch_error)),
         install: Some(Arc::new(|id, window, cx| {
             irori_game::ops::install(&id, window, cx)
         })),

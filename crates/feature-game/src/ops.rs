@@ -95,6 +95,20 @@ pub fn play_with(
     window: &mut Window,
     cx: &mut App,
 ) -> Task<bool> {
+    if crate::recomp_setup::intercept_before_launch(id, &params, window, cx) {
+        return Task::ready(false);
+    }
+    play_with_direct(id, params, window, cx)
+}
+
+/// Launch a game directly without running the one-time Recomp first-run check
+/// (used after the player confirms the first-run or BYOD setup modal).
+pub(crate) fn play_with_direct(
+    id: &GameId,
+    params: LaunchParams,
+    window: &mut Window,
+    cx: &mut App,
+) -> Task<bool> {
     let b = backend(cx);
     let failure = t_args("game.ops.start_failed", &[("title", &title_of(id, cx))]);
     let id = id.clone();
@@ -107,8 +121,10 @@ pub fn play_with(
         cx.update(|window, cx| match result {
             Ok(()) => true,
             Err(e) => {
-                // Saves that changed in both places need the user's choice.
-                if !irori_ui::save_conflict::resolve_launch_error(&id, params, &e, window, cx) {
+                // Guided Recomp BYOD / executable pickers and save-conflict prompts.
+                if !crate::recomp_setup::resolve_launch_error(&id, params.clone(), &e, window, cx)
+                    && !irori_ui::save_conflict::resolve_launch_error(&id, params, &e, window, cx)
+                {
                     notify_error(window, cx, failure, &e);
                 }
                 false
