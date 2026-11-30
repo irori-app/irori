@@ -376,12 +376,13 @@ impl LibraryView {
             }
         }
 
-        // Continue-playing cards show art and a logo each.
-        let top_images = self
-            .frame
-            .top
-            .as_ref()
-            .map_or(0, |(_, games)| 2 * games.len());
+        // Continue-playing cards show art and a logo each; only the cards that
+        // fit the row are rendered.
+        let top_images = match &self.frame.top {
+            Some((TopKind::ContinuePlaying, _)) => 2 * self.frame.top_card_widths.len(),
+            Some((TopKind::Favourites, games)) => games.len(),
+            None => 0,
+        };
         let (per_row, row_rem) = match self.layout {
             LibraryLayout::Grid | LibraryLayout::Focus => (metrics.columns, metrics.row_rem),
             LibraryLayout::List => (1, metrics.list_row_rem),

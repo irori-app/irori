@@ -21,56 +21,65 @@ pub fn caption_rem(caption: CoverCaption) -> f32 {
     }
 }
 
-/// Base width of secondary "Continue playing" cards when 4 or more games
-/// scroll horizontally, in rem. The most recently played card is 1.5× wider.
-pub const TOP_CARD_BASE_REM: f32 = 16.0;
-/// Cap on a "Continue playing" card's height so a single wide banner never
-/// grows overly tall, in rem.
-pub const TOP_CARD_MAX_HEIGHT_REM: f32 = 14.5;
+/// Maximum number of "Continue playing" cards shown in one row on wide displays.
+pub const TOP_CARD_MAX_VISIBLE: usize = 5;
+/// Cap on a "Continue playing" card's height so wide viewports never push the
+/// library grid too far down, in rem.
+pub const TOP_CARD_MAX_HEIGHT_REM: f32 = 13.5;
 /// Floor on a "Continue playing" card's height on narrow windows, in rem.
-pub const TOP_CARD_MIN_HEIGHT_REM: f32 = 10.5;
+pub const TOP_CARD_MIN_HEIGHT_REM: f32 = 10.0;
+/// Minimum horizontal room for 5, 4, 3, and 2 "Continue playing" cards, in rem.
+const TOP_CARD_5_MIN_REM: f32 = 84.0;
+const TOP_CARD_4_MIN_REM: f32 = 59.0;
+const TOP_CARD_3_MIN_REM: f32 = 38.75;
+const TOP_CARD_2_MIN_REM: f32 = 24.0;
 
-/// Width of each "Continue playing" card and the row's shared card height (in
-/// rem) for `count` games across `available_rem` horizontal room:
-/// - 1 game: 100% of available width
-/// - 2 games: 60% / 40%
-/// - 3 games: 50% / 25% / 25%
-/// - 4+ games: first 1.5× [`TOP_CARD_BASE_REM`], rest [`TOP_CARD_BASE_REM`],
-///   scrolling horizontally
+/// Width of each visible "Continue playing" card and the row's shared card
+/// height (in rem) across `available_rem` horizontal room.
 ///
-/// The height follows 16:9 capped at [`TOP_CARD_MAX_HEIGHT_REM`].
+/// The row fills `available_rem` exactly without horizontal overflow or
+/// clipped edge cards, capping at [`TOP_CARD_MAX_VISIBLE`] cards on wide
+/// screens and stepping down to 4, 3, 2, or 1 card as the viewport narrows.
+/// The most recently played card gets a soft featured proportion (`1.4fr` at
+/// 5 cards, tapering down on narrower layouts).
 pub fn top_card_widths(count: usize, available_rem: f32) -> (Vec<f32>, f32) {
-    let available = available_rem.max(TOP_CARD_BASE_REM);
-    let ratio = 9.0 / 16.0;
-    match count {
-        0 => (Vec::new(), 0.0),
-        1 => {
-            let h = (available * ratio).clamp(TOP_CARD_MIN_HEIGHT_REM, TOP_CARD_MAX_HEIGHT_REM);
-            (vec![available], h)
-        }
-        2 => {
-            let usable = (available - GAP_REM).max(TOP_CARD_BASE_REM * 2.0);
-            let w0 = usable * 0.6;
-            let w1 = usable - w0;
-            let h = (w1 * ratio).clamp(TOP_CARD_MIN_HEIGHT_REM, TOP_CARD_MAX_HEIGHT_REM);
-            (vec![w0, w1], h)
-        }
-        3 => {
-            let usable = (available - 2.0 * GAP_REM).max(TOP_CARD_BASE_REM * 2.0);
-            let w0 = usable * 0.5;
-            let side = (usable - w0) * 0.5;
-            let h = (w0 * ratio).clamp(TOP_CARD_MIN_HEIGHT_REM, 13.0);
-            (vec![w0, side, side], h)
-        }
-        n => {
-            let first = TOP_CARD_BASE_REM * 1.5;
-            let mut widths = Vec::with_capacity(n);
-            widths.push(first);
-            widths.resize(n, TOP_CARD_BASE_REM);
-            let h = (first * ratio).clamp(TOP_CARD_MIN_HEIGHT_REM, 12.0);
-            (widths, h)
-        }
+    if count == 0 {
+        return (Vec::new(), 0.0);
     }
+    let available = available_rem.max(TOP_CARD_MIN_HEIGHT_REM);
+    let max_visible = if available >= TOP_CARD_5_MIN_REM {
+        TOP_CARD_MAX_VISIBLE
+    } else if available >= TOP_CARD_4_MIN_REM {
+        4
+    } else if available >= TOP_CARD_3_MIN_REM {
+        3
+    } else if available >= TOP_CARD_2_MIN_REM {
+        2
+    } else {
+        1
+    };
+    let visible = count.min(max_visible);
+    if visible == 1 {
+        let h = (available * (9.0 / 16.0)).clamp(TOP_CARD_MIN_HEIGHT_REM, TOP_CARD_MAX_HEIGHT_REM);
+        return (vec![available], h);
+    }
+    let gaps = GAP_REM * (visible - 1) as f32;
+    let usable = (available - gaps).max(visible as f32);
+    let hero_weight = match visible {
+        5 => 1.4,
+        4 => 1.35,
+        3 => 1.3,
+        2 if available >= TOP_CARD_3_MIN_REM => 1.5,
+        _ => 1.0,
+    };
+    let total_weight = hero_weight + (visible - 1) as f32;
+    let first = usable * (hero_weight / total_weight);
+    let rest = (usable - first) / (visible - 1) as f32;
+    let mut widths = Vec::with_capacity(visible);
+    widths.push(first);
+    widths.resize(visible, rest);
+    let h = (available * 0.106).clamp(TOP_CARD_MIN_HEIGHT_REM, TOP_CARD_MAX_HEIGHT_REM);
+    (widths, h)
 }
 /// Space above each row so a focused tile's ring is not clipped, in rem.
 pub const ROW_INSET_REM: f32 = 0.25;
@@ -727,36 +736,63 @@ mod tests {
     }
 
     #[test]
-    fn top_card_widths_scale_dynamically_by_count() {
+    fn top_card_widths_scale_dynamically_by_count_and_viewport() {
         assert_eq!(top_card_widths(0, 60.0), (vec![], 0.0));
 
-        // 1 game: fills full width, height capped at 16:9 max.
+        // 1 game: fills full width, height capped at max.
         let (w1, h1) = top_card_widths(1, 60.0);
         assert_eq!(w1, vec![60.0]);
         assert!((h1 - TOP_CARD_MAX_HEIGHT_REM).abs() < 1e-4);
 
-        // 2 games: 60% / 40% of usable width.
+        // 2 games on medium/wide viewports: 60% / 40% of usable width.
         let (w2, h2) = top_card_widths(2, 61.25);
         assert_eq!(w2.len(), 2);
         assert!((w2[0] - 36.0).abs() < 1e-4);
         assert!((w2[1] - 24.0).abs() < 1e-4);
         assert!((TOP_CARD_MIN_HEIGHT_REM..=TOP_CARD_MAX_HEIGHT_REM).contains(&h2));
 
-        // 3 games: 50% / 25% / 25%.
+        // 2 games on narrow viewports split evenly so neither card is cramped.
+        let (w2_narrow, _) = top_card_widths(2, 30.0);
+        assert_eq!(w2_narrow.len(), 2);
+        assert!((w2_narrow[0] - w2_narrow[1]).abs() < 1e-4);
+        assert!((w2_narrow[0] + w2_narrow[1] + GAP_REM - 30.0).abs() < 1e-4);
+
+        // 3 games: 1.3fr / 1fr / 1fr filling the row exactly.
         let (w3, h3) = top_card_widths(3, 62.5);
         assert_eq!(w3.len(), 3);
-        assert!((w3[0] - 30.0).abs() < 1e-4);
-        assert!((w3[1] - 15.0).abs() < 1e-4);
-        assert!((w3[2] - 15.0).abs() < 1e-4);
+        let used3: f32 = w3.iter().sum::<f32>() + 2.0 * GAP_REM;
+        assert!((used3 - 62.5).abs() < 1e-3);
+        assert!((w3[0] / w3[1] - 1.3).abs() < 1e-4);
+        assert!((w3[1] - w3[2]).abs() < 1e-4);
         assert!((TOP_CARD_MIN_HEIGHT_REM..=TOP_CARD_MAX_HEIGHT_REM).contains(&h3));
 
-        // 4 and 8 games: first 1.5x base, rest base.
-        for n in [4usize, 8] {
-            let (w, h) = top_card_widths(n, 60.0);
-            assert_eq!(w.len(), n);
-            assert!((w[0] - TOP_CARD_BASE_REM * 1.5).abs() < 1e-4);
-            assert!(w[1..].iter().all(|&x| (x - TOP_CARD_BASE_REM).abs() < 1e-4));
+        // 8 recent games cap at 5 on wide/ultrawide and step down on narrower
+        // screens, always filling available_rem with zero overflow.
+        for (available, expected_count, expected_ratio) in [
+            (199.0, 5, 1.4),
+            (144.0, 5, 1.4),
+            (104.0, 5, 1.4),
+            (69.0, 4, 1.35),
+            (45.0, 3, 1.3),
+            (30.0, 2, 1.0),
+            (20.0, 1, 1.0),
+        ] {
+            let (w, h) = top_card_widths(8, available);
+            assert_eq!(w.len(), expected_count, "available={available}");
+            let used: f32 = w.iter().sum::<f32>() + GAP_REM * (expected_count - 1) as f32;
+            assert!(
+                (used - available).abs() < 1e-3,
+                "available={available} used={used}"
+            );
+            if expected_count > 1 {
+                assert!((w[0] / w[1] - expected_ratio).abs() < 1e-4);
+                assert!(w[1..].iter().all(|&x| (x - w[1]).abs() < 1e-4));
+            }
             assert!((TOP_CARD_MIN_HEIGHT_REM..=TOP_CARD_MAX_HEIGHT_REM).contains(&h));
         }
+
+        // Ultrawide height is capped instead of growing indefinitely.
+        let (_, h_wide) = top_card_widths(8, 199.0);
+        assert!((h_wide - TOP_CARD_MAX_HEIGHT_REM).abs() < 1e-4);
     }
 }
