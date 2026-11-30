@@ -4,7 +4,8 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
+use futures::stream::{self, StreamExt as _};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,13 @@ const EPIC_FREE_URL: &str =
     "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions";
 const GAMERPOWER_URL: &str =
     "https://www.gamerpower.com/api/filter?platform=steam.gog.itchio&type=game";
+const GAMERPOWER_CACHE_FILE: &str = "gamerpower-free-v2.json";
 const CACHE_TTL: Duration = Duration::from_secs(3600);
+const MAX_GAMERPOWER_BYTES: usize = 2 * 1024 * 1024;
+const MAX_GAMERPOWER_VERIFY: usize = 32;
+const VERIFY_CONCURRENCY: usize = 6;
+const REDIRECT_TIMEOUT: Duration = Duration::from_secs(8);
+const MAX_REDIRECT_HOPS: usize = 2;
 
 static STEAM_APP_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r"store\.steampowered\.com/app/(\d+)").expect("valid regex"));
@@ -325,6 +332,8 @@ struct GamerPowerItem {
     #[serde(default)]
     description: String,
     #[serde(default)]
+    instructions: String,
+    #[serde(default)]
     status: String,
 }
 
@@ -341,22 +350,163 @@ fn map_gamerpower_store(platforms: &str) -> Option<FreeStore> {
     }
 }
 
+fn strip_suffix_ci<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
+    let split = s.len().checked_sub(suffix.len())?;
+    (s.is_char_boundary(split) && s[split..].eq_ignore_ascii_case(suffix))
+        .then(|| s[..split].trim_end())
+}
+
 fn clean_gamerpower_title(title: &str) -> String {
-    let t = title.trim();
-    t.strip_suffix("Giveaway")
-        .or_else(|| t.strip_suffix("(Steam)"))
-        .or_else(|| t.strip_suffix("(GOG)"))
-        .unwrap_or(t)
-        .trim()
-        .to_string()
+    let mut t = title.trim();
+    if let Some(stripped) = strip_suffix_ci(t, "giveaway") {
+        t = stripped;
+    }
+    for tag in ["(steam)", "(gog)", "(itch.io)"] {
+        if let Some(stripped) = strip_suffix_ci(t, tag) {
+            t = stripped;
+            break;
+        }
+    }
+    t.trim().to_string()
 }
 
 fn extract_steam_id(text: &str) -> Option<String> {
-    STEAM_APP_RE.captures(text).map(|c| c[1].to_string())
+    STEAM_APP_RE
+        .captures(text)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
 }
 
-/// Parse GamerPower `/api/filter` JSON response for Steam, GOG and itch.io
-/// full-game giveaways.
+fn contains_ascii_word(haystack: &str, word: &str) -> bool {
+    haystack
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|tok| tok.eq_ignore_ascii_case(word))
+}
+
+fn host_matches_domain(host: &str, domain: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    lower == domain
+        || lower
+            .strip_suffix(domain)
+            .is_some_and(|prefix| prefix.ends_with('.'))
+}
+
+pub(crate) fn is_allowed_store_url(store: FreeStore, raw: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw.trim()) else {
+        return false;
+    };
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    match store {
+        FreeStore::Epic => host.eq_ignore_ascii_case("store.epicgames.com"),
+        FreeStore::Steam => host.eq_ignore_ascii_case("store.steampowered.com"),
+        FreeStore::Gog => host_matches_domain(host, "gog.com"),
+        FreeStore::Itch => host_matches_domain(host, "itch.io"),
+    }
+}
+
+fn is_gamerpower_redirect_url(raw: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw.trim()) else {
+        return false;
+    };
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    (host.eq_ignore_ascii_case("www.gamerpower.com") || host.eq_ignore_ascii_case("gamerpower.com"))
+        && parsed.path().starts_with("/open/")
+}
+
+const KEY_TITLE_MARKERS: &[&str] = &[
+    "key giveaway",
+    "keys giveaway",
+    "(steam) key",
+    "(gog) key",
+    "steam key",
+    "gog key",
+    "game key",
+    "cd key",
+    "product key",
+];
+
+const GATED_BODY_MARKERS: &[&str] = &[
+    "steam key",
+    "gog key",
+    "game key",
+    "cd key",
+    "product key",
+    "unlock your key",
+    "claim a key",
+    "claim your key",
+    "activate a product",
+    "redeem your key",
+    "redeem a key",
+    "redeem your steam",
+    "redeem your gog",
+    "alienware",
+    "reward points",
+    "points required",
+    "gleam.io",
+    "fanatical",
+    "indiegala",
+    "lenovo",
+    "steelseries",
+    "intel gaming",
+    "prime gaming",
+    "amazon prime",
+    "humble bundle",
+    "level required",
+    "tier required",
+    "subscription required",
+];
+
+/// Layer-1 metadata pre-filter that drops third-party key giveaways and
+/// points/task/subscription-gated promotions before any redirect lookup.
+fn is_direct_claim_metadata(item: &GamerPowerItem) -> bool {
+    let title_lower = item.title.trim().to_ascii_lowercase();
+    if KEY_TITLE_MARKERS.iter().any(|m| title_lower.contains(m))
+        || title_lower.ends_with(" key")
+        || title_lower.ends_with(" keys")
+    {
+        return false;
+    }
+
+    let url_lower = item.open_giveaway_url.trim().to_ascii_lowercase();
+    if [
+        "-key-giveaway",
+        "-keys-giveaway",
+        "-steam-key",
+        "-gog-key",
+        "-game-key",
+        "-cd-key",
+        "-product-key",
+    ]
+    .iter()
+    .any(|m| url_lower.contains(m))
+    {
+        return false;
+    }
+
+    for text in [&item.description, &item.instructions] {
+        let lower = text.to_ascii_lowercase();
+        if GATED_BODY_MARKERS.iter().any(|m| lower.contains(m))
+            || contains_ascii_word(&lower, "arp")
+        {
+            return false;
+        }
+    }
+
+    true
+}
+
+/// Parse GamerPower `/api/filter` JSON response for direct Steam, GOG and
+/// itch.io full-game giveaways, dropping third-party keys and gated offers.
 pub fn parse_gamerpower_free_games(bytes: &[u8]) -> Result<Vec<FreeGame>> {
     let items: Vec<GamerPowerItem> =
         serde_json::from_slice(bytes).context("parsing GamerPower giveaways")?;
@@ -368,8 +518,15 @@ pub fn parse_gamerpower_free_games(bytes: &[u8]) -> Result<Vec<FreeGame>> {
         let Some(store) = map_gamerpower_store(&item.platforms) else {
             continue;
         };
+        if !is_direct_claim_metadata(&item) {
+            continue;
+        }
+        let claim_url = item.open_giveaway_url.trim().to_string();
         let title = clean_gamerpower_title(&item.title);
-        if title.is_empty() || item.open_giveaway_url.trim().is_empty() {
+        if title.is_empty() || claim_url.is_empty() {
+            continue;
+        }
+        if !is_allowed_store_url(store, &claim_url) && !is_gamerpower_redirect_url(&claim_url) {
             continue;
         }
         let worth = item.worth.trim();
@@ -383,7 +540,7 @@ pub fn parse_gamerpower_free_games(bytes: &[u8]) -> Result<Vec<FreeGame>> {
             .or_else(|| {
                 (!item.thumbnail.trim().is_empty()).then(|| item.thumbnail.trim().to_string())
             });
-        let steam_app_id = extract_steam_id(&item.open_giveaway_url)
+        let steam_app_id = extract_steam_id(&claim_url)
             .or_else(|| extract_steam_id(&item.description))
             .or_else(|| image_url.as_deref().and_then(extract_steam_id));
         out.push(FreeGame {
@@ -391,7 +548,7 @@ pub fn parse_gamerpower_free_games(bytes: &[u8]) -> Result<Vec<FreeGame>> {
             title,
             store,
             image_url,
-            claim_url: item.open_giveaway_url,
+            claim_url,
             original_price,
             ends_at,
             upcoming: false,
@@ -402,8 +559,108 @@ pub fn parse_gamerpower_free_games(bytes: &[u8]) -> Result<Vec<FreeGame>> {
     Ok(out)
 }
 
+async fn resolve_redirect_hops(
+    client: &reqwest::Client,
+    start_url: &str,
+    allow_next_hop: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let mut current = start_url.to_string();
+    for hop in 0..MAX_REDIRECT_HOPS {
+        let resp = match client
+            .head(&current)
+            .header(reqwest::header::USER_AGENT, irori_core::http::USER_AGENT)
+            .timeout(REDIRECT_TIMEOUT)
+            .send()
+            .await
+        {
+            Ok(resp) => resp,
+            Err(e) => {
+                tracing::debug!(url = %current, "GamerPower redirect check failed: {e}");
+                return None;
+            }
+        };
+        if !resp.status().is_redirection() {
+            tracing::debug!(
+                url = %current,
+                status = %resp.status(),
+                "GamerPower redirect check returned non-redirect status"
+            );
+            return None;
+        }
+        let location = resp
+            .headers()
+            .get(reqwest::header::LOCATION)?
+            .to_str()
+            .ok()?
+            .trim();
+        let resolved = url::Url::parse(&current)
+            .ok()?
+            .join(location)
+            .ok()?
+            .to_string();
+        if hop + 1 < MAX_REDIRECT_HOPS && allow_next_hop(&resolved) {
+            current = resolved;
+            continue;
+        }
+        return Some(resolved);
+    }
+    None
+}
+
+async fn resolve_gamerpower_redirect(url: String) -> Option<String> {
+    if !is_gamerpower_redirect_url(&url) {
+        return None;
+    }
+    resolve_redirect_hops(
+        irori_core::http::no_redirect_client(),
+        &url,
+        is_gamerpower_redirect_url,
+    )
+    .await
+}
+
+async fn verify_free_games_with<F, Fut>(games: Vec<FreeGame>, resolve: F) -> Vec<FreeGame>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Option<String>>,
+{
+    let resolve = &resolve;
+    stream::iter(games.into_iter().take(MAX_GAMERPOWER_VERIFY))
+        .map(|mut game| async move {
+            if is_allowed_store_url(game.store, &game.claim_url) {
+                return Some(game);
+            }
+            let Some(target) = resolve(game.claim_url.clone()).await else {
+                tracing::debug!(
+                    id = %game.id,
+                    store = ?game.store,
+                    "dropping unverified GamerPower giveaway"
+                );
+                return None;
+            };
+            if !is_allowed_store_url(game.store, &target) {
+                tracing::debug!(
+                    id = %game.id,
+                    store = ?game.store,
+                    target = %target,
+                    "dropping GamerPower giveaway outside official store domain"
+                );
+                return None;
+            }
+            if game.store == FreeStore::Steam && game.steam_app_id.is_none() {
+                game.steam_app_id = extract_steam_id(&target);
+            }
+            game.claim_url = target;
+            Some(game)
+        })
+        .buffered(VERIFY_CONCURRENCY)
+        .filter_map(|item| async move { item })
+        .collect()
+        .await
+}
+
 pub async fn gamerpower_free_games() -> Result<Vec<FreeGame>> {
-    let cache = util::cache_dir("discounts").join("gamerpower-free.json");
+    let cache = util::cache_dir("discounts").join(GAMERPOWER_CACHE_FILE);
     if let Some(hit) = util::cache_read::<Vec<FreeGame>>(&cache, CACHE_TTL).await {
         return Ok(hit);
     }
@@ -417,8 +674,18 @@ pub async fn gamerpower_free_games() -> Result<Vec<FreeGame>> {
         .send()
         .await?
         .error_for_status()?;
+    if resp
+        .content_length()
+        .is_some_and(|len| len > MAX_GAMERPOWER_BYTES as u64)
+    {
+        bail!("GamerPower response exceeded {MAX_GAMERPOWER_BYTES} bytes");
+    }
     let bytes = resp.bytes().await?;
-    let games = parse_gamerpower_free_games(&bytes)?;
+    if bytes.len() > MAX_GAMERPOWER_BYTES {
+        bail!("GamerPower response exceeded {MAX_GAMERPOWER_BYTES} bytes");
+    }
+    let parsed = parse_gamerpower_free_games(&bytes)?;
+    let games = verify_free_games_with(parsed, resolve_gamerpower_redirect).await;
     if let Err(e) = util::cache_write(&cache, &games).await {
         tracing::debug!("caching GamerPower freebies: {e}");
     }
@@ -454,3 +721,7 @@ pub async fn free_games(region: &DealsRegion) -> (Vec<FreeGame>, Vec<&'static st
     });
     (combined, failed)
 }
+
+#[cfg(test)]
+#[path = "free_tests.rs"]
+mod tests;
