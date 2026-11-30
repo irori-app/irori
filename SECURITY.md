@@ -122,4 +122,4 @@ Release artifacts published on GitHub include integrity checksums and build prov
    gh attestation verify <downloaded-artifact> --repo irori-app/irori
    ```
 
-Official release workflows also run Apple notarization (`xcrun notarytool`) for macOS builds and SignPath code signing for Windows builds when release signing credentials are configured.
+Official release workflows also run Apple notarization (`xcrun notarytool`) for macOS builds and SignPath code signing for Windows builds when release signing credentials are configured. See the public [Code Signing Policy](https://irori.app/code-signing/) for details on build provenance, approvers, and verification. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).

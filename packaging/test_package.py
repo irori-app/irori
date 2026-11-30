@@ -422,6 +422,27 @@ class WindowsPackagingTests(unittest.TestCase):
             self.assertEqual(package.windows_crt_directory(), expected)
             self.assertEqual(package.windows_crt_directory("arm64"), arm)
 
+    def test_windows_icon_uses_bmp_frames_below_256_and_png_at_256(self):
+        ico = Path(package.__file__).resolve().parent / "irori.ico"
+        data = ico.read_bytes()
+        reserved, icon_type, count = struct.unpack_from("<HHH", data, 0)
+        self.assertEqual((reserved, icon_type), (0, 1))
+        found = {}
+        for index in range(count):
+            width, height, _, _, _, bpp, size, offset = struct.unpack_from("<BBBBHHII", data, 6 + index * 16)
+            dim = (width or 256, height or 256)
+            payload = data[offset:offset + size]
+            self.assertEqual(len(payload), size)
+            found[dim] = (bpp, payload)
+        self.assertEqual(set(found), {(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)})
+        for (width, height), (bpp, payload) in found.items():
+            self.assertEqual(bpp, 32)
+            if width == 256:
+                self.assertTrue(payload.startswith(b"\x89PNG\r\n\x1a\n"))
+            else:
+                header_size, bmp_w, bmp_h, planes, bit_count = struct.unpack_from("<IiiHH", payload, 0)
+                self.assertEqual((header_size, bmp_w, bmp_h, planes, bit_count), (40, width, height * 2, 1, 32))
+
     def version(self):
         return tomllib.loads((Path(package.__file__).resolve().parent.parent / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 
