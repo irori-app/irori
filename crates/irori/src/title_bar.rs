@@ -36,7 +36,7 @@ use crate::sidebar;
 pub(crate) const MACOS_TRAFFIC_LIGHTS_PX: f32 = 80.;
 /// Minimum expanded brand-rail width (in rem) when window buttons sit on the
 /// left so the mark, wordmark and collapse button never clip at small zooms.
-const MIN_EXPANDED_RAIL_REM: f32 = 8.25;
+const MIN_EXPANDED_RAIL_REM: f32 = 7.25;
 /// Compact brand-rail width (in rem) when the sidebar is collapsed and left
 /// window controls already occupy the leading edge. At 16 px root size this is
 /// 34 px (`TITLE_BAR_HEIGHT`), which aligns a single left window button
@@ -219,9 +219,9 @@ fn brand_rail(
             .into_any_element()
     } else {
         rail.justify_between()
-            .pl_3()
+            .pl_2p5()
             .pr_2()
-            .gap_2()
+            .gap_1p5()
             .child(
                 h_flex()
                     .items_center()
@@ -695,7 +695,7 @@ mod tests {
 
     #[test]
     fn brand_rail_aligns_with_sidebar_across_window_button_layouts() {
-        let rem = 16.;
+        let rem = 18.;
         let expanded_sidebar = sidebar::WIDTH_REM * rem;
         let collapsed_sidebar = sidebar::COLLAPSED_REM * rem;
 
@@ -729,10 +729,14 @@ mod tests {
             px(COMPACT_LEFT_RAIL_REM * rem)
         );
 
-        // GNOME with a single left button (e.g. close on left = 34 px): even the
-        // collapsed rail aligns directly with the 68 px collapsed sidebar.
+        // GNOME with a single left button (e.g. close on left = 34 px): both
+        // expanded and collapsed rails align directly with the sidebar border.
         let gnome_one_left = title_bar_left_inset_px(false, false, false, 1, rem);
         assert_eq!(gnome_one_left, f32::from(TITLE_BAR_HEIGHT));
+        assert_eq!(
+            f32::from(brand_rail_width(false, gnome_one_left, rem)) + gnome_one_left,
+            expanded_sidebar
+        );
         assert_eq!(
             f32::from(brand_rail_width(true, gnome_one_left, rem)) + gnome_one_left,
             collapsed_sidebar

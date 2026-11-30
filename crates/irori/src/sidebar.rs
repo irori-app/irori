@@ -26,8 +26,8 @@ use irori_ui::style::{KeyboardFocusable as _, SidebarPalette, caption};
 /// Windows narrower than this (in rem; 1088 px at the default text size)
 /// collapse the sidebar so the page keeps room for its content.
 pub(crate) const NARROW_WINDOW_REM: f32 = 68.;
-/// Width of the expanded and collapsed sidebar.
-pub(crate) const WIDTH_REM: f32 = 15.;
+/// Width of the expanded and collapsed sidebar (247.5 px at the 18 px desktop base).
+pub(crate) const WIDTH_REM: f32 = 13.75;
 pub(crate) const COLLAPSED_REM: f32 = 4.25;
 /// How many recently played games are listed.
 const RECENT_GAMES: usize = 5;
@@ -70,8 +70,8 @@ pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
         .keyboard_focusable(cx)
         .relative()
         .h(rems(2.5))
-        .px_3()
-        .gap_3()
+        .px_2p5()
+        .gap_2p5()
         .rounded(theme.radius)
         .text_color(fg)
         .when(collapsed, |d| d.justify_center().px_0())
@@ -170,7 +170,7 @@ impl Render for RecentGames {
                     .keyboard_focusable(cx)
                     .h(rems(2.75))
                     .px_2()
-                    .gap_3()
+                    .gap_2p5()
                     .rounded(radius)
                     .cursor_pointer()
                     .text_sm()
@@ -315,8 +315,8 @@ impl Render for SavedViewsNav {
                     .debug_selector(move || selector.clone())
                     .keyboard_focusable(cx)
                     .h(rems(2.25))
-                    .px_3()
-                    .gap_3()
+                    .px_2p5()
+                    .gap_2p5()
                     .rounded(radius)
                     .cursor_pointer()
                     .text_sm()
@@ -364,7 +364,7 @@ pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
         .flex_1()
         .min_w_0()
         .h(rems(2.5))
-        .px_3()
+        .px_2p5()
         .gap_2()
         .justify_center()
         .rounded(theme.radius)

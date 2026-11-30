@@ -11,8 +11,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, IntoElement, ObjectFit, ParentElement as _, Styled as _, StyledImage as _,
-    div, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    Styled as _, StyledImage as _, div, rems,
 };
 use irori_core::UpdateRequest;
 use irori_services::NewsKind;
@@ -182,7 +182,7 @@ impl NewsSection {
 
         panel(cx)
             .w_full()
-            .max_w(rems(50.))
+            .debug_selector(|| "news-my-games-reader-panel".into())
             .p_5()
             .gap_3p5()
             .child(

@@ -174,6 +174,8 @@
   "manage.news.gaming.open_browser": "Open in browser",
   "manage.news.gaming.loading_article": "Loading full article…",
   "manage.news.gaming.reader_summary_note": "Showing feed summary. Open in browser to read the full page.",
+  "manage.news.gaming.load_more": "Load more",
+  "manage.news.gaming.showing_count": "Showing {shown} of {total}",
   "manage.news.gaming.close": "Done",
   "manage.news.subtab.releases": "Releases",
   "manage.news.releases.search": "Search releases…",

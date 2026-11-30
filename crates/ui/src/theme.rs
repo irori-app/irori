@@ -245,15 +245,19 @@ pub fn reduce_transparency(cx: &App) -> bool {
     desktop_frost(cx).is_some_and(|frost| !frost.on)
 }
 
-/// Extra zoom on top of the interface size while a screen asks for it
-/// (Big Picture on a TV). Absent means 1.
+/// Base scale multiplier for desktop mode so the default 100% interface size
+/// renders at 18 px (the previous 112% step) without shifting saved JSON prefs.
+pub const DESKTOP_INTERFACE_SCALE: f32 = 1.125;
+
+/// Extra zoom while a screen asks for its own scale (Big Picture on a TV).
+/// `None` means desktop mode, which applies [`DESKTOP_INTERFACE_SCALE`].
 #[derive(Clone, Copy, PartialEq)]
-struct Zoom(f32);
+struct Zoom(Option<f32>);
 
 impl Global for Zoom {}
 
-fn zoom(cx: &App) -> f32 {
-    cx.try_global::<Zoom>().map_or(1.0, |z| z.0)
+fn zoom(cx: &App) -> Option<f32> {
+    cx.try_global::<Zoom>().and_then(|z| z.0)
 }
 
 /// A step of Ctrl/Cmd and +, minus or 0 through the interface sizes.
@@ -304,10 +308,12 @@ struct TextScale(f32);
 
 impl Global for TextScale {}
 
-/// What the interface size is multiplied by: the screen's zoom and the
-/// system's text size.
+/// What the interface size is multiplied by: either the screen's own zoom
+/// (Big Picture) or [`DESKTOP_INTERFACE_SCALE`] on desktop, times the system's
+/// text size.
 fn scale(cx: &App) -> f32 {
-    zoom(cx) * cx.try_global::<TextScale>().map_or(1.0, |s| s.0)
+    let base = zoom(cx).unwrap_or(DESKTOP_INTERFACE_SCALE);
+    base * cx.try_global::<TextScale>().map_or(1.0, |s| s.0)
 }
 
 /// Resize the interface for the size the user picked times [`scale`].
@@ -362,10 +368,10 @@ pub(crate) fn follow_text_scale(cx: &mut App) {
 }
 
 /// Scale the whole interface by `zoom` on top of the interface size the user
-/// picked (1 = none). Big Picture sets its TV size with this while it shows
-/// and resets it to 1 when it closes.
-pub fn set_zoom(zoom: f32, cx: &mut App) {
-    let zoom = zoom.clamp(0.5, 3.0);
+/// picked, bypassing [`DESKTOP_INTERFACE_SCALE`]. Big Picture sets `Some(...)`
+/// while it shows and resets to `None` (desktop mode) when it closes.
+pub fn set_zoom(zoom: Option<f32>, cx: &mut App) {
+    let zoom = zoom.map(|z| z.clamp(0.5, 3.0));
     if self::zoom(cx) == zoom {
         return;
     }
@@ -2251,11 +2257,14 @@ mod tests {
         setup(cx);
         let mut p = prefs(ThemePreference::Dark, "Tokyo Storm");
         cx.update(|cx| apply(&p, None, cx));
+        cx.read(|cx| {
+            assert_eq!(cx.theme().font_size, px(16.0 * DESKTOP_INTERFACE_SCALE));
+        });
         p.font_size = 20.0;
         cx.update(|cx| apply(&p, None, cx));
         cx.read(|cx| {
             assert_eq!(cx.theme().theme_name().as_ref(), "Tokyo Storm");
-            assert_eq!(cx.theme().font_size, px(20.0));
+            assert_eq!(cx.theme().font_size, px(20.0 * DESKTOP_INTERFACE_SCALE));
         });
     }
 
@@ -2277,12 +2286,12 @@ mod tests {
         let p = prefs(ThemePreference::Dark, "");
         cx.update(|cx| apply(&p, None, cx));
         cx.update(|cx| set_text_scale(1.25, cx));
-        cx.read(|cx| assert_eq!(cx.theme().font_size, px(20.0)));
-        cx.update(|cx| set_zoom(1.5, cx));
+        cx.read(|cx| assert_eq!(cx.theme().font_size, px(18.0 * 1.25)));
+        cx.update(|cx| set_zoom(Some(1.5), cx));
         cx.read(|cx| assert_eq!(cx.theme().font_size, px(30.0)));
-        cx.update(|cx| set_zoom(1.0, cx));
+        cx.update(|cx| set_zoom(None, cx));
         cx.update(|cx| set_text_scale(1.0, cx));
-        cx.read(|cx| assert_eq!(cx.theme().font_size, px(16.0)));
+        cx.read(|cx| assert_eq!(cx.theme().font_size, px(18.0)));
     }
 
     #[gpui_kit::test]
@@ -2290,13 +2299,19 @@ mod tests {
         setup(cx);
         let mut p = prefs(ThemePreference::Dark, "");
         cx.update(|cx| apply(&p, None, cx));
-        cx.update(|cx| set_zoom(1.5, cx));
+        // Desktop default 100% renders at 18 px; Big Picture 100% stays 16 px.
+        cx.read(|cx| assert_eq!(cx.theme().font_size, px(18.0)));
+        cx.update(|cx| set_zoom(Some(1.0), cx));
+        cx.read(|cx| assert_eq!(cx.theme().font_size, px(16.0)));
+        cx.update(|cx| set_zoom(Some(1.5), cx));
         cx.read(|cx| assert_eq!(cx.theme().font_size, px(24.0)));
         p.font_size = 20.0;
         cx.update(|cx| apply(&p, None, cx));
         cx.read(|cx| assert_eq!(cx.theme().font_size, px(30.0)));
-        cx.update(|cx| set_zoom(1.0, cx));
+        cx.update(|cx| set_zoom(Some(1.0), cx));
         cx.read(|cx| assert_eq!(cx.theme().font_size, px(20.0)));
+        cx.update(|cx| set_zoom(None, cx));
+        cx.read(|cx| assert_eq!(cx.theme().font_size, px(22.5)));
     }
 
     #[gpui_kit::test]
