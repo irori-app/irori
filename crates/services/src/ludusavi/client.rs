@@ -1,7 +1,8 @@
 //! Ludusavi's command line in `--api` mode: finding the program, matching
 //! titles, and backing up, listing, editing and restoring one game's saves.
 //!
-//! Irori never bundles Ludusavi; it runs the copy the user installed. Every
+//! Irori never bundles Ludusavi; it runs the copy the user installed or
+//! downloads the official release on demand into `<data>/tools/ludusavi`. Every
 //! command reads Ludusavi's own configuration, so backups made here also
 //! show in Ludusavi's window. Output follows Ludusavi's `general-output`
 //! schema; a command that fails may still print JSON (an unknown title, a
@@ -32,6 +33,8 @@ pub const INSTALL_URL: &str = "https://github.com/mtkennerly/ludusavi#installati
 pub enum Source {
     /// The program chosen in settings.
     Chosen,
+    /// Downloaded and managed by Irori under `<data>/tools/ludusavi`.
+    Managed,
     /// On `PATH` or in a usual install folder.
     Installed,
     /// The Flathub app.
@@ -59,16 +62,18 @@ struct Shared<'a> {
 
 impl Ludusavi {
     /// Find Ludusavi: the program chosen in settings (`chosen`, when not
-    /// empty), else on `PATH`, else in the usual install folders, else the
-    /// Flathub app. `None` when none of them is there. Inside a Flatpak the
-    /// host is asked, which takes a moment.
+    /// empty), else Irori's managed copy, else on `PATH`, else in the usual
+    /// install folders, else the Flathub app. `None` when none of them is
+    /// there. Inside a Flatpak the host is asked, which takes a moment.
     pub async fn locate(chosen: &str) -> Option<Self> {
         let home = dirs::home_dir().unwrap_or_default();
+        let managed = super::install::managed_binary();
         if cfg!(target_os = "linux") && host::is_flatpak() {
-            return locate_on_host(chosen, &known_locations(&home)).await;
+            return locate_on_host(chosen, Some(&managed), &known_locations(&home)).await;
         }
         locate_from(
             chosen,
+            Some(&managed),
             &|name| which::which(name).ok(),
             &known_locations(&home),
             &[
@@ -426,6 +431,7 @@ fn exe(name: &str) -> String {
 
 fn locate_from(
     chosen: &str,
+    managed: Option<&Path>,
     lookup: &dyn Fn(&str) -> Option<PathBuf>,
     known: &[PathBuf],
     flatpak_app_dirs: &[PathBuf],
@@ -439,6 +445,9 @@ fn locate_from(
     if !chosen.is_empty() {
         let path = irori_core::paths::expand_home(chosen);
         return path.is_file().then(|| program(&path, Source::Chosen));
+    }
+    if let Some(path) = managed.filter(|p| super::install::is_program(p)) {
+        return Some(program(path, Source::Managed));
     }
     if let Some(path) = lookup("ludusavi") {
         return Some(program(&path, Source::Installed));
@@ -464,7 +473,11 @@ fn locate_from(
 /// [`locate_from`] for Irori running as a Flatpak: the host looks up the
 /// program and the Flathub app, and runs whichever is found. The usual
 /// install folders are in the home folder, which the sandbox sees.
-async fn locate_on_host(chosen: &str, known: &[PathBuf]) -> Option<Ludusavi> {
+async fn locate_on_host(
+    chosen: &str,
+    managed: Option<&Path>,
+    known: &[PathBuf],
+) -> Option<Ludusavi> {
     let program = |path: &Path, source| Ludusavi {
         argv: vec![path.to_string_lossy().into_owned()],
         source,
@@ -478,6 +491,9 @@ async fn locate_on_host(chosen: &str, known: &[PathBuf]) -> Option<Ludusavi> {
         return host::find_program(&path.to_string_lossy())
             .await
             .map(|p| program(&p, Source::Chosen));
+    }
+    if let Some(path) = managed.filter(|p| super::install::is_program(p)) {
+        return Some(program(path, Source::Managed));
     }
     if let Some(path) = host::find_program("ludusavi").await {
         return Some(program(&path, Source::Installed));
@@ -860,22 +876,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_the_program_chosen_on_path_known_or_flathub() {
+    fn finds_the_program_chosen_managed_on_path_known_or_flathub() {
         let dir = tempfile::tempdir().unwrap();
         let apps = vec![dir.path().join("apps")];
         let none = |_: &str| None;
-        assert_eq!(locate_from("", &none, &[], &apps), None);
+        assert_eq!(locate_from("", None, &none, &[], &apps), None);
 
         let chosen = dir.path().join("my-ludusavi");
         std::fs::write(&chosen, b"").unwrap();
-        let found = locate_from(&chosen.to_string_lossy(), &none, &[], &apps).unwrap();
+        let found = locate_from(&chosen.to_string_lossy(), None, &none, &[], &apps).unwrap();
         assert_eq!(found.source, Source::Chosen);
         assert_eq!(found.display(), chosen.to_string_lossy());
         // A chosen program that is gone is not replaced by another one.
         let on_path = |n: &str| (n == "ludusavi").then(|| PathBuf::from("/usr/bin/ludusavi"));
-        assert_eq!(locate_from("/nowhere/ludusavi", &on_path, &[], &apps), None);
+        assert_eq!(
+            locate_from("/nowhere/ludusavi", None, &on_path, &[], &apps),
+            None
+        );
 
-        let found = locate_from("", &on_path, &[], &apps).unwrap();
+        let managed = dir.path().join("managed-ludusavi");
+        std::fs::write(&managed, b"#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&managed, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let found = locate_from("", Some(&managed), &on_path, &[], &apps).unwrap();
+        assert_eq!(
+            (found.display().as_str(), found.source),
+            (managed.to_string_lossy().as_ref(), Source::Managed)
+        );
+
+        let found = locate_from("", None, &on_path, &[], &apps).unwrap();
         assert_eq!(
             (found.display().as_str(), found.source),
             ("/usr/bin/ludusavi", Source::Installed)
@@ -883,14 +915,20 @@ mod tests {
 
         let known = dir.path().join("cargo-ludusavi");
         std::fs::write(&known, b"").unwrap();
-        let found =
-            locate_from("", &none, &[PathBuf::from("/gone"), known.clone()], &apps).unwrap();
+        let found = locate_from(
+            "",
+            None,
+            &none,
+            &[PathBuf::from("/gone"), known.clone()],
+            &apps,
+        )
+        .unwrap();
         assert_eq!(found.display(), known.to_string_lossy());
 
         let flatpak = |n: &str| (n == "flatpak").then(|| PathBuf::from("/usr/bin/flatpak"));
-        assert_eq!(locate_from("", &flatpak, &[], &apps), None);
+        assert_eq!(locate_from("", None, &flatpak, &[], &apps), None);
         std::fs::create_dir_all(apps[0].join(FLATPAK_ID)).unwrap();
-        let found = locate_from("", &flatpak, &[], &apps).unwrap();
+        let found = locate_from("", None, &flatpak, &[], &apps).unwrap();
         assert_eq!(found.source, Source::Flatpak);
         assert_eq!(
             found.display(),
@@ -1013,7 +1051,7 @@ esac
         )
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let ludusavi = locate_from(&script.to_string_lossy(), &|_| None, &[], &[]).unwrap();
+        let ludusavi = locate_from(&script.to_string_lossy(), None, &|_| None, &[], &[]).unwrap();
 
         assert_eq!(ludusavi.version().await.unwrap(), "0.31.0");
 

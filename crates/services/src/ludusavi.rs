@@ -10,6 +10,7 @@
 //! which of them handles a game.
 
 pub mod client;
+pub mod install;
 mod mapping;
 mod names;
 pub mod restore;
@@ -28,6 +29,8 @@ use parking_lot::Mutex;
 use serde_json::Value;
 
 pub use client::{Change, INSTALL_URL, Ludusavi, Retention, Source, TitleMatch, TitleQuery};
+pub use install::offered as can_install;
+pub use irori_runtime::download::is_cancelled as is_install_cancelled;
 pub use restore::FileKind;
 
 use crate::Backend;
@@ -245,6 +248,25 @@ impl Backend {
             command: ludusavi.display(),
             source: ludusavi.source,
             version,
+        })
+    }
+
+    /// Download and install the latest official Ludusavi binary into Irori's
+    /// managed tools directory, then probe it and return its [`LudusaviInfo`].
+    pub async fn install_ludusavi(&self, cancel: CancellationToken) -> Result<LudusaviInfo> {
+        let program = install::install(&cancel).await?;
+        let chosen = self.settings.app().ludusavi_path.clone();
+        if !chosen.trim().is_empty() {
+            let chosen_path = irori_core::paths::expand_home(chosen.trim());
+            if !chosen_path.is_file() {
+                self.settings.update_app(|s| s.ludusavi_path.clear());
+            }
+        }
+        self.ludusavi_info().await.with_context(|| {
+            format!(
+                "The downloaded Ludusavi ({}) couldn’t be found",
+                program.display()
+            )
         })
     }
 
