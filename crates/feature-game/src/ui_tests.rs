@@ -785,3 +785,170 @@ fn settings_open_where_they_apply() {
         None
     );
 }
+
+#[gpui_kit::test]
+fn more_actions_dropdown_stays_within_visible_bounds_below_trigger(cx: &mut TestAppContext) {
+    use gpui_kit::component::button::Button;
+    use gpui_kit::component::menu::PopupMenu;
+    use gpui_kit::component::popover::Popover;
+    use gpui_kit::{
+        Bounds, InteractiveElement as _, ParentElement as _, Render, Styled as _, WindowBounds,
+        div, point, px, size,
+    };
+
+    cx.executor().allow_parking();
+    let b = backend();
+    let shared = b.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        crate::install_hooks(
+            crate::GameHooks::new().with_compatibility(Arc::new(move |_, _| {
+                gpui_kit::Task::ready(Ok(crate::CompatibilityInfo::default()))
+            })),
+            cx,
+        );
+    });
+    let id = GameId::new(Runner::Legendary, "installed-quest");
+    let win_bounds = Bounds::new(point(px(0.), px(0.)), size(px(1280.), px(720.)));
+    let (handle, page) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(win_bounds)),
+                ..Default::default()
+            },
+            cx,
+            |window, cx| cx.new(|cx| GamePage::new(id.clone(), window, cx)),
+        )
+        .expect("open window")
+    });
+    settle();
+    cx.run_until_parked();
+
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    let trigger = vcx
+        .debug_bounds("game-more-trigger")
+        .expect("game-more-trigger");
+    let measured = vcx.update(|_, cx| page.read(cx).more_anchor_bottom());
+    assert_eq!(
+        measured,
+        Some(trigger.bottom()),
+        "GamePage should record the More actions button bottom edge during prepaint"
+    );
+
+    // Clicking the real More actions trigger opens the dropdown and moves focus into it.
+    let focus_before = vcx.update(|window, cx| window.focused(cx));
+    vcx.simulate_click(trigger.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    let focus_while_open = vcx.update(|window, cx| window.focused(cx));
+    assert_ne!(
+        focus_while_open, focus_before,
+        "clicking More actions should open and focus the PopupMenu"
+    );
+    vcx.dispatch_keystroke(handle, Keystroke::parse("escape").expect("escape"));
+    vcx.run_until_parked();
+
+    // Render the exact `build_menu` + `rating_submenu` output inside a Popover
+    // anchored at the same vertical position as the hero's More actions button
+    // so we can assert its painted bounds stay below the trigger and inside
+    // `visible_bounds(window)`.
+    struct MenuHost {
+        menu: Entity<PopupMenu>,
+        trigger_top: gpui_kit::Pixels,
+        trigger_bottom: gpui_kit::Pixels,
+    }
+    impl Render for MenuHost {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            let menu = self.menu.clone();
+            let trigger_h = (self.trigger_bottom - self.trigger_top).max(px(32.));
+            div().size_full().pt(self.trigger_top).pl(px(400.)).child(
+                Popover::new("test-more-actions-popover")
+                    .appearance(false)
+                    .default_open(true)
+                    .trigger(Button::new("test-more-trigger").h(trigger_h).label("..."))
+                    .content(move |_, _, _| {
+                        div()
+                            .debug_selector(|| "test-more-actions-menu".into())
+                            .child(menu.clone())
+                    }),
+            )
+        }
+    }
+
+    let weak_page = page.downgrade();
+    let (menu_win, _host) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(win_bounds)),
+                ..Default::default()
+            },
+            cx,
+            |window, cx| {
+                let menu_id = id.clone();
+                let anchor_bottom = trigger.bottom();
+                let menu = PopupMenu::build(window, cx, move |menu, window, cx| {
+                    let menu = crate::page::build_menu(
+                        menu,
+                        &menu_id,
+                        crate::page::MenuOptions {
+                            shortcuts_exist: Some(false),
+                            store_url: Some("https://example.invalid/game".into()),
+                            page: Some(weak_page.clone()),
+                            in_recent: false,
+                            anchor_bottom: Some(anchor_bottom),
+                        },
+                        window,
+                        cx,
+                    );
+                    crate::page::rating_submenu(menu, &menu_id, window, cx)
+                });
+                cx.new(|_| MenuHost {
+                    menu,
+                    trigger_top: trigger.top(),
+                    trigger_bottom: trigger.bottom(),
+                })
+            },
+        )
+        .expect("open menu host window")
+    });
+    for _ in 0..2 {
+        cx.update_window(menu_win, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .expect("draw menu host");
+        cx.run_until_parked();
+    }
+    let mut mvcx = VisualTestContext::from_window(menu_win, cx);
+    mvcx.run_until_parked();
+
+    let visible = mvcx.update(|window, _| irori_ui::style::visible_bounds(window));
+    let menu_bounds = mvcx
+        .debug_bounds("test-more-actions-menu")
+        .expect("test-more-actions-menu");
+    assert!(
+        menu_bounds.top() >= visible.top(),
+        "menu top ({:?}) overflowed above visible top ({:?})",
+        menu_bounds.top(),
+        visible.top(),
+    );
+    assert!(
+        menu_bounds.bottom() <= visible.bottom(),
+        "menu bottom ({:?}) overflowed below visible bottom ({:?})",
+        menu_bounds.bottom(),
+        visible.bottom(),
+    );
+    assert!(
+        menu_bounds.top() >= trigger.bottom() - px(1.),
+        "menu top ({:?}) overlapped above trigger bottom ({:?})",
+        menu_bounds.top(),
+        trigger.bottom(),
+    );
+}

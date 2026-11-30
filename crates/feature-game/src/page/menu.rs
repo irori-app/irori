@@ -4,7 +4,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::{App, Context, WeakEntity, Window};
+use gpui_kit::{App, Bounds, Context, Pixels, SharedString, WeakEntity, Window};
 use irori_core::{ClientAction, GameId, GameInfo, InstallPlatform, Runner};
 use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
@@ -14,13 +14,65 @@ use super::{GamePage, GamePageEvent};
 use crate::state::{ActionInputs, PrimaryAction};
 use crate::{install, manage, ops, redmod};
 
+/// Vertical clearance between an anchored menu and the bottom of `visible`:
+/// popover trigger gap (`0.25rem`), menu padding/border (`~0.75rem`), and
+/// breathing room above the window edge.
+const MENU_ANCHOR_CLEARANCE_REM: f32 = 1.75;
+/// Total vertical clearance kept around a viewport-clamped menu.
+const MENU_VIEWPORT_CLEARANCE_REM: f32 = 2.5;
+/// Minimum comfortable height below a trigger before falling back to the full
+/// visible viewport (which lets the popover clamp upward cleanly).
+const MENU_MIN_COMFORTABLE_REM: f32 = 12.;
+
+/// Maximum scrollable height for a game menu so it never overflows `visible`.
+///
+/// When opened from a trigger whose bottom edge is known (`anchor_bottom`),
+/// sizes to the room below that trigger whenever at least
+/// [`MENU_MIN_COMFORTABLE_REM`] fits, keeping the dropdown beneath the button
+/// without upward viewport clamping. Falls back to the visible viewport height
+/// for context menus or triggers near the bottom edge.
+pub(super) fn menu_max_height(
+    visible: Bounds<Pixels>,
+    anchor_bottom: Option<Pixels>,
+    rem: Pixels,
+) -> Pixels {
+    let viewport_cap = (visible.size.height - rem * MENU_VIEWPORT_CLEARANCE_REM)
+        .max(rem * 8.)
+        .min(visible.size.height);
+    let min_comfortable = (rem * MENU_MIN_COMFORTABLE_REM).min(viewport_cap);
+    let Some(bottom) = anchor_bottom else {
+        return viewport_cap;
+    };
+    let room_below = visible.bottom() - bottom - rem * MENU_ANCHOR_CLEARANCE_REM;
+    if room_below >= min_comfortable {
+        room_below.min(viewport_cap)
+    } else {
+        viewport_cap
+    }
+}
+
+/// Attach a submenu built via [`PopupMenu::build`]; `PopupMenu::render` wires
+/// its parent chain and deferred paint priority automatically.
+fn submenu(
+    menu: PopupMenu,
+    icon: IconName,
+    label: impl Into<SharedString>,
+    window: &mut Window,
+    cx: &mut App,
+    f: impl FnOnce(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu,
+) -> PopupMenu {
+    let sub = PopupMenu::build(window, cx, f);
+    menu.item(PopupMenuItem::submenu(label, sub).icon(icon))
+}
+
 /// Optional context for [`build_menu`].
 #[derive(Default)]
-pub(super) struct MenuOptions {
-    pub(super) shortcuts_exist: Option<bool>,
-    pub(super) store_url: Option<String>,
-    pub(super) page: Option<WeakEntity<GamePage>>,
-    pub(super) in_recent: bool,
+pub(crate) struct MenuOptions {
+    pub(crate) shortcuts_exist: Option<bool>,
+    pub(crate) store_url: Option<String>,
+    pub(crate) page: Option<WeakEntity<GamePage>>,
+    pub(crate) in_recent: bool,
+    pub(crate) anchor_bottom: Option<Pixels>,
 }
 
 /// Append every game command for `id` to `menu`. Use it as the builder of a
@@ -97,11 +149,11 @@ fn idle(game: &GameInfo, cx: &App) -> bool {
 
 /// `page` is the game page the menu belongs to; page-only entries (edit,
 /// categories) need it.
-pub(super) fn build_menu(
+pub(crate) fn build_menu(
     mut menu: PopupMenu,
     id: &GameId,
     options: MenuOptions,
-    _: &mut Window,
+    window: &mut Window,
     cx: &mut App,
 ) -> PopupMenu {
     let MenuOptions {
@@ -109,10 +161,17 @@ pub(super) fn build_menu(
         store_url,
         page,
         in_recent,
+        anchor_bottom,
     } = options;
     let Some(game) = backend(cx).game(id) else {
         return menu;
     };
+    let max_h = menu_max_height(
+        irori_ui::style::visible_bounds(window),
+        anchor_bottom,
+        window.rem_size(),
+    );
+    menu = menu.scrollable(true).max_h(max_h);
     let idle = idle(&game, cx);
     let sideload = id.runner == Runner::Sideload;
     let hidden = models(cx).library.read(cx).is_hidden(id);
@@ -340,30 +399,50 @@ pub(super) fn build_menu(
             .unwrap_or(InstallPlatform::Windows)
             .needs_wine();
         if uses_wine {
-            menu = menu.separator();
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.open_prefix", IconName::Folder)
-                    .on_click(move |_, window, cx| ops::open_prefix_folder(&i, window, cx)),
-            );
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.run_exe", IconName::Terminal)
-                    .disabled(!idle)
-                    .on_click(move |_, window, cx| ops::run_exe_in_prefix(&i, window, cx)),
-            );
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.winecfg", IconName::Wine)
-                    .disabled(!idle)
-                    .on_click(move |_, window, cx| ops::winecfg(&i, window, cx).detach()),
-            );
-            let i = id.clone();
-            menu = menu.item(
-                PopupMenuItem::new("Winetricks")
-                    .icon(IconName::Wrench)
-                    .disabled(!idle)
-                    .on_click(move |_, window, cx| ops::winetricks(&i, window, cx).detach()),
+            let wine_id = id.clone();
+            menu = submenu(
+                menu.separator(),
+                IconName::Wine,
+                t("game.menu.wine"),
+                window,
+                cx,
+                move |sub, _, _| {
+                    let i_prefix = wine_id.clone();
+                    let i_exe = wine_id.clone();
+                    let i_cfg = wine_id.clone();
+                    let i_tricks = wine_id;
+                    sub.item(
+                        PopupMenuItem::new(t("game.menu.open_prefix"))
+                            .icon(IconName::Folder)
+                            .on_click(move |_, window, cx| {
+                                ops::open_prefix_folder(&i_prefix, window, cx)
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(t("game.menu.run_exe"))
+                            .icon(IconName::Terminal)
+                            .disabled(!idle)
+                            .on_click(move |_, window, cx| {
+                                ops::run_exe_in_prefix(&i_exe, window, cx)
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(t("game.menu.winecfg"))
+                            .icon(IconName::Wine)
+                            .disabled(!idle)
+                            .on_click(move |_, window, cx| {
+                                ops::winecfg(&i_cfg, window, cx).detach()
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new("Winetricks")
+                            .icon(IconName::Wrench)
+                            .disabled(!idle)
+                            .on_click(move |_, window, cx| {
+                                ops::winetricks(&i_tricks, window, cx).detach()
+                            }),
+                    )
+                },
             );
         }
         // protontricks finds Steam's own Proton prefixes by app ID.
@@ -377,32 +456,76 @@ pub(super) fn build_menu(
                     .on_click(move |_, window, cx| ops::protontricks(&i, window, cx).detach()),
             );
         }
-        menu = menu.separator();
-        if shortcuts_exist != Some(true) {
-            let i = id.clone();
-            menu =
-                menu.item(item("game.menu.add_shortcuts", IconName::Link).on_click(
+        if id.runner != Runner::Steam || shortcuts_exist.is_none() {
+            let sc_id = id.clone();
+            let offer_steam = id.runner != Runner::Steam;
+            if !uses_wine {
+                menu = menu.separator();
+            }
+            menu = submenu(
+                menu,
+                IconName::FolderSymlink,
+                t("game.menu.shortcuts"),
+                window,
+                cx,
+                move |mut sub, _, _| {
+                    if shortcuts_exist != Some(true) {
+                        let i = sc_id.clone();
+                        sub = sub.item(
+                            PopupMenuItem::new(t("game.menu.add_shortcuts"))
+                                .icon(IconName::Link)
+                                .on_click(move |_, window, cx| {
+                                    ops::add_shortcuts(&i, false, window, cx).detach()
+                                }),
+                        );
+                    }
+                    if shortcuts_exist != Some(false) {
+                        let i = sc_id.clone();
+                        sub = sub.item(
+                            PopupMenuItem::new(t("game.menu.remove_shortcuts"))
+                                .icon(IconName::Link2Off)
+                                .on_click(move |_, window, cx| {
+                                    ops::remove_shortcuts(&i, window, cx).detach()
+                                }),
+                        );
+                    }
+                    if offer_steam {
+                        let i = sc_id.clone();
+                        sub = sub.item(
+                            PopupMenuItem::new(t("game.menu.add_to_steam"))
+                                .icon(IconName::Gamepad2)
+                                .on_click(move |_, window, cx| {
+                                    ops::add_shortcuts(&i, true, window, cx).detach()
+                                }),
+                        );
+                        let i = sc_id;
+                        sub = sub.item(
+                            PopupMenuItem::new(t("game.menu.remove_from_steam"))
+                                .icon(IconName::CircleMinus)
+                                .on_click(move |_, window, cx| {
+                                    ops::remove_from_steam(&i, window, cx).detach()
+                                }),
+                        );
+                    }
+                    sub
+                },
+            );
+        } else {
+            menu = menu.separator();
+            if shortcuts_exist != Some(true) {
+                let i = id.clone();
+                menu = menu.item(item("game.menu.add_shortcuts", IconName::Link).on_click(
                     move |_, window, cx| ops::add_shortcuts(&i, false, window, cx).detach(),
                 ));
-        }
-        if shortcuts_exist != Some(false) {
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.remove_shortcuts", IconName::Link2Off)
-                    .on_click(move |_, window, cx| ops::remove_shortcuts(&i, window, cx).detach()),
-            );
-        }
-        if id.runner != Runner::Steam {
-            let i = id.clone();
-            menu =
-                menu.item(item("game.menu.add_to_steam", IconName::Gamepad2).on_click(
-                    move |_, window, cx| ops::add_shortcuts(&i, true, window, cx).detach(),
-                ));
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.remove_from_steam", IconName::CircleMinus)
-                    .on_click(move |_, window, cx| ops::remove_from_steam(&i, window, cx).detach()),
-            );
+            }
+            if shortcuts_exist != Some(false) {
+                let i = id.clone();
+                menu = menu.item(
+                    item("game.menu.remove_shortcuts", IconName::Link2Off).on_click(
+                        move |_, window, cx| ops::remove_shortcuts(&i, window, cx).detach(),
+                    ),
+                );
+            }
         }
     }
 
@@ -483,7 +606,17 @@ pub(super) fn build_menu(
         );
     }
     if irori_ui::copies::of(id, cx).len() > 1 {
-        menu = irori_ui::copies::menu_items(menu.separator(), id, cx).separator();
+        let copy_id = id.clone();
+        menu = submenu(
+            menu,
+            IconName::Layers,
+            t("game.menu.copies"),
+            window,
+            cx,
+            move |sub, _, cx| {
+                irori_ui::copies::menu_items(sub.scrollable(true).max_h(max_h), &copy_id, cx)
+            },
+        );
     }
     if client {
         let i = id.clone();
@@ -560,7 +693,7 @@ pub(super) fn build_menu(
 
 /// "Your rating" with the star counts and "Clear rating", for the page's own
 /// menus (the rating's stars sit on the page too).
-pub(super) fn rating_submenu(
+pub(crate) fn rating_submenu(
     menu: PopupMenu,
     id: &GameId,
     window: &mut Window,
@@ -590,4 +723,57 @@ pub(super) fn rating_submenu(
             )
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{Bounds, point, px, size};
+
+    use super::*;
+
+    #[test]
+    fn menu_max_height_fits_below_trigger_when_room_is_ample() {
+        let visible = Bounds::new(point(px(0.), px(0.)), size(px(1920.), px(1032.)));
+        let rem = px(16.);
+        let h = menu_max_height(visible, Some(px(290.)), rem);
+        // 1032 - 290 - 1.75 * 16 = 714
+        assert_eq!(h, px(714.));
+        assert!(px(290.) + h < visible.bottom());
+    }
+
+    #[test]
+    fn menu_max_height_respects_linux_csd_visible_origin() {
+        let visible = Bounds::new(point(px(20.), px(20.)), size(px(1880.), px(1040.)));
+        let rem = px(16.);
+        let h = menu_max_height(visible, Some(px(310.)), rem);
+        // visible.bottom() = 1060; 1060 - 310 - 28 = 722
+        assert_eq!(h, px(722.));
+        assert!(px(310.) + h < visible.bottom());
+    }
+
+    #[test]
+    fn menu_max_height_falls_back_to_viewport_when_trigger_is_near_bottom() {
+        let visible = Bounds::new(point(px(0.), px(0.)), size(px(1920.), px(1032.)));
+        let rem = px(16.);
+        let h = menu_max_height(visible, Some(px(940.)), rem);
+        // Room below (64px) is under 12rem (192px), so fall back to viewport cap (992px).
+        assert_eq!(h, px(992.));
+    }
+
+    #[test]
+    fn menu_max_height_caps_context_menus_to_visible_viewport() {
+        let visible = Bounds::new(point(px(0.), px(0.)), size(px(1280.), px(720.)));
+        let rem = px(16.);
+        let h = menu_max_height(visible, None, rem);
+        // 720 - 2.5 * 16 = 680
+        assert_eq!(h, px(680.));
+    }
+
+    #[test]
+    fn menu_max_height_never_exceeds_tiny_viewport() {
+        let visible = Bounds::new(point(px(0.), px(0.)), size(px(400.), px(100.)));
+        let rem = px(16.);
+        let h = menu_max_height(visible, Some(px(40.)), rem);
+        assert!(h <= visible.size.height);
+    }
 }
