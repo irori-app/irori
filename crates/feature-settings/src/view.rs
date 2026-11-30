@@ -224,7 +224,7 @@ impl SettingsSection {
             SettingsSection::Emulators => IconName::Joystick,
             SettingsSection::General => IconName::Settings,
             SettingsSection::Controller => IconName::Gamepad2,
-            SettingsSection::GameDefaults => IconName::Gamepad2,
+            SettingsSection::GameDefaults => IconName::SlidersHorizontal,
             SettingsSection::PerformanceHud => IconName::Gauge,
             SettingsSection::Appearance => IconName::Palette,
             SettingsSection::Storage => IconName::HardDrive,
@@ -240,13 +240,13 @@ impl SettingsSection {
     pub fn search_keywords(self) -> &'static str {
         match self {
             SettingsSection::WineManager => {
-                "wine proton ge-proton umu runner prefix prefixes bottle download version rollback"
+                "wine proton ge-proton umu runner prefix prefixes bottle download version rollback share proton with steam install proton downloads into steam downloadProtonToSteam compatibilitytools"
             }
             SettingsSection::Emulators => {
                 "emulators emulation rom roms bios retroarch cores retroachievements console systems"
             }
             SettingsSection::General => {
-                "general language folder install updates tray window autostart startup quick launch stores shortcuts downloads network discord sunshine"
+                "general language folder install updates tray window autostart startup quick launch stores shortcuts downloads network discord sunshine library achievements news deals recomp"
             }
             SettingsSection::Controller => {
                 "controller controllers gamepad buttons mapping pointer overlay big picture guide chord"
@@ -255,13 +255,13 @@ impl SettingsSection {
                 "game defaults default launch wine proton performance gpu graphics replay saves gamescope gamemode optiscaler"
             }
             SettingsSection::PerformanceHud => {
-                "performance hud mangohud metal overlay fps frametime gpu cpu vram temperature in-game stats"
+                "performance hud mangohud metal overlay fps frametime gpu cpu vram temperature in-game stats start hidden no_display"
             }
             SettingsSection::Appearance => {
                 "appearance theme colors accent translucency font size layout covers library accessibility reduce motion"
             }
             SettingsSection::Storage => {
-                "storage disk drive space size free clean cleanup delete prefix cache artwork stores"
+                "storage disk drive space size free clean cleanup delete prefix cache clear artwork stores stale metadata"
             }
             SettingsSection::Backup => {
                 "game saves save backups ludusavi snapshots cloud backup restore sync export csv json schedule automatic computers devices webdav rclone settings library reset defaults factory redefinir danger"
@@ -273,7 +273,7 @@ impl SettingsSection {
                 "logs log launcher debug diagnostics disablelogs disable_logs write diagnostic logs turn off logs logs folder open logs folder show file report problem crash panic backtrace show open launch game starts output console"
             }
             SettingsSection::About => {
-                "about system information hardware cpu gpu memory driver vulkan os kernel display monitor hdr vrr version license credits update feedback bug issue tour report"
+                "about system information hardware cpu gpu memory driver vulkan os kernel display monitor hdr vrr version license credits update check for new versions automatic update iroriCheckForAppUpdates feedback bug issue tour report"
             }
         }
     }
@@ -294,6 +294,7 @@ impl SettingsSection {
 pub struct SettingsView {
     section: SettingsSection,
     general_tab: &'static str,
+    controller_tab: &'static str,
     defaults_tab: &'static str,
     advanced_tab: &'static str,
     search: Entity<InputState>,
@@ -355,6 +356,7 @@ impl SettingsView {
         let mut this = Self {
             section: SettingsSection::General,
             general_tab: "basics",
+            controller_tab: "controller",
             defaults_tab: default_defaults_tab,
             advanced_tab: "artwork",
             search,
@@ -464,15 +466,20 @@ impl SettingsView {
     fn apply_subtab_id(&mut self, section: SettingsSection, tab: &str, cx: &mut Context<Self>) {
         match section {
             SettingsSection::General => {
+                if let Some(found) = crate::layout::GENERAL_TABS.iter().find(|t| t.id == tab) {
+                    self.general_tab = found.id;
+                }
+            }
+            SettingsSection::Controller => {
                 let normalized = match tab {
-                    "library" => "integrations",
+                    "big_picture" | "bigpicture" => "big-picture",
                     other => other,
                 };
-                if let Some(found) = crate::layout::GENERAL_TABS
+                if let Some(found) = crate::layout::CONTROLLER_TABS
                     .iter()
                     .find(|t| t.id == normalized)
                 {
-                    self.general_tab = found.id;
+                    self.controller_tab = found.id;
                 }
             }
             SettingsSection::GameDefaults => {
@@ -584,11 +591,6 @@ impl SettingsView {
         self.open(section, true, window, cx);
     }
 
-    pub(crate) fn open_general_basics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.general_tab = "basics";
-        self.open(SettingsSection::General, true, window, cx);
-    }
-
     #[cfg(test)]
     pub(crate) fn set_subtab_for_test(
         &mut self,
@@ -621,12 +623,8 @@ impl SettingsView {
 
     fn set_subtab(&mut self, tab: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         match self.section {
-            SettingsSection::General => {
-                self.general_tab = match tab {
-                    "library" => "integrations",
-                    other => other,
-                };
-            }
+            SettingsSection::General => self.general_tab = tab,
+            SettingsSection::Controller => self.controller_tab = tab,
             SettingsSection::GameDefaults => self.defaults_tab = tab,
             SettingsSection::Advanced => self.advanced_tab = tab,
             _ => return,
@@ -666,6 +664,7 @@ impl SettingsView {
         if let Some(fs) = section.field_section() {
             let subtab = match section {
                 SettingsSection::General => Some(self.general_tab),
+                SettingsSection::Controller => Some(self.controller_tab),
                 SettingsSection::Advanced => Some(self.advanced_tab),
                 _ => None,
             };
@@ -815,6 +814,11 @@ impl SettingsView {
                     crate::layout::GENERAL_TABS.to_vec(),
                     self.general_tab,
                 ),
+                SettingsSection::Controller => (
+                    "settings-controller-tabs",
+                    crate::layout::CONTROLLER_TABS.to_vec(),
+                    self.controller_tab,
+                ),
                 SettingsSection::GameDefaults => (
                     "settings-defaults-tabs",
                     crate::layout::supported_defaults_tabs(),
@@ -953,6 +957,9 @@ impl SettingsView {
     fn step_subtab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         let (tabs, current): (Vec<crate::layout::SubTab>, &'static str) = match self.section {
             SettingsSection::General => (crate::layout::GENERAL_TABS.to_vec(), self.general_tab),
+            SettingsSection::Controller => {
+                (crate::layout::CONTROLLER_TABS.to_vec(), self.controller_tab)
+            }
             SettingsSection::GameDefaults => {
                 (crate::layout::supported_defaults_tabs(), self.defaults_tab)
             }
@@ -1178,7 +1185,7 @@ impl Render for SettingsView {
                         v_flex()
                             .w_full()
                             .child(tab_body)
-                            .child(render_moved_strip(open_section, cx))
+                            .child(render_moved_strip(self.advanced_tab, open_section, cx))
                             .into_any_element()
                     }
                     SettingsSection::Storage => self.storage.clone().into_any_element(),

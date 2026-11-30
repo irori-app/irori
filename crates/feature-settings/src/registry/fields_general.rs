@@ -315,16 +315,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .tooltip("settings.field.auto_update_unmetered.tip")
     .keywords(&["update", "metered", "data limit", "mobile", "hotspot"]),
     app(
-        "iroriCheckForAppUpdates",
-        "settings.field.check_for_app_updates.label",
-        General,
-        "settings.group.updates",
-        Toggle,
-    )
-    .help("settings.field.check_for_app_updates.help")
-    .tooltip("settings.field.check_for_app_updates.tip")
-    .keywords(&["irori", "version", "update", "release", "new"]),
-    app(
         "checkUpdatesInterval",
         "settings.field.check_updates_interval.label",
         General,
@@ -334,25 +324,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .help("settings.field.check_updates_interval.help")
     .tooltip("settings.field.check_updates_interval.tip")
     .keywords(&["minutes", "update", "frequency"]),
-    app(
-        "iroriLaunchersRescan",
-        "settings.field.launchers_rescan.label",
-        General,
-        "settings.group.updates",
-        Text(TextKind::Number { min: 0, max: 1440 }),
-    )
-    .help("settings.field.launchers_rescan.help")
-    .tooltip("settings.field.launchers_rescan.tip")
-    .keywords(&[
-        "battle.net",
-        "ea",
-        "ubisoft",
-        "rockstar",
-        "xbox",
-        "launcher",
-        "rescan",
-        "minutes",
-    ]),
     app(
         "iroriNetworkMode",
         "settings.field.network_mode.label",
@@ -428,6 +399,34 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     )
     .help("settings.field.ui_open_details_on_select.help")
     .keywords(&["click", "drawer", "details", "select", "grid", "panel"]),
+    app(
+        "maxRecentGames",
+        "settings.field.max_recent_games.label",
+        General,
+        "settings.group.library",
+        Text(TextKind::Number { min: 1, max: 20 }),
+    )
+    .tooltip("settings.field.max_recent_games.tip")
+    .keywords(&["recent", "tray", "history", "recently played"]),
+    app(
+        "iroriLaunchersRescan",
+        "settings.field.launchers_rescan.label",
+        General,
+        "settings.group.library",
+        Text(TextKind::Number { min: 0, max: 1440 }),
+    )
+    .help("settings.field.launchers_rescan.help")
+    .tooltip("settings.field.launchers_rescan.tip")
+    .keywords(&[
+        "battle.net",
+        "ea",
+        "ubisoft",
+        "rockstar",
+        "xbox",
+        "launcher",
+        "rescan",
+        "minutes",
+    ]),
     app(
         "iroriAchievementNotices",
         "settings.field.achievement_notices.label",
@@ -555,15 +554,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.field.recomps_catalog_url.off",
     )])
     .keywords(&["recomp", "catalog", "url", "custom", "json"]),
-    app(
-        "maxRecentGames",
-        "settings.field.max_recent_games.label",
-        General,
-        "settings.group.storefront",
-        Text(TextKind::Number { min: 1, max: 20 }),
-    )
-    .tooltip("settings.field.max_recent_games.tip")
-    .keywords(&["recent", "tray"]),
     app(
         "discordRPC",
         "settings.field.discord_rpc.label",

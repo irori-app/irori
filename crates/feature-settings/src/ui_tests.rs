@@ -1182,11 +1182,9 @@ fn general_redesign_controls_and_logs_toggle_render(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("speed-preset-15360").is_some());
     assert!(vcx.debug_bounds("network-mode-offline").is_some());
 
-    // Integrations: achievement detail chips appear only when achievement notices are enabled.
+    // Library: achievement detail chips appear only when achievement notices are enabled.
     vcx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| {
-            v.set_subtab_for_test("integrations", window, cx)
-        });
+        view.update(cx, |v, cx| v.set_subtab_for_test("library", window, cx));
         window.refresh();
         let _ = window.draw(cx);
     })
@@ -1929,8 +1927,38 @@ fn search_catalog_exposes_entries_and_hides_secrets_in_preview(cx: &mut TestAppC
         assert!(entries.iter().any(|e| e.path == "checkUpdatesInterval"));
 
         let subtabs = crate::search_catalog::searchable_subtabs();
-        assert!(subtabs.iter().any(|s| s.route_id == "backup/export"));
+        assert!(!subtabs.iter().any(|s| s.route_id == "backup/export"));
+        assert!(subtabs.iter().any(|s| s.route_id == "backup/saves"));
+        assert!(subtabs.iter().any(|s| s.route_id == "backup/library"));
         assert!(subtabs.iter().any(|s| s.route_id == "backup/sync"));
+        assert!(subtabs.iter().any(|s| s.route_id == "general/library"));
+        assert!(
+            subtabs
+                .iter()
+                .any(|s| s.route_id == "controller/big-picture")
+        );
+        assert!(subtabs.iter().any(|s| s.route_id == "controller/overlay"));
+        assert!(subtabs.iter().any(|s| s.route_id == "advanced/artwork"));
+        assert!(subtabs.iter().any(|s| s.route_id == "advanced/compat"));
+
+        let bp = entries
+            .iter()
+            .find(|e| e.path == "iroriUi.bigPictureScale")
+            .expect("bigPictureScale should be searchable");
+        assert!(
+            bp.breadcrumb.contains("Big Picture"),
+            "expected Controller breadcrumb to include sub-tab: {}",
+            bp.breadcrumb
+        );
+        let art_cache = entries
+            .iter()
+            .find(|e| e.path == "iroriArtCacheLimit")
+            .expect("iroriArtCacheLimit should be searchable");
+        assert!(
+            art_cache.breadcrumb.contains("Artwork"),
+            "expected Advanced breadcrumb to include sub-tab: {}",
+            art_cache.breadcrumb
+        );
 
         assert!(
             crate::search_catalog::current_value_preview("autoUpdateGames", cx).is_some(),
@@ -2406,7 +2434,11 @@ fn advanced_subtabs_order_igdb_and_render_imports_panel(cx: &mut TestAppContext)
         "compat"
     );
     let compat_paths = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
-    assert!(compat_paths.contains(&"allowInstallationBrokenAnticheat"));
+    assert!(compat_paths.contains(&"defaultSteamPath"));
+    assert_eq!(
+        compat_paths.contains(&"allowInstallationBrokenAnticheat"),
+        cfg!(target_os = "linux")
+    );
     assert!(!compat_paths.contains(&"steamGridDbApiKey"));
 
     // Imports tab renders cleanly for both empty and populated launcher states.
@@ -2606,7 +2638,7 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
         "General sub-tabs capsule container should render"
     );
     let downloads_pill = vcx
-        .debug_bounds("settings-general-tabs-2")
+        .debug_bounds("settings-general-tabs-3")
         .expect("Downloads capsule pill should render");
     vcx.simulate_click(downloads_pill.center(), Default::default());
     vcx.run_until_parked();
@@ -2620,6 +2652,32 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
         "Clicking the Downloads capsule pill should switch to the Downloads sub-tab"
     );
 
+    // Controller sub-tabs render as a capsule bar and switch between Controller, Big Picture, and In-game overlay.
+    vcx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            v.open_section(SettingsSection::Controller, w, cx)
+        });
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("settings-controller-tabs").is_some(),
+        "Controller sub-tabs capsule container should render"
+    );
+    let overlay_pill = vcx
+        .debug_bounds("settings-controller-tabs-2")
+        .expect("Overlay capsule pill should render");
+    vcx.simulate_click(overlay_pill.center(), Default::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("row-iroriOverlay.enabled").is_some(),
+        "Clicking the Overlay capsule pill should show the in-game overlay toggle"
+    );
+
     // Advanced sub-tabs should render as a capsule bar with count badges.
     vcx.update(|w, cx| {
         view.update(cx, |v, cx| v.open_section(SettingsSection::Advanced, w, cx));
@@ -2629,5 +2687,23 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
     assert!(
         vcx.debug_bounds("settings-advanced-tabs").is_some(),
         "Advanced sub-tabs capsule container should render"
+    );
+
+    // Sidebar icons for Controller and Game defaults are distinct.
+    assert_ne!(
+        SettingsSection::Controller.icon(),
+        SettingsSection::GameDefaults.icon(),
+        "Controller and Game defaults should not share the same sidebar icon"
+    );
+
+    // About & System hosts the automatic app-update check toggle.
+    vcx.update(|w, cx| {
+        view.update(cx, |v, cx| v.open_section(SettingsSection::About, w, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("row-iroriCheckForAppUpdates").is_some(),
+        "About & System should render the automatic app-update check switch"
     );
 }

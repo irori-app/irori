@@ -110,8 +110,8 @@ fn search_matches_labels_keywords_and_tags() {
 fn search_finds_actions() {
     crate::i18n::register();
     assert!(search("heroic").any(|f| f.path == "action.import-heroic"));
-    assert!(search("cache").any(|f| f.path == "action.manage-caches"));
     assert!(search("cache").any(|f| f.path == "iroriArtCacheLimit"));
+    assert!(search("clear cache").any(|f| f.path == "iroriArtCacheLimit"));
 }
 
 #[test]
@@ -401,8 +401,12 @@ fn general_redesign_relocations_and_inverted_toggles() {
         );
     }
     assert_eq!(
-        find("libraryTopSection").unwrap().section,
-        FieldSection::Appearance
+        find("iroriUi.programIconArt").unwrap().section,
+        FieldSection::Advanced
+    );
+    assert_eq!(
+        crate::layout::subtab_of(find("iroriUi.programIconArt").unwrap()),
+        Some("artwork")
     );
     for path in [
         "defaultWinePrefixDir",
@@ -430,10 +434,16 @@ fn general_redesign_relocations_and_inverted_toggles() {
         "iroriItchIo",
         "iroriXbox",
         "iroriXboxMarket",
+        "libraryTopSection",
+        "iroriUi.coverFit",
+        "iroriUi.storeBadgesOneStore",
+        "downloadProtonToSteam",
+        "action.manage-caches",
+        "iroriCheckForAppUpdates",
     ] {
         assert!(
             find(removed).is_none(),
-            "{removed} should no longer be in General"
+            "{removed} should no longer be in the settings form registry"
         );
     }
 }
@@ -493,6 +503,9 @@ fn performance_hud_and_legacy_overlay_visibility() {
     let legacy_mango = find("showMangohud").expect("showMangohud");
     assert!(!legacy_mango.supported_on_host());
 
+    let legacy_mango_hidden = find("iroriMangohudHidden").expect("iroriMangohudHidden");
+    assert!(!legacy_mango_hidden.supported_on_host());
+
     let show_fps = find("showFps").expect("showFps");
     assert_eq!(show_fps.supported_on_host(), cfg!(target_os = "linux"));
 
@@ -509,7 +522,7 @@ fn search_matches_tooltip_copy() {
     let speed = find("maxDownloadSpeed").expect("maxDownloadSpeed");
     assert!(!speed.tooltip_text().is_empty());
     assert!(search("voice calls").any(|f| f.path == "maxDownloadSpeed"));
-    assert!(search("stale metadata").any(|f| f.path == "action.manage-caches"));
+    assert!(search("stale metadata").any(|f| f.path == "iroriArtCacheLimit"));
     assert!(search("community covers").any(|f| f.path == "steamGridDbApiKey"));
     assert_eq!(
         search("laptop fans").any(|f| f.path == "enableDXVKFpsLimit"),
@@ -532,14 +545,17 @@ fn appearance_deduplication_and_relocations() {
         "iroriUi.ageRatingBoard",
         "iroriUi.trailerAutoplay",
         "iroriUi.libraryOpenDetailsOnSelect",
+        "maxRecentGames",
+        "iroriLaunchersRescan",
     ] {
         let f = find(path).unwrap_or_else(|| panic!("missing {path}"));
         assert_eq!(f.section, FieldSection::General, "{path}");
-        assert_eq!(crate::layout::subtab_of(f), Some("integrations"), "{path}");
+        assert_eq!(crate::layout::subtab_of(f), Some("library"), "{path}");
     }
 
     let bp_scale = find("iroriUi.bigPictureScale").expect("bigPictureScale");
     assert_eq!(bp_scale.section, FieldSection::Controller);
+    assert_eq!(crate::layout::subtab_of(bp_scale), Some("big-picture"));
 
     // Appearance stays flat (no sub-tabs) and points to Library Look.
     let shortcut = find("panel.library-look-shortcut").expect("library-look-shortcut");
@@ -550,6 +566,9 @@ fn appearance_deduplication_and_relocations() {
         "store badges",
         "cover corners",
         "library layout",
+        "recently played",
+        "box art",
+        "one store",
     ] {
         assert!(
             search(query).any(|f| f.path == "panel.library-look-shortcut"),
@@ -596,4 +615,44 @@ fn generic_tray_icon_option_is_linux_only_and_searchable() {
         search("generic tray").any(|f| f.path == "iroriGenericTrayIcon"),
         cfg!(target_os = "linux")
     );
+}
+
+#[test]
+fn groups_within_section_and_subtab_are_contiguous() {
+    use std::collections::{HashMap, HashSet};
+
+    type Bucket = (FieldSection, Option<&'static str>);
+    type Seen = (Option<&'static str>, HashSet<&'static str>);
+
+    // SettingsForm emits a new group header whenever `spec.group` changes while
+    // iterating `FIELDS`. Splitting a group across non-contiguous positions in
+    // the same (section, subtab) renders duplicate headers.
+    let mut state: HashMap<Bucket, Seen> = HashMap::new();
+    for spec in FIELDS {
+        let bucket = (spec.section, crate::layout::subtab_of(spec));
+        let (current, closed) = state
+            .entry(bucket)
+            .or_insert_with(|| (None, HashSet::new()));
+        if *current != Some(spec.group) {
+            if let Some(prev) = *current {
+                closed.insert(prev);
+            }
+            assert!(
+                !closed.contains(spec.group),
+                "group {:?} is split non-contiguously in {:?} (subtab {:?}) at field {}",
+                spec.group,
+                spec.section,
+                bucket.1,
+                spec.path
+            );
+            *current = Some(spec.group);
+        }
+    }
+}
+
+#[test]
+fn broken_anticheat_is_linux_only_and_saves_heading_matches_page() {
+    let field = find("allowInstallationBrokenAnticheat").expect("allowInstallationBrokenAnticheat");
+    assert_eq!(field.supported_on_host(), cfg!(target_os = "linux"));
+    assert_eq!(FieldSection::Saves.label_key(), "settings.page.backup");
 }

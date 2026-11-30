@@ -614,12 +614,12 @@ mod ui {
             })
         }));
 
-        view.update(cx, |v, cx| v.set_query("báckup export", cx));
+        view.update(cx, |v, cx| v.set_query("báckup library", cx));
         assert!(cx.read(|cx| {
             view.read(cx).shown_rows().iter().any(|r| {
                 matches!(
                     &r.target,
-                    PaletteTarget::Route(Route::Settings(s)) if s.as_ref() == "backup/export"
+                    PaletteTarget::Route(Route::Settings(s)) if s.as_ref() == "backup/library"
                 )
             })
         }));

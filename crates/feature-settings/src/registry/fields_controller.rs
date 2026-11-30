@@ -131,25 +131,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .keywords(&["gamepad", "controller", "hold", "delay", "big picture"])
     .requires(NEEDS_CONTROLLER),
     app(
-        "iroriOverlay.enabled",
-        "settings.field.overlay.label",
-        Controller,
-        "settings.group.overlay",
-        Toggle,
-    )
-    .help(OVERLAY_HELP)
-    .tooltip(OVERLAY_TIP)
-    .keywords(&[
-        "overlay",
-        "in-game",
-        "guide",
-        "screenshot",
-        "volume",
-        "gamepad",
-        "controller",
-    ])
-    .requires(NEEDS_CONTROLLER),
-    app(
         "iroriUi.bigPictureScale",
         "settings.field.ui_big_picture_scale.label",
         Controller,
@@ -259,6 +240,25 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Choice(IDLE_SCREEN),
     )
     .keywords(&["idle", "screensaver", "slideshow", "dim", "big picture"]),
+    app(
+        "iroriOverlay.enabled",
+        "settings.field.overlay.label",
+        Controller,
+        "settings.group.overlay",
+        Toggle,
+    )
+    .help(OVERLAY_HELP)
+    .tooltip(OVERLAY_TIP)
+    .keywords(&[
+        "overlay",
+        "in-game",
+        "guide",
+        "screenshot",
+        "volume",
+        "gamepad",
+        "controller",
+    ])
+    .requires(NEEDS_CONTROLLER),
     app(
         "panel.overlay",
         "settings.field.panel_overlay.label",

@@ -152,28 +152,35 @@ pub(crate) fn render_artwork_summary(
 
 /// Subtle footer bar at the bottom of Advanced linking directly to the
 /// dedicated pages for cache cleanup, diagnostic logs, and factory reset.
-pub(crate) fn render_moved_strip(on_open_section: OpenSectionFn, cx: &App) -> AnyElement {
+/// When the `artwork` sub-tab is active, omits the Storage link because the
+/// top artwork summary strip already offers `Clean up in Storage`.
+pub(crate) fn render_moved_strip(
+    active_tab: &str,
+    on_open_section: OpenSectionFn,
+    cx: &App,
+) -> AnyElement {
     let muted_fg = cx.theme().muted_foreground;
-    let targets = [
-        (
+    let mut targets = Vec::with_capacity(3);
+    if active_tab != "artwork" {
+        targets.push((
             "advanced-goto-storage",
             SettingsSection::Storage,
             IconName::HardDrive,
             "settings.advanced.moved.storage",
-        ),
-        (
-            "advanced-goto-logs",
-            SettingsSection::Logs,
-            IconName::ScrollText,
-            "settings.advanced.moved.logs",
-        ),
-        (
-            "advanced-goto-backup",
-            SettingsSection::Backup,
-            IconName::ArchiveRestore,
-            "settings.advanced.moved.backup",
-        ),
-    ];
+        ));
+    }
+    targets.push((
+        "advanced-goto-logs",
+        SettingsSection::Logs,
+        IconName::ScrollText,
+        "settings.advanced.moved.logs",
+    ));
+    targets.push((
+        "advanced-goto-backup",
+        SettingsSection::Backup,
+        IconName::ArchiveRestore,
+        "settings.advanced.moved.backup",
+    ));
 
     summary_strip("advanced-moved-strip", cx)
         .mt_3()

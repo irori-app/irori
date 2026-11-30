@@ -1,7 +1,7 @@
 use super::options::{
-    ART_CACHE_LIMIT, COVER_FIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS, LIBRARY_BACKGROUND,
-    LUDUSAVI_DIFFERENTIAL_LIMIT, LUDUSAVI_FULL_LIMIT, NEEDS_STORE_BADGES, NEEDS_WALLPAPER_COLORS,
-    PROTON_CPU_LEVEL, THEME_MODE, TOP_SECTION, TRANSLUCENCY,
+    ART_CACHE_LIMIT, COVER_HOVER, DENSITY, FOCUS_COLUMNS, LIBRARY_BACKGROUND,
+    LUDUSAVI_DIFFERENTIAL_LIMIT, LUDUSAVI_FULL_LIMIT, NEEDS_WALLPAPER_COLORS, PROTON_CPU_LEVEL,
+    THEME_MODE, TRANSLUCENCY,
 };
 use super::types::{
     ActionKind, CustomKind,
@@ -256,6 +256,14 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "tags",
         "columns",
         "row size",
+        "above the library",
+        "recently played",
+        "top section",
+        "crop",
+        "whole",
+        "fit",
+        "aspect",
+        "one store",
     ]),
     app(
         "iroriUi.libraryQuickControls",
@@ -280,26 +288,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "toolbar",
     ]),
     app(
-        "libraryTopSection",
-        "settings.field.library_top_section.label",
-        Appearance,
-        "settings.group.library_look",
-        Choice(TOP_SECTION),
-    )
-    .tooltip("settings.field.library_top_section.tip")
-    .keywords(&["recent", "favourites", "top"]),
-    app(
-        "iroriUi.coverFit",
-        "settings.field.ui_cover_fit.label",
-        Appearance,
-        "settings.group.library_look",
-        Choice(COVER_FIT),
-    )
-    .help("settings.field.ui_cover_fit.help")
-    .keywords(&[
-        "cover", "crop", "whole", "fit", "box art", "shape", "square", "wide", "aspect",
-    ]),
-    app(
         "iroriUi.coverHover",
         "settings.field.ui_cover_hover.label",
         Appearance,
@@ -307,16 +295,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         Choice(COVER_HOVER),
     )
     .keywords(&["cover", "hover", "lift", "pointer", "focus", "animation"]),
-    app(
-        "iroriUi.storeBadgesOneStore",
-        "settings.field.ui_store_badges_one_store.label",
-        Appearance,
-        "settings.group.library_look",
-        Toggle,
-    )
-    .help("settings.field.ui_store_badges_one_store.help")
-    .keywords(&["badge", "store", "filter", "one store"])
-    .requires(NEEDS_STORE_BADGES),
     app(
         "iroriUi.libraryFocusColumns",
         "settings.field.ui_focus_columns.label",
@@ -343,24 +321,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "resize",
         "layout",
     ]),
-    app(
-        "iroriUi.programIconArt",
-        "settings.field.ui_program_icon_art.label",
-        Appearance,
-        "settings.group.library_look",
-        Toggle,
-    )
-    .help("settings.field.ui_program_icon_art.help")
-    .keywords(&[
-        "icon",
-        "exe",
-        "program",
-        "cover",
-        "art",
-        "missing",
-        "placeholder",
-        "lutris",
-    ]),
 ];
 
 pub(super) const ADVANCED: &[FieldSpec] = &[
@@ -376,16 +336,6 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     .tooltip("settings.field.steam_grid_db_api_key.tip")
     .placeholder(Key("settings.field.steam_grid_db_api_key.placeholder"))
     .keywords(&["steamgriddb", "artwork", "cover", "key"]),
-    app(
-        "action.manage-caches",
-        "settings.field.action_manage_caches.label",
-        Advanced,
-        "settings.group.artwork_cache",
-        Action(ActionKind::ManageCaches),
-    )
-    .help("settings.field.action_manage_caches.help")
-    .tooltip("settings.field.action_manage_caches.tip")
-    .keywords(&["cache", "clear", "artwork", "store", "storage", "refresh"]),
     app(
         "iroriIgdb",
         "settings.field.igdb.label",
@@ -481,6 +431,24 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     )
     .keywords(&["launchbox", "game list", "remove", "disk", "space"]),
     app(
+        "iroriUi.programIconArt",
+        "settings.field.ui_program_icon_art.label",
+        Advanced,
+        "settings.group.artwork_sources",
+        Toggle,
+    )
+    .help("settings.field.ui_program_icon_art.help")
+    .keywords(&[
+        "icon",
+        "exe",
+        "program",
+        "cover",
+        "art",
+        "missing",
+        "placeholder",
+        "lutris",
+    ]),
+    app(
         "iroriArtCacheLimit",
         "settings.field.art_cache_limit.label",
         Advanced,
@@ -493,6 +461,8 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "art",
         "image",
         "cache",
+        "clear",
+        "stale metadata",
         "disk",
         "space",
         "size",
@@ -579,16 +549,6 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     .help("settings.field.default_steam_path.help")
     .tooltip("settings.field.default_steam_path.tip")
     .keywords(&["steam", "proton", "path"]),
-    app(
-        "downloadProtonToSteam",
-        "settings.field.download_proton_to_steam.label",
-        Advanced,
-        "settings.group.wine",
-        Toggle,
-    )
-    .help("settings.field.download_proton_to_steam.help")
-    .tooltip("settings.field.download_proton_to_steam.tip")
-    .keywords(&["proton", "steam", "compatibilitytools"]),
     app(
         "iroriProtonCpuLevel",
         "settings.field.proton_cpu_level.label",

@@ -1684,6 +1684,21 @@ impl Render for WineManagerView {
                                     .items_center()
                                     .child(switcher)
                                     .child(
+                                        Button::new("wine-folders-options")
+                                            .outline()
+                                            .small()
+                                            .icon(IconName::SlidersHorizontal)
+                                            .label(t("manage.wine.folders_options"))
+                                            .on_click(|_, _, cx| {
+                                                irori_ui::navigate(
+                                                    irori_ui::Route::Settings(
+                                                        "advanced/compat".into(),
+                                                    ),
+                                                    cx,
+                                                )
+                                            }),
+                                    )
+                                    .child(
                                         Button::new("refresh-wine")
                                             .outline()
                                             .small()

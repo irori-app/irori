@@ -202,31 +202,14 @@ impl SettingsForm {
                 } else {
                     self.bool_value(spec.path)
                 } ^ inverted;
-                let toggle = Switch::new(id("field"))
+                Switch::new(id("field"))
                     .checked(checked)
                     .disabled(disabled)
                     .accessibility_label(label)
                     .on_change(cx.listener(move |this, on: &bool, window, cx| {
                         this.write(path, Value::Bool(*on ^ inverted), window, cx)
-                    }));
-                if path == "iroriCheckForAppUpdates" {
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            Button::new("check-app-updates-now")
-                                .ghost()
-                                .small()
-                                .label(t("settings.updates.check_now"))
-                                .on_click(|_, _, cx| {
-                                    irori_ui::navigate(Route::Settings("about".into()), cx)
-                                }),
-                        )
-                        .child(toggle)
-                        .into_any_element()
-                } else {
-                    toggle.into_any_element()
-                }
+                    }))
+                    .into_any_element()
             }
             FieldKind::Text(kind) => {
                 if let TextKind::Number { min, max } = kind
@@ -455,9 +438,7 @@ impl SettingsForm {
                     row.help = summary.clone();
                 }
                 let (key, danger) = match action {
-                    ActionKind::ManageCaches => ("settings.action.manage_caches", false),
                     ActionKind::ResetSettings => ("settings.action.reset_settings", true),
-                    ActionKind::OpenLogsFolder => ("settings.action.open_folder", false),
                     ActionKind::ImportHeroic
                     | ActionKind::ImportLutris
                     | ActionKind::ImportBottles

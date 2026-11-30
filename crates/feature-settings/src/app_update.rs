@@ -7,14 +7,15 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    ClipboardItem, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Task, Window, div, rems,
+    ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Task, Window, div, rems,
 };
 use irori_core::util::unix_now;
 use irori_services::app_update::release_page;
@@ -41,12 +42,16 @@ pub struct AppUpdatePanel {
 impl AppUpdatePanel {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let model = models(cx).app_update.clone();
+        let settings = models(cx).settings.clone();
         Self {
             error: None,
             copied: false,
             copied_version: false,
             copy_reset: None,
-            _subscriptions: vec![cx.observe(&model, |_, _, cx| cx.notify())],
+            _subscriptions: vec![
+                cx.observe(&model, |_, _, cx| cx.notify()),
+                cx.observe(&settings, |_, _, cx| cx.notify()),
+            ],
         }
     }
 
@@ -528,31 +533,77 @@ impl Render for AppUpdatePanel {
                 )
             });
 
-        panel(cx).overflow_hidden().child(hero_top).child(
-            v_flex()
-                .gap_2p5()
-                .px_4()
-                .py_2p5()
-                .border_t_1()
-                .border_color(strip_bdr)
-                .bg(strip_bg)
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(status_row)
-                        .child(actions),
-                )
-                .when_some(downloading_percent, |col, percent| {
-                    col.child(irori_ui::motion::gliding_progress(
-                        "app-update-progress",
-                        percent.map(f32::from),
-                    ))
-                })
-                .children(prominent_bar),
-        )
+        let auto_check_on = models(cx).settings.read(cx).app.check_for_app_updates;
+        let auto_check_row = h_flex()
+            .id("row-iroriCheckForAppUpdates")
+            .debug_selector(|| "row-iroriCheckForAppUpdates".into())
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_4()
+            .px_4()
+            .py_2p5()
+            .border_t_1()
+            .border_color(theme.border)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .child(t("settings.field.check_for_app_updates.label")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(t("settings.field.check_for_app_updates.help")),
+                    ),
+            )
+            .child(
+                Switch::new("field-iroriCheckForAppUpdates")
+                    .checked(auto_check_on)
+                    .accessibility_label(t("settings.field.check_for_app_updates.label"))
+                    .on_change(|on: &bool, _, cx| {
+                        let on = *on;
+                        irori_ui::backend(cx)
+                            .settings
+                            .update_app(|s| s.check_for_app_updates = on);
+                    }),
+            );
+
+        panel(cx)
+            .overflow_hidden()
+            .child(hero_top)
+            .child(
+                v_flex()
+                    .gap_2p5()
+                    .px_4()
+                    .py_2p5()
+                    .border_t_1()
+                    .border_color(strip_bdr)
+                    .bg(strip_bg)
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(status_row)
+                            .child(actions),
+                    )
+                    .when_some(downloading_percent, |col, percent| {
+                        col.child(irori_ui::motion::gliding_progress(
+                            "app-update-progress",
+                            percent.map(f32::from),
+                        ))
+                    })
+                    .children(prominent_bar),
+            )
+            .child(auto_check_row)
     }
 }
 

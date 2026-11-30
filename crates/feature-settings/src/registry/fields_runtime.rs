@@ -127,6 +127,17 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "lutris",
     ]),
     game(
+        "enableWoW64",
+        "settings.field.enable_wow64.label",
+        Wine,
+        "settings.group.compatibility_layer",
+        Toggle,
+    )
+    .tag(Key("settings.tag.experimental"))
+    .help("settings.field.enable_wow64.help")
+    .tooltip("settings.field.enable_wow64.tip")
+    .keywords(&["wow64", "32-bit", "multilib"]),
+    game(
         "enableEsync",
         "settings.field.enable_esync.label",
         Wine,
@@ -198,17 +209,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "crossover",
         "mac",
     ]),
-    game(
-        "enableWoW64",
-        "settings.field.enable_wow64.label",
-        Wine,
-        "settings.group.compatibility_layer",
-        Toggle,
-    )
-    .tag(Key("settings.tag.experimental"))
-    .help("settings.field.enable_wow64.help")
-    .tooltip("settings.field.enable_wow64.tip")
-    .keywords(&["wow64", "32-bit", "multilib"]),
     game(
         "autoInstallDxvk",
         "settings.field.auto_install_dxvk.label",

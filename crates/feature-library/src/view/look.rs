@@ -19,8 +19,8 @@ use gpui_kit::{
 };
 use irori_core::LibraryTopSection;
 use irori_core::settings::{
-    CoverCaption, CoverCorners, CoverShape, FocusCoverSize, LibraryBackground, LibraryLayout,
-    ListRowSize, UiPrefs,
+    CoverCaption, CoverCorners, CoverFit, CoverShape, FocusCoverSize, LibraryBackground,
+    LibraryLayout, ListRowSize, UiPrefs,
 };
 use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -433,6 +433,13 @@ fn on_covers_pills(ui: &UiPrefs, include_grid_only: bool, cx: &App) -> AnyElemen
             |cx| persist_ui(cx, |u| u.store_badges_always = !u.store_badges_always),
             cx,
         ));
+        pills.push(toggle_pill(
+            "look-badges-one-store",
+            t("library.look.badges_one_store_short"),
+            ui.store_badges_one_store,
+            |cx| persist_ui(cx, |u| u.store_badges_one_store = !u.store_badges_one_store),
+            cx,
+        ));
     }
     if include_grid_only {
         pills.push(toggle_pill(
@@ -496,7 +503,7 @@ fn build_look_body(
                     "library.look.shape_banner",
                 ),
             ];
-            let covers = vec![
+            let mut covers = vec![
                 v_flex()
                     .debug_selector(|| "look-section-tile-size".into())
                     .gap_1()
@@ -537,8 +544,29 @@ fn build_look_body(
                         cx,
                     ))
                     .into_any_element(),
-                corners_control(ui, cx),
             ];
+            if shape == CoverShape::Portrait {
+                covers.push(
+                    v_flex()
+                        .gap_1()
+                        .child(control_label(t("library.look.fit"), cx))
+                        .child(segmented_bar(
+                            [
+                                (CoverFit::Crop, "look-fit-crop", "library.look.fit_crop"),
+                                (CoverFit::Whole, "look-fit-whole", "library.look.fit_whole"),
+                            ]
+                            .into_iter()
+                            .map(|(value, id, key)| {
+                                Segment::new(id, t(key), ui.cover_fit == value, move |cx| {
+                                    persist_ui(cx, move |u| u.cover_fit = value)
+                                })
+                            }),
+                            cx,
+                        ))
+                        .into_any_element(),
+                );
+            }
+            covers.push(corners_control(ui, cx));
 
             let details = vec![
                 caption_control(ui.cover_caption, false, cx),

@@ -90,7 +90,7 @@ impl FieldSection {
             FieldSection::Gpu => "settings.section.gpu",
             FieldSection::Launch => "settings.section.launch",
             FieldSection::CloudSaves => "settings.section.game_saves",
-            FieldSection::Saves => "settings.section.saves",
+            FieldSection::Saves => "settings.page.backup",
             FieldSection::Artwork => "settings.section.artwork",
             FieldSection::Controller => "settings.section.controller",
         }
@@ -280,9 +280,7 @@ pub enum PanelKind {
 /// One-shot maintenance commands listed alongside fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ActionKind {
-    ManageCaches,
     ResetSettings,
-    OpenLogsFolder,
     ImportHeroic,
     ImportLutris,
     ImportBottles,
@@ -602,9 +600,10 @@ impl FieldSpec {
             "iroriGpu" if host == HostPlatform::Windows => return false,
             _ => {}
         }
-        // Legacy showMangohud toggle is superseded by the native Performance HUD
-        // panel; its FieldSpec entry stays registered so preset labels resolve.
-        if self.path == "showMangohud" {
+        // Legacy MangoHud toggles are superseded by the native Performance HUD
+        // panel (which has its own "Start hidden" switch); their FieldSpec
+        // entries stay registered so preset labels resolve.
+        if matches!(self.path, "showMangohud" | "iroriMangohudHidden") {
             return false;
         }
         // Per-game Performance HUD is available on Linux (MangoHud) and macOS
@@ -612,8 +611,12 @@ impl FieldSpec {
         if self.path == "panel.performance-hud" {
             return irori_core::HudBackend::current().is_supported();
         }
-        // DXVK_HUD=fps and StatusNotifier theme tray icons are Linux-only.
-        if matches!(self.path, "showFps" | "iroriGenericTrayIcon") {
+        // DXVK_HUD=fps, StatusNotifier theme tray icons, and broken Linux
+        // anti-cheat override are Linux-only.
+        if matches!(
+            self.path,
+            "showFps" | "iroriGenericTrayIcon" | "allowInstallationBrokenAnticheat"
+        ) {
             return host == HostPlatform::Linux;
         }
         // A portable Irori never adds itself to the Start menu.
