@@ -533,8 +533,12 @@ impl Backend {
     pub fn pause_all_downloads(&self) {
         self.auto_paused.store(false, Ordering::Relaxed);
         self.web_auto_paused.store(false, Ordering::Relaxed);
-        self.pause_downloads();
-        self.pause_web_downloads();
+        if !self.downloads.lock().active.is_empty() {
+            self.pause_downloads();
+        }
+        if self.web_downloads.lock().has_active() {
+            self.pause_web_downloads();
+        }
     }
 
     /// Resume both store downloads and web/torrent downloads together.

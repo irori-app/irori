@@ -85,7 +85,7 @@ impl Backend {
                     }),
                     _,
                 )
-                | (Some(StopReason::Pause { .. }), Err(_)) => {
+                | (Some(StopReason::Pause { .. } | StopReason::Shutdown), Err(_)) => {
                     user_canceled = true;
                     state.move_to_finished(
                         id,
@@ -144,7 +144,7 @@ impl Backend {
             let bt_enabled = self.settings.app().web_downloads.bittorrent;
             let to_start: Vec<(WebDownload, CancellationToken)> = {
                 let mut state = self.web_downloads.lock();
-                if state.paused || self.working_offline() {
+                if state.paused || state.shutting_down || self.working_offline() {
                     Vec::new()
                 } else {
                     let active_net = state
@@ -252,6 +252,7 @@ impl Backend {
             Paused {
                 user_initiated: bool,
             },
+            Shutdown,
             Canceled {
                 delete_files: bool,
             },
@@ -271,6 +272,7 @@ impl Backend {
             (Some(StopReason::Pause { user_initiated }), _) => {
                 TransferOutcome::Paused { user_initiated }
             }
+            (Some(StopReason::Shutdown), _) => TransferOutcome::Shutdown,
             (Some(StopReason::Cancel { delete_files }), _) => {
                 TransferOutcome::Canceled { delete_files }
             }
@@ -340,6 +342,17 @@ impl Backend {
                             if let Some(entry) = state.active.iter_mut().find(|w| w.id == id) {
                                 entry.state = WebDownloadState::Paused;
                                 entry.user_paused |= user_initiated;
+                                entry.download_speed = 0;
+                                entry.eta_secs = None;
+                            }
+                        }
+                        (Some(StopReason::Shutdown), Err(_)) => {
+                            if let Some(entry) = state.active.iter_mut().find(|w| w.id == id) {
+                                entry.state = if entry.user_paused {
+                                    WebDownloadState::Paused
+                                } else {
+                                    WebDownloadState::Queued
+                                };
                                 entry.download_speed = 0;
                                 entry.eta_secs = None;
                             }
@@ -415,6 +428,22 @@ impl Backend {
                     entry.aria2_gid = None;
                 }
                 state.save();
+            }
+            TransferOutcome::Shutdown => {
+                let mut state = self.web_downloads.lock();
+                state.running.remove(&id);
+                if let Some(entry) = state.active.iter_mut().find(|w| w.id == id) {
+                    entry.state = if entry.user_paused {
+                        WebDownloadState::Paused
+                    } else {
+                        WebDownloadState::Queued
+                    };
+                    entry.download_speed = 0;
+                    entry.eta_secs = None;
+                    entry.aria2_gid = None;
+                }
+                state.save();
+                return;
             }
             TransferOutcome::Canceled { delete_files } => {
                 let removed = {
@@ -641,7 +670,7 @@ impl Backend {
                     .running
                     .get(&id_pause)
                     .and_then(|r| r.stop),
-                Some(StopReason::Pause { .. })
+                Some(StopReason::Pause { .. } | StopReason::Shutdown)
             )
         };
 

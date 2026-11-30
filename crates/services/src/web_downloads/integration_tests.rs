@@ -113,6 +113,7 @@ impl IsolatedBackend {
             let mut w = backend.web_downloads.lock();
             w.state_path = Some(state_dir.path().join("web-downloads.json"));
             w.paused = false;
+            w.shutting_down = false;
             w.active.clear();
             w.finished.clear();
             w.running.clear();
@@ -130,6 +131,7 @@ impl Drop for IsolatedBackend {
     fn drop(&mut self) {
         let mut w = self.backend.web_downloads.lock();
         w.paused = false;
+        w.shutting_down = false;
         w.active.clear();
         w.finished.clear();
         w.running.clear();
@@ -737,4 +739,170 @@ fn load_recovers_interrupted_setup_installer_back_to_finished_without_redownload
             kind: "inno".into(),
         }
     );
+}
+
+#[test]
+fn shutdown_preserves_unpaused_queue_and_load_heals_empty_paused_state() {
+    let ctx = IsolatedBackend::start();
+    let b = &ctx.backend;
+    let state_path = b.web_downloads.lock().state_path.clone().unwrap();
+
+    // 1. Shutting down an idle backend must never persist `paused = true`.
+    b.pause_web_downloads_for_shutdown();
+    assert!(!b.web_downloads().paused);
+    let reloaded_idle = super::WebDownloadsState::load_from(&state_path, true);
+    assert!(!reloaded_idle.paused);
+
+    // Reset in-memory shutdown guard before testing active items.
+    b.web_downloads.lock().shutting_down = false;
+
+    // 2. Shutting down with active items cancels running tasks with `StopReason::Shutdown`
+    //    without marking the queue paused or converting `Queued` items to `Paused`.
+    let dir = tempfile::tempdir().unwrap();
+    let run_id = WebDownloadId::new();
+    let queued_id = WebDownloadId::new();
+    let run_cancel = irori_core::process::CancellationToken::new();
+    {
+        let mut w = b.web_downloads.lock();
+        w.active.push(WebDownload {
+            id: run_id.clone(),
+            title: "Running".into(),
+            destination: dir.path().to_path_buf(),
+            state: WebDownloadState::Running,
+            ..Default::default()
+        });
+        w.active.push(WebDownload {
+            id: queued_id.clone(),
+            title: "Queued".into(),
+            destination: dir.path().to_path_buf(),
+            state: WebDownloadState::Queued,
+            ..Default::default()
+        });
+        w.running
+            .insert(run_id.clone(), RunningWebTask::new(run_cancel.clone()));
+        // Keep the background worker from claiming the synthetic `Queued` item
+        // before `pause_web_downloads_for_shutdown()` runs (e.g. if the worker's
+        // startup pass is still in flight on a slower runner).
+        w.running.insert(
+            queued_id.clone(),
+            RunningWebTask::new(irori_core::process::CancellationToken::new()),
+        );
+        w.save();
+    }
+
+    b.pause_web_downloads_for_shutdown();
+    assert!(run_cancel.is_cancelled());
+    assert!(matches!(
+        b.web_downloads
+            .lock()
+            .running
+            .get(&run_id)
+            .and_then(|r| r.stop),
+        Some(StopReason::Shutdown)
+    ));
+    let snap = b.web_downloads();
+    assert!(!snap.paused);
+    assert_eq!(
+        snap.active
+            .iter()
+            .find(|w| w.id == queued_id)
+            .unwrap()
+            .state,
+        WebDownloadState::Queued
+    );
+    let reloaded_active = super::WebDownloadsState::load_from(&state_path, true);
+    assert!(!reloaded_active.paused);
+    assert!(
+        reloaded_active
+            .active
+            .iter()
+            .all(|w| w.state == WebDownloadState::Queued)
+    );
+
+    // 3. Loading a previously poisoned `web-downloads.json` (`active: []`, `paused: true`)
+    //    heals `paused` back to `false`.
+    let poisoned_path = dir.path().join("poisoned-web-downloads.json");
+    let poisoned = super::WebDownloadsState {
+        active: Vec::new(),
+        finished: Vec::new(),
+        paused: true,
+        ..Default::default()
+    };
+    irori_core::json_store::write(&poisoned_path, &poisoned).unwrap();
+    let healed = super::WebDownloadsState::load_from(&poisoned_path, true);
+    assert!(!healed.paused);
+
+    // 4. Canceling or removing the last paused item clears `paused` and `has_paused_items()`.
+    {
+        let mut w = b.web_downloads.lock();
+        w.running.clear();
+        w.active.retain(|w| w.id == queued_id);
+    }
+    // Pause while `shutting_down` still keeps the background worker from claiming
+    // the synthetic item, then clear `shutting_down`.
+    b.pause_web_downloads();
+    b.web_downloads.lock().shutting_down = false;
+    assert!(b.web_downloads().paused);
+    assert!(b.web_downloads.lock().has_paused_items());
+    b.cancel_web_download(&queued_id, false);
+    assert!(!b.web_downloads().paused);
+    assert!(!b.web_downloads.lock().has_paused_items());
+}
+
+#[test]
+fn pause_all_downloads_skips_empty_queues() {
+    let ctx = IsolatedBackend::start();
+    let b = &ctx.backend;
+    let dir = tempfile::tempdir().unwrap();
+
+    // Only web queue active: store queue must remain unpaused.
+    let web_id = WebDownloadId::new();
+    {
+        let mut w = b.web_downloads.lock();
+        w.shutting_down = true;
+        w.active.push(WebDownload {
+            id: web_id.clone(),
+            title: "OnlyWeb".into(),
+            destination: dir.path().to_path_buf(),
+            state: WebDownloadState::Queued,
+            ..Default::default()
+        });
+        b.downloads.lock().active.clear();
+        b.downloads.lock().paused = false;
+    }
+    b.pause_all_downloads();
+    b.web_downloads.lock().shutting_down = false;
+    assert!(b.web_downloads().paused);
+    assert!(!b.downloads().paused);
+
+    // Removing the last web download also clears `web.paused`.
+    b.runtime()
+        .block_on(b.remove_web_download(&web_id, false))
+        .unwrap();
+    assert!(!b.web_downloads().paused);
+
+    // Only store queue active: web queue must remain unpaused.
+    // Mark the synthetic item `Running` (without a live task) so the background
+    // store worker does not claim and fail it before `pause_all_downloads()` runs.
+    {
+        let mut q = b.downloads.lock();
+        q.active.push(crate::DownloadItem {
+            id: GameId::new(Runner::Gog, "store-only"),
+            title: "StoreOnly".into(),
+            kind: crate::DownloadKind::Update(irori_core::UpdateRequest::default()),
+            state: crate::DownloadState::Running,
+            added_at: 0,
+            started_at: None,
+            finished_at: None,
+            download_size: 0,
+            error: None,
+            progress: None,
+        });
+    }
+    b.pause_all_downloads();
+    assert!(b.downloads().paused);
+    assert!(!b.web_downloads().paused);
+
+    b.cancel_download(&GameId::new(Runner::Gog, "store-only"), true);
+    assert!(!b.downloads().paused);
 }
