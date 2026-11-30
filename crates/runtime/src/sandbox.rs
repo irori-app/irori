@@ -37,9 +37,21 @@ use irori_core::{GameId, Paths, SandboxProblem, SandboxSettings, SandboxUnavaila
 
 use crate::locations;
 
-/// Top-level host folders bound read-only: the system itself.
-const SYSTEM_DIRS: [&str; 10] = [
-    "usr", "etc", "opt", "bin", "sbin", "lib", "lib32", "lib64", "libx32", "nix",
+/// Top-level host folders bound read-only: the system itself, including
+/// `/.host-etc` where NixOS's `buildFHSEnv` mounts the host's `/etc` so
+/// `/etc/*` symlinks resolve.
+const SYSTEM_DIRS: [&str; 11] = [
+    "usr",
+    "etc",
+    "opt",
+    "bin",
+    "sbin",
+    "lib",
+    "lib32",
+    "lib64",
+    "libx32",
+    "nix",
+    ".host-etc",
 ];
 
 /// Top-level host folders the sandbox builds itself or never shows: kernel
@@ -64,8 +76,25 @@ const SPECIAL_DIRS: [&str; 11] = [
 const DEVICE_DIRS: [&str; 3] = ["/dev/dri", "/dev/input", "/dev/snd"];
 
 /// Folders under `/run` that games read: udev's device database (controller
-/// hot-plug) and the GPU drivers NixOS links there.
-const RUN_DIRS: [&str; 3] = ["/run/udev", "/run/opengl-driver", "/run/opengl-driver-32"];
+/// hot-plug) and the GPU drivers and system profile NixOS links there.
+const RUN_DIRS: [&str; 4] = [
+    "/run/udev",
+    "/run/opengl-driver",
+    "/run/opengl-driver-32",
+    "/run/current-system",
+];
+
+/// Whether `path` lies inside one of [`SYSTEM_DIRS`], which is already bound
+/// read-only from the host.
+fn is_system_path(path: &Path) -> bool {
+    let mut comps = path.components();
+    matches!(comps.next(), Some(std::path::Component::RootDir))
+        && matches!(
+            comps.next(),
+            Some(std::path::Component::Normal(name))
+                if name.to_str().is_some_and(|n| SYSTEM_DIRS.contains(&n))
+        )
+}
 
 /// One entry at the root of the host filesystem.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -448,11 +477,11 @@ fn devices(dev: &Path) -> Vec<PathBuf> {
 }
 
 /// Where the DNS configuration really is when `/etc/resolv.conf` links out
-/// of `/etc` (systemd-resolved, NetworkManager).
+/// of the read-only system folders (systemd-resolved, NetworkManager).
 fn resolver_dirs(resolv: &Path) -> Vec<PathBuf> {
     std::fs::canonicalize(resolv)
         .ok()
-        .filter(|p| !p.starts_with("/etc"))
+        .filter(|p| !is_system_path(p))
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .into_iter()
         .collect()
@@ -603,6 +632,69 @@ pub fn with_real_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf>
     out
 }
 
+fn is_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
+}
+
+/// Host folders already bound into the sandbox at their real path, where
+/// mounting a symlink child onto itself would fail in bubblewrap with
+/// `Can't mount on symlink destination`.
+fn host_bound_roots(host: &HostLayout, no_home: bool) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if !no_home {
+        if !host.home.as_os_str().is_empty() {
+            if let Ok(real) = std::fs::canonicalize(&host.home) {
+                roots.push(real);
+            }
+            roots.push(host.home.clone());
+        }
+        roots.push(PathBuf::from("/run/media"));
+        for entry in &host.root {
+            if let RootEntry::Dir(name) = entry
+                && !SYSTEM_DIRS.contains(&name.as_str())
+                && !SPECIAL_DIRS.contains(&name.as_str())
+            {
+                roots.push(PathBuf::from(format!("/{name}")));
+            }
+        }
+    }
+    roots
+}
+
+/// Resolve each plan folder's real path and drop entries already covered by
+/// [`SYSTEM_DIRS`] or symlinks sitting inside an already-bound host folder.
+fn prepare_plan(host: &HostLayout, plan: &mut SandboxPlan) {
+    plan.game_dirs = with_real_paths(std::mem::take(&mut plan.game_dirs));
+    plan.tool_dirs = with_real_paths(std::mem::take(&mut plan.tool_dirs));
+    plan.overlay_dirs = with_real_paths(std::mem::take(&mut plan.overlay_dirs));
+    plan.tool_dirs.retain(|d| d.exists() && !is_system_path(d));
+    plan.overlay_dirs.retain(|d| d.is_dir());
+    plan.game_dirs.retain(|d| d.is_dir());
+
+    let roots = host_bound_roots(host, plan.settings.no_home);
+    let all_plan_dirs: Vec<PathBuf> = plan
+        .game_dirs
+        .iter()
+        .chain(&plan.tool_dirs)
+        .chain(&plan.overlay_dirs)
+        .cloned()
+        .collect();
+    let keep = |d: &PathBuf| {
+        if !is_symlink(d) {
+            return true;
+        }
+        let under_bound_root = is_system_path(d)
+            || roots.iter().any(|r| d.starts_with(r))
+            || all_plan_dirs
+                .iter()
+                .any(|anc| anc != d && d.starts_with(anc));
+        !under_bound_root
+    };
+    plan.game_dirs.retain(keep);
+    plan.tool_dirs.retain(keep);
+    plan.overlay_dirs.retain(keep);
+}
+
 /// Build the sandbox wrapper for a launch of `id` that needs `plan`'s
 /// folders: checks bubblewrap, creates the game's own home folder, reads the
 /// host and returns the argv to put in front of the game.
@@ -614,14 +706,9 @@ pub async fn wrapper(id: &GameId, mut plan: SandboxPlan) -> Result<Vec<String>> 
             .with_context(|| format!("Could not create {}", plan.home.display()))?;
     }
     let host = tokio::task::spawn_blocking(move || {
-        plan.game_dirs = with_real_paths(std::mem::take(&mut plan.game_dirs));
-        plan.tool_dirs = with_real_paths(std::mem::take(&mut plan.tool_dirs));
-        plan.overlay_dirs = with_real_paths(std::mem::take(&mut plan.overlay_dirs));
-        plan.tool_dirs
-            .retain(|d| d.exists() && !d.starts_with("/usr") && !d.starts_with("/opt"));
-        plan.overlay_dirs.retain(|d| d.is_dir());
-        plan.game_dirs.retain(|d| d.is_dir());
-        (HostLayout::detect(version), plan)
+        let host = HostLayout::detect(version);
+        prepare_plan(&host, &mut plan);
+        (host, plan)
     })
     .await
     .context("Could not look at this system for the sandbox")?;
@@ -1184,6 +1271,129 @@ mod tests {
         assert!(paths.contains(&link));
         assert!(paths.contains(&std::fs::canonicalize(&real).unwrap()));
         assert_eq!(paths.len(), 2);
+    }
+
+    #[test]
+    fn nixos_fhs_host_etc_and_current_system_are_bound_read_only() {
+        let mut h = host();
+        h.root.insert(0, RootEntry::Dir(".host-etc".into()));
+        h.root.push(RootEntry::Dir("nix".into()));
+
+        for no_home in [true, false] {
+            let a = args(&h, &plan(true, no_home, SandboxKind::PressureVessel));
+            assert!(
+                has(&a, &["--ro-bind", "/.host-etc", "/.host-etc"]),
+                "no_home={no_home}: {a:?}"
+            );
+            assert!(
+                !has(&a, &["--bind", "/.host-etc", "/.host-etc"]),
+                "no_home={no_home}: {a:?}"
+            );
+            assert!(
+                has(&a, &["--ro-bind", "/nix", "/nix"]),
+                "no_home={no_home}: {a:?}"
+            );
+            assert!(
+                pos(&a, &["--tmpfs", "/run"])
+                    < pos(
+                        &a,
+                        &[
+                            "--ro-bind-try",
+                            "/run/current-system",
+                            "/run/current-system"
+                        ]
+                    ),
+                "no_home={no_home}: {a:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn system_paths_cover_nix_and_host_etc() {
+        for p in [
+            "/usr/bin/umu-run",
+            "/opt/tools",
+            "/etc/zoneinfo",
+            "/nix/store/abc-proton",
+            "/.host-etc/resolv.conf",
+        ] {
+            assert!(is_system_path(Path::new(p)), "{p}");
+        }
+        for p in [
+            "/usr2/bin",
+            "/home/u/proton",
+            "/run/systemd/resolve/stub-resolv.conf",
+            "etc/resolv.conf",
+        ] {
+            assert!(!is_system_path(Path::new(p)), "{p}");
+        }
+    }
+
+    #[test]
+    fn symlinked_tool_paths_skip_bound_symlink_destinations() {
+        let dir = tempfile::tempdir().unwrap();
+        let home_dir = dir.path().join("home");
+        let compat = home_dir.join("compat");
+        let real_proton = dir.path().join("real-proton");
+        let mangohud_dir = home_dir.join("mangohud");
+        let real_conf_dir = dir.path().join("store-conf");
+        std::fs::create_dir_all(&compat).unwrap();
+        std::fs::create_dir_all(&real_proton).unwrap();
+        std::fs::create_dir_all(&mangohud_dir).unwrap();
+        std::fs::create_dir_all(&real_conf_dir).unwrap();
+
+        let proton_link = compat.join("proton-wineland");
+        std::os::unix::fs::symlink(&real_proton, &proton_link).unwrap();
+        let real_conf = real_conf_dir.join("MangoHud.conf");
+        std::fs::write(&real_conf, "fps\n").unwrap();
+        let conf_link = mangohud_dir.join("MangoHud.conf");
+        std::os::unix::fs::symlink(&real_conf, &conf_link).unwrap();
+
+        let canonical_proton = std::fs::canonicalize(&real_proton).unwrap();
+        let canonical_conf = std::fs::canonicalize(&real_conf).unwrap();
+        let h = HostLayout {
+            home: home_dir.clone(),
+            ..host()
+        };
+
+        // With no_home=false, $HOME is already bound from the host, so the
+        // symlink inside $HOME must not be mounted over itself.
+        let mut p_keep_home = SandboxPlan {
+            settings: SandboxSettings {
+                no_network: true,
+                no_home: false,
+            },
+            kind: SandboxKind::Proton,
+            game_dirs: Vec::new(),
+            tool_dirs: vec![proton_link.clone()],
+            overlay_dirs: Vec::new(),
+            home: dir.path().join("sandbox-home"),
+            gamescope: false,
+        };
+        prepare_plan(&h, &mut p_keep_home);
+        assert!(!p_keep_home.tool_dirs.contains(&proton_link));
+        assert!(p_keep_home.tool_dirs.contains(&canonical_proton));
+
+        // With no_home=true, $HOME is replaced by the empty sandbox home, so
+        // the standalone proton symlink can be mounted at its path, while a
+        // symlink child inside an already-bound parent dir is skipped.
+        let mut p_no_home = SandboxPlan {
+            settings: SandboxSettings {
+                no_network: true,
+                no_home: true,
+            },
+            kind: SandboxKind::Proton,
+            game_dirs: Vec::new(),
+            tool_dirs: vec![proton_link.clone(), mangohud_dir.clone(), conf_link.clone()],
+            overlay_dirs: Vec::new(),
+            home: dir.path().join("sandbox-home"),
+            gamescope: false,
+        };
+        prepare_plan(&h, &mut p_no_home);
+        assert!(p_no_home.tool_dirs.contains(&proton_link));
+        assert!(p_no_home.tool_dirs.contains(&canonical_proton));
+        assert!(!p_no_home.tool_dirs.contains(&conf_link));
+        assert!(p_no_home.tool_dirs.contains(&canonical_conf));
     }
 
     /// Runs `argv` and returns its status and output.
