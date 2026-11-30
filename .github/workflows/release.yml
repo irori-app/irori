@@ -607,6 +607,17 @@ jobs:
           github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
           wait-for-completion: true
           output-artifact-directory: target/release
+      - name: Verify executable signatures
+        if: env.SIGNED == 'true'
+        shell: pwsh
+        run: |
+          foreach ($name in @('irori.exe', 'irori-sign-in.exe')) {
+            $path = Join-Path 'target\release' $name
+            $sig = Get-AuthenticodeSignature $path
+            if ($sig.Status -ne 'Valid') {
+              throw "$name does not have a valid Authenticode signature: $($sig.Status) ($($sig.StatusMessage))"
+            }
+          }
       - name: Zips
         run: python packaging/package.py --platform windows --binary-dir target/release --output dist --portable
       # Before the setup runs, so nothing it registers can hide what this left.
@@ -662,6 +673,15 @@ jobs:
           github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
           wait-for-completion: true
           output-artifact-directory: dist
+      - name: Verify installer signature
+        if: env.SIGNED == 'true'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\*-setup.exe | Select-Object -First 1
+          $sig = Get-AuthenticodeSignature $setup.FullName
+          if ($sig.Status -ne 'Valid') {
+            throw "$($setup.Name) does not have a valid Authenticode signature: $($sig.Status) ($($sig.StatusMessage))"
+          }
       - name: Install, start and uninstall
         shell: pwsh
         run: |
@@ -682,6 +702,17 @@ jobs:
             $info = (Get-Item (Join-Path $app $name)).VersionInfo
             if ($info.ProductName -ne 'Irori' -or $info.FileVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+') { throw "$name has no embedded version details" }
           }
+          $checkIcon = @'
+          import ctypes, sys
+          shell32 = ctypes.windll.shell32
+          shell32.ExtractIconExW.argtypes = [ctypes.c_wchar_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
+          shell32.ExtractIconExW.restype = ctypes.c_uint
+          for path in sys.argv[1:]:
+              if shell32.ExtractIconExW(path, -1, None, None, 0) < 1:
+                  raise SystemExit(f'{path} has no embedded icon resource')
+          '@
+          python -c $checkIcon $setup.FullName (Join-Path $app 'irori.exe') (Join-Path $app 'irori-sign-in.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded icon check failed' }
           $command = (Get-Item 'HKCU:\Software\Classes\irori\shell\open\command').GetValue('')
           if ($command -ne ('"' + (Join-Path $app 'irori.exe') + '" "%1"')) { throw "Invalid URL handler: $command" }
           if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Irori.lnk'))) { throw 'Missing Start menu shortcut' }

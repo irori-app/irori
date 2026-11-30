@@ -25,7 +25,7 @@ done
 iconutil -c icns /tmp/irori.iconset -o packaging/irori.icns
 ```
 
-`packaging/irori.ico` holds PNG frames of `irori-mark.svg` at 16, 24, 32, 48, 64, 128 and 256 px.
+`packaging/irori.ico` holds 32-bit BMP (DIB) frames of `irori-mark.svg` at 16, 24, 32, 48, 64 and 128 px, plus a PNG frame at 256 px (the standard Windows icon layout).
 
 All of these were drawn for Irori from basic shapes; none is derived from another logo.
 
