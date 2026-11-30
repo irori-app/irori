@@ -717,6 +717,8 @@
   "library.look.focus_small": "Small",
   "library.look.focus_medium": "Medium",
   "library.look.focus_large": "Large",
+  "library.look.focus_columns": "Covers per row",
+  "library.look.focus_columns_auto": "Auto",
   "library.look.rise": "Covers rise when pointed at",
   "library.look.star": "Star on favourites",
   "library.look.badges": "Store badges",

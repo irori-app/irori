@@ -418,10 +418,10 @@ impl LibraryView {
         )
     }
 
-    /// Show `columns` covers to a row in the Focus view's column, and keep
-    /// the choice.
-    fn set_focus_columns(&mut self, columns: usize, cx: &mut Context<Self>) {
-        let columns = columns as u32;
+    /// Show `columns` covers to a row in the Focus view's column (`0` for
+    /// automatic), and keep the choice.
+    pub(super) fn set_focus_columns(&mut self, columns: usize, cx: &mut Context<Self>) {
+        let columns = (columns as u32).min(3);
         if self.ui_prefs.library_focus_columns == columns {
             return;
         }

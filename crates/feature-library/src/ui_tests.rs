@@ -2107,6 +2107,7 @@ fn slim_toolbar_look_popover_and_background_fits_unclipped(cx: &mut TestAppConte
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         assert!(vcx.debug_bounds("look-section-focus-size").is_some());
+        assert!(vcx.debug_bounds("look-section-focus-columns").is_some());
         assert!(vcx.debug_bounds("look-section-tile-size").is_none());
         assert!(vcx.debug_bounds("look-section-columns").is_none());
     }

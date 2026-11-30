@@ -574,6 +574,17 @@ fn build_look_body(
                     "library.look.focus_large",
                 ),
             ];
+            let focus_columns = ui.library_focus_columns.min(3);
+            let col_options: [(u32, &'static str, SharedString); 4] = [
+                (
+                    0,
+                    "look-focus-cols-auto",
+                    t("library.look.focus_columns_auto"),
+                ),
+                (1, "look-focus-cols-1", SharedString::from("1")),
+                (2, "look-focus-cols-2", SharedString::from("2")),
+                (3, "look-focus-cols-3", SharedString::from("3")),
+            ];
             let covers = vec![
                 v_flex()
                     .debug_selector(|| "look-section-focus-size".into())
@@ -585,6 +596,23 @@ fn build_look_body(
                             Segment::new(id, t(key), focus_size == value, move |cx| {
                                 view.update(cx, |this, cx| this.set_focus_cover_size(value, cx))
                                     .ok();
+                            })
+                        }),
+                        cx,
+                    ))
+                    .into_any_element(),
+                v_flex()
+                    .debug_selector(|| "look-section-focus-columns".into())
+                    .gap_1()
+                    .child(control_label(t("library.look.focus_columns"), cx))
+                    .child(segmented_bar(
+                        col_options.into_iter().map(|(value, id, label)| {
+                            let view = view.clone();
+                            Segment::new(id, label, focus_columns == value, move |cx| {
+                                view.update(cx, |this, cx| {
+                                    this.set_focus_columns(value as usize, cx)
+                                })
+                                .ok();
                             })
                         }),
                         cx,
