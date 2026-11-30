@@ -45,6 +45,9 @@ const MIN_EXPANDED_RAIL_REM: f32 = 7.25;
 const COMPACT_LEFT_RAIL_REM: f32 = 2.125;
 /// Horizontal padding (in rem) on each side of the content-area title bar row.
 pub(crate) const CONTENT_PADDING_REM: f32 = 0.75;
+/// Title bar height in rem, giving the rounded search and downloads pills
+/// clear vertical breathing room above the bottom divider across desktop zooms.
+pub(crate) const BAR_HEIGHT_REM: f32 = 2.35;
 
 /// Configuration for the brand rail aligned above the sidebar.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -267,7 +270,9 @@ fn search_pill(
             theme.muted.opacity(0.85),
         )
     };
-    let pill_border = theme.border.opacity(0.55);
+    let pill_border = theme.border.opacity(0.45);
+    let pill_hover_border = theme.border.opacity(0.85);
+    let kbd_border = theme.border.opacity(0.35);
     let muted = theme.muted_foreground;
     let hover_fg = theme.foreground;
     let shortcut = if cfg!(target_os = "macos") {
@@ -285,8 +290,9 @@ fn search_pill(
         .max_w_full()
         .min_w_0()
         .flex_shrink(1.)
-        .h(rems(1.65))
-        .px_3()
+        .h(rems(1.55))
+        .pl_3()
+        .pr_1()
         .gap_2()
         .items_center()
         .justify_between()
@@ -297,7 +303,11 @@ fn search_pill(
         .text_xs()
         .text_color(muted)
         .cursor_pointer()
-        .hover(move |s| s.bg(pill_hover).text_color(hover_fg))
+        .hover(move |s| {
+            s.bg(pill_hover)
+                .border_color(pill_hover_border)
+                .text_color(hover_fg)
+        })
         .on_mouse_down(MouseButton::Left, |_, window, cx| {
             window.prevent_default();
             cx.stop_propagation();
@@ -320,10 +330,12 @@ fn search_pill(
             div()
                 .debug_selector(|| "open-palette-kbd".into())
                 .flex_shrink_0()
-                .px_1p5()
+                .px_2()
                 .py_0p5()
-                .rounded_sm()
+                .rounded_full()
                 .bg(kbd_bg)
+                .border_1()
+                .border_color(kbd_border)
                 .text_color(muted)
                 .text_xs()
                 .line_height(relative(1.))
@@ -602,7 +614,8 @@ impl RenderOnce for DesktopTitleBar {
         h_flex()
             .id("title-bar")
             .flex_shrink_0()
-            .h(TITLE_BAR_HEIGHT)
+            .h(rems(BAR_HEIGHT_REM))
+            .min_h(TITLE_BAR_HEIGHT)
             .border_b_1()
             .border_color(border)
             .bg(background)

@@ -1,6 +1,6 @@
 //! One-click shortcut panel inside Settings → Appearance jumping straight to
 //! Library → Look where layout, cover size, shape, corners, captions, badges,
-//! greeting, and list columns are edited live on the library itself.
+//! and list columns are edited live on the library itself.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};

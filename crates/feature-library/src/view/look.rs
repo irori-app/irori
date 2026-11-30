@@ -281,16 +281,15 @@ fn background_control(ui: &UiPrefs, cx: &App) -> AnyElement {
 }
 
 fn top_section_control(current: LibraryTopSection, cx: &App) -> AnyElement {
-    let items: [(LibraryTopSection, &'static str, &'static str); 4] = [
+    let selected = match current {
+        LibraryTopSection::RecentlyPlayedInstalled => LibraryTopSection::RecentlyPlayed,
+        other => other,
+    };
+    let items: [(LibraryTopSection, &'static str, &'static str); 3] = [
         (
             LibraryTopSection::RecentlyPlayed,
             "look-top-recent",
             "library.look.top_recent",
-        ),
-        (
-            LibraryTopSection::RecentlyPlayedInstalled,
-            "look-top-installed",
-            "library.look.top_installed",
         ),
         (
             LibraryTopSection::Favourites,
@@ -308,7 +307,7 @@ fn top_section_control(current: LibraryTopSection, cx: &App) -> AnyElement {
         .child(control_label(t("library.look.top_of_page"), cx))
         .child(segmented_bar(
             items.into_iter().map(|(value, id, key)| {
-                Segment::new(id, t(key), current == value, move |cx| {
+                Segment::new(id, t(key), selected == value, move |cx| {
                     persist_top_section(cx, value);
                 })
             }),
@@ -547,16 +546,6 @@ fn build_look_body(
             ];
             let page = vec![
                 top_section_control(top_section, cx),
-                h_flex()
-                    .w_full()
-                    .child(toggle_pill(
-                        "look-greeting",
-                        t("library.look.greeting"),
-                        ui.library_greeting,
-                        |cx| persist_ui(cx, |u| u.library_greeting = !u.library_greeting),
-                        cx,
-                    ))
-                    .into_any_element(),
                 background_control(ui, cx),
             ];
 
@@ -745,16 +734,6 @@ fn build_look_body(
                     t("library.look.section.page"),
                     [
                         top_section_control(top_section, cx),
-                        h_flex()
-                            .w_full()
-                            .child(toggle_pill(
-                                "look-greeting",
-                                t("library.look.greeting"),
-                                ui.library_greeting,
-                                |cx| persist_ui(cx, |u| u.library_greeting = !u.library_greeting),
-                                cx,
-                            ))
-                            .into_any_element(),
                         background_control(ui, cx),
                     ],
                     cx,

@@ -2572,8 +2572,6 @@
   "settings.field.ui_cover_compat_badges.label": "Badges ProtonDB et Steam Deck sur les jaquettes",
   "settings.field.ui_cover_compat_badges.help": "Affiche les notes ProtonDB et les badges Steam Deck Verified sur les jaquettes des jeux non installés.",
   "settings.option.cover_caption.hover": "Au survol",
-  "settings.field.ui_library_greeting.label": "Afficher le message d’accueil dans l’en-tête de la bibliothèque",
-  "settings.field.ui_library_greeting.help": "Vous salue selon l’heure en haut de la Bibliothèque. Cliquez sur votre nom pour le modifier ou le masquer.",
   "settings.sidebar.setup": "Comptes et outils",
   "settings.page.wine_manager": "Wine et Proton",
   "settings.page.wine_manager_macos": "Gestionnaire Wine",

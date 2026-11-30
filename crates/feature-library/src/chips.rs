@@ -13,10 +13,10 @@ use std::sync::Arc;
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
 use irori_core::{GameId, Runner};
-use irori_services::{CategoryIndex, LibrarySnapshot, LibrarySort, UserData};
-use irori_ui::i18n::t;
+use irori_services::{CategoryIndex, LibrarySnapshot, LibrarySort, StoreFilter, UserData};
+use irori_ui::i18n::{t, t_args};
 
-use crate::filter::{self, Grouping, InstallFilter, ViewFilter};
+use crate::filter::{self, Grouping, HiddenMode, InstallFilter, ReleaseWindow, ViewFilter};
 use crate::views::TabKey;
 
 /// The built-in preset tabs in the library's top strip.
@@ -246,6 +246,334 @@ impl ChipCountCache {
     }
 }
 
+/// Criterion represented by one removable inline filter chip in the toolbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FilterChipKind {
+    Store,
+    Account,
+    Platform,
+    Install,
+    Favourites,
+    Hidden,
+    Offline,
+    HideThirdParty,
+    Updates,
+    HideUnavailable,
+    Released,
+    Systems,
+    Statuses,
+    MaxAge,
+    Modes,
+    Controller,
+    Genres,
+    Tags,
+    Developers,
+    Publishers,
+    Categories,
+    ExcludedCategories,
+}
+
+impl FilterChipKind {
+    pub fn id(self) -> &'static str {
+        match self {
+            FilterChipKind::Store => "store",
+            FilterChipKind::Account => "account",
+            FilterChipKind::Platform => "platform",
+            FilterChipKind::Install => "install",
+            FilterChipKind::Favourites => "favourites",
+            FilterChipKind::Hidden => "hidden",
+            FilterChipKind::Offline => "offline",
+            FilterChipKind::HideThirdParty => "hide-third-party",
+            FilterChipKind::Updates => "updates",
+            FilterChipKind::HideUnavailable => "hide-unavailable",
+            FilterChipKind::Released => "released",
+            FilterChipKind::Systems => "systems",
+            FilterChipKind::Statuses => "statuses",
+            FilterChipKind::MaxAge => "max-age",
+            FilterChipKind::Modes => "modes",
+            FilterChipKind::Controller => "controller",
+            FilterChipKind::Genres => "genres",
+            FilterChipKind::Tags => "tags",
+            FilterChipKind::Developers => "developers",
+            FilterChipKind::Publishers => "publishers",
+            FilterChipKind::Categories => "categories",
+            FilterChipKind::ExcludedCategories => "excluded-categories",
+        }
+    }
+}
+
+/// One removable inline filter chip displayed next to the Filters button.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilterChip {
+    pub kind: FilterChipKind,
+    pub label: String,
+}
+
+/// Active filter criteria that should surface as inline removable chips.
+///
+/// When `active_tab` already communicates the sole implicit criterion (for
+/// example `Installed`, `Favorites`, or a single dynamic collection), that
+/// criterion is omitted so the toolbar never duplicates the selected tab.
+pub fn active_filter_chips(
+    filter: &ViewFilter,
+    active_tab: Option<&TabKey>,
+    user: &UserData,
+) -> Vec<FilterChip> {
+    let mut out = Vec::new();
+    let push = |out: &mut Vec<FilterChip>, kind: FilterChipKind, label: String| {
+        out.push(FilterChip { kind, label });
+    };
+
+    if let StoreFilter::Store(r) = filter.store {
+        push(&mut out, FilterChipKind::Store, r.store_name().to_string());
+    }
+    if let Some(account) = &filter.account {
+        push(
+            &mut out,
+            FilterChipKind::Account,
+            account.runner.store_name().to_string(),
+        );
+    }
+    if let Some(p) = filter.platform {
+        push(
+            &mut out,
+            FilterChipKind::Platform,
+            filter::platform_label(p),
+        );
+    }
+
+    let tab_is_installed =
+        active_tab == Some(&TabKey::Installed) && filter.install == InstallFilter::Installed;
+    if !tab_is_installed {
+        match filter.install {
+            InstallFilter::Any => {}
+            InstallFilter::Installed => push(
+                &mut out,
+                FilterChipKind::Install,
+                t("library.filter.describe.installed").to_string(),
+            ),
+            InstallFilter::NotInstalled => push(
+                &mut out,
+                FilterChipKind::Install,
+                t("library.filter.describe.not_installed").to_string(),
+            ),
+        }
+    }
+
+    if filter.favourites_only && active_tab != Some(&TabKey::Favorites) {
+        push(
+            &mut out,
+            FilterChipKind::Favourites,
+            t("library.filter.describe.favourites").to_string(),
+        );
+    }
+    match filter.hidden {
+        HiddenMode::Hide => {}
+        HiddenMode::Show => push(
+            &mut out,
+            FilterChipKind::Hidden,
+            t("library.filter.describe.hidden_shown").to_string(),
+        ),
+        HiddenMode::Only => push(
+            &mut out,
+            FilterChipKind::Hidden,
+            t("library.filter.describe.hidden_only").to_string(),
+        ),
+    }
+    if filter.offline_only {
+        push(
+            &mut out,
+            FilterChipKind::Offline,
+            t("library.filter.describe.offline").to_string(),
+        );
+    }
+    if filter.hide_third_party {
+        push(
+            &mut out,
+            FilterChipKind::HideThirdParty,
+            t("library.filter.describe.no_third_party").to_string(),
+        );
+    }
+    if filter.updates_only {
+        push(
+            &mut out,
+            FilterChipKind::Updates,
+            t("library.filter.describe.updates").to_string(),
+        );
+    }
+    if filter.hide_unavailable {
+        push(
+            &mut out,
+            FilterChipKind::HideUnavailable,
+            t("library.filter.describe.missing_hidden").to_string(),
+        );
+    }
+    if filter.released != ReleaseWindow::Any {
+        let when = filter.released.label();
+        push(
+            &mut out,
+            FilterChipKind::Released,
+            t_args("library.filter.describe.released", &[("when", &when)]).to_string(),
+        );
+    }
+    let sep = t("library.filter.list_separator");
+    if !filter.systems.is_empty() {
+        let names: Vec<&str> = filter
+            .systems
+            .iter()
+            .map(|id| irori_engines::systems::get(id).map_or(id.as_str(), |s| s.short.as_str()))
+            .collect();
+        push(&mut out, FilterChipKind::Systems, names.join(&sep));
+    }
+    if !filter.statuses.is_empty() {
+        let names: Vec<String> = filter
+            .statuses
+            .iter()
+            .map(|s| irori_ui::play_status::label(*s).to_string())
+            .collect();
+        push(&mut out, FilterChipKind::Statuses, names.join(&sep));
+    }
+    if let Some(age) = filter.max_age {
+        let key = if filter.include_unrated {
+            "library.filter.describe.max_age_unrated"
+        } else {
+            "library.filter.describe.max_age"
+        };
+        push(
+            &mut out,
+            FilterChipKind::MaxAge,
+            t_args(key, &[("age", &age.to_string())]).to_string(),
+        );
+    }
+    if !filter.modes.is_empty() {
+        let names: Vec<String> = filter
+            .modes
+            .iter()
+            .map(|m| irori_ui::game_mode::label(*m).to_string())
+            .collect();
+        push(&mut out, FilterChipKind::Modes, names.join(&sep));
+    }
+    if let Some(level) = filter.controller {
+        push(
+            &mut out,
+            FilterChipKind::Controller,
+            filter::controller_label(level).to_string(),
+        );
+    }
+    if !filter.genres.is_empty() {
+        let names: Vec<&str> = filter.genres.iter().map(String::as_str).collect();
+        push(&mut out, FilterChipKind::Genres, names.join(&sep));
+    }
+    if !filter.tags.is_empty() {
+        let names: Vec<&str> = filter.tags.iter().map(String::as_str).collect();
+        push(&mut out, FilterChipKind::Tags, names.join(&sep));
+    }
+    if !filter.developers.is_empty() {
+        let names: Vec<&str> = filter.developers.iter().map(String::as_str).collect();
+        push(
+            &mut out,
+            FilterChipKind::Developers,
+            t_args(
+                "library.filter.describe.developers",
+                &[("names", &names.join(&sep))],
+            )
+            .to_string(),
+        );
+    }
+    if !filter.publishers.is_empty() {
+        let names: Vec<&str> = filter.publishers.iter().map(String::as_str).collect();
+        push(
+            &mut out,
+            FilterChipKind::Publishers,
+            t_args(
+                "library.filter.describe.publishers",
+                &[("names", &names.join(&sep))],
+            )
+            .to_string(),
+        );
+    }
+
+    let tab_is_this_collection = matches!(
+        active_tab,
+        Some(TabKey::Collection(id))
+            if filter.categories.is_empty()
+                && filter.smart_categories.len() == 1
+                && filter.smart_categories.contains(id)
+    );
+    if !tab_is_this_collection {
+        let heading = filter.category_heading(user);
+        match filter.category_names(user).len() {
+            0 => {}
+            1 => push(
+                &mut out,
+                FilterChipKind::Categories,
+                t_args("library.filter.describe.category", &[("name", &heading)]).to_string(),
+            ),
+            _ => push(
+                &mut out,
+                FilterChipKind::Categories,
+                t_args("library.filter.describe.categories", &[("names", &heading)]).to_string(),
+            ),
+        }
+    }
+
+    let left_out = filter.excluded_names(user);
+    if !left_out.is_empty() {
+        push(
+            &mut out,
+            FilterChipKind::ExcludedCategories,
+            t_args(
+                "library.filter.describe.not_in_categories",
+                &[("names", &left_out.join(&sep))],
+            )
+            .to_string(),
+        );
+    }
+
+    out
+}
+
+/// Clear the single filter criterion represented by `kind` without disturbing
+/// other active criteria, search text, sorting, or grouping.
+pub fn remove_filter_chip(filter: &mut ViewFilter, kind: FilterChipKind) {
+    match kind {
+        FilterChipKind::Store => {
+            filter.store = StoreFilter::All;
+            filter.account = None;
+        }
+        FilterChipKind::Account => filter.account = None,
+        FilterChipKind::Platform => filter.platform = None,
+        FilterChipKind::Install => filter.install = InstallFilter::Any,
+        FilterChipKind::Favourites => filter.favourites_only = false,
+        FilterChipKind::Hidden => filter.hidden = HiddenMode::Hide,
+        FilterChipKind::Offline => filter.offline_only = false,
+        FilterChipKind::HideThirdParty => filter.hide_third_party = false,
+        FilterChipKind::Updates => filter.updates_only = false,
+        FilterChipKind::HideUnavailable => filter.hide_unavailable = false,
+        FilterChipKind::Released => filter.released = ReleaseWindow::Any,
+        FilterChipKind::Systems => filter.systems.clear(),
+        FilterChipKind::Statuses => filter.statuses.clear(),
+        FilterChipKind::MaxAge => {
+            filter.max_age = None;
+            filter.include_unrated = false;
+        }
+        FilterChipKind::Modes => filter.modes.clear(),
+        FilterChipKind::Controller => filter.controller = None,
+        FilterChipKind::Genres => filter.genres.clear(),
+        FilterChipKind::Tags => filter.tags.clear(),
+        FilterChipKind::Developers => filter.developers.clear(),
+        FilterChipKind::Publishers => filter.publishers.clear(),
+        FilterChipKind::Categories => {
+            filter.categories.clear();
+            filter.smart_categories.clear();
+        }
+        FilterChipKind::ExcludedCategories => {
+            filter.excluded_categories.clear();
+            filter.excluded_smart_categories.clear();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,5 +735,28 @@ mod tests {
         let counts = cache.get(&next_inputs);
         assert_eq!(counts.preset(PresetChip::All), Some(1));
         assert_eq!(cache.computes(), 2);
+    }
+
+    #[test]
+    fn active_filter_chips_omit_active_tab_criterion_and_remove_individually() {
+        crate::i18n::register();
+        let user = UserData::default();
+
+        // Installed tab alone produces no redundant filter chip.
+        let installed = PresetChip::Installed.filter();
+        assert!(active_filter_chips(&installed, Some(&TabKey::Installed), &user).is_empty());
+
+        // Adding a store criterion drops active_tab and surfaces both chips;
+        // removing the store chip restores Installed cleanly.
+        let mut combined = installed.clone();
+        combined.store = StoreFilter::Store(Runner::Steam);
+        let chips = active_filter_chips(&combined, None, &user);
+        assert_eq!(chips.len(), 2);
+        assert_eq!(chips[0].kind, FilterChipKind::Store);
+        assert_eq!(chips[1].kind, FilterChipKind::Install);
+
+        remove_filter_chip(&mut combined, FilterChipKind::Store);
+        assert_eq!(combined, installed);
+        assert!(active_filter_chips(&combined, Some(&TabKey::Installed), &user).is_empty());
     }
 }

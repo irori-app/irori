@@ -14,7 +14,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems, transparent_black,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_services::CategoryRef;
 use irori_ui::i18n::t;
@@ -172,12 +172,14 @@ impl LibraryView {
         self.apply_tab(TabKey::Collection(id), None, cx);
     }
 
-    /// The horizontal strip of underlined tabs (presets, dynamic collections,
-    /// `+ New collection` button, and right-aligned `Edit tabs` button).
-    /// Returns `None` while `libraryQuickControls` is off.
+    /// The horizontal capsule strip of collection tabs (presets and dynamic
+    /// collections), adjacent `+ New collection` and `Edit tabs` controls, and
+    /// optional right-aligned library utilities (narrowed count, Refresh,
+    /// `+ Add game`). Returns `None` while `libraryQuickControls` is off.
     pub(super) fn render_view_tabs(
         &mut self,
         filter: &ViewFilter,
+        trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if !self.ui_prefs.library_quick_controls {
@@ -191,9 +193,16 @@ impl LibraryView {
         let counts = self.frame.chip_counts.clone();
         let theme = cx.theme();
         let fg = theme.foreground;
+        let bg = theme.background;
         let muted = theme.muted_foreground;
-        let primary = theme.primary;
         let border = theme.border;
+        let track_bg = if theme.mode.is_dark() {
+            theme.secondary.opacity(0.68)
+        } else {
+            theme.secondary.opacity(0.88)
+        };
+        let hover_bg = fg.opacity(0.08);
+        let active_count_fg = bg.opacity(0.68);
 
         let tabs: Vec<AnyElement> =
             visible
@@ -217,27 +226,31 @@ impl LibraryView {
                             .debug_selector(move || preset.id().to_string())
                             .keyboard_focusable(cx)
                             .flex_shrink_0()
-                            .h(rems(2.35))
-                            .px_0p5()
+                            .h(rems(1.75))
+                            .px_2p5()
                             .gap_1p5()
                             .items_center()
+                            .rounded_full()
                             .cursor_pointer()
                             .text_sm()
-                            .border_b_2()
-                            .border_color(if selected {
-                                primary
-                            } else {
-                                transparent_black()
-                            })
-                            .text_color(if selected { fg } else { muted })
-                            .when(selected, |el| el.font_semibold())
-                            .when(!selected, |el| {
-                                el.font_medium().hover(move |s| s.text_color(fg))
+                            .map(|el| {
+                                if selected {
+                                    el.bg(fg).text_color(bg).font_semibold()
+                                } else {
+                                    el.text_color(muted)
+                                        .font_medium()
+                                        .hover(move |s| s.bg(hover_bg).text_color(fg))
+                                }
                             })
                             .child(Icon::new(preset.icon()).xsmall())
                             .child(preset.label())
                             .when_some(count, |el, n| {
-                                el.child(div().text_xs().text_color(muted).child(n.to_string()))
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(if selected { active_count_fg } else { muted })
+                                        .child(n.to_string()),
+                                )
                             })
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.apply_tab(click_key.clone(), Some(window), cx)
@@ -277,11 +290,12 @@ impl LibraryView {
                         let ctx_id = id.clone();
                         let menu_smart = smart_ids.clone();
                         let ctx_smart = smart_ids.clone();
-                        let selected_fg = tint.map_or(fg, |colour| {
+                        let icon_color = tint.map(|colour| {
+                            let surface = if selected { fg } else { track_bg };
                             irori_ui::style::legible(
                                 colour,
-                                &[cx.theme().background],
-                                irori_ui::style::TEXT_CONTRAST,
+                                &[surface],
+                                irori_ui::style::ICON_CONTRAST,
                                 cx,
                             )
                         });
@@ -296,30 +310,35 @@ impl LibraryView {
                                 .relative()
                                 .keyboard_focusable(cx)
                                 .flex_shrink_0()
-                                .h(rems(2.35))
-                                .px_0p5()
+                                .h(rems(1.75))
+                                .pl_2p5()
+                                .pr_1p5()
                                 .gap_1p5()
                                 .items_center()
+                                .rounded_full()
                                 .cursor_pointer()
                                 .text_sm()
-                                .border_b_2()
-                                .border_color(if selected {
-                                    tint.unwrap_or(primary)
-                                } else {
-                                    transparent_black()
-                                })
-                                .text_color(if selected { selected_fg } else { muted })
-                                .when(selected, |el| el.font_semibold())
-                                .when(!selected, |el| {
-                                    el.font_medium().hover(move |s| s.text_color(fg))
+                                .map(|el| {
+                                    if selected {
+                                        el.bg(fg).text_color(bg).font_semibold()
+                                    } else {
+                                        el.text_color(muted)
+                                            .font_medium()
+                                            .hover(move |s| s.bg(hover_bg).text_color(fg))
+                                    }
                                 })
                                 .child(
                                     Icon::new(icon)
                                         .xsmall()
-                                        .when_some(tint, |el, colour| el.text_color(colour)),
+                                        .when_some(icon_color, |el, colour| el.text_color(colour)),
                                 )
                                 .child(label)
-                                .child(div().text_xs().text_color(muted).child(count.to_string()))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(if selected { active_count_fg } else { muted })
+                                        .child(count.to_string()),
+                                )
                                 .child(
                                     div()
                                         .id(SharedString::from(format!(
@@ -336,6 +355,8 @@ impl LibraryView {
                                             )))
                                             .xsmall()
                                             .ghost()
+                                            .rounded_full()
+                                            .when(selected, |b| b.text_color(bg))
                                             .icon(IconName::Ellipsis)
                                             .tooltip(t("library.views.tab_menu"))
                                             .dropdown_menu(move |menu, _, cx| {
@@ -372,44 +393,55 @@ impl LibraryView {
             .debug_selector(|| "library-new-collection-tab".into())
             .xsmall()
             .ghost()
+            .rounded_full()
             .icon(IconName::Plus)
             .label(t("library.collection.new_button"))
             .text_color(muted)
             .on_click(|_, window, cx| open_collection_dialog(None, window, cx));
 
         let edit_tabs = self.render_tabs_manager_popover(cx);
-        let divider = div()
-            .w(px(1.))
-            .h(rems(1.))
-            .bg(border)
-            .flex_shrink_0()
-            .into_any_element();
+
+        let capsule = h_flex()
+            .min_w_0()
+            .flex_shrink(1.)
+            .p_1()
+            .rounded_full()
+            .bg(track_bg)
+            .border_1()
+            .border_color(border.opacity(0.6))
+            .overflow_hidden()
+            .child(
+                h_flex()
+                    .id("library-view-tabs")
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .items_center()
+                    .gap_0p5()
+                    .rounded_full()
+                    .children(tabs),
+            );
 
         Some(
             h_flex()
                 .w_full()
                 .items_center()
                 .justify_between()
-                .gap_2()
-                .border_b_1()
-                .border_color(border)
+                .gap_3()
                 .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Tabs))
                 .on_key_down(cx.listener(|this, e, window, cx| {
                     this.on_band_key_down(super::gamepad_nav::Band::Tabs, e, window, cx);
                 }))
                 .child(
                     h_flex()
-                        .id("library-view-tabs")
                         .flex_1()
                         .min_w_0()
-                        .overflow_x_scroll()
                         .items_center()
-                        .gap_4()
-                        .children(tabs)
-                        .child(divider)
-                        .child(div().flex_shrink_0().pb_0p5().child(add_button)),
+                        .gap_1p5()
+                        .child(capsule)
+                        .child(div().flex_shrink_0().child(add_button))
+                        .child(div().relative().flex_shrink_0().child(edit_tabs)),
                 )
-                .child(div().relative().flex_shrink_0().pb_0p5().child(edit_tabs))
+                .children(trailing)
                 .into_any_element(),
         )
     }

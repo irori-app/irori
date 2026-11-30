@@ -58,10 +58,12 @@ fn type_pill(label: SharedString, cx: &App) -> AnyElement {
     let theme = cx.theme();
     div()
         .flex_none()
-        .px_1p5()
+        .px_2()
         .py_0p5()
-        .rounded_sm()
+        .rounded_full()
         .bg(theme.secondary.opacity(0.65))
+        .border_1()
+        .border_color(theme.border.opacity(0.45))
         .text_xs()
         .text_color(theme.muted_foreground)
         .child(label)
@@ -87,7 +89,7 @@ impl LibraryView {
         let open = self.tabs_manager_open;
 
         Popover::new("library-edit-tabs-popover")
-            .anchor(Anchor::TopRight)
+            .anchor(Anchor::TopLeft)
             .open(open)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                 if this.tabs_manager_open != *open {
@@ -100,6 +102,7 @@ impl LibraryView {
                     .debug_selector(|| "library-edit-tabs-trigger".into())
                     .xsmall()
                     .ghost()
+                    .rounded_full()
                     .icon(IconName::SlidersHorizontal)
                     .label(t("library.tabs.edit"))
                     .tooltip(t("library.tabs.edit_tooltip")),
@@ -346,12 +349,12 @@ impl LibraryView {
                                 .debug_selector(move || format!("tab-mgr-row-{row_slug}"))
                                 .w_full()
                                 .items_center()
-                                .gap_1p5()
-                                .px_1p5()
-                                .py_1()
+                                .gap_2()
+                                .px_2()
+                                .py_1p5()
                                 .rounded(radius)
                                 .when(ix > 0, |el| {
-                                    el.border_t_1().border_color(border.opacity(0.4))
+                                    el.border_t_1().border_color(border.opacity(0.35))
                                 })
                                 .hover(move |s| s.bg(hover_bg))
                                 .on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
@@ -380,26 +383,32 @@ impl LibraryView {
                                     },
                                 ))
                                 .child(
-                                    div()
+                                    h_flex()
                                         .flex_1()
                                         .min_w_0()
-                                        .text_xs()
-                                        .font_medium()
-                                        .truncate()
-                                        .text_color(if hidden { muted } else { fg })
-                                        .when(hidden, |el| el.line_through())
-                                        .child(label),
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .text_xs()
+                                                .font_medium()
+                                                .truncate()
+                                                .text_color(if hidden { muted } else { fg })
+                                                .when(hidden, |el| el.line_through())
+                                                .child(label),
+                                        )
+                                        .when_some(count, |el, n| {
+                                            el.child(
+                                                div()
+                                                    .flex_none()
+                                                    .text_xs()
+                                                    .text_color(muted)
+                                                    .child(n.to_string()),
+                                            )
+                                        }),
                                 )
                                 .child(type_pill(kind_label, cx))
-                                .when_some(count, |el, n| {
-                                    el.child(
-                                        div()
-                                            .flex_none()
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .child(n.to_string()),
-                                    )
-                                })
                                 .child(
                                     h_flex()
                                         .flex_none()
@@ -416,7 +425,7 @@ impl LibraryView {
                 v_flex()
                     .id("library-edit-tabs-panel")
                     .debug_selector(|| "library-edit-tabs-panel".into())
-                    .w(rems(25.))
+                    .w(rems(27.))
                     .gap_2p5()
                     .child(
                         v_flex()

@@ -5,32 +5,40 @@
 //! once the row scrolls away.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup};
+use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_kit::component::input::{Input, MoveDown, MoveUp};
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
-    Pixels, Styled as _, Window, canvas, div, point, px, rems,
+    Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point,
+    px, rems,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::models;
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 
 use super::{Item, LibraryView, item_rem, layout_button};
+use crate::chips;
 use crate::filter::ViewFilter;
-use crate::{grid, layouts};
+use crate::{grid, layouts, views};
 
 /// Height of the tabs + toolbar block before it was first measured, in rem.
-pub(super) const TOOLBAR_REM: f32 = 5.75;
+pub(super) const TOOLBAR_REM: f32 = 5.5;
 
 impl LibraryView {
     /// The view tabs (when enabled) stacked above the slimmed toolbar.
     pub(super) fn render_toolbar_block(
         &mut self,
         filter: &ViewFilter,
+        trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tabs = self.render_view_tabs(filter, cx);
+        let tabs = self.render_view_tabs(filter, trailing, cx);
         let toolbar = self.render_toolbar(filter, cx);
         v_flex()
             .w_full()
@@ -40,15 +48,20 @@ impl LibraryView {
             .into_any_element()
     }
 
-    /// The toolbar's controls: narrowing controls first (search, filters,
-    /// sort/group, surprise me), display controls at the end (layout switch,
-    /// Look popover).
+    /// The toolbar's controls: narrowing controls first (filter input, sort,
+    /// filters trigger, inline removable active filter chips), discovery and
+    /// display controls at the end (surprise me, divider, layout switch,
+    /// Display popover).
     pub(super) fn render_toolbar(
         &mut self,
         filter: &ViewFilter,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let active = filter.active_count();
+        let user = models(cx).library.read(cx).user.clone();
+        let smart_ids = views::smart_collection_ids(&user);
+        let active_tab = chips::active_tab_for(filter, self.active_tab.as_ref(), &smart_ids);
+        let filter_chips = chips::active_filter_chips(filter, active_tab.as_ref(), &user);
+        let active = filter_chips.len();
         let sort = filter.sort;
         let descending = filter.descending;
         let group = filter.group;
@@ -80,17 +93,72 @@ impl LibraryView {
         .left_0()
         .size_full();
 
+        let theme = cx.theme();
+        let primary = theme.primary;
+        let chip_fg = legible(primary, &[theme.background], TEXT_CONTRAST, cx);
+        let chip_bg = primary.opacity(0.14);
+        let chip_hover = primary.opacity(0.24);
+        let chip_border = primary.opacity(0.36);
+
+        let chip_elements: Vec<AnyElement> = filter_chips
+            .into_iter()
+            .map(|chip| {
+                let kind = chip.kind;
+                let remove_tip = t_args("library.toolbar.remove_filter", &[("label", &chip.label)]);
+                let chip_id = SharedString::from(format!("library-filter-chip-{}", kind.id()));
+                h_flex()
+                    .id(chip_id.clone())
+                    .debug_selector(move || chip_id.to_string())
+                    .keyboard_focusable(cx)
+                    .flex_shrink_0()
+                    .h(rems(1.6))
+                    .pl_2p5()
+                    .pr_1p5()
+                    .gap_1()
+                    .items_center()
+                    .rounded_full()
+                    .bg(chip_bg)
+                    .border_1()
+                    .border_color(chip_border)
+                    .text_xs()
+                    .font_medium()
+                    .text_color(chip_fg)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(chip_hover))
+                    .tooltip(move |window, cx| Tooltip::new(remove_tip.clone()).build(window, cx))
+                    .child(div().max_w(rems(14.)).truncate().child(chip.label))
+                    .child(Icon::new(IconName::X).xsmall())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update_filter(|f| chips::remove_filter_chip(f, kind), cx);
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+
+        let clear_chips = (active > 0).then(|| {
+            Button::new("library-clear-filter-chips")
+                .debug_selector(|| "library-clear-filter-chips".into())
+                .xsmall()
+                .ghost()
+                .rounded_full()
+                .label(t("library.toolbar.clear_filters"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.update_filter(ViewFilter::reset_filters, cx);
+                }))
+        });
+
         let narrowing = h_flex()
             .flex_1()
             .min_w_0()
             .gap_2()
+            .items_center()
             .flex_wrap()
             .child(
                 div()
                     .id("library-search")
                     .flex_1()
-                    .min_w(rems(13.))
-                    .max_w(rems(26.))
+                    .min_w(rems(12.))
+                    .max_w(rems(22.))
                     .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
                         if !this.any_popover_open() {
                             this.step_band(super::gamepad_nav::Band::Toolbar, false, window, cx);
@@ -116,6 +184,7 @@ impl LibraryView {
                             .cleanable(true),
                     ),
             )
+            .child(sort_popover)
             .child(
                 div()
                     .relative()
@@ -148,7 +217,13 @@ impl LibraryView {
                             .content(move |_, _, _| panel.clone()),
                     ),
             )
-            .child(sort_popover)
+            .children(chip_elements)
+            .children(clear_chips);
+
+        let display = h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
             .child(
                 Button::new("library-random")
                     .debug_selector(|| "library-random-trigger".into())
@@ -160,14 +235,14 @@ impl LibraryView {
                     .on_click(|_, window, cx| {
                         crate::dialogs::shuffle::open_shuffle_dialog(window, cx)
                     }),
-            );
-
-        let display = h_flex()
-            .flex_shrink_0()
-            .gap_2()
-            .pl_2()
-            .border_l_1()
-            .border_color(cx.theme().border)
+            )
+            .child(
+                div()
+                    .w(px(1.))
+                    .h(rems(1.))
+                    .bg(cx.theme().border)
+                    .flex_shrink_0(),
+            )
             .child(
                 ButtonGroup::new("library-layout")
                     .small()
@@ -223,7 +298,7 @@ impl LibraryView {
         let y = (row - offset).max(px(0.));
         let stuck = offset > row;
         self.toolbar.offset = offset;
-        let toolbar = self.render_toolbar_block(filter, cx);
+        let toolbar = self.render_toolbar_block(filter, None, cx);
         let view = cx.entity().downgrade();
         // Its height sizes the list's empty item, and a scroll the list
         // applied while laying out (a key moving the selection) moves it.
