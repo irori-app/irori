@@ -626,7 +626,7 @@ fn hdr_and_gamescope_fields_mention_the_displays(cx: &mut TestAppContext) {
 fn system_info_lists_the_displays(cx: &mut TestAppContext) {
     use std::sync::Arc;
 
-    use irori_runtime::sysinfo::{GpuInfo, SystemInfo};
+    use irori_runtime::sysinfo::{GpuInfo, SystemInfo, UmuInfo, UmuManager};
 
     let (handle, view) = open(cx, |w, cx| SettingsView::new("general".into(), w, cx));
     let mut info = SystemInfo::default();
@@ -635,7 +635,13 @@ fn system_info_lists_the_displays(cx: &mut TestAppContext) {
     (info.os.name, info.os.kernel) = ("CachyOS Linux".into(), "7.3.6".into());
     (info.desktop, info.session_type) = (Some("KDE".into()), Some("wayland".into()));
     (info.vulkan.loader, info.vulkan.instance_version) = (true, Some("1.4.363".into()));
-    (info.software.wine, info.software.umu) = (Some("wine-11.22".into()), Some("1.4.3".into()));
+    (info.software.wine, info.software.umu) = (
+        Some("wine-11.22".into()),
+        Some(UmuInfo {
+            version: Some("1.4.3".into()),
+            manager: UmuManager::Heroic,
+        }),
+    );
     info.gpus = vec![
         GpuInfo {
             slot: "0000:03:00.0".into(),

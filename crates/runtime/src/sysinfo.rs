@@ -11,13 +11,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use irori_core::process::CommandSpec;
+use irori_core::process::{CommandSpec, ExecResult};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::Serialize;
 use tokio::sync::Mutex;
 
 use crate::discovery::run_with_timeout;
+use crate::runtimes::ResolvedUmu;
+pub use crate::runtimes::UmuManager;
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct CpuInfo {
@@ -81,6 +83,15 @@ impl VulkanInfo {
     }
 }
 
+/// Detected `umu-launcher` installation and which launcher manages it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UmuInfo {
+    /// Parsed version (for example `1.4.4`), or `None` when `--version`
+    /// did not report one.
+    pub version: Option<String>,
+    pub manager: UmuManager,
+}
+
 /// Versions of tools; `None` when not installed.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct SoftwareVersions {
@@ -89,7 +100,7 @@ pub struct SoftwareVersions {
     pub gamescope: Option<String>,
     pub gamemode: Option<String>,
     pub mangohud: Option<String>,
-    pub umu: Option<String>,
+    pub umu: Option<UmuInfo>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -566,6 +577,33 @@ async fn probe(bin: &str, args: &[&str]) -> Option<String> {
     .filter(|s| !s.is_empty())
 }
 
+fn parse_umu_version(text: &str) -> Option<String> {
+    let relevant = text
+        .lines()
+        .find(|l| l.to_ascii_lowercase().contains("version"))
+        .unwrap_or(text);
+    first_version(relevant)
+}
+
+async fn probe_umu_at(resolved: ResolvedUmu) -> UmuInfo {
+    let spec = CommandSpec::new(&resolved.path).arg("--version");
+    let version = run_with_timeout(&spec, Duration::from_secs(5))
+        .await
+        .filter(ExecResult::success)
+        .and_then(|r| parse_umu_version(&format!("{}\n{}", r.stdout, r.stderr)));
+    UmuInfo {
+        version,
+        manager: resolved.manager,
+    }
+}
+
+async fn probe_umu() -> Option<UmuInfo> {
+    let resolved = tokio::task::spawn_blocking(crate::runtimes::resolve_umu)
+        .await
+        .ok()??;
+    Some(probe_umu_at(resolved).await)
+}
+
 async fn software_versions() -> SoftwareVersions {
     let (wine, gamescope, gamemode, mangohud, umu) = tokio::join!(
         probe("wine", &["--version"]),
@@ -577,7 +615,7 @@ async fn software_versions() -> SoftwareVersions {
             }
         },
         probe("mangohud", &["--version"]),
-        probe("umu-run", &["--version"]),
+        probe_umu(),
     );
     SoftwareVersions {
         irori: env!("CARGO_PKG_VERSION").to_string(),
@@ -680,6 +718,17 @@ pub fn format(info: &SystemInfo) -> String {
     }
     let s = &info.software;
     let ni = |v: &Option<String>| v.clone().unwrap_or_else(|| "not installed".into());
+    let umu = match &s.umu {
+        Some(UmuInfo {
+            version: Some(ver),
+            manager,
+        }) => format!("{ver} ({})", manager.label()),
+        Some(UmuInfo {
+            version: None,
+            manager,
+        }) => format!("installed ({})", manager.label()),
+        None => "not installed".into(),
+    };
     out.push_str(&format!(
         "\nSoftware Versions:\n  Irori: {}\n  Wine: {}\n  gamescope: {}\n  GameMode: {}\n  MangoHud: {}\n  umu-launcher: {}\n",
         s.irori,
@@ -687,7 +736,7 @@ pub fn format(info: &SystemInfo) -> String {
         ni(&s.gamescope),
         ni(&s.gamemode),
         ni(&s.mangohud),
-        ni(&s.umu)
+        umu
     ));
     out
 }
@@ -815,5 +864,109 @@ mod tests {
             Some(SteamDeckModel::Lcd)
         );
         assert!(steam_deck(&CpuInfo::default(), &[]).is_none());
+    }
+
+    #[test]
+    fn umu_version_parsing_and_formatting() {
+        assert_eq!(
+            parse_umu_version(
+                "umu-launcher version 1.4.4 (3.14.10 (main, Nov 25 2026) [GCC 16.2.1])\n"
+            )
+            .as_deref(),
+            Some("1.4.4")
+        );
+        assert_eq!(
+            parse_umu_version("umu-launcher version 1.2.6-rc1 (3.13.1)\n").as_deref(),
+            Some("1.2.6-rc1")
+        );
+        assert_eq!(parse_umu_version("no digits here"), None);
+
+        let mut info = SystemInfo::default();
+        assert!(format(&info).contains("  umu-launcher: not installed\n"));
+
+        info.software.umu = Some(UmuInfo {
+            version: Some("1.4.4".into()),
+            manager: UmuManager::Irori,
+        });
+        assert!(format(&info).contains("  umu-launcher: 1.4.4 (Irori)\n"));
+
+        info.software.umu = Some(UmuInfo {
+            version: Some("1.4.3".into()),
+            manager: UmuManager::Heroic,
+        });
+        assert!(format(&info).contains("  umu-launcher: 1.4.3 (Heroic)\n"));
+
+        info.software.umu = Some(UmuInfo {
+            version: None,
+            manager: UmuManager::System,
+        });
+        assert!(format(&info).contains("  umu-launcher: installed (System)\n"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probes_launcher_managed_umu_binaries() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let make_script = |name: &str, body: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, body).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+
+        let irori_bin = make_script(
+            "irori_umu_run.py",
+            "#!/bin/sh\necho 'umu-launcher version 1.4.4 (3.14.10 (main))'\n",
+        );
+        let irori = probe_umu_at(ResolvedUmu {
+            path: irori_bin,
+            manager: UmuManager::Irori,
+        })
+        .await;
+        assert_eq!(
+            irori,
+            UmuInfo {
+                version: Some("1.4.4".into()),
+                manager: UmuManager::Irori,
+            }
+        );
+
+        let heroic_bin = make_script(
+            "heroic_umu_run.py",
+            "#!/bin/sh\necho 'umu-launcher version 1.4.3 (3.14.10 (main))'\n",
+        );
+        let heroic = probe_umu_at(ResolvedUmu {
+            path: heroic_bin,
+            manager: UmuManager::Heroic,
+        })
+        .await;
+        assert_eq!(
+            heroic,
+            UmuInfo {
+                version: Some("1.4.3".into()),
+                manager: UmuManager::Heroic,
+            }
+        );
+
+        // A failing --version exit must not scrape a Python version from stderr,
+        // while still keeping the installation detected and attributed.
+        let failing_bin = make_script(
+            "broken_umu_run.py",
+            "#!/bin/sh\necho 'Python 3.14.10 error' >&2\nexit 2\n",
+        );
+        let failing = probe_umu_at(ResolvedUmu {
+            path: failing_bin,
+            manager: UmuManager::Heroic,
+        })
+        .await;
+        assert_eq!(
+            failing,
+            UmuInfo {
+                version: None,
+                manager: UmuManager::Heroic,
+            }
+        );
     }
 }

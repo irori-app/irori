@@ -13,7 +13,9 @@ use gpui_kit::{
     AnyElement, App, Context, Div, Hsla, IntoElement, ParentElement as _, SharedString,
     Styled as _, div, relative, rems,
 };
-use irori_runtime::sysinfo::{GpuInfo, SoftwareVersions, SteamDeckModel, SystemInfo, VulkanInfo};
+use irori_runtime::sysinfo::{
+    GpuInfo, SoftwareVersions, SteamDeckModel, SystemInfo, UmuInfo, UmuManager, VulkanInfo,
+};
 use irori_services::displays::{Display, DisplayReport};
 use irori_ui::i18n::{t, t_args};
 
@@ -417,10 +419,10 @@ fn render_gpu_entry(
         .children(pci)
 }
 
-fn render_tools_card(tools: &[(&'static str, Option<&str>)], cx: &App) -> AnyElement {
+fn render_tools_card(tools: &[ToolStatus], cx: &App) -> AnyElement {
     let th = cx.theme();
     let (ready, total) = (
-        tools.iter().filter(|(_, v)| v.is_some()).count(),
+        tools.iter().filter(|tool| tool.installed).count(),
         tools.len(),
     );
     let ready_lbl = t_args(
@@ -432,23 +434,31 @@ fn render_tools_card(tools: &[(&'static str, Option<&str>)], cx: &App) -> AnyEle
     } else {
         muted_tag(ready_lbl)
     };
+    let installed = t("settings.sysinfo.installed");
     let missing = t("settings.sysinfo.not_installed");
     let cells: Vec<Div> = tools
         .iter()
         .enumerate()
-        .map(|(ix, &(name, ver))| {
-            let ok = ver.is_some();
+        .map(|(ix, tool)| {
+            let ok = tool.installed;
             let dot = div()
                 .flex_none()
                 .size_2()
                 .rounded_full()
                 .when(ok, |d| d.bg(th.success))
                 .when(!ok, |d| d.border_1().border_color(th.muted_foreground));
-            let detail = match ver {
-                Some(v) => mono_xs(v.to_string(), cx),
-                None => xs_muted(missing.clone(), cx).truncate(),
+            let detail = if !ok {
+                xs_muted(missing.clone(), cx).truncate()
+            } else if let Some(ver) = &tool.version {
+                mono_xs(ver.clone(), cx)
+            } else {
+                xs_muted(installed.clone(), cx).truncate()
             };
-            let lbl = trunc_sm(name)
+            let source = tool
+                .source
+                .as_ref()
+                .map(|src| h_flex().min_w_0().pl_3p5().child(muted_tag(src.clone())));
+            let lbl = trunc_sm(tool.name)
                 .font_medium()
                 .when(!ok, |d| d.text_color(th.muted_foreground));
             let row = h_flex()
@@ -466,6 +476,7 @@ fn render_tools_card(tools: &[(&'static str, Option<&str>)], cx: &App) -> AnyEle
                 .when(ix > 0, |c| c.border_l_1().border_color(th.border))
                 .child(row)
                 .child(detail.pl_3p5())
+                .children(source)
         })
         .collect();
     let header = spec_header(
@@ -630,18 +641,69 @@ pub(crate) fn memory_percent(used: u64, total: u64) -> (u8, f32) {
     ((ratio * 100.0).round() as u8, ratio as f32)
 }
 
-/// Host-relevant gaming helper tools shown in the readiness strip.
-pub(crate) fn host_gaming_tools(software: &SoftwareVersions) -> Vec<(&'static str, Option<&str>)> {
+/// Readiness and display metadata for one entry in the Gaming tools card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ToolStatus {
+    pub(crate) name: &'static str,
+    pub(crate) installed: bool,
+    pub(crate) version: Option<SharedString>,
+    pub(crate) source: Option<SharedString>,
+}
+
+fn plain_tool(name: &'static str, ver: Option<&str>) -> ToolStatus {
+    ToolStatus {
+        name,
+        installed: ver.is_some(),
+        version: ver.map(|v| v.to_string().into()),
+        source: None,
+    }
+}
+
+fn umu_manager_label(manager: UmuManager) -> SharedString {
+    match manager {
+        UmuManager::System => t("settings.sysinfo.umu_source_system"),
+        UmuManager::Irori => "Irori".into(),
+        UmuManager::Heroic => "Heroic".into(),
+    }
+}
+
+fn umu_tool_status(umu: Option<&UmuInfo>) -> ToolStatus {
+    match umu {
+        Some(info) => ToolStatus {
+            name: "umu-launcher",
+            installed: true,
+            version: info.version.clone().map(Into::into),
+            source: Some(umu_manager_label(info.manager)),
+        },
+        None => ToolStatus {
+            name: "umu-launcher",
+            installed: false,
+            version: None,
+            source: None,
+        },
+    }
+}
+
+fn host_gaming_tools_for(
+    software: &SoftwareVersions,
+    is_linux: bool,
+    is_windows: bool,
+) -> Vec<ToolStatus> {
     [
-        ("Wine", software.wine.as_deref()),
-        ("umu-launcher", software.umu.as_deref()),
-        ("gamescope", software.gamescope.as_deref()),
-        ("MangoHud", software.mangohud.as_deref()),
-        ("GameMode", software.gamemode.as_deref()),
+        plain_tool("Wine", software.wine.as_deref()),
+        umu_tool_status(software.umu.as_ref()),
+        plain_tool("gamescope", software.gamescope.as_deref()),
+        plain_tool("MangoHud", software.mangohud.as_deref()),
+        plain_tool("GameMode", software.gamemode.as_deref()),
     ]
     .into_iter()
-    .filter(|(name, _)| cfg!(target_os = "linux") || (*name == "Wine" && !cfg!(windows)))
+    .filter(|tool| is_linux || (tool.name == "Wine" && !is_windows))
     .collect()
+}
+
+/// Host-relevant gaming helper tools shown in the readiness strip.
+pub(crate) fn host_gaming_tools(software: &SoftwareVersions) -> Vec<ToolStatus> {
+    host_gaming_tools_for(software, cfg!(target_os = "linux"), cfg!(windows))
 }
 
 #[cfg(test)]
@@ -689,5 +751,64 @@ mod tests {
             "NVIDIA GeForce RTX 4080 SUPER"
         );
         assert_eq!(clean_gpu_name(&gpu(None, None)), "PCI 1002:7550");
+    }
+
+    #[test]
+    fn gaming_tools_surface_managed_umu_version_and_source() {
+        crate::i18n::register();
+
+        let mut sw = SoftwareVersions::default();
+        let tools = host_gaming_tools_for(&sw, true, false);
+        assert_eq!(
+            tools[1],
+            ToolStatus {
+                name: "umu-launcher",
+                installed: false,
+                version: None,
+                source: None,
+            }
+        );
+
+        sw.umu = Some(UmuInfo {
+            version: Some("1.4.4".into()),
+            manager: UmuManager::Irori,
+        });
+        assert_eq!(
+            host_gaming_tools_for(&sw, true, false)[1],
+            ToolStatus {
+                name: "umu-launcher",
+                installed: true,
+                version: Some("1.4.4".into()),
+                source: Some("Irori".into()),
+            }
+        );
+
+        sw.umu = Some(UmuInfo {
+            version: Some("1.4.3".into()),
+            manager: UmuManager::Heroic,
+        });
+        assert_eq!(
+            host_gaming_tools_for(&sw, true, false)[1],
+            ToolStatus {
+                name: "umu-launcher",
+                installed: true,
+                version: Some("1.4.3".into()),
+                source: Some("Heroic".into()),
+            }
+        );
+
+        sw.umu = Some(UmuInfo {
+            version: None,
+            manager: UmuManager::System,
+        });
+        assert_eq!(
+            host_gaming_tools_for(&sw, true, false)[1],
+            ToolStatus {
+                name: "umu-launcher",
+                installed: true,
+                version: None,
+                source: Some("System".into()),
+            }
+        );
     }
 }
