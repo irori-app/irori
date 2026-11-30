@@ -29,13 +29,13 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Global, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::settings::{AppSettings, Density, LibraryLayout, UiPrefs};
 use irori_core::{Paths, json_store};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, SidebarPalette};
+use irori_ui::style::{KeyboardFocusable as _, SidebarPalette, visible_size};
 use irori_ui::{Route, models, navigate};
 use serde::{Deserialize, Serialize};
 
@@ -159,14 +159,21 @@ pub(crate) fn sidebar_shortcut_visible(
     done < total
 }
 
+/// Maximum height for the scrollable steps region so the Getting started dialog
+/// stays inside the visible window (accounting for dialog margins, title,
+/// progress header, and footer button) and grows in available room as the
+/// interface size shrinks.
+fn max_steps_height(visible_height: Pixels, dialog_margin: Pixels, rem: Pixels) -> Pixels {
+    (visible_height - dialog_margin * 2. - rem * 12.).max(rem * 10.)
+}
+
 /// Open the checklist.
 pub fn open_getting_started(window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let view = cx.new(|cx| GettingStarted::new(window, cx));
-    let width = window.rem_size() * 40.;
-    window.open_dialog(cx, move |d, _, _| {
+    window.open_dialog(cx, move |d, window, _| {
         d.title(t("manage.hub.title"))
-            .width(width)
+            .width(window.rem_size() * 40.)
             .child(view.clone())
     });
 }
@@ -396,6 +403,8 @@ impl GettingStarted {
         let theme = cx.theme();
         card(cx)
             .id(id)
+            .debug_selector(move || id.into())
+            .flex_shrink_0()
             .p_4()
             .gap_3()
             .child(
@@ -740,6 +749,8 @@ impl GettingStarted {
             (IconName::ChartColumn, t("manage.hub.tips.stats")),
         ];
         v_flex()
+            .debug_selector(|| "hub-tips".into())
+            .flex_shrink_0()
             .gap_2()
             .child(
                 h_flex()
@@ -770,13 +781,18 @@ impl GettingStarted {
 }
 
 impl Render for GettingStarted {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_games = !models(cx).library.read(cx).snapshot.is_empty();
         let app = models(cx).settings.read(cx).app.clone();
         let state = self.hub.read(cx).state;
         let (done, total) = progress(has_games, &app, state);
         let look = state.look || look_changed(&app.ui);
         let play = state.play || play_switched(&app);
+        let max_steps_h = max_steps_height(
+            visible_size(window).height,
+            cx.theme().spacing_tokens().lg,
+            window.rem_size(),
+        );
         v_flex()
             .gap_4()
             .child(
@@ -794,22 +810,36 @@ impl Render for GettingStarted {
                     .child(Progress::new("hub-progress").value(done as f32 * 100. / total as f32)),
             )
             .child(
-                div()
-                    .id("hub-steps")
-                    .max_h(rems(32.))
-                    .overflow_y_scrollbar()
+                // Keep `max_h` outside `overflow_y_scrollbar()`: `Scrollable`
+                // retains `max_size` on its inner content element, which caps
+                // content height to the viewport and disables vertical scroll.
+                v_flex()
+                    .debug_selector(|| "hub-steps-viewport".into())
+                    .w_full()
+                    .max_h(max_steps_h)
                     .child(
-                        v_flex()
-                            .gap_3()
-                            .child(self.render_games(has_games, cx))
-                            .child(self.render_look(look, cx))
-                            .child(self.render_play(play, cx))
-                            .child(self.render_tips(cx)),
+                        v_flex().flex_1().w_full().overflow_hidden().child(
+                            div().flex_1().w_full().overflow_hidden().child(
+                                v_flex()
+                                    .id("hub-steps")
+                                    .debug_selector(|| "hub-steps".into())
+                                    .size_full()
+                                    .overflow_y_scrollbar()
+                                    .pr_3()
+                                    .pb_1()
+                                    .gap_3()
+                                    .child(self.render_games(has_games, cx))
+                                    .child(self.render_look(look, cx))
+                                    .child(self.render_play(play, cx))
+                                    .child(self.render_tips(cx)),
+                            ),
+                        ),
                     ),
             )
             .child(
                 h_flex().justify_end().child(
                     Button::new("hub-close")
+                        .debug_selector(|| "hub-close".into())
                         .primary()
                         .label(t("manage.hub.close"))
                         .on_click(|_, window, cx| window.close_dialog(cx)),
@@ -891,5 +921,24 @@ mod tests {
                 dismissed: false,
             }
         ));
+    }
+
+    #[test]
+    fn max_steps_height_grows_as_interface_size_shrinks() {
+        use gpui_kit::px;
+
+        let visible_h = px(1034.);
+        let margin = px(16.);
+        let h_100 = max_steps_height(visible_h, margin, px(18.));
+        let h_88 = max_steps_height(visible_h, margin, px(15.75));
+        let h_75 = max_steps_height(visible_h, margin, px(13.5));
+
+        assert!(
+            h_88 > h_100 && h_75 > h_88,
+            "smaller interface size must grant more vertical space: 100%={h_100:?}, 88%={h_88:?}, 75%={h_75:?}"
+        );
+
+        let tiny = max_steps_height(px(300.), margin, px(18.));
+        assert_eq!(tiny, px(180.));
     }
 }
