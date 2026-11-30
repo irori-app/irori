@@ -9,8 +9,8 @@ import io
 import os
 from pathlib import Path
 import shutil
-import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -19,6 +19,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "packaging" / "install-linux.sh"
+
+needs_sh = unittest.skipUnless(shutil.which("sh"), "sh required")
+needs_linux = unittest.skipUnless(sys.platform == "linux", "install-linux.sh targets Linux")
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -98,10 +101,18 @@ class InstallLinuxTests(unittest.TestCase):
             check=False,
         )
 
+    @needs_sh
     def test_posix_syntax(self) -> None:
         res = subprocess.run(["sh", "-n", str(SCRIPT)], capture_output=True, text=True, check=False)
         self.assertEqual(res.returncode, 0, res.stderr)
 
+    @unittest.skipIf(sys.platform == "linux" or not shutil.which("sh"), "verifies non-Linux guard")
+    def test_rejects_non_linux_host(self) -> None:
+        res = self.run_installer("--dry-run", env={})
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("This installer is for Linux only", res.stderr)
+
+    @needs_linux
     def test_dry_run_detects_each_distro_and_immutable_fallback(self) -> None:
         cases = [
             ("ID=ubuntu\nID_LIKE=debian\n", "x86_64", "apt-get install -y irori"),
@@ -132,6 +143,7 @@ class InstallLinuxTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 0, f"case {idx} failed: {res.stderr}")
                 self.assertIn(expected, res.stdout, f"case {idx} output: {res.stdout}")
 
+    @needs_linux
     def test_pacman_dry_run_skips_duplicate_irori_section(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -151,6 +163,7 @@ class InstallLinuxTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("already present", res.stdout)
 
+    @needs_linux
     def test_user_install_appimage_verifies_sha256_and_uninstalls(self) -> None:
         if not (shutil.which("curl") or shutil.which("wget")):
             self.skipTest("curl or wget required")
@@ -193,6 +206,7 @@ class InstallLinuxTests(unittest.TestCase):
         finally:
             server.close()
 
+    @needs_linux
     def test_user_install_falls_back_to_tarball_when_appimage_cannot_run(self) -> None:
         if not (shutil.which("curl") or shutil.which("wget")):
             self.skipTest("curl or wget required")
@@ -236,6 +250,7 @@ class InstallLinuxTests(unittest.TestCase):
         finally:
             server.close()
 
+    @needs_linux
     def test_user_install_rejects_bad_checksum(self) -> None:
         if not (shutil.which("curl") or shutil.which("wget")):
             self.skipTest("curl or wget required")
