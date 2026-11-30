@@ -1239,6 +1239,7 @@ fn app_update_panel_draws_all_states_and_clears_restarting_on_failure(cx: &mut T
             checking: false,
             checked_at: Some(1_700_000_000),
             install: SelfInstall::Downloading { percent: Some(45) },
+            can_run_in_terminal: false,
         },
         AppUpdateStatus {
             current: "1.2.0".into(),
@@ -1253,6 +1254,7 @@ fn app_update_panel_draws_all_states_and_clears_restarting_on_failure(cx: &mut T
             install: SelfInstall::RolledBack {
                 version: "9.9.9".into(),
             },
+            can_run_in_terminal: false,
         },
         AppUpdateStatus {
             current: "1.2.0".into(),
@@ -1260,11 +1262,12 @@ fn app_update_panel_draws_all_states_and_clears_restarting_on_failure(cx: &mut T
             self_update_channel: None,
             available: Some(release.clone()),
             dismissed: false,
-            announce: false,
+            announce: true,
             updated: false,
             checking: false,
             checked_at: Some(1_700_000_000),
             install: SelfInstall::Unavailable,
+            can_run_in_terminal: true,
         },
         AppUpdateStatus {
             current: "1.2.0".into(),
@@ -1277,6 +1280,7 @@ fn app_update_panel_draws_all_states_and_clears_restarting_on_failure(cx: &mut T
             checking: false,
             checked_at: None,
             install: SelfInstall::Unavailable,
+            can_run_in_terminal: false,
         },
         AppUpdateStatus {
             current: "1.2.0".into(),
@@ -1291,6 +1295,7 @@ fn app_update_panel_draws_all_states_and_clears_restarting_on_failure(cx: &mut T
             install: SelfInstall::Ready {
                 version: "9.9.9".into(),
             },
+            can_run_in_terminal: false,
         },
     ];
     for status in cases {

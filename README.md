@@ -150,15 +150,24 @@ Ordered by package trust channel on each operating system (all files are on the 
 
 ### Linux
 
-1. Flatpak bundle (recommended on Steam Deck, Bazzite, and other immutable Linux desktops; Flathub submission is planned):
+1. Quick install (any distribution):
+   ```bash
+   # Auto-detects apt, dnf, zypper or pacman (with irori-sign-in on Arch),
+   # or installs to ~/.local on SteamOS, Bazzite, Fedora Atomic and NixOS:
+   curl -fsSL https://packages.irori.app/install.sh | sh
+
+   # No-sudo user install on any distribution (AppImage/tarball with built-in in-app updates):
+   curl -fsSL https://packages.irori.app/install.sh | sh -s -- --user
+   ```
+2. AppImage: download `Irori-…-x86_64.AppImage` (or `-aarch64.AppImage`), `chmod +x`, and run (supports built-in in-app updates with rollback, plus Gear Lever and `.zsync` delta updates).
+3. Flatpak bundle (recommended on Steam Deck, Bazzite, and other immutable Linux desktops; Flathub submission is planned):
    ```bash
    flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
    flatpak install --user ./Irori-*-linux.flatpak
    ```
-2. AppImage: download `Irori-…-x86_64.AppImage` (or `-aarch64.AppImage`), `chmod +x`, and run (works with Gear Lever on Bazzite and other desktops for `.zsync` delta updates).
-3. GPG-verified `packages.irori.app` repositories for mutable distributions (Fedora COPR and AUR publishing are planned; on immutable Fedora Atomic desktops such as Bazzite, use the Flatpak or AppImage above):
+4. Manual GPG-verified `packages.irori.app` repositories for mutable distributions (Fedora COPR and AUR publishing are planned; on immutable Fedora Atomic desktops such as Bazzite, use `--user`, the Flatpak, or the AppImage above):
    <details>
-   <summary>Debian, Ubuntu, Mint, Pop!_OS / Fedora, openSUSE / Arch, CachyOS</summary>
+   <summary>Debian, Ubuntu, Mint, Pop!_OS / Fedora / openSUSE / Arch, CachyOS</summary>
 
    ```bash
    # Debian / Ubuntu / Mint / Pop!_OS
@@ -167,19 +176,24 @@ Ordered by package trust channel on each operating system (all files are on the 
    curl -fsSL https://packages.irori.app/irori.list | sudo tee /etc/apt/sources.list.d/irori.list
    sudo apt update && sudo apt install irori
 
-   # Fedora / openSUSE
+   # Fedora
    sudo curl -fsSLo /etc/yum.repos.d/irori.repo https://packages.irori.app/irori.repo
    sudo dnf install irori
+
+   # openSUSE (Tumbleweed / Leap)
+   sudo rpm --import https://packages.irori.app/irori.asc
+   sudo curl -fsSLo /etc/zypp/repos.d/irori.repo https://packages.irori.app/irori.repo
+   sudo zypper refresh && sudo zypper install irori
 
    # Arch / Manjaro / EndeavourOS / CachyOS
    curl -fsSLo /tmp/irori.asc https://packages.irori.app/irori.asc
    sudo pacman-key --add /tmp/irori.asc && sudo pacman-key --lsign-key 6DD7B72703FE3BD5C719F4CE6FE681AB798DF656
-   printf '\n[irori]\nServer = https://packages.irori.app/arch/$arch\n' | sudo tee -a /etc/pacman.conf
-   sudo pacman -Syu irori
+   grep -Eq '^[[:space:]]*\[irori\][[:space:]]*$' /etc/pacman.conf || printf '\n[irori]\nServer = https://packages.irori.app/arch/$arch\n' | sudo tee -a /etc/pacman.conf
+   sudo pacman -Syu --needed irori irori-sign-in
    ```
 
    </details>
-4. Build from source (see [Building](#building)).
+5. Build from source (see [Building](#building)).
 
 ### Windows
 

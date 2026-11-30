@@ -26,7 +26,9 @@ use irori_core::{GameId, GameInfo, Runner};
 use irori_services::{
     AutoUpdateHold, ComponentKind, ComponentReport, ComponentUpdate, SelfInstall,
 };
-use irori_ui::app_update::{can_install, install_update, restart_into_update};
+use irori_ui::app_update::{
+    can_install, can_run_in_terminal, install_update, restart_into_update, run_update_in_terminal,
+};
 use irori_ui::components::{BrandMark, GameCover, SectionTitle, StoreBadge};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::state::run_infallible;
@@ -259,6 +261,7 @@ impl DownloadsView {
             .unwrap_or_else(|| irori_services::app_update::release_page(&version));
         let theme = cx.theme();
         let command = status.kind.update_command();
+        let run_in_terminal = can_run_in_terminal(&status);
         let installable = can_install(&status);
         let ready = matches!(status.install, SelfInstall::Ready { .. });
         let downloading_percent = match status.install {
@@ -318,26 +321,43 @@ impl DownloadsView {
                 .into_any_element(),
         ];
         if let Some(command) = command {
-            actions.push(
-                Button::new("irori-copy-command")
-                    .debug_selector(|| "irori-copy-command".into())
-                    .small()
-                    .primary()
-                    .icon(if self.irori_copied {
-                        IconName::Check
+            let copy_btn = Button::new("irori-copy-command")
+                .debug_selector(|| "irori-copy-command".into())
+                .small()
+                .map(|b| {
+                    if run_in_terminal {
+                        b.outline()
                     } else {
-                        IconName::Copy
-                    })
-                    .label(if self.irori_copied {
-                        t("manage.updates.irori_copied")
-                    } else {
-                        t("manage.updates.irori_copy_command")
-                    })
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.copy_irori_command(command, window, cx)
-                    }))
-                    .into_any_element(),
-            );
+                        b.primary()
+                    }
+                })
+                .icon(if self.irori_copied {
+                    IconName::Check
+                } else {
+                    IconName::Copy
+                })
+                .label(if self.irori_copied {
+                    t("manage.updates.irori_copied")
+                } else {
+                    t("manage.updates.irori_copy_command")
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.copy_irori_command(command, window, cx)
+                }))
+                .into_any_element();
+            actions.push(copy_btn);
+            if run_in_terminal {
+                actions.push(
+                    Button::new("irori-run-in-terminal")
+                        .debug_selector(|| "irori-run-in-terminal".into())
+                        .small()
+                        .primary()
+                        .icon(IconName::Terminal)
+                        .label(t("manage.updates.irori_update_terminal"))
+                        .on_click(|_, window, cx| run_update_in_terminal(window, cx))
+                        .into_any_element(),
+                );
+            }
         } else if ready {
             actions.push(
                 Button::new("irori-restart-update")

@@ -1028,6 +1028,12 @@ impl Backend {
         result
     }
 
+    /// Launch the detected package manager's update command in a detached
+    /// system terminal window (Linux).
+    pub fn run_app_update_in_terminal(&self) -> anyhow::Result<()> {
+        self.app_update.run_in_terminal()
+    }
+
     /// Stop announcing `version` of Irori; a later one is announced again.
     pub fn dismiss_app_update(&self, version: &str) {
         self.app_update.dismiss(version);

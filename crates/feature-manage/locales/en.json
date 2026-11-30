@@ -928,6 +928,7 @@
   "manage.updates.irori_rolled_back_title": "Irori {version} was rolled back",
   "manage.updates.irori_copy_command": "Copy command",
   "manage.updates.irori_copied": "Copied",
+  "manage.updates.irori_update_terminal": "Update in terminal",
   "manage.updates.ignore_tooltip": "Don’t offer updates for this game",
   "manage.stores.tab.deals": "Deals",
   "manage.stores.tab.stores": "Stores",

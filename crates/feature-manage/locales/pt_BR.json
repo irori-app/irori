@@ -926,6 +926,7 @@
   "manage.updates.irori_rolled_back_title": "O Irori {version} foi revertido",
   "manage.updates.irori_copy_command": "Copiar comando",
   "manage.updates.irori_copied": "Copiado",
+  "manage.updates.irori_update_terminal": "Atualizar no terminal",
   "manage.updates.ignore_tooltip": "Não oferecer atualizações para este jogo",
   "manage.stores.tab.deals": "Ofertas",
   "manage.stores.tab.stores": "Lojas",

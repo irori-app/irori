@@ -287,16 +287,25 @@ export const en = {
       windows: 'Windows 10 and 11, x64 and arm64. Builds aren’t signed yet, so SmartScreen may warn the first time: choose More info, then Run anyway.',
     },
     options: {
+      quick: {
+        label: 'Quick install',
+        note: 'Detects your distribution automatically: sets up the signed apt, dnf, zypper or pacman repository (with irori-sign-in on Arch), or installs to ~/.local on SteamOS, Bazzite and other immutable desktops. Use --user on any distribution for a no-sudo install with one-click in-app updates.',
+      },
       debian: { label: 'Debian, Ubuntu', note: 'Also for Linux Mint and Pop!_OS.' },
-      fedora: { label: 'Fedora, openSUSE', note: '' },
+      fedora: { label: 'Fedora', note: 'Also for Nobara, Ultramarine and RHEL-based distributions.' },
+      opensuse: { label: 'openSUSE', note: 'Tumbleweed and Leap, signed with the Irori packages key.' },
       flatpak: {
         label: 'Flatpak',
-        note: 'Download the .flatpak from the releases page first. Also the way to install on Steam Deck, in Desktop Mode. Irori isn’t on Flathub yet, so install each new version the same way.',
+        note: 'Also works on Steam Deck in Desktop Mode. Irori is not on Flathub yet, so install newer bundles the same way until Flathub goes live.',
       },
-      arch: { label: 'Arch Linux', note: 'Also for Manjaro, EndeavourOS and CachyOS.' },
+      arch: { label: 'Arch Linux', note: 'Also for Manjaro, EndeavourOS and CachyOS. Includes the irori-sign-in helper.' },
       appimage: {
         label: 'AppImage',
-        note: 'Download Irori-…-x86_64.AppImage, or Irori-…-aarch64.AppImage for arm64, from the releases page: one file for any distribution with glibc 2.35 or newer, nothing to install. AppImageUpdate and Gear Lever update it in place.',
+        note: 'One file for any distribution with glibc 2.35 or newer. Irori checks, downloads and applies AppImage updates itself with automatic rollback, and also works with Gear Lever and AppImageUpdate (.zsync).',
+      },
+      nixos: {
+        label: 'NixOS',
+        note: 'Flake package for NixOS and Nix users.',
       },
       homebrew: { label: 'Homebrew', note: '' },
       dmg: { label: 'Disk image', note: 'Download the .dmg for Apple silicon or Intel from the releases page and drag Irori to Applications.' },

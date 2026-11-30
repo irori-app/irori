@@ -23,7 +23,9 @@ use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models::models;
 
-pub use irori_ui::app_update::{can_install, install_update, restart_into_update};
+pub use irori_ui::app_update::{
+    can_install, can_run_in_terminal, install_update, restart_into_update, run_update_in_terminal,
+};
 
 use crate::widgets::panel;
 
@@ -101,7 +103,7 @@ impl AppUpdatePanel {
 /// Short label showing how this copy of Irori was installed.
 fn channel_label(status: &AppUpdateStatus) -> SharedString {
     match &status.kind {
-        InstallKind::Flatpak => "Flatpak".into(),
+        InstallKind::Flatpak | InstallKind::FlatpakBundle => "Flatpak".into(),
         InstallKind::SystemPackage(Some(pm)) => pm.name().into(),
         InstallKind::SystemPackage(None) => t("settings.about.update.channel.system"),
         InstallKind::Nix => "Nix".into(),
@@ -206,6 +208,7 @@ fn status_presentation(
         (None, _) if status.checked_at.is_some() => t("settings.about.update.up_to_date"),
         (None, _) => match &status.kind {
             InstallKind::Flatpak => t("settings.about.update.flatpak"),
+            InstallKind::FlatpakBundle => t("settings.about.update.flatpak_bundle"),
             InstallKind::SystemPackage(_) => t("settings.about.update.system"),
             _ => t("settings.about.update.not_checked"),
         },
@@ -245,6 +248,7 @@ impl AppUpdatePanel {
         &self,
         command: &'static str,
         big: bool,
+        run_in_terminal: bool,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         let th = cx.theme();
@@ -255,11 +259,11 @@ impl AppUpdatePanel {
         };
         let on_copy =
             cx.listener(move |this, _, w, cx| this.copy_text(command.into(), false, w, cx));
-        let btn = Button::new("app-update-copy").xsmall().icon(icon);
-        let btn = if big {
-            btn.primary().label(t(key))
+        let copy_btn = Button::new("app-update-copy").xsmall().icon(icon);
+        let copy_btn = if big && !run_in_terminal {
+            copy_btn.primary().label(t(key))
         } else {
-            btn.ghost().compact().tooltip(t(key))
+            copy_btn.ghost().compact().tooltip(t(key))
         }
         .on_click(on_copy);
         let fg = if big {
@@ -280,10 +284,10 @@ impl AppUpdatePanel {
             .bg(th.background)
             .border_1()
             .border_color(th.border);
-        if big {
+        let bar = if big {
             bar.w_full()
                 .justify_between()
-                .gap_3()
+                .gap_2()
                 .pl_3()
                 .pr_1p5()
                 .py_1p5()
@@ -291,7 +295,19 @@ impl AppUpdatePanel {
             bar.max_w_full().gap_2().pl_2p5().pr_1().py_0p5()
         }
         .child(code)
-        .child(btn)
+        .child(copy_btn);
+        if big && run_in_terminal {
+            bar.child(
+                Button::new("app-update-run-terminal")
+                    .xsmall()
+                    .primary()
+                    .icon(IconName::Terminal)
+                    .label(t("settings.about.update.run_in_terminal"))
+                    .on_click(|_, window, cx| run_update_in_terminal(window, cx)),
+            )
+        } else {
+            bar
+        }
     }
 }
 
@@ -369,12 +385,13 @@ impl Render for AppUpdatePanel {
                     .on_click(cx.listener(|this, _, window, cx| this.restart(window, cx))),
             );
         }
+        let run_in_terminal = can_run_in_terminal(&status);
         if let Some(cmd) = command.filter(|_| show_command_strip && status.available.is_none()) {
-            actions = actions.child(self.command_pill(cmd, false, cx));
+            actions = actions.child(self.command_pill(cmd, false, false, cx));
         }
         let prominent_bar = command
             .filter(|_| show_command_strip && status.available.is_some())
-            .map(|cmd| self.command_pill(cmd, true, cx));
+            .map(|cmd| self.command_pill(cmd, true, run_in_terminal, cx));
 
         let mut header_actions = h_flex().flex_wrap().items_center().gap_2().flex_shrink_0();
         if let Some(url) = notes_url {
@@ -566,6 +583,7 @@ mod tests {
             checking: false,
             checked_at: Some(1),
             install,
+            can_run_in_terminal: false,
         }
     }
 
@@ -669,6 +687,13 @@ mod tests {
         flatpak.available = None;
         flatpak.checked_at = None;
         assert!(status_text(&flatpak, None).contains("Flatpak"));
+
+        let mut bundle = status(InstallKind::FlatpakBundle, SelfInstall::Unavailable);
+        assert_eq!(channel_label(&bundle), "Flatpak");
+        assert!(!status_text(&bundle, None).contains("flatpak update"));
+        bundle.available = None;
+        bundle.checked_at = None;
+        assert!(status_text(&bundle, None).contains("releases page"));
     }
 
     #[test]
@@ -683,6 +708,8 @@ mod tests {
         assert_eq!(channel_label(&s), "dnf");
         s.kind = InstallKind::SystemPackage(Some(SystemPackageManager::Apt));
         assert_eq!(channel_label(&s), "apt");
+        s.kind = InstallKind::SystemPackage(Some(SystemPackageManager::Zypper));
+        assert_eq!(channel_label(&s), "zypper");
         s.kind = InstallKind::Homebrew;
         assert_eq!(channel_label(&s), "Homebrew");
     }

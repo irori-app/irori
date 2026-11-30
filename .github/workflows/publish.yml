@@ -43,6 +43,7 @@ jobs:
           git show "$TAG:packaging/flatpak/app.irori.Irori.yml" > "$RUNNER_TEMP/flatpak.yml"
           python3 packaging/release_manifests.py --version "$TAG" --dist dist --repo "$GITHUB_REPOSITORY" \
             --output manifests --commit "$(git rev-list -n 1 "$TAG")" --flatpak-manifest "$RUNNER_TEMP/flatpak.yml"
+          cp packaging/install-linux.sh manifests/install.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release
@@ -118,6 +119,10 @@ jobs:
         with:
           name: arch-site
           path: site
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: manifests
+          path: manifests
       - name: Tools
         run: sudo apt-get update && sudo apt-get install -y apt-utils createrepo-c rpm gnupg
       - name: Import the signing key
@@ -169,22 +174,32 @@ jobs:
           gpgkey=$base/irori.asc
           EOF
           echo "deb [signed-by=/usr/share/keyrings/irori.gpg] $base/apt stable main" > site/irori.list
+          sed "s/6DD7B72703FE3BD5C719F4CE6FE681AB798DF656/$FINGERPRINT/g" manifests/install.sh > site/install.sh
+          chmod 644 site/install.sh
           cat > site/index.html <<EOF
           <!doctype html><meta charset="utf-8"><title>Irori packages</title>
           <h1>Irori packages</h1>
+          <h2>Quick install (any Linux distribution)</h2>
+          <pre>curl -fsSL $base/install.sh | sh</pre>
+          <p>For immutable desktops (SteamOS, Bazzite, Fedora Atomic) or no-sudo user installs with built-in in-app updates:</p>
+          <pre>curl -fsSL $base/install.sh | sh -s -- --user</pre>
           <h2>Debian and Ubuntu</h2>
           <pre>curl -fsSL $base/irori.gpg | sudo tee /usr/share/keyrings/irori.gpg &gt; /dev/null
           curl -fsSL $base/irori.list | sudo tee /etc/apt/sources.list.d/irori.list
           sudo apt update &amp;&amp; sudo apt install irori</pre>
-          <h2>Fedora and openSUSE</h2>
+          <h2>Fedora</h2>
           <pre>sudo curl -fsSLo /etc/yum.repos.d/irori.repo $base/irori.repo
           sudo dnf install irori</pre>
+          <h2>openSUSE</h2>
+          <pre>sudo rpm --import $base/irori.asc
+          sudo curl -fsSLo /etc/zypp/repos.d/irori.repo $base/irori.repo
+          sudo zypper refresh &amp;&amp; sudo zypper install irori</pre>
           <h2>Arch Linux</h2>
           <pre>curl -fsSLo /tmp/irori.asc $base/irori.asc
           sudo pacman-key --add /tmp/irori.asc
           sudo pacman-key --lsign-key $FINGERPRINT
-          printf '\\n[irori]\\nServer = $base/arch/\$arch\\n' | sudo tee -a /etc/pacman.conf
-          sudo pacman -Syu irori</pre>
+          grep -Eq '^[[:space:]]*\[irori\][[:space:]]*$' /etc/pacman.conf || printf '\\n[irori]\\nServer = $base/arch/\$arch\\n' | sudo tee -a /etc/pacman.conf
+          sudo pacman -Syu --needed irori irori-sign-in</pre>
           EOF
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

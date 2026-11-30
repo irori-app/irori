@@ -70,44 +70,88 @@ export const SYSTEMS = ['NES', 'SNES', 'N64', 'GB', 'GBC', 'GBA', 'NDS', '3DS', 
 
 export type Platform = 'linux' | 'macos' | 'windows'
 
+export type InstallOptionId =
+  | 'quick'
+  | 'debian'
+  | 'fedora'
+  | 'opensuse'
+  | 'flatpak'
+  | 'arch'
+  | 'appimage'
+  | 'nixos'
+  | 'homebrew'
+  | 'dmg'
+  | 'installer'
+  | 'portable'
+  | 'scoop'
+
 /** Install commands per system. Labels and notes are in the dictionaries (`download.options`). */
-export const INSTALL: Record<Platform, { id: 'debian' | 'fedora' | 'flatpak' | 'arch' | 'appimage' | 'homebrew' | 'dmg' | 'installer' | 'portable' | 'scoop'; commands: string[] }[]> = {
+export const INSTALL: Record<Platform, { id: InstallOptionId; commands: string[] }[]> = {
   linux: [
     {
-      id: 'flatpak',
+      id: 'quick',
       commands: [
-        'flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo',
-        'flatpak install --user ./Irori-*-linux.flatpak',
+        'curl -fsSL https://packages.irori.app/install.sh | sh',
+        'curl -fsSL https://packages.irori.app/install.sh | sh -s -- --user',
       ],
     },
     {
       id: 'appimage',
-      commands: ['chmod +x Irori-*-x86_64.AppImage', './Irori-*-x86_64.AppImage'],
+      commands: ['chmod +x Irori-*-x86_64.AppImage && ./Irori-*-x86_64.AppImage'],
+    },
+    {
+      id: 'flatpak',
+      commands: [
+        [
+          'flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo',
+          'flatpak install --user ./Irori-*-linux.flatpak',
+        ].join('\n'),
+      ],
     },
     {
       id: 'debian',
       commands: [
-        'sudo apt install -y curl',
-        'curl -fsSL https://packages.irori.app/irori.gpg | sudo tee /usr/share/keyrings/irori.gpg > /dev/null',
-        'curl -fsSL https://packages.irori.app/irori.list | sudo tee /etc/apt/sources.list.d/irori.list',
-        'sudo apt update && sudo apt install irori',
+        [
+          'sudo apt install -y curl',
+          'curl -fsSL https://packages.irori.app/irori.gpg | sudo tee /usr/share/keyrings/irori.gpg > /dev/null',
+          'curl -fsSL https://packages.irori.app/irori.list | sudo tee /etc/apt/sources.list.d/irori.list',
+          'sudo apt update && sudo apt install irori',
+        ].join('\n'),
       ],
     },
     {
       id: 'fedora',
       commands: [
-        'sudo curl -fsSLo /etc/yum.repos.d/irori.repo https://packages.irori.app/irori.repo',
-        'sudo dnf install irori',
+        [
+          'sudo curl -fsSLo /etc/yum.repos.d/irori.repo https://packages.irori.app/irori.repo',
+          'sudo dnf install irori',
+        ].join('\n'),
+      ],
+    },
+    {
+      id: 'opensuse',
+      commands: [
+        [
+          'sudo rpm --import https://packages.irori.app/irori.asc',
+          'sudo curl -fsSLo /etc/zypp/repos.d/irori.repo https://packages.irori.app/irori.repo',
+          'sudo zypper refresh && sudo zypper install irori',
+        ].join('\n'),
       ],
     },
     {
       id: 'arch',
       commands: [
-        'curl -fsSLo /tmp/irori.asc https://packages.irori.app/irori.asc',
-        'sudo pacman-key --add /tmp/irori.asc && sudo pacman-key --lsign-key 6DD7B72703FE3BD5C719F4CE6FE681AB798DF656',
-        "printf '\\n[irori]\\nServer = https://packages.irori.app/arch/$arch\\n' | sudo tee -a /etc/pacman.conf",
-        'sudo pacman -Syu irori',
+        [
+          'curl -fsSLo /tmp/irori.asc https://packages.irori.app/irori.asc',
+          'sudo pacman-key --add /tmp/irori.asc && sudo pacman-key --lsign-key 6DD7B72703FE3BD5C719F4CE6FE681AB798DF656',
+          "grep -Eq '^[[:space:]]*\\[irori\\][[:space:]]*$' /etc/pacman.conf || printf '\\n[irori]\\nServer = https://packages.irori.app/arch/$arch\\n' | sudo tee -a /etc/pacman.conf",
+          'sudo pacman -Syu --needed irori irori-sign-in',
+        ].join('\n'),
       ],
+    },
+    {
+      id: 'nixos',
+      commands: ['nix run github:irori-app/irori'],
     },
   ],
   macos: [

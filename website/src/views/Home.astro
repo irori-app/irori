@@ -293,7 +293,7 @@ const website = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'I
         <p class="text-smoke">{h.download.body}</p>
         <a href={p('/download/')} class="link inline-flex items-center gap-1 self-start">{t.download.h1} <ArrowRight class="size-4" aria-hidden="true" /></a>
       </div>
-      <InstallTabs client:visible t={t.download} os={t.os} />
+      <InstallTabs client:visible t={t.download} os={t.os} assets={latest?.assets} />
     </div>
   </section>
 
