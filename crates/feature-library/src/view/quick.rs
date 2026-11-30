@@ -393,6 +393,10 @@ impl LibraryView {
                 .gap_2()
                 .border_b_1()
                 .border_color(border)
+                .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Tabs))
+                .on_key_down(cx.listener(|this, e, window, cx| {
+                    this.on_band_key_down(super::gamepad_nav::Band::Tabs, e, window, cx);
+                }))
                 .child(
                     h_flex()
                         .id("library-view-tabs")

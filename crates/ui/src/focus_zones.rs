@@ -1,18 +1,5 @@
-//! Desktop directional focus zones and 2D grid movement for controller
-//! navigation outside Big Picture.
-//!
-//! Ordinary desktop screens are arranged in up to three horizontal columns:
-//! the main [`ZoneSlot::Sidebar`], an optional [`ZoneSlot::SubNav`] (such as
-//! Settings' category list), and the active [`ZoneSlot::Content`] area.
-//! Views register their container [`FocusHandle`] during render; when a
-//! controller direction is not consumed by the focused widget itself:
-//!
-//! - `Up` / `Down` step focus strictly inside the current zone and stop at its
-//!   top or bottom edge instead of spilling into another column.
-//! - `Left` / `Right` remember the zone's last focused control and move to the
-//!   adjacent column, restoring where the user left off when they return.
-//! - `LB` / `RB` dispatch [`PrevTab`] / [`NextTab`] when the current screen
-//!   offers horizontal tabs.
+//! Desktop directional focus zones, horizontal rows, and 2D card grid helpers
+//! for controller navigation outside Big Picture.
 
 use std::collections::HashMap;
 
@@ -30,21 +17,17 @@ actions!(
 
 /// Horizontal column slots ordered from left to right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(usize)]
 pub enum ZoneSlot {
-    Sidebar,
-    SubNav,
-    Content,
+    Sidebar = 0,
+    SubNav = 1,
+    Content = 2,
 }
 
 impl ZoneSlot {
     const ORDERED: [ZoneSlot; 3] = [ZoneSlot::Sidebar, ZoneSlot::SubNav, ZoneSlot::Content];
-
     fn index(self) -> usize {
-        match self {
-            ZoneSlot::Sidebar => 0,
-            ZoneSlot::SubNav => 1,
-            ZoneSlot::Content => 2,
-        }
+        self as usize
     }
 }
 
@@ -57,9 +40,10 @@ pub enum Direction {
     Right,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct WindowZones {
     containers: [Option<FocusHandle>; 3],
+    default_focus: [Option<FocusHandle>; 3],
     last_focused: [Option<FocusHandle>; 3],
 }
 
@@ -71,9 +55,7 @@ struct FocusZonesGlobal {
 impl Global for FocusZonesGlobal {}
 
 pub(crate) fn install(cx: &mut App) {
-    if !cx.has_global::<FocusZonesGlobal>() {
-        cx.set_global(FocusZonesGlobal::default());
-    }
+    ensure_global(cx);
 }
 
 fn ensure_global(cx: &mut App) -> &mut FocusZonesGlobal {
@@ -83,36 +65,49 @@ fn ensure_global(cx: &mut App) -> &mut FocusZonesGlobal {
     cx.global_mut::<FocusZonesGlobal>()
 }
 
-/// Clear [`ZoneSlot::SubNav`] at the start of a shell render pass so routes
-/// without a sub-sidebar never keep stale handles from Settings.
+/// Clear [`ZoneSlot::SubNav`] and default entry handles at the start of a shell render.
 pub fn clear_sub_nav(window: &Window, cx: &mut App) {
-    let win = window.window_handle();
-    if let Some(zones) = ensure_global(cx).windows.get_mut(&win) {
-        zones.containers[ZoneSlot::SubNav.index()] = None;
+    if let Some(z) = ensure_global(cx).windows.get_mut(&window.window_handle()) {
+        z.containers[ZoneSlot::SubNav.index()] = None;
+        z.default_focus = Default::default();
     }
 }
 
 /// Register the container [`FocusHandle`] for `slot` in `window`.
 pub fn register_zone(slot: ZoneSlot, handle: &FocusHandle, window: &Window, cx: &mut App) {
-    let win = window.window_handle();
-    let entry = ensure_global(cx).windows.entry(win).or_default();
-    entry.containers[slot.index()] = Some(handle.clone());
+    ensure_global(cx)
+        .windows
+        .entry(window.window_handle())
+        .or_default()
+        .containers[slot.index()] = Some(handle.clone());
+}
+
+/// Register a preferred initial [`FocusHandle`] for `slot` when no prior focus was saved.
+pub fn register_default_focus(slot: ZoneSlot, handle: &FocusHandle, window: &Window, cx: &mut App) {
+    ensure_global(cx)
+        .windows
+        .entry(window.window_handle())
+        .or_default()
+        .default_focus[slot.index()] = Some(handle.clone());
+}
+
+/// Whether `window` has any registered focus zones.
+pub fn has_zones(window: &Window, cx: &App) -> bool {
+    cx.try_global::<FocusZonesGlobal>()
+        .and_then(|g| g.windows.get(&window.window_handle()))
+        .is_some_and(|z| z.containers.iter().any(Option::is_some))
 }
 
 /// Remove a window's zone state when closed.
 pub fn unregister_window(window: &Window, cx: &mut App) {
-    let win = window.window_handle();
     if cx.has_global::<FocusZonesGlobal>() {
-        cx.global_mut::<FocusZonesGlobal>().windows.remove(&win);
+        cx.global_mut::<FocusZonesGlobal>()
+            .windows
+            .remove(&window.window_handle());
     }
 }
 
-/// Pure 2D grid step helper for card grids (`cols >= 1`).
-///
-/// Returns `None` when pressing past an outer edge (including `Left` at
-/// column 0, allowing zone routing to jump to the sidebar/sub-nav). Pressing
-/// `Down` from the penultimate row onto a shorter final row snaps to the last
-/// card so every item stays reachable with `Down`.
+/// Pure 2D grid step helper (`cols >= 1`); returns `None` past outer edges.
 pub fn grid_step(index: usize, len: usize, cols: usize, dir: Direction) -> Option<usize> {
     if len == 0 || index >= len {
         return None;
@@ -123,15 +118,8 @@ pub fn grid_step(index: usize, len: usize, cols: usize, dir: Direction) -> Optio
         Direction::Left => (col > 0).then(|| index - 1),
         Direction::Right => (col + 1 < cols && index + 1 < len).then(|| index + 1),
         Direction::Up => (index >= cols).then(|| index - cols),
-        Direction::Down => {
-            if index + cols < len {
-                Some(index + cols)
-            } else {
-                let row = index / cols;
-                let last_row = (len - 1) / cols;
-                (row < last_row).then(|| len - 1)
-            }
-        }
+        Direction::Down if index + cols < len => Some(index + cols),
+        Direction::Down => (index / cols < (len - 1) / cols).then(|| len - 1),
     }
 }
 
@@ -143,22 +131,66 @@ fn focus_first_in_zone(container: &FocusHandle, window: &mut Window, cx: &mut Ap
     container.contains_focused(window, cx)
 }
 
-/// Enter `target`, restoring `saved` if it is still mounted inside `target`,
-/// otherwise focusing the first focusable control in `target`.
+/// Focus the first tab-stoppable descendant inside `container`, restoring the
+/// previous focus if `container` has no mounted focusable controls.
+pub fn focus_first_in_container(
+    container: &FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let previous = window.focused(cx);
+    if focus_first_in_zone(container, window, cx) {
+        return true;
+    }
+    if let Some(prev) = previous {
+        window.focus(&prev, cx);
+    }
+    false
+}
+
+/// Resolve the most specific registered slot that currently contains focus
+/// (`Content` before `SubNav` before `Sidebar` so nested zones like Library
+/// Focus/Drawer work cleanly).
+fn resolve_slot(
+    containers: &[Option<FocusHandle>; 3],
+    window: &Window,
+    cx: &App,
+) -> Option<ZoneSlot> {
+    [ZoneSlot::Content, ZoneSlot::SubNav, ZoneSlot::Sidebar]
+        .into_iter()
+        .find(|slot| {
+            containers[slot.index()]
+                .as_ref()
+                .is_some_and(|h| h.contains_focused(window, cx))
+        })
+}
+
 fn enter_zone(
-    target: &FocusHandle,
-    saved: Option<&FocusHandle>,
+    slot: ZoneSlot,
+    zones: &WindowZones,
     previous: Option<&FocusHandle>,
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
-    if let Some(saved) = saved {
-        window.focus(saved, cx);
-        if target.contains_focused(window, cx) {
+    let idx = slot.index();
+    let Some(target) = zones.containers[idx].as_ref() else {
+        return false;
+    };
+    for candidate in [
+        zones.last_focused[idx].as_ref(),
+        zones.default_focus[idx].as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        window.focus(candidate, cx);
+        if resolve_slot(&zones.containers, window, cx) == Some(slot) {
             return true;
         }
     }
-    if focus_first_in_zone(target, window, cx) {
+    if focus_first_in_zone(target, window, cx)
+        && resolve_slot(&zones.containers, window, cx) == Some(slot)
+    {
         return true;
     }
     if let Some(prev) = previous {
@@ -167,11 +199,23 @@ fn enter_zone(
     false
 }
 
-/// Step focus forward or backward strictly inside `container`, stopping at its
-/// edge instead of crossing into another zone or wrapping.
-fn step_within_zone(
-    container: &FocusHandle,
+fn remember_focus(slot: ZoneSlot, zones: &WindowZones, window: &Window, cx: &mut App) {
+    if let Some(now) = window.focused(cx)
+        && resolve_slot(&zones.containers, window, cx) == Some(slot)
+    {
+        ensure_global(cx)
+            .windows
+            .entry(window.window_handle())
+            .or_default()
+            .last_focused[slot.index()] = Some(now);
+    }
+}
+
+/// Step focus forward or backward while `in_bounds` stays true; restores the
+/// previous focus and returns `false` at the edge.
+fn step_if(
     forward: bool,
+    in_bounds: impl Fn(&Window, &App) -> bool,
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
@@ -182,8 +226,7 @@ fn step_within_zone(
         window.focus_prev(cx);
     }
     let after = window.focused(cx);
-    let stayed_inside = container.contains_focused(window, cx);
-    if stayed_inside && after.as_ref() != previous.as_ref() {
+    if in_bounds(window, cx) && after.as_ref() != previous.as_ref() {
         return true;
     }
     if let Some(prev) = previous {
@@ -192,113 +235,81 @@ fn step_within_zone(
     false
 }
 
+/// Handle `left` / `right` arrow movement inside a horizontal row `row`.
+/// Leaves `left` at the first item unhandled (`false`) so zone routing returns
+/// to the sidebar; stops on the right edge unless `propagate_right_edge` is true.
+pub fn handle_row_arrow(
+    key: &str,
+    row: &FocusHandle,
+    propagate_right_edge: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    if !row.contains_focused(window, cx) {
+        return false;
+    }
+    let in_row = |w: &Window, cx: &App| row.contains_focused(w, cx);
+    match key {
+        "left" => step_if(false, in_row, window, cx),
+        "right" => step_if(true, in_row, window, cx) || !propagate_right_edge,
+        _ => false,
+    }
+}
+
 /// Route an unhandled cardinal direction through the active window's focus
-/// zones. Returns `true` if zones are registered for this window (whether focus
-/// moved or intentionally stopped at a zone edge), or `false` when no zones are
-/// registered so standalone/test windows can fall back to standard Tab order.
+/// zones. Returns `false` when no zones are registered so standalone windows
+/// keep default Tab order.
 pub fn route_direction(dir: Direction, window: &mut Window, cx: &mut App) -> bool {
     let win = window.window_handle();
-    let Some((containers, last_focused)) = cx
+    let Some(zones) = cx
         .try_global::<FocusZonesGlobal>()
         .and_then(|g| g.windows.get(&win))
-        .map(|z| (z.containers.clone(), z.last_focused.clone()))
+        .cloned()
     else {
         return false;
     };
-    if containers.iter().all(Option::is_none) {
+    if zones.containers.iter().all(Option::is_none) {
         return false;
     }
 
-    // Check most specific slots first (Content / SubNav before Sidebar).
-    let active_slot = [ZoneSlot::Content, ZoneSlot::SubNav, ZoneSlot::Sidebar]
-        .into_iter()
-        .find(|slot| {
-            containers[slot.index()]
-                .as_ref()
-                .is_some_and(|h| h.contains_focused(window, cx))
-        });
-
-    let Some(current_slot) = active_slot else {
-        // Nothing focused in any zone yet: enter Content first, else Sidebar.
+    let Some(current_slot) = resolve_slot(&zones.containers, window, cx) else {
         for preferred in [ZoneSlot::Content, ZoneSlot::SubNav, ZoneSlot::Sidebar] {
-            if let Some(target) = containers[preferred.index()].as_ref()
-                && enter_zone(
-                    target,
-                    last_focused[preferred.index()].as_ref(),
-                    None,
-                    window,
-                    cx,
-                )
-            {
+            if enter_zone(preferred, &zones, None, window, cx) {
                 return true;
             }
         }
         return true;
     };
 
-    let current_container = match containers[current_slot.index()].as_ref() {
-        Some(h) => h,
-        None => return false,
-    };
-
     match dir {
-        Direction::Up => {
-            step_within_zone(current_container, false, window, cx);
-            if let Some(now) = window.focused(cx)
-                && current_container.contains_focused(window, cx)
-            {
-                let entry = ensure_global(cx).windows.entry(win).or_default();
-                entry.last_focused[current_slot.index()] = Some(now);
-            }
-            true
-        }
-        Direction::Down => {
-            step_within_zone(current_container, true, window, cx);
-            if let Some(now) = window.focused(cx)
-                && current_container.contains_focused(window, cx)
-            {
-                let entry = ensure_global(cx).windows.entry(win).or_default();
-                entry.last_focused[current_slot.index()] = Some(now);
-            }
+        Direction::Up | Direction::Down => {
+            step_if(
+                dir == Direction::Down,
+                |w, cx| resolve_slot(&zones.containers, w, cx) == Some(current_slot),
+                window,
+                cx,
+            );
+            remember_focus(current_slot, &zones, window, cx);
             true
         }
         Direction::Left | Direction::Right => {
             let previous = window.focused(cx);
-            if let Some(prev) = previous.clone()
-                && current_container.contains_focused(window, cx)
-            {
-                let entry = ensure_global(cx).windows.entry(win).or_default();
-                entry.last_focused[current_slot.index()] = Some(prev);
-            }
-            let candidates: Vec<ZoneSlot> = match dir {
-                Direction::Left => ZoneSlot::ORDERED[..current_slot.index()]
+            remember_focus(current_slot, &zones, window, cx);
+            let candidates: Vec<ZoneSlot> = if dir == Direction::Left {
+                ZoneSlot::ORDERED[..current_slot.index()]
                     .iter()
                     .rev()
                     .copied()
-                    .collect(),
-                Direction::Right => ZoneSlot::ORDERED[current_slot.index() + 1..].to_vec(),
-                Direction::Up | Direction::Down => Vec::new(),
+                    .collect()
+            } else {
+                ZoneSlot::ORDERED[current_slot.index() + 1..].to_vec()
             };
             for next_slot in candidates {
-                if let Some(target) = containers[next_slot.index()].as_ref()
-                    && enter_zone(
-                        target,
-                        last_focused[next_slot.index()].as_ref(),
-                        previous.as_ref(),
-                        window,
-                        cx,
-                    )
-                {
-                    if let Some(now) = window.focused(cx)
-                        && target.contains_focused(window, cx)
-                    {
-                        let entry = ensure_global(cx).windows.entry(win).or_default();
-                        entry.last_focused[next_slot.index()] = Some(now);
-                    }
+                if enter_zone(next_slot, &zones, previous.as_ref(), window, cx) {
+                    remember_focus(next_slot, &zones, window, cx);
                     return true;
                 }
             }
-            // No adjacent zone in that direction: stop cleanly at the boundary.
             true
         }
     }
@@ -322,12 +333,7 @@ pub fn sync_focus_handles(
 }
 
 /// Handle a key-down arrow event inside a 2D card grid backed by `handles`.
-/// Returns `true` when focus moved inside the grid (caller stops propagation);
-/// returns `false` at outer boundaries (e.g. `Left` on column 0) so zone
-/// routing can jump to an adjacent column.
-///
-/// When `focus_first_child` is `true`, focuses the first tab-stoppable control
-/// inside the target card (for cards containing action buttons).
+/// Returns `true` when focus moved inside the grid; `false` past outer edges.
 pub fn handle_grid_arrow(
     key: &str,
     handles: &[FocusHandle],
@@ -346,22 +352,19 @@ pub fn handle_grid_arrow(
     let Some(current) = handles.iter().position(|h| h.contains_focused(window, cx)) else {
         return false;
     };
-    let Some(next) = grid_step(current, handles.len(), cols, dir) else {
+    let Some(target) = grid_step(current, handles.len(), cols, dir).and_then(|i| handles.get(i))
+    else {
         return false;
     };
-    if let Some(target) = handles.get(next) {
-        if focus_first_child {
-            focus_first_in_zone(target, window, cx);
-        } else {
-            target.focus(window, cx);
-        }
-        return true;
+    if focus_first_child {
+        focus_first_in_zone(target, window, cx);
+    } else {
+        target.focus(window, cx);
     }
-    false
+    true
 }
 
-/// Make an interactive card element focusable inside a 2D card grid while
-/// preserving Irori's focus-visible ring.
+/// Attach `handle` to a 2D grid card.
 pub fn grid_card_focus<E: InteractiveElement>(el: E, handle: &FocusHandle) -> E {
     el.track_focus(handle)
 }
@@ -374,64 +377,67 @@ mod tests {
 
     #[test]
     fn grid_step_navigates_in_2d_and_stops_at_outer_edges() {
-        // 3 columns, 7 items:
-        // [0, 1, 2]
-        // [3, 4, 5]
-        // [6]
-        assert_eq!(grid_step(0, 7, 3, Direction::Left), None);
-        assert_eq!(grid_step(0, 7, 3, Direction::Up), None);
-        assert_eq!(grid_step(0, 7, 3, Direction::Right), Some(1));
-        assert_eq!(grid_step(0, 7, 3, Direction::Down), Some(3));
-        assert_eq!(grid_step(2, 7, 3, Direction::Right), None);
-        assert_eq!(grid_step(3, 7, 3, Direction::Left), None);
-        assert_eq!(grid_step(4, 7, 3, Direction::Left), Some(3));
-        assert_eq!(grid_step(4, 7, 3, Direction::Up), Some(1));
-        // Short final row snaps to the last item when pressing Down.
-        assert_eq!(grid_step(5, 7, 3, Direction::Down), Some(6));
-        assert_eq!(grid_step(6, 7, 3, Direction::Down), None);
-        assert_eq!(grid_step(6, 7, 3, Direction::Right), None);
-        assert_eq!(grid_step(6, 7, 3, Direction::Up), Some(3));
+        let cases = [
+            (0, Direction::Left, None),
+            (0, Direction::Up, None),
+            (0, Direction::Right, Some(1)),
+            (0, Direction::Down, Some(3)),
+            (2, Direction::Right, None),
+            (3, Direction::Left, None),
+            (4, Direction::Left, Some(3)),
+            (4, Direction::Up, Some(1)),
+            (5, Direction::Down, Some(6)),
+            (6, Direction::Down, None),
+            (6, Direction::Right, None),
+            (6, Direction::Up, Some(3)),
+        ];
+        for (ix, dir, expected) in cases {
+            assert_eq!(grid_step(ix, 7, 3, dir), expected);
+        }
     }
 
-    struct ThreeZones {
-        sidebar_zone: FocusHandle,
-        s1: FocusHandle,
-        s2: FocusHandle,
-        sub_zone: FocusHandle,
-        m1: FocusHandle,
-        m2: FocusHandle,
-        content_zone: FocusHandle,
-        c1: FocusHandle,
-        c2: FocusHandle,
+    struct Zones {
+        nested: bool,
+        containers: [FocusHandle; 4], // sidebar, sub, row, content
+        items: [[FocusHandle; 2]; 3], // sidebar, sub, content
     }
 
-    impl Render for ThreeZones {
+    impl Zones {
+        fn new(nested: bool, cx: &mut Context<Self>) -> Self {
+            Self {
+                nested,
+                containers: std::array::from_fn(|_| cx.focus_handle()),
+                items: std::array::from_fn(|_| {
+                    std::array::from_fn(|_| cx.focus_handle().tab_stop(true))
+                }),
+            }
+        }
+    }
+
+    impl Render for Zones {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            register_zone(ZoneSlot::Sidebar, &self.sidebar_zone, window, cx);
-            register_zone(ZoneSlot::SubNav, &self.sub_zone, window, cx);
-            register_zone(ZoneSlot::Content, &self.content_zone, window, cx);
-            div()
-                .child(
-                    div()
-                        .id("sidebar")
-                        .track_focus(&self.sidebar_zone)
-                        .child(div().id("s1").track_focus(&self.s1).child("S1"))
-                        .child(div().id("s2").track_focus(&self.s2).child("S2")),
-                )
-                .child(
-                    div()
-                        .id("sub")
-                        .track_focus(&self.sub_zone)
-                        .child(div().id("m1").track_focus(&self.m1).child("M1"))
-                        .child(div().id("m2").track_focus(&self.m2).child("M2")),
-                )
-                .child(
-                    div()
-                        .id("content")
-                        .track_focus(&self.content_zone)
-                        .child(div().id("c1").track_focus(&self.c1).child("C1"))
-                        .child(div().id("c2").track_focus(&self.c2).child("C2")),
-                )
+            register_zone(ZoneSlot::Sidebar, &self.containers[0], window, cx);
+            register_zone(ZoneSlot::SubNav, &self.containers[1], window, cx);
+            register_zone(ZoneSlot::Content, &self.containers[3], window, cx);
+            if self.nested {
+                register_default_focus(ZoneSlot::SubNav, &self.items[1][1], window, cx);
+            }
+            let pair = |id: &'static str, c: &FocusHandle, items: &[FocusHandle; 2]| {
+                div()
+                    .id(id)
+                    .track_focus(c)
+                    .child(div().id((id, 0usize)).track_focus(&items[0]))
+                    .child(div().id((id, 1usize)).track_focus(&items[1]))
+            };
+            let sidebar = pair("sb", &self.containers[0], &self.items[0]);
+            let row = pair("row", &self.containers[2], &self.items[1]);
+            let content = pair("ct", &self.containers[3], &self.items[2]);
+            let sub = div().id("sub").track_focus(&self.containers[1]).child(row);
+            if self.nested {
+                div().child(sidebar).child(sub.child(content))
+            } else {
+                div().child(sidebar).child(sub).child(content)
+            }
         }
     }
 
@@ -439,45 +445,46 @@ mod tests {
     fn zones_stop_at_vertical_edges_and_remember_last_focus_across_columns(
         cx: &mut TestAppContext,
     ) {
-        let window = cx.add_window(|_, cx| ThreeZones {
-            sidebar_zone: cx.focus_handle(),
-            s1: cx.focus_handle().tab_stop(true),
-            s2: cx.focus_handle().tab_stop(true),
-            sub_zone: cx.focus_handle(),
-            m1: cx.focus_handle().tab_stop(true),
-            m2: cx.focus_handle().tab_stop(true),
-            content_zone: cx.focus_handle(),
-            c1: cx.focus_handle().tab_stop(true),
-            c2: cx.focus_handle().tab_stop(true),
-        });
+        let window = cx.add_window(|_, cx| Zones::new(false, cx));
         cx.run_until_parked();
-
-        // Start on S1, move Down to S2, then another Down must STOP on S2 (not spill to M1).
         window
-            .update(cx, |v, window, cx| {
-                v.s1.focus(window, cx);
-                assert!(route_direction(Direction::Down, window, cx));
-                assert!(v.s2.is_focused(window));
-                assert!(route_direction(Direction::Down, window, cx));
-                assert!(v.s2.is_focused(window), "Down at bottom stops in Sidebar");
-                assert!(route_direction(Direction::Left, window, cx));
-                assert!(v.s2.is_focused(window), "Left at leftmost zone stops");
+            .update(cx, |v, w, cx| {
+                let [s, m, c] = &v.items;
+                s[0].focus(w, cx);
+                for (dir, target) in [
+                    (Direction::Down, &s[1]),
+                    (Direction::Down, &s[1]),
+                    (Direction::Left, &s[1]),
+                    (Direction::Right, &m[0]),
+                    (Direction::Down, &m[1]),
+                    (Direction::Right, &c[0]),
+                    (Direction::Left, &m[1]),
+                    (Direction::Left, &s[1]),
+                ] {
+                    assert!(route_direction(dir, w, cx) && target.is_focused(w));
+                }
+            })
+            .unwrap();
+    }
 
-                // Move Right into SubNav (lands on M1), move Down to M2.
-                assert!(route_direction(Direction::Right, window, cx));
-                assert!(v.m1.is_focused(window));
-                assert!(route_direction(Direction::Down, window, cx));
-                assert!(v.m2.is_focused(window));
-
-                // Move Right into Content (lands on C1), move Left back to SubNav -> remembers M2!
-                assert!(route_direction(Direction::Right, window, cx));
-                assert!(v.c1.is_focused(window));
-                assert!(route_direction(Direction::Left, window, cx));
-                assert!(v.m2.is_focused(window), "SubNav restores last focused M2");
-
-                // Move Left back to Sidebar -> remembers S2!
-                assert!(route_direction(Direction::Left, window, cx));
-                assert!(v.s2.is_focused(window), "Sidebar restores last focused S2");
+    #[gpui_kit::test]
+    fn default_focus_row_arrows_and_nested_side_panel_route_cleanly(cx: &mut TestAppContext) {
+        let window = cx.add_window(|_, cx| Zones::new(true, cx));
+        cx.run_until_parked();
+        window
+            .update(cx, |v, w, cx| {
+                let [s, m, c] = &v.items;
+                s[0].focus(w, cx);
+                assert!(route_direction(Direction::Right, w, cx) && m[1].is_focused(w));
+                assert!(route_direction(Direction::Right, w, cx) && c[0].is_focused(w));
+                assert!(route_direction(Direction::Left, w, cx) && m[1].is_focused(w));
+                m[0].focus(w, cx);
+                let row = &v.containers[2];
+                assert!(handle_row_arrow("right", row, false, w, cx) && m[1].is_focused(w));
+                assert!(handle_row_arrow("right", row, false, w, cx) && m[1].is_focused(w));
+                assert!(handle_row_arrow("left", row, false, w, cx) && m[0].is_focused(w));
+                assert!(!handle_row_arrow("left", row, false, w, cx));
+                assert!(route_direction(Direction::Left, w, cx) && s[0].is_focused(w));
             })
             .unwrap();
     }

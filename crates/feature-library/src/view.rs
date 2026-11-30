@@ -5,6 +5,7 @@ mod bulk;
 pub(crate) mod details;
 mod empty;
 mod frame;
+mod gamepad_nav;
 mod look;
 mod menus;
 mod panel;
@@ -78,6 +79,7 @@ const IMAGE_CACHE_CAPACITY: usize = 96;
 pub struct LibraryView {
     focus_handle: FocusHandle,
     grid_focus: FocusHandle,
+    nav_focus: gamepad_nav::LibraryNavFocus,
     search: Entity<InputState>,
     filters: Entity<FilterModel>,
     filters_panel: Entity<FiltersPanel>,
@@ -232,6 +234,8 @@ impl LibraryView {
                 .default_value(tile_rem)
         });
 
+        let grid_focus = cx.focus_handle().tab_stop(true);
+        let nav_focus = gamepad_nav::LibraryNavFocus::new(cx);
         let subscriptions = vec![
             cx.observe(&m.library, |this: &mut Self, library, cx| {
                 // A smart category deleted here or on another computer
@@ -333,7 +337,8 @@ impl LibraryView {
 
         Self {
             focus_handle: cx.focus_handle(),
-            grid_focus: cx.focus_handle().tab_stop(true),
+            grid_focus,
+            nav_focus,
             search,
             filters,
             filters_panel,
@@ -742,6 +747,9 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.grid_focus.is_focused(window) {
+            return;
+        }
         let Some(text) = typed_search_text(&event.keystroke) else {
             return;
         };
@@ -1073,8 +1081,16 @@ impl LibraryView {
             .px(rems(grid::EDGE_REM))
             .pt_5()
             .pb_3()
-            .child(header)
-            .children(self.render_steam_hint(cx))
+            .child(
+                v_flex()
+                    .gap_4()
+                    .track_focus(self.nav_focus.band(gamepad_nav::Band::Header))
+                    .on_key_down(cx.listener(|this, e, window, cx| {
+                        this.on_band_key_down(gamepad_nav::Band::Header, e, window, cx);
+                    }))
+                    .child(header)
+                    .children(self.render_steam_hint(cx)),
+            )
             .when(!self.frame.toolbar_in_list, |el| {
                 el.child(self.render_toolbar_block(&filter, cx))
             })
@@ -1159,7 +1175,8 @@ impl LibraryView {
                     )
                     .into_any_element();
             }
-            return self.render_empty(window, cx);
+            let empty = self.render_empty(window, cx);
+            return self.wrap_empty_body(empty, cx);
         }
 
         if self.frame.games.is_empty() {
@@ -1195,17 +1212,20 @@ impl LibraryView {
                     ),
                 )
             };
-            return EmptyState::new(icon, title)
-                .description(description)
-                .action(
-                    Button::new("clear-filters")
-                        .icon(IconName::X)
-                        .label(t("library.no_match.clear"))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.clear_filters(window, cx)),
-                        ),
-                )
-                .into_any_element();
+            return self.wrap_empty_body(
+                EmptyState::new(icon, title)
+                    .description(description)
+                    .action(
+                        Button::new("clear-filters")
+                            .icon(IconName::X)
+                            .label(t("library.no_match.clear"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.clear_filters(window, cx)),
+                            ),
+                    )
+                    .into_any_element(),
+                cx,
+            );
         }
 
         let view = cx.entity().downgrade();
@@ -1331,19 +1351,26 @@ impl LibraryView {
                     cx.listener(|this, _: &ActivateSelected, w, cx| this.activate_focused(w, cx)),
                 )
                 .relative()
-                .h_full()
-                .min_h_0()
-                .map(|el| match layout {
-                    LibraryLayout::Focus => el.w(rems(self.frame.focus_rem)).flex_shrink_0(),
-                    _ => el.flex_1().min_w_0(),
-                })
+                .size_full()
                 .child(list)
                 .vertical_scrollbar(&self.scroll)
-                .children(list_toolbar)
-                .child(irori_ui::tour::mark(irori_ui::tour::anchors::LIBRARY_GAMES))
-                .when(layout == LibraryLayout::Focus, |el| {
-                    el.child(self.render_focus_handle(cx))
-                });
+                .child(irori_ui::tour::mark(irori_ui::tour::anchors::LIBRARY_GAMES));
+        // Keep the floating list toolbar and focus resize handle outside
+        // `GRID_CONTEXT` / `grid_focus` so their arrow keys are never stolen by
+        // the game grid.
+        let grid_column = div()
+            .relative()
+            .h_full()
+            .min_h_0()
+            .map(|el| match layout {
+                LibraryLayout::Focus => el.w(rems(self.frame.focus_rem)).flex_shrink_0(),
+                _ => el.flex_1().min_w_0(),
+            })
+            .child(content)
+            .children(list_toolbar)
+            .when(layout == LibraryLayout::Focus, |el| {
+                el.child(self.render_focus_handle(cx))
+            });
         let drawer = (layout == LibraryLayout::Grid && self.panels.drawer_open)
             .then(|| self.render_drawer(window, cx));
         let focus_page = (layout == LibraryLayout::Focus).then(|| self.render_focus_page(cx));
@@ -1357,7 +1384,7 @@ impl LibraryView {
             .on_drag_move(cx.listener(Self::on_drawer_drag))
             .on_drag_move(cx.listener(Self::on_focus_drag))
             .child(measure)
-            .child(content)
+            .child(grid_column)
             .children(focus_page)
             .children(drawer)
             .into_any_element()
@@ -1393,7 +1420,9 @@ impl Render for LibraryView {
             });
         }
         self.prepare_frame(window, cx);
+        self.ensure_grid_selection(window, cx);
         self.sync_panel(window, cx);
+        self.register_focus_zones(window, cx);
         let bulk_bar = self.render_bulk_bar(cx);
         // Focus sits over the selected game's art, covers and page alike; the
         // other layouts show the background the user chose.
@@ -1434,6 +1463,16 @@ impl Render for LibraryView {
                 cx.listener(|this, _: &ToggleStatusGroups, _, cx| this.toggle_status_groups(cx)),
             )
             .on_action(cx.listener(|this, _: &ToggleModeGroups, _, cx| this.toggle_mode_groups(cx)))
+            .when(self.ui_prefs.library_quick_controls, |el| {
+                el.on_action(
+                    cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, w, cx| {
+                        this.step_view_tab(-1, w, cx)
+                    }),
+                )
+                .on_action(cx.listener(
+                    |this, _: &irori_ui::focus_zones::NextTab, w, cx| this.step_view_tab(1, w, cx),
+                ))
+            })
             .on_drop(cx.listener(Self::on_paths_dropped))
             .size_full()
             .min_h_0()

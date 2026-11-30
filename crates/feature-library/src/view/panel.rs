@@ -332,6 +332,7 @@ impl LibraryView {
     /// The Focus view's page beside the covers.
     pub(super) fn render_focus_page(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
+            .track_focus(&self.nav_focus.side_panel)
             .flex_1()
             .min_w_0()
             .h_full()
@@ -384,6 +385,7 @@ impl LibraryView {
         let opened = self.panels.drawer_opened;
         let drawer = div()
             .id("library-drawer")
+            .track_focus(&self.nav_focus.side_panel)
             .relative()
             .flex_shrink_0()
             .h_full()

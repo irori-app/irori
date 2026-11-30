@@ -361,6 +361,25 @@ pub fn move_in_sections(
     })
 }
 
+/// Whether `ix` sits on the leftmost (`right == false`) or rightmost
+/// (`right == true`) column of its row inside `sections`.
+///
+/// Used by desktop 2D controller navigation so pressing `Left` on column 0 of
+/// any row returns to the sidebar (instead of wrapping to the previous row) and
+/// pressing `Right` at the end of a row enters a side panel or stops cleanly.
+pub fn at_column_edge(ix: usize, sections: &[Range<usize>], columns: usize, right: bool) -> bool {
+    let Some(section) = sections.iter().find(|r| r.contains(&ix)) else {
+        return false;
+    };
+    let columns = columns.max(1);
+    let col = (ix - section.start) % columns;
+    if right {
+        col + 1 == columns || ix + 1 == section.end
+    } else {
+        col == 0
+    }
+}
+
 /// The game one row below (or above) `ix` in the same column, clamped to a
 /// shorter row; `ix` itself at the end of the list.
 fn row_step(ix: usize, sections: &[Range<usize>], columns: usize, down: bool) -> usize {
@@ -599,6 +618,22 @@ mod tests {
         // One column (the list layout) is a plain list.
         assert_eq!(move_in_sections(Some(3), &sections, 1, Move::Down), Some(4));
         assert_eq!(move_in_sections(Some(4), &sections, 1, Move::Up), Some(3));
+    }
+
+    #[test]
+    fn column_edge_detection_respects_rows_and_sections() {
+        let sections = [0..4, 4..6];
+        let left: Vec<_> = (0..6)
+            .map(|i| at_column_edge(i, &sections, 3, false))
+            .collect();
+        let right: Vec<_> = (0..6)
+            .map(|i| at_column_edge(i, &sections, 3, true))
+            .collect();
+        assert_eq!(left, [true, false, false, true, true, false]);
+        assert_eq!(right, [false, false, true, true, false, true]);
+        assert!((0..6).all(
+            |i| at_column_edge(i, &sections, 1, false) && at_column_edge(i, &sections, 1, true)
+        ));
     }
 
     #[test]
