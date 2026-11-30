@@ -114,7 +114,9 @@ actions!(
         Back,
         /// Secondary action of the focused item, e.g. play directly (X / Square).
         Alt,
-        /// Open the context or quick menu (Y / Triangle / Start).
+        /// Open library search (Y / Triangle) or type Space in the OSK.
+        Search,
+        /// Open the context or quick menu (Start / Options / +).
         Menu,
         /// Previous page (LB / L1).
         PrevPage,
@@ -393,7 +395,11 @@ pub fn install(cx: &mut App) {
         let echoes = echoes.clone();
         cx.intercept_keystrokes(move |event, _, cx| {
             let keystroke = &event.keystroke;
-            if SYNTHESIZING.get() || keystroke.modifiers.modified() {
+            if SYNTHESIZING.get() || keystroke.key.eq_ignore_ascii_case("f24") {
+                return;
+            }
+            set_last_input_source(InputSource::Keyboard);
+            if keystroke.modifiers.modified() {
                 return;
             }
             if let Some(input) = keyboard_equivalent(&keystroke.key)
@@ -505,6 +511,25 @@ thread_local! {
     /// Set while Irori types a key itself for a controller input, so the
     /// echo filter lets it through.
     static SYNTHESIZING: Cell<bool> = const { Cell::new(false) };
+    /// Source of the most recent user input (controller vs physical keyboard
+    /// or mouse). Persists across GPUI's deferred action queue so handlers
+    /// running after `route_in_window` returns still see `Controller`.
+    static LAST_INPUT_SOURCE: Cell<InputSource> = const { Cell::new(InputSource::Keyboard) };
+}
+
+/// Source of the most recent navigation input.
+pub fn last_input_source() -> InputSource {
+    LAST_INPUT_SOURCE.get()
+}
+
+/// Record whether the latest user input came from a controller or keyboard/mouse.
+pub fn set_last_input_source(source: InputSource) {
+    LAST_INPUT_SOURCE.set(source);
+}
+
+/// Whether Irori is currently synthesizing a keystroke on behalf of a controller.
+pub fn is_synthesizing() -> bool {
+    SYNTHESIZING.get()
 }
 
 fn hint_family(kind: ControllerKind) -> irori_ui::controller_hint::HintFamily {
@@ -703,6 +728,7 @@ pub fn action_for(input: GamepadInput) -> Box<dyn Action> {
         GamepadInput::Confirm => Box::new(Confirm),
         GamepadInput::Back => Box::new(Back),
         GamepadInput::Alt => Box::new(Alt),
+        GamepadInput::Search => Box::new(Search),
         GamepadInput::Menu => Box::new(Menu),
         GamepadInput::PrevPage => Box::new(PrevPage),
         GamepadInput::NextPage => Box::new(NextPage),
@@ -802,6 +828,7 @@ pub fn dispatch_raw_button_for(
 /// Route one input inside `window`: the matching action when the focused
 /// element handles it, otherwise the keyboard/focus translation.
 pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
+    set_last_input_source(InputSource::Controller);
     let action = action_for(input);
     if window.is_action_available(action.as_ref(), cx) {
         window.dispatch_action(action, cx);
@@ -834,7 +861,7 @@ pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
         GamepadInput::Alt => {
             press(window, "ctrl-enter", cx);
         }
-        GamepadInput::Menu => {
+        GamepadInput::Menu | GamepadInput::Search => {
             press(window, "ctrl-k", cx);
         }
         GamepadInput::PrevPage => {

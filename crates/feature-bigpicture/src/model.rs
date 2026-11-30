@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
+use gpui_kit::{App, Hsla, SharedString};
 use irori_core::{
     BIG_PICTURE_SCALES, GameId, GameInfo, InstallInfo, InstallPlatform, InstallRequest, Runner,
     StatusKind,
@@ -41,11 +41,47 @@ pub enum RowKind {
     Store(Runner),
     /// Every game; only when no other shelf has any.
     All,
-    /// A pinned category of either kind, by its id or name, with its name.
+    /// A user collection (manual or smart category), by its id or name.
     Category(CategoryRef, SharedString),
 }
 
 impl RowKind {
+    /// Whether this shelf is a user-created collection rather than a built-in shelf.
+    pub fn is_collection(&self) -> bool {
+        matches!(self, RowKind::Category(..))
+    }
+
+    /// Icon for the shelf or user collection (honoring custom collection icons).
+    pub fn icon(&self, user: &UserData) -> IconName {
+        match self {
+            RowKind::ContinuePlaying => IconName::Clock,
+            RowKind::Installed => IconName::HardDrive,
+            RowKind::Favourites => IconName::Heart,
+            RowKind::RecentlyAdded => IconName::Sparkles,
+            RowKind::PlanToPlay => IconName::Bookmark,
+            RowKind::All => IconName::LayoutGrid,
+            RowKind::Playing => IconName::Play,
+            RowKind::MostPlayed => IconName::Trophy,
+            RowKind::Forgotten => IconName::Hourglass,
+            RowKind::PickOfTheDay => IconName::Sparkles,
+            RowKind::Store(_) => IconName::Store,
+            RowKind::System(_) => IconName::Gamepad2,
+            RowKind::Category(cat, _) => {
+                irori_ui::categories::icon_for(cat, user.category_look(cat).icon.as_deref())
+            }
+        }
+    }
+
+    /// Accent tint of a user collection, resolved legibly for the active theme.
+    pub fn colour(&self, user: &UserData, cx: &App) -> Option<Hsla> {
+        match self {
+            RowKind::Category(cat, _) => {
+                irori_ui::categories::colour(user.category_look(cat).colour.as_deref(), cx)
+            }
+            _ => None,
+        }
+    }
+
     /// Translated shelf heading.
     pub fn title(&self) -> SharedString {
         match self {
@@ -283,12 +319,9 @@ pub fn build_rows_on(
             }
         }
     }
-    // Pinned categories follow the theme's shelves: pinning is the user's
-    // own choice, whatever the theme lists.
+    // User collections (manual and smart, pinned first then alphabetical)
+    // follow the theme's built-in shelves; empty ones are dropped below.
     for (category, name) in user.categories_in_order() {
-        if !user.category_look(&category).pinned {
-            continue;
-        }
         rows.push(Row {
             games: irori_ui::categories::games_in(&category, library, user, index),
             kind: RowKind::Category(category, name.into()),
@@ -396,27 +429,28 @@ pub enum Chip {
     Show,
     Sort,
     Status,
-    Category,
     Search,
 }
 
 impl Chip {
-    pub const ALL: [Chip; 5] = [
-        Chip::Show,
-        Chip::Sort,
-        Chip::Status,
-        Chip::Category,
-        Chip::Search,
-    ];
+    pub const ALL: [Chip; 4] = [Chip::Show, Chip::Sort, Chip::Status, Chip::Search];
 
     pub fn label(self) -> SharedString {
         t(match self {
             Chip::Show => "bigpicture.chip.show",
             Chip::Sort => "bigpicture.chip.sort",
-            Chip::Status => "bigpicture.chip.status",
-            Chip::Category => "bigpicture.chip.category",
+            Chip::Status => "bigpicture.chip.install",
             Chip::Search => "bigpicture.chip.search",
         })
+    }
+
+    pub fn icon(self) -> IconName {
+        match self {
+            Chip::Show => IconName::ListFilter,
+            Chip::Sort => IconName::ArrowDownUp,
+            Chip::Status => IconName::Download,
+            Chip::Search => IconName::Search,
+        }
     }
 
     pub fn id(self) -> &'static str {
@@ -424,7 +458,6 @@ impl Chip {
             Chip::Show => "bp-chip-show",
             Chip::Sort => "bp-chip-sort",
             Chip::Status => "bp-chip-status",
-            Chip::Category => "bp-chip-category",
             Chip::Search => "bp-chip-search",
         }
     }
@@ -436,32 +469,7 @@ pub struct LibraryFilter {
     pub show: Show,
     pub sort: Sort,
     pub status: StatusFilter,
-    /// Only the games of this category, of either kind. Kept by name or
-    /// id, so it survives other categories coming, going or moving.
-    pub category: Option<CategoryRef>,
     pub query: String,
-}
-
-/// The category after `current` among `user`'s (pinned first, by name),
-/// then none ("Any") again. A category no longer there starts over.
-pub fn next_category(user: &UserData, current: Option<&CategoryRef>) -> Option<CategoryRef> {
-    let all: Vec<CategoryRef> = user
-        .categories_in_order()
-        .into_iter()
-        .map(|(c, _)| c)
-        .collect();
-    match current.and_then(|c| all.iter().position(|x| x == c)) {
-        None => all.into_iter().next(),
-        Some(ix) => all.into_iter().nth(ix + 1),
-    }
-}
-
-/// `filter`'s category while `user` still has it.
-pub fn live_category(user: &UserData, filter: &LibraryFilter) -> Option<CategoryRef> {
-    filter
-        .category
-        .clone()
-        .filter(|c| user.category_name(c).is_some())
 }
 
 /// What the Show chip offers for this library: every game, favourites, each
@@ -496,14 +504,30 @@ pub fn cycle<T: PartialEq + Copy>(options: &[T], current: T) -> T {
     options.get(next).copied().unwrap_or(current)
 }
 
+/// Filter a single Home shelf or collection by a case-insensitive multi-word
+/// query (matching the same title logic as [`library_games`]).
+pub fn filter_row_games(games: &[Arc<GameInfo>], query: &str) -> Vec<Arc<GameInfo>> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return games.to_vec();
+    }
+    games
+        .iter()
+        .filter(|g| {
+            let title = g.title.to_lowercase();
+            words.iter().all(|w| title.contains(w.as_str()))
+        })
+        .cloned()
+        .collect()
+}
+
 /// The Library tab's games for `filter`. Hidden games appear only under
 /// [`Show::Hidden`]. The search matches every word of the query anywhere in
-/// the title, ignoring case. `index` holds the smart categories' games.
+/// the title, ignoring case.
 pub fn library_games(
     library: &LibrarySnapshot,
     user: &UserData,
     filter: &LibraryFilter,
-    index: &CategoryIndex,
 ) -> Vec<Arc<GameInfo>> {
     let words: Vec<String> = filter
         .query
@@ -522,16 +546,10 @@ pub fn library_games(
                 Show::Store(runner) => !hidden && g.runner() == runner,
                 Show::Hidden => hidden && !library.hidden_locked,
             };
-            shown
-                && filter.status.keeps(g)
-                && filter
-                    .category
-                    .as_ref()
-                    .is_none_or(|c| irori_ui::categories::in_entry(c, g, library, user, index))
-                && {
-                    let title = g.title.to_lowercase();
-                    words.iter().all(|w| title.contains(w.as_str()))
-                }
+            shown && filter.status.keeps(g) && {
+                let title = g.title.to_lowercase();
+                words.iter().all(|w| title.contains(w.as_str()))
+            }
         })
         .cloned()
         .collect();
@@ -667,7 +685,6 @@ pub enum PageRow {
     LogErrors,
     /// Under Show log while the log shows: keep the lines with some text.
     LogFilter,
-    Playtime,
     Hidden,
 }
 
@@ -690,7 +707,6 @@ impl PageRow {
             PageRow::Log => "bp-row-log",
             PageRow::LogErrors => "bp-row-log-errors",
             PageRow::LogFilter => "bp-row-log-filter",
-            PageRow::Playtime => "bp-row-playtime",
             PageRow::Hidden => "bp-row-hidden",
         }
     }
@@ -793,7 +809,6 @@ pub fn page_rows(state: GameState, platforms: usize, log_shown: bool) -> Vec<Pag
             out.extend([PageRow::LogErrors, PageRow::LogFilter]);
         }
     }
-    out.push(PageRow::Playtime);
     if state.installed && !state.playing && !state.external {
         out.push(PageRow::Action(GameAction::Uninstall));
     }
@@ -1095,73 +1110,48 @@ mod tests {
     }
 
     #[test]
-    fn pinned_categories_of_both_kinds_get_shelves() {
+    fn user_collections_of_both_kinds_get_shelves_with_custom_icons() {
         let (lib, mut user, index) = categorised(vec![
             game(Runner::Gog, "a", true),
             game(Runner::Gog, "b", false),
             game(Runner::Gog, "c", true),
         ]);
         user.hidden.insert("gog:c".into());
-        let rows = build_rows(&lib, &user, 8, &[], &index);
-        let smart = CategoryRef::Smart("s-ready".into());
-        assert_eq!(
-            kinds(&rows),
-            vec![RowKind::Category(smart.clone(), "Ready".into())]
-        );
-        // Hidden games stay off a category's shelf too.
-        assert_eq!(titles(&rows[0].games), vec!["A"]);
-        // Pinning the manual one adds its shelf after it.
         user.category_looks.insert(
             "Later".into(),
             irori_services::CategoryLook {
-                pinned: true,
+                icon: Some("flame".into()),
                 ..Default::default()
             },
         );
+        // Both pinned smart collections and unpinned manual collections appear,
+        // pinned first then alphabetical, with hidden games excluded.
+        let rows = build_rows(&lib, &user, 8, &[], &index);
+        let smart = CategoryRef::Smart("s-ready".into());
+        let manual = CategoryRef::Manual("Later".into());
+        assert_eq!(
+            kinds(&rows),
+            vec![
+                RowKind::Category(smart.clone(), "Ready".into()),
+                RowKind::Category(manual.clone(), "Later".into()),
+            ]
+        );
+        assert_eq!(titles(&rows[0].games), vec!["A"]);
+        assert_eq!(titles(&rows[1].games), vec!["B"]);
+        assert_eq!(rows[1].kind.icon(&user), IconName::Flame);
+        assert!(rows[1].kind.is_collection());
+        assert!(!RowKind::Installed.is_collection());
+
+        // Built-in theme shelves precede user collections.
         let rows = build_rows(&lib, &user, 8, &[ShelfKind::Installed], &index);
         assert_eq!(
             kinds(&rows),
             vec![
                 RowKind::Installed,
-                RowKind::Category(CategoryRef::Manual("Later".into()), "Later".into()),
                 RowKind::Category(smart, "Ready".into()),
+                RowKind::Category(manual, "Later".into()),
             ]
         );
-        assert_eq!(titles(&rows[1].games), vec!["B"]);
-    }
-
-    #[test]
-    fn the_category_filter_keeps_its_category_by_id() {
-        let (lib, mut user, index) = categorised(vec![
-            game(Runner::Gog, "a", true),
-            game(Runner::Gog, "b", false),
-        ]);
-        let smart = CategoryRef::Smart("s-ready".into());
-        // "Any", the pinned smart one, the manual one, then "Any" again.
-        assert_eq!(next_category(&user, None), Some(smart.clone()));
-        assert_eq!(
-            next_category(&user, Some(&smart)),
-            Some(CategoryRef::Manual("Later".into()))
-        );
-        assert_eq!(
-            next_category(&user, Some(&CategoryRef::Manual("Later".into()))),
-            None
-        );
-        let filter = LibraryFilter {
-            category: Some(smart.clone()),
-            ..Default::default()
-        };
-        assert_eq!(
-            titles(&library_games(&lib, &user, &filter, &index)),
-            vec!["A"]
-        );
-        // Categories added before it, renamed or reordered leave it chosen.
-        user.categories.insert("Aaa".into(), Default::default());
-        user.smart_categories.get_mut("s-ready").unwrap().name = "Zzz".into();
-        assert_eq!(live_category(&user, &filter), Some(smart.clone()));
-        // Only its own deletion gives way to "Any".
-        user.smart_categories.remove("s-ready");
-        assert_eq!(live_category(&user, &filter), None);
     }
 
     fn titles(games: &[Arc<GameInfo>]) -> Vec<&str> {
@@ -1388,93 +1378,47 @@ mod tests {
         );
         let mut filter = LibraryFilter::default();
         assert_eq!(
-            titles(&library_games(
-                &lib,
-                &user,
-                &filter,
-                &CategoryIndex::default()
-            )),
+            titles(&library_games(&lib, &user, &filter)),
             vec!["ALPHA", "BRAVO TWO", "CHARLIE"]
         );
         filter.sort = Sort::RecentlyPlayed;
         assert_eq!(
-            titles(&library_games(
-                &lib,
-                &user,
-                &filter,
-                &CategoryIndex::default()
-            )),
+            titles(&library_games(&lib, &user, &filter)),
             vec!["CHARLIE", "ALPHA", "BRAVO TWO"]
         );
         filter.sort = Sort::MostPlayed;
         assert_eq!(
-            titles(&library_games(
-                &lib,
-                &user,
-                &filter,
-                &CategoryIndex::default()
-            )),
+            titles(&library_games(&lib, &user, &filter)),
             vec!["ALPHA", "CHARLIE", "BRAVO TWO"]
         );
         filter.status = StatusFilter::Installed;
         assert_eq!(
-            titles(&library_games(
-                &lib,
-                &user,
-                &filter,
-                &CategoryIndex::default()
-            )),
+            titles(&library_games(&lib, &user, &filter)),
             vec!["CHARLIE", "BRAVO TWO"]
         );
         filter.query = "two  BRA".into();
         assert_eq!(
-            titles(&library_games(
-                &lib,
-                &user,
-                &filter,
-                &CategoryIndex::default()
-            )),
+            titles(&library_games(&lib, &user, &filter)),
             vec!["BRAVO TWO"]
         );
         let hidden = LibraryFilter {
             show: Show::Hidden,
             ..Default::default()
         };
-        assert_eq!(
-            titles(&library_games(
-                &lib,
-                &user,
-                &hidden,
-                &CategoryIndex::default()
-            )),
-            vec!["DELTA"]
-        );
+        assert_eq!(titles(&library_games(&lib, &user, &hidden)), vec!["DELTA"]);
         let favourites = LibraryFilter {
             show: Show::Favourites,
             ..Default::default()
         };
         assert_eq!(
-            titles(&library_games(
-                &lib,
-                &user,
-                &favourites,
-                &CategoryIndex::default()
-            )),
+            titles(&library_games(&lib, &user, &favourites)),
             vec!["CHARLIE"]
         );
         let epic = LibraryFilter {
             show: Show::Store(Runner::Legendary),
             ..Default::default()
         };
-        assert_eq!(
-            titles(&library_games(
-                &lib,
-                &user,
-                &epic,
-                &CategoryIndex::default()
-            )),
-            vec!["ALPHA"]
-        );
+        assert_eq!(titles(&library_games(&lib, &user, &epic)), vec!["ALPHA"]);
 
         assert_eq!(
             show_options(&lib, &user),
@@ -1512,7 +1456,6 @@ mod tests {
                 PageRow::Favourite,
                 PageRow::Settings,
                 PageRow::Log,
-                PageRow::Playtime,
                 PageRow::Action(GameAction::Uninstall),
                 PageRow::Hidden,
             ]

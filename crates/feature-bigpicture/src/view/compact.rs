@@ -4,7 +4,7 @@
 //! the list; Left and Right change the shelf. Only the rows near the view
 //! are built.
 
-use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnimationExt as _, AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement,
@@ -12,6 +12,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, rems,
 };
 use irori_ui::components::{art_img, physical_width};
+use irori_ui::models;
 use irori_ui::motion::rise_in;
 
 use super::home::{InfoStyle, SCROLL_SPRING};
@@ -32,14 +33,15 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let layout = m.compact_layout();
-        let lens = self.lens();
-        let focused = self.grid.focused(&lens);
+        let focused = self.home_focused();
         let (row_ix, col) = focused.unwrap_or((0, 0));
         let shape = self.look.theme().covers.shape;
         let game = self.tab_game().cloned();
         let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
 
-        // Chips: the shelves, from a little before the focused one.
+        // Chips: the shelves and user collections with their icons, from a little
+        // before the focused one.
+        let user = models(cx).library.read(cx).user.clone();
         let first_chip = row_ix.saturating_sub(CHIPS_BEFORE);
         let chips: Vec<AnyElement> = self
             .rows
@@ -48,7 +50,9 @@ impl BigPictureView {
             .skip(first_chip)
             .map(|(i, row)| {
                 let current = i == row_ix;
-                div()
+                let icon = row.kind.icon(&user);
+                let tint = row.kind.colour(&user, cx);
+                h_flex()
                     .id(SharedString::from(format!(
                         "bp-compact-chip-{}",
                         row.kind.id()
@@ -56,8 +60,10 @@ impl BigPictureView {
                     .role(Role::Tab)
                     .aria_selected(current)
                     .flex_shrink_0()
-                    .px_4()
+                    .px_3p5()
                     .py_1()
+                    .gap_1p5()
+                    .items_center()
                     .rounded_full()
                     .cursor_pointer()
                     .text_lg()
@@ -69,8 +75,16 @@ impl BigPictureView {
                                 .text_color(c.foreground.opacity(0.8))
                         }
                     })
+                    .child(Icon::new(icon).xsmall().text_color(if current {
+                        c.background
+                    } else if let Some(color) = tint {
+                        color
+                    } else {
+                        c.foreground.opacity(0.75)
+                    }))
                     .child(row.kind.title())
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.clear_home_search(window, cx);
                         let lens = this.lens();
                         let col = this.grid.column(i);
                         this.grid.set(i, col, &lens);
@@ -83,7 +97,8 @@ impl BigPictureView {
 
         // The list of the focused shelf.
         let mut rows: Vec<AnyElement> = Vec::new();
-        let len = self.rows.get(row_ix).map_or(0, |r| r.games.len());
+        let games = self.home_games(row_ix);
+        let len = games.len();
         let scroll = end_scroll(
             list_scroll(col, None, LIST_ROW, 0.0, layout.list_h),
             len as f32 * LIST_ROW,
@@ -91,12 +106,12 @@ impl BigPictureView {
         );
         if let Some(row) = self.rows.get(row_ix) {
             let shown = (layout.list_h / LIST_ROW).ceil() as usize;
-            let start = strip_start((scroll / LIST_ROW) as usize, row.games.len(), shown);
+            let start = strip_start((scroll / LIST_ROW) as usize, len, shown);
             let from = start.saturating_sub(3);
-            let to = (start + shown + 3).min(row.games.len());
+            let to = (start + shown + 3).min(len);
             let thumb_w = LIST_ROW * 0.8 / shape.ratio().max(0.75);
-            for ix in from..to {
-                let game = row.games[ix].clone();
+            for (ix, game) in games.iter().enumerate().take(to).skip(from) {
+                let game = game.clone();
                 let current = ix == col && self.overlay.is_none() && self.look.editor.is_none();
                 let state = Self::game_state(&game, cx);
                 let thumb = shape

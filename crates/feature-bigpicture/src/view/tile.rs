@@ -259,6 +259,22 @@ impl BigPictureView {
                         ),
                 ),
             })
+            .when(
+                state.installed && badge.is_none() && progress.is_none(),
+                |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top_2()
+                            .right_2()
+                            .size(rems(0.5))
+                            .rounded_full()
+                            .bg(c.green)
+                            .border_1()
+                            .border_color(c.background.opacity(0.75)),
+                    )
+                },
+            )
             .when_some(badge, |d, badge| {
                 d.child(
                     h_flex()
@@ -341,17 +357,27 @@ impl BigPictureView {
     }
 }
 
-/// The focused cover's edge and glow, `f` of the way in (0 at rest, so a
-/// cover at rest draws no shadow).
+/// The focused cover's edge and crisp elevation shadow, `f` of the way in
+/// (0 at rest, so a cover at rest draws no shadow).
 pub(super) fn focus_frame(el: Stateful<Div>, c: Colors, f: f32) -> Stateful<Div> {
     let (ring, edge): (Hsla, Hsla) = (c.ring, c.foreground);
-    el.border_color(edge.opacity(0.9 * f)).when(f > 0.01, |el| {
-        el.shadow(vec![BoxShadow {
-            color: ring.opacity(0.55 * f),
-            offset: point(px(0.), px(8.)),
-            blur_radius: px(36.),
-            spread_radius: px(2.),
-            inset: false,
-        }])
-    })
+    el.border_color(edge.opacity(0.95 * f))
+        .when(f > 0.01, |el| {
+            el.shadow(vec![
+                BoxShadow {
+                    color: c.background.opacity(0.65 * f),
+                    offset: point(px(0.), px(10.)),
+                    blur_radius: px(22.),
+                    spread_radius: px(0.),
+                    inset: false,
+                },
+                BoxShadow {
+                    color: ring.opacity(0.45 * f),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(10.),
+                    spread_radius: px(1.),
+                    inset: false,
+                },
+            ])
+        })
 }

@@ -9,12 +9,12 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, Context, Div, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement as _, Role, SharedString, SpringAnimation,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, rems,
+    AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Role, SharedString, SpringAnimation,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px, rems,
 };
 use irori_core::{GameInfo, StatusKind};
 use irori_ui::components::{art_img, physical_width};
@@ -22,8 +22,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::motion::rise_in;
 
-use super::{BigPictureView, Colors};
-use crate::grid::GridMove;
+use super::{BigPictureView, Colors, HomeFocus, uses_shelf_rail};
 use crate::layout::{
     FOCUS_SCALE, Metrics, SHELF_HEADING, TILE_GAP, strip_range, strip_start, strip_tiles,
 };
@@ -146,6 +145,64 @@ impl BigPictureView {
             });
         let state = Self::game_state(game, cx);
         let description = (style.lines > 0).then(|| text::description(game)).flatten();
+        let library = models(cx).library.read(cx);
+        let minutes = library.playtime_minutes(&game.id());
+        let played = minutes > 0 || library.last_played(&game.id()).is_some();
+        let playtime = if played {
+            t_args(
+                "bigpicture.info.played",
+                &[("playtime", text::playtime(minutes).as_str())],
+            )
+        } else {
+            t("bigpicture.info.never_played")
+        };
+        let installed_label = if state.installed {
+            t("bigpicture.state.installed")
+        } else {
+            t("bigpicture.state.not_installed")
+        };
+        let pill = |text: SharedString, accent: Option<gpui_kit::Hsla>| {
+            div()
+                .flex_shrink_0()
+                .px_2p5()
+                .py_0p5()
+                .rounded_full()
+                .border_1()
+                .text_sm()
+                .font_semibold()
+                .map(|d| match accent {
+                    Some(color) => d
+                        .bg(color.opacity(0.16))
+                        .border_color(color.opacity(0.38))
+                        .text_color(c.foreground),
+                    None => d
+                        .bg(c.foreground.opacity(0.1))
+                        .border_color(c.foreground.opacity(0.14))
+                        .text_color(c.foreground.opacity(0.88)),
+                })
+                .child(text)
+        };
+        let meta_row = h_flex()
+            .max_w_full()
+            .min_w_0()
+            .gap_2()
+            .items_center()
+            .flex_wrap()
+            .when(style.centered, |d| d.justify_center())
+            .child(pill(store_name(game.runner()), None))
+            .when_some(
+                game.system
+                    .as_deref()
+                    .and_then(irori_engines::systems::get)
+                    .map(|s| SharedString::from(s.name.clone())),
+                |d, sys| d.child(pill(sys, None)),
+            )
+            .child(pill(installed_label, state.installed.then_some(c.green)))
+            .child(pill(playtime, None))
+            .when_some(Self::status_pill(game, state, cx), |d, p| {
+                d.child(div().flex_shrink_0().child(p))
+            });
+
         v_flex()
             .w_full()
             .min_w_0()
@@ -179,24 +236,7 @@ impl BigPictureView {
                             .child(game.title.clone()),
                     }),
             )
-            .child(
-                h_flex()
-                    .max_w_full()
-                    .min_w_0()
-                    .gap_3()
-                    .items_center()
-                    .text_lg()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(c.foreground.opacity(0.8))
-                            .child(Self::meta_line(game, state, true, cx)),
-                    )
-                    .when_some(Self::status_pill(game, state, cx), |d, pill| {
-                        d.child(div().flex_shrink_0().child(pill))
-                    }),
-            )
+            .child(meta_row)
             .when_some(description, |d, text| {
                 d.child(
                     div()
@@ -204,7 +244,7 @@ impl BigPictureView {
                         .text_base()
                         .line_clamp(style.lines)
                         .when(style.centered, |d| d.text_center())
-                        .text_color(c.foreground.opacity(0.7))
+                        .text_color(c.foreground.opacity(0.75))
                         .child(text),
                 )
             })
@@ -250,8 +290,7 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let lens = self.lens();
-        let focused = self.grid.focused(&lens);
+        let focused = self.home_focused();
         let (focus_row, _) = focused.unwrap_or((0, 0));
         let shelf_h = m.shelf();
         let shown = m.shelves_shown();
@@ -263,9 +302,17 @@ impl BigPictureView {
         for row_ix in range {
             shelves.push(self.render_strip(row_ix, focused, m.tile, shape, c, m, window, cx));
         }
+        let osk_h = if self.home_search.osk.is_some() {
+            super::osk::dock_height(m)
+        } else {
+            0.0
+        };
         v_flex()
             .size_full()
-            .child(self.render_home_hero(c, m, window, cx))
+            .when(osk_h > 0.0, |d| d.pb(rems(osk_h)))
+            .when(osk_h == 0.0, |d| {
+                d.child(self.render_home_hero(c, m, window, cx))
+            })
             .child(
                 div()
                     .id("bp-shelves")
@@ -308,7 +355,10 @@ impl BigPictureView {
         let kind = row.kind.clone();
         let is_row = focused.is_some_and(|(r, _)| r == row_ix);
         let height = SHELF_HEADING + tile * shape.ratio() * FOCUS_SCALE + TILE_GAP;
-        let count = row.games.len();
+        let count = self.home_games(row_ix).len();
+        let user = models(cx).library.read(cx).user.clone();
+        let row_icon = kind.icon(&user);
+        let row_tint = kind.colour(&user, cx);
         v_flex()
             .id(SharedString::from(format!("bp-shelf-{}", kind.id())))
             .role(Role::Group)
@@ -323,6 +373,12 @@ impl BigPictureView {
                     .items_center()
                     .text_xl()
                     .min_w_0()
+                    .child(Icon::new(row_icon).small().text_color(match row_tint {
+                        Some(tint) if is_row => tint,
+                        Some(tint) => tint.opacity(0.65),
+                        None if is_row => c.foreground,
+                        None => c.foreground.opacity(0.6),
+                    }))
                     .child(
                         div()
                             .min_w_0()
@@ -364,18 +420,31 @@ impl BigPictureView {
             return div().into_any_element();
         };
         let kind = row.kind.clone();
-        let col = self
-            .grid
-            .column(row_ix)
-            .min(row.games.len().saturating_sub(1));
+        let games = self.home_games(row_ix);
+        if games.is_empty() {
+            return h_flex()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .h_full()
+                .px(rems(m.gutter))
+                .items_center()
+                .text_base()
+                .text_color(c.muted_foreground)
+                .child(t("bigpicture.library.empty"))
+                .into_any_element();
+        }
+        let col = self.grid.column(row_ix).min(games.len().saturating_sub(1));
         let slot = tile * FOCUS_SCALE + TILE_GAP;
         let shown = strip_tiles(m.width, m.gutter, tile);
-        let start = strip_start(col, row.games.len(), shown);
-        let range = strip_range(start, row.games.len(), shown, 2);
+        let start = strip_start(col, games.len(), shown);
+        let range = strip_range(start, games.len(), shown, 2);
         let first = range.start;
         let mut tiles = Vec::with_capacity(range.len());
+        let games_focused =
+            !(uses_shelf_rail(self.look.layout()) && self.home_focus == HomeFocus::ShelfBar);
         for ix in range {
-            let game = row.games[ix].clone();
+            let game = games[ix].clone();
             let key = game.id().key();
             let cover = Cover {
                 game,
@@ -384,7 +453,7 @@ impl BigPictureView {
                 scale: FOCUS_SCALE,
                 shape,
                 gap: TILE_GAP,
-                focused: focused == Some((row_ix, ix)) && self.overlay.is_none(),
+                focused: games_focused && focused == Some((row_ix, ix)) && self.overlay.is_none(),
                 slot: CoverSlot::Shelf {
                     row: row_ix,
                     col: ix,
@@ -419,88 +488,173 @@ impl BigPictureView {
 }
 
 impl BigPictureView {
-    /// The focused shelf's name and size, with buttons to the shelves
-    /// before and after it (Up and Down, or `prev`/`next` where the layout
-    /// turns them) and a dot per shelf.
+    /// Horizontal strip of Home shelves and user collections with their icons,
+    /// accent tints, and game counts. Reached by pressing Up from the games
+    /// row, then Left/Right along the rail, and Down/Confirm/Back to return.
     pub(super) fn shelf_switcher(
         &self,
         row_ix: usize,
-        (prev, next): (IconName, IconName),
+        _arrows: (IconName, IconName),
         centered: bool,
         c: Colors,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(row) = self.rows.get(row_ix) else {
+        if self.rows.is_empty() {
             return div().into_any_element();
-        };
-        let switch = |id: &'static str, icon: IconName, mv: GridMove, enabled: bool| {
-            div()
-                .id(id)
+        }
+        let user = models(cx).library.read(cx).user.clone();
+        let rail_focused = self.home_focus == HomeFocus::ShelfBar && self.overlay.is_none();
+        let first = row_ix.saturating_sub(2);
+        let mut items: Vec<AnyElement> = Vec::new();
+        let mut saw_builtin = false;
+        let mut divider_added = false;
+
+        for (i, row) in self.rows.iter().enumerate().skip(first) {
+            let is_collection = row.kind.is_collection();
+            if !is_collection {
+                saw_builtin = true;
+            } else if saw_builtin && !divider_added {
+                divider_added = true;
+                items.push(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(1.))
+                        .h(rems(1.1))
+                        .mx_0p5()
+                        .bg(c.border.opacity(0.7))
+                        .into_any_element(),
+                );
+            }
+            let active = i == row_ix;
+            let focused_pill = active && rail_focused;
+            let icon = row.kind.icon(&user);
+            let tint = row.kind.colour(&user, cx);
+            let count = if active
+                && self.active_home_search_row() == Some(i)
+                && !self.home_search.query.is_empty()
+            {
+                self.home_search.games.len()
+            } else {
+                row.games.len()
+            };
+            let title = row.kind.title();
+
+            items.push(
+                h_flex()
+                    .id(SharedString::from(format!(
+                        "bp-shelf-pill-{}",
+                        row.kind.id()
+                    )))
+                    .role(Role::Tab)
+                    .aria_label(title.clone())
+                    .aria_selected(active)
+                    .when(focused_pill, |d| d.aria_active_descendant())
+                    .flex_shrink_0()
+                    .h(rems(2.0))
+                    .px_3()
+                    .gap_1p5()
+                    .items_center()
+                    .rounded_full()
+                    .border_1()
+                    .cursor_pointer()
+                    .text_sm()
+                    .map(|d| {
+                        if focused_pill {
+                            d.bg(c.foreground)
+                                .border_color(tint.unwrap_or(c.foreground))
+                                .text_color(c.background)
+                                .font_bold()
+                        } else if active {
+                            d.bg(c.foreground.opacity(0.14))
+                                .border_color(tint.unwrap_or(c.foreground).opacity(0.55))
+                                .text_color(c.foreground)
+                                .font_bold()
+                        } else {
+                            d.bg(c.foreground.opacity(0.06))
+                                .border_color(c.foreground.opacity(0.08))
+                                .text_color(c.foreground.opacity(0.72))
+                                .font_semibold()
+                                .hover(|s| {
+                                    s.bg(c.foreground.opacity(0.12)).text_color(c.foreground)
+                                })
+                        }
+                    })
+                    .child(Icon::new(icon).xsmall().text_color(if focused_pill {
+                        c.background
+                    } else if let Some(color) = tint {
+                        color
+                    } else if active {
+                        c.foreground
+                    } else {
+                        c.foreground.opacity(0.65)
+                    }))
+                    .child(title)
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_xs()
+                            .opacity(if focused_pill { 0.75 } else { 0.6 })
+                            .child(count.to_string()),
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.clear_home_search(window, cx);
+                        let lens = this.lens();
+                        let col = this.grid.column(i);
+                        this.grid.set(i, col, &lens);
+                        this.home_focus = HomeFocus::Games;
+                        this.after_focus_change(cx);
+                        this.focus.focus(window, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
+
+        let active_query = (!self.home_search.query.is_empty()).then(|| {
+            let query = self.home_search.query.clone();
+            h_flex()
+                .id("bp-home-search-badge")
+                .role(Role::Button)
+                .aria_label(t("bigpicture.osk.clear"))
                 .flex_shrink_0()
-                .flex()
+                .h(rems(2.0))
+                .px_3()
+                .gap_1p5()
                 .items_center()
-                .justify_center()
-                .size(rems(1.75))
                 .rounded_full()
-                .when(enabled, |d| {
-                    d.cursor_pointer()
-                        .bg(c.foreground.opacity(0.12))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let lens = this.lens();
-                            if this.grid.apply(mv, &lens) {
-                                this.after_focus_change(cx);
-                            }
-                            this.focus.focus(window, cx);
-                        }))
-                })
-                .text_color(c.foreground.opacity(if enabled { 0.9 } else { 0.25 }))
-                .child(Icon::new(icon))
-        };
-        let dots = self.rows.len().min(12);
+                .bg(c.primary.opacity(0.2))
+                .border_1()
+                .border_color(c.primary.opacity(0.55))
+                .text_sm()
+                .font_semibold()
+                .text_color(c.foreground)
+                .cursor_pointer()
+                .hover(|s| s.bg(c.primary.opacity(0.3)))
+                .child(Icon::new(IconName::Search).xsmall().text_color(c.primary))
+                .child(SharedString::from(format!("\"{query}\"")))
+                .child(
+                    Icon::new(IconName::Close)
+                        .xsmall()
+                        .text_color(c.muted_foreground),
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.clear_home_search(window, cx);
+                    this.focus.focus(window, cx);
+                }))
+                .into_any_element()
+        });
+
         h_flex()
             .id("bp-shelf-switcher")
-            .role(Role::Group)
-            .aria_label(row.kind.title())
+            .role(Role::TabList)
             .h(rems(SHELF_HEADING))
+            .w_full()
             .min_w_0()
-            .gap_3()
+            .gap_2()
             .items_center()
+            .overflow_hidden()
             .when(centered, |d| d.justify_center())
-            .child(switch("bp-shelf-prev", prev, GridMove::Up, row_ix > 0))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_xl()
-                    .font_bold()
-                    .child(row.kind.title()),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_xl()
-                    .text_color(c.foreground.opacity(0.6))
-                    .child(SharedString::from(format!("· {}", row.games.len()))),
-            )
-            .child(switch(
-                "bp-shelf-next",
-                next,
-                GridMove::Down,
-                row_ix + 1 < self.rows.len(),
-            ))
-            .when(dots > 1, |d| {
-                d.child(
-                    h_flex()
-                        .flex_shrink_0()
-                        .gap_1()
-                        .children((0..dots).map(|i| {
-                            div()
-                                .size(rems(0.4))
-                                .rounded_full()
-                                .bg(c.foreground.opacity(if i == row_ix { 0.9 } else { 0.25 }))
-                        })),
-                )
-            })
+            .children(items)
+            .when_some(active_query, |d, badge| d.child(badge))
             .into_any_element()
     }
 }

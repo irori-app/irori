@@ -33,19 +33,21 @@ use crate::model::{
     GameAction, GameState, PageRow, click_acts, default_platform, disabled_reason,
     install_platforms, page_rows,
 };
-use crate::text::{self, store_name};
+use crate::text::store_name;
 
-/// Height of a row and of the "Manage" caption, in rem.
-const ROW_H: f32 = 3.25;
+/// Height of a row, of the "Manage" caption, and of the action dock's padding,
+/// in rem.
+const ROW_H: f32 = 3.0;
 const COMPACT_ROW_H: f32 = 2.75;
-const CAPTION_H: f32 = 2.25;
+const CAPTION_H: f32 = 1.85;
+const DOCK_PAD: f32 = 0.625;
 /// Pages narrower than this (in rem) leave out the right info pane.
 const DETAILS_FROM: f32 = 56.0;
 /// Portrait cover width in the 10-foot header, in rem.
 const COVER_W: f32 = 7.5;
 const COMPACT_COVER_W: f32 = 5.0;
 /// Logo height and max width in the 10-foot header, in rem.
-const LOGO_H: f32 = 5.0;
+const LOGO_H: f32 = 4.75;
 const LOGO_MAX_W: f32 = 22.0;
 
 /// Cached ProtonDB and Steam Deck ratings read off disk off the UI thread.
@@ -194,8 +196,9 @@ impl BigPictureView {
         let row_h = if m.compact { COMPACT_ROW_H } else { ROW_H };
         let cover_w = if m.compact { COMPACT_COVER_W } else { COVER_W };
         let header_h = cover_w * 1.5;
-        // Padding and gaps around the header and list.
-        let list_h = m.height - m.top_bar - m.hints - header_h - 2.25;
+        // Padding, borders, and gaps around the header and action dock.
+        let dock_chrome = DOCK_PAD * 2.0 + 0.5;
+        let list_h = (m.height - m.top_bar - m.hints - header_h - 2.25 - dock_chrome).max(row_h);
         let caption_before = rows.iter().position(|r| r.starts_manage());
         let content = rows.len() as f32 * row_h + caption_before.map_or(0.0, |_| CAPTION_H);
         let scroll = end_scroll(
@@ -237,36 +240,49 @@ impl BigPictureView {
         } else {
             (m.width >= DETAILS_FROM).then(|| self.render_preview(&game, state, c, m, window, cx))
         };
+        let is_dark = c.background.l < 0.5;
+        let dock_bg = if irori_ui::theme::reduce_transparency(cx) {
+            c.popover
+        } else {
+            c.popover.opacity(if is_dark { 0.82 } else { 0.92 })
+        };
         let body = h_flex()
             .flex_1()
             .min_h_0()
             .w_full()
-            .gap_8()
+            .gap_6()
             .items_start()
             .child(
                 div()
                     .id("bp-page-actions")
                     .role(Role::Menu)
                     .w(rems(if details.is_some() {
-                        (m.width * 0.32).clamp(21.0, 26.0)
+                        (m.width * 0.31).clamp(21.0, 26.0)
                     } else {
                         m.width - 2.0 * m.gutter
                     }))
                     .flex_shrink_0()
                     .h_full()
+                    .p(rems(DOCK_PAD))
+                    .rounded(c.radius_lg)
+                    .bg(dock_bg)
+                    .border_1()
+                    .border_color(c.border.opacity(if is_dark { 0.85 } else { 1.0 }))
                     .relative()
                     .overflow_hidden()
                     .child(
-                        v_flex()
-                            .absolute()
-                            .left_0()
-                            .right_0()
-                            .children(list)
-                            .with_spring(
-                                "bp-page-scroll",
-                                SpringAnimation::new(SCROLL_SPRING).to(scroll),
-                                |el, v: f32| el.top(rems(-v)),
-                            ),
+                        div().size_full().relative().overflow_hidden().child(
+                            v_flex()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .children(list)
+                                .with_spring(
+                                    "bp-page-scroll",
+                                    SpringAnimation::new(SCROLL_SPRING).to(scroll),
+                                    |el, v: f32| el.top(rems(-v)),
+                                ),
+                        ),
                     ),
             )
             .when_some(details, |d, details| d.child(details));
@@ -322,8 +338,8 @@ impl BigPictureView {
             None => div()
                 .id("bp-page-title")
                 .role(Role::Heading)
-                .text_size(rems(if m.compact { 2.0 } else { 2.75 }))
-                .line_height(rems(if m.compact { 2.5 } else { 3.3 }))
+                .text_size(rems(if m.compact { 2.0 } else { 2.5 }))
+                .line_height(rems(if m.compact { 2.4 } else { 2.85 }))
                 .font_extrabold()
                 .text_color(c.foreground)
                 .line_clamp(if m.compact { 1 } else { 2 })
@@ -366,6 +382,23 @@ impl BigPictureView {
                 cx,
             ));
         }
+        if !m.compact {
+            let lib = models(cx).library.read(cx);
+            let game_id = game.id();
+            for (cat, name) in lib.user.categories_in_order() {
+                if !irori_ui::categories::contains(&cat, &game_id, &lib.user, &lib.categories) {
+                    continue;
+                }
+                let look = lib.user.category_look(&cat);
+                let icon = irori_ui::categories::icon_for(&cat, look.icon.as_deref());
+                let tint =
+                    irori_ui::categories::colour(look.colour.as_deref(), cx).unwrap_or(c.primary);
+                pills.push(compat_pill(Some(icon), false, name.into(), tint, c, cx));
+                if pills.len() >= 6 {
+                    break;
+                }
+            }
+        }
 
         let subtitle = facts_line(game).unwrap_or_else(|| Self::meta_line(game, state, false, cx));
 
@@ -392,8 +425,8 @@ impl BigPictureView {
                 v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_2()
-                    .pb_1()
+                    .gap_1p5()
+                    .pb_0p5()
                     .child(
                         h_flex()
                             .gap_1p5()
@@ -455,7 +488,6 @@ impl BigPictureView {
             PageRow::Log => (IconName::ScrollText, t("bigpicture.page.log")),
             PageRow::LogErrors => (IconName::TriangleAlert, t("bigpicture.page.log_errors")),
             PageRow::LogFilter => (IconName::ListFilter, t("bigpicture.page.log_filter")),
-            PageRow::Playtime => (IconName::Clock, t("bigpicture.page.playtime")),
             PageRow::Hidden => (IconName::EyeOff, t("bigpicture.page.hidden")),
         };
         let disabled = match row {
@@ -570,23 +602,26 @@ impl BigPictureView {
                         .into_any_element()
                 })
             }
-            PageRow::Playtime => {
-                let library = models(cx).library.read(cx);
-                let minutes = library.playtime_minutes(&game.id());
-                Some(
-                    div()
-                        .flex_shrink_0()
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(ink.opacity(0.75))
-                        .child(if minutes > 0 {
-                            text::playtime(minutes)
-                        } else {
-                            t("bigpicture.info.never_played")
-                        })
-                        .into_any_element(),
-                )
+        };
+
+        let is_primary_cta = ix == 0 && matches!(row, PageRow::Action(_));
+        let subtitle: Option<SharedString> = match row {
+            PageRow::Action(GameAction::Play) if is_primary_cta => Some(t_args(
+                "bigpicture.page.ready_to_launch",
+                &[("store", store_name(game.runner()).as_str())],
+            )),
+            PageRow::Action(GameAction::Install) if is_primary_cta && !disabled => {
+                let platform = self
+                    .page
+                    .as_ref()
+                    .and_then(|p| p.platform)
+                    .unwrap_or_else(|| default_platform(game));
+                Some(t_args(
+                    "bigpicture.page.install_summary",
+                    &[("platform", platform.label())],
+                ))
             }
+            _ => None,
         };
 
         let element = h_flex()
@@ -597,18 +632,51 @@ impl BigPictureView {
             .when(focused, |d| d.aria_active_descendant())
             .w_full()
             .h_full()
-            .px_4()
+            .px_3p5()
             .gap_3()
             .items_center()
-            .rounded(c.radius_lg)
+            .rounded(c.radius)
+            .border_1()
             .cursor_pointer()
-            .text_lg()
+            .text_base()
             .font_semibold()
             .text_color(fg)
-            .when(!focused, |d| d.hover(|s| s.bg(c.foreground.opacity(0.08))))
+            .map(|d| {
+                if is_primary_cta && !focused {
+                    d.bg(c.primary.opacity(0.16))
+                        .border_color(c.primary.opacity(0.42))
+                        .hover(|s| s.bg(c.primary.opacity(0.24)))
+                } else {
+                    d.border_color(gpui_kit::transparent_black())
+                        .when(!focused, |d| d.hover(|s| s.bg(c.foreground.opacity(0.08))))
+                }
+            })
             .when(disabled, |d| d.opacity(0.5))
             .child(Icon::new(icon))
-            .child(div().flex_1().min_w_0().truncate().child(label))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .justify_center()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .line_height(rems(1.25))
+                            .child(label),
+                    )
+                    .when_some(subtitle, |d, sub| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .line_height(rems(1.0))
+                                .text_xs()
+                                .opacity(0.72)
+                                .child(sub),
+                        )
+                    }),
+            )
             .when_some(trailing, |d, t| d.child(t))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 if !click_acts(event.click_count()) {
