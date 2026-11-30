@@ -2577,3 +2577,63 @@ fn steam_library_dialog_offers_installed_only_when_steam_local_is_off(cx: &mut T
             .update_app(|s| s.steam_local = true);
     });
 }
+
+#[gpui_kit::test]
+fn stores_capsule_tabs_share_compact_header_row_with_actions(cx: &mut TestAppContext) {
+    setup_with(cx, || vec![TestStore::signed_in(Runner::Gog, "Edward")]);
+    let _settings_guard = write_settings_lock();
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1200.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| crate::StoresView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    let tabs = vcx
+        .debug_bounds("stores-tabs")
+        .expect("capsule tabs bar renders");
+    let actions = vcx
+        .debug_bounds("stores-header-actions")
+        .expect("connected Stores actions render");
+    assert!(vcx.debug_bounds("stores-tab-stores").is_some());
+    assert!(vcx.debug_bounds("stores-tab-deals").is_some());
+    assert!(vcx.debug_bounds("stores-tab-news").is_some());
+    assert!(vcx.debug_bounds("stores-tab-recomp").is_some());
+    assert!(vcx.debug_bounds("accounts-summary").is_some());
+    assert!(vcx.debug_bounds("accounts-sync-all").is_some());
+    assert!(
+        actions.left() >= tabs.right()
+            && actions.top() < tabs.bottom()
+            && tabs.top() < actions.bottom(),
+        "capsule tabs and Stores actions share one compact header row: tabs={tabs:?}, actions={actions:?}"
+    );
+
+    click(&mut vcx, "stores-tab-news");
+    assert!(vcx.debug_bounds("stores-tabs").is_some());
+    assert!(
+        vcx.debug_bounds("accounts-summary").is_none(),
+        "Stores summary hides on News tab"
+    );
+    assert!(
+        vcx.debug_bounds("accounts-sync-all").is_none(),
+        "Sync all hides on News tab"
+    );
+
+    click(&mut vcx, "stores-tab-stores");
+    assert!(vcx.debug_bounds("accounts-summary").is_some());
+    assert!(vcx.debug_bounds("accounts-sync-all").is_some());
+}

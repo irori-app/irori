@@ -414,6 +414,7 @@ impl DownloadsView {
         let mut primary_actions: Vec<AnyElement> = vec![
             Button::new("downloads-add")
                 .debug_selector(|| "downloads-add".into())
+                .small()
                 .outline()
                 .icon(IconName::Plus)
                 .label(t("manage.downloads.add.button"))
@@ -423,6 +424,7 @@ impl DownloadsView {
         if self.pending_updates > 0 {
             primary_actions.push(
                 Button::new("update-all")
+                    .small()
                     .when(!all_paused, |b| b.primary())
                     .label(t_args(
                         "manage.downloads.update_all",
@@ -436,6 +438,7 @@ impl DownloadsView {
         if active {
             primary_actions.push(
                 Button::new("toggle-pause")
+                    .small()
                     .when(all_paused, |b| b.primary())
                     .when(!all_paused, |b| b.outline())
                     .icon(if all_paused {
@@ -458,6 +461,7 @@ impl DownloadsView {
 
         let mut utility_actions: Vec<AnyElement> = Vec::new();
         let check_btn = Button::new("updates-check")
+            .small()
             .ghost()
             .icon(IconName::RefreshCw)
             .loading(checking)
@@ -473,6 +477,7 @@ impl DownloadsView {
         utility_actions.push(
             Button::new("downloads-settings")
                 .debug_selector(|| "downloads-settings".into())
+                .small()
                 .ghost()
                 .icon(IconName::Settings)
                 .tooltip(t("manage.downloads.settings"))
@@ -482,7 +487,14 @@ impl DownloadsView {
         );
 
         let has_primary = !primary_actions.is_empty();
-        let border = cx.theme().border;
+        let theme = cx.theme();
+        let border = theme.border;
+        let muted = theme.muted_foreground;
+        let status_dot = if active || self.running_components > 0 || self.pending_updates > 0 {
+            theme.primary
+        } else {
+            theme.success
+        };
         h_flex()
             .debug_selector(|| "downloads-header".into())
             .w_full()
@@ -490,23 +502,26 @@ impl DownloadsView {
             .items_center()
             .justify_between()
             .gap_x_4()
-            .gap_y_3()
+            .gap_y_2()
             .child(
-                v_flex()
+                h_flex()
                     .debug_selector(|| "downloads-title".into())
                     .flex_1()
                     .min_w(rems(12.))
-                    .gap_1()
+                    .items_center()
+                    .gap_2()
                     .child(
                         div()
-                            .text_3xl()
-                            .font_extrabold()
-                            .child(t("manage.downloads.title")),
+                            .size(rems(0.45))
+                            .rounded_full()
+                            .flex_shrink_0()
+                            .bg(status_dot),
                     )
                     .child(
                         div()
+                            .min_w_0()
                             .text_sm()
-                            .text_color(cx.theme().muted_foreground)
+                            .text_color(muted)
                             .child(self.summary(&web, checked_at, app_update)),
                     ),
             )
@@ -515,10 +530,10 @@ impl DownloadsView {
                     .debug_selector(|| "downloads-header-actions".into())
                     .flex_wrap()
                     .items_center()
-                    .gap_2()
+                    .gap_1p5()
                     .children(primary_actions)
                     .when(has_primary, |row| {
-                        row.child(div().w(px(1.)).h_5().mx_0p5().bg(border))
+                        row.child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(border))
                     })
                     .children(utility_actions),
             )
@@ -745,9 +760,9 @@ impl Render for DownloadsView {
             .child(
                 v_flex()
                     .px_6()
-                    .pt_6()
-                    .pb_4()
-                    .gap_4()
+                    .pt_3()
+                    .pb_3()
+                    .gap_3()
                     .child(self.render_header(checked_at, checking, &app_status, cx))
                     .children(countdown.map(|c| when_done::countdown_banner(&c, cx))),
             )

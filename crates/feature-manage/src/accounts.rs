@@ -26,7 +26,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, rems,
 };
 use irori_core::{Runner, StoreAccount};
-use irori_ui::components::{PageHeader, SectionTitle};
+use irori_ui::components::SectionTitle;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -2636,10 +2636,9 @@ impl Render for AccountsView {
         let summary_text = connected_summary_text(&snapshot);
         let summary_bg = theme.muted.opacity(0.6);
         let border = theme.border;
-        let mut header =
-            PageHeader::new(t("manage.stores.title")).description(t("manage.stores.description"));
+        let mut actions: Vec<AnyElement> = Vec::new();
         if let Some(summary) = summary_text {
-            header = header.action(
+            actions.push(
                 div()
                     .debug_selector(|| "accounts-summary".into())
                     .px_2p5()
@@ -2651,37 +2650,48 @@ impl Render for AccountsView {
                     .text_xs()
                     .font_medium()
                     .text_color(muted)
-                    .child(summary),
+                    .child(summary)
+                    .into_any_element(),
             );
         }
         if has_connected {
             let runners_to_disconnect = connected_runners.clone();
-            header = header
-                .action(
-                    Button::new("accounts-sync-all")
-                        .debug_selector(|| "accounts-sync-all".into())
-                        .small()
-                        .outline()
-                        .icon(IconName::RefreshCw)
-                        .label(t("manage.accounts.sync_all"))
-                        .loading(self.syncing_all)
-                        .disabled(!self.online || self.syncing_all)
-                        .on_click(cx.listener(|this, _, window, cx| this.refresh_all(window, cx))),
-                )
-                .action(
-                    Button::new("accounts-disconnect-all")
-                        .debug_selector(|| "accounts-disconnect-all".into())
-                        .small()
-                        .ghost()
-                        .icon(IconName::Unlink)
-                        .label(t("manage.accounts.disconnect_all"))
-                        .loading(self.disconnecting_all)
-                        .disabled(self.disconnecting_all)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.confirm_disconnect_all(runners_to_disconnect.clone(), window, cx)
-                        })),
-                );
+            actions.push(
+                Button::new("accounts-sync-all")
+                    .debug_selector(|| "accounts-sync-all".into())
+                    .small()
+                    .outline()
+                    .icon(IconName::RefreshCw)
+                    .label(t("manage.accounts.sync_all"))
+                    .loading(self.syncing_all)
+                    .disabled(!self.online || self.syncing_all)
+                    .on_click(cx.listener(|this, _, window, cx| this.refresh_all(window, cx)))
+                    .into_any_element(),
+            );
+            actions.push(
+                Button::new("accounts-disconnect-all")
+                    .debug_selector(|| "accounts-disconnect-all".into())
+                    .small()
+                    .ghost()
+                    .icon(IconName::Unlink)
+                    .label(t("manage.accounts.disconnect_all"))
+                    .loading(self.disconnecting_all)
+                    .disabled(self.disconnecting_all)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.confirm_disconnect_all(runners_to_disconnect.clone(), window, cx)
+                    }))
+                    .into_any_element(),
+            );
         }
+        let header = (!actions.is_empty()).then(|| {
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap_2()
+                .children(actions)
+        });
 
         v_flex()
             .id("accounts-page")
@@ -2693,9 +2703,10 @@ impl Render for AccountsView {
                     .w_full()
                     .max_w(rems(PAGE_MAX_WIDTH_REM))
                     .px_6()
-                    .py_6()
-                    .gap_6()
-                    .child(header)
+                    .pt_3()
+                    .pb_6()
+                    .gap_4()
+                    .children(header)
                     .child(sections),
             )
             .into_any_element()
