@@ -22,7 +22,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
-    Subscription, Task, Window, div, relative, rems,
+    Subscription, Task, Window, div, relative,
 };
 use irori_core::process::CancellationToken;
 use irori_core::util::format_bytes;
@@ -649,7 +649,6 @@ impl Render for AddDownloadDialog {
             || (selected_bytes > 0 && self.free_space.is_some_and(|free| free < selected_bytes));
         let theme = cx.theme();
         let radius_lg = theme.radius_lg;
-        let bg = theme.background;
         let group_box = theme.group_box;
         let border = theme.border;
         let muted_fg = theme.muted_foreground;
@@ -729,78 +728,85 @@ impl Render for AddDownloadDialog {
                             .child(t("manage.downloads.add.save_to")),
                     )
                     .child(
-                        h_flex()
+                        v_flex()
+                            .id("add-save-to-card")
+                            .debug_selector(|| "add-save-to-card".into())
+                            .w_full()
                             .px_3p5()
                             .py_2p5()
-                            .gap_3()
-                            .items_center()
-                            .justify_between()
+                            .gap_2()
                             .rounded(radius_lg)
                             .bg(group_box)
                             .border_1()
                             .border_color(border)
                             .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_1()
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_3()
                                     .child(
                                         div()
+                                            .flex_1()
                                             .min_w_0()
                                             .truncate()
                                             .text_xs()
                                             .font_family(mono)
                                             .child(self.destination.display().to_string()),
                                     )
-                                    .when_some(free_text, |col, free| {
-                                        col.child(
-                                            h_flex()
-                                                .items_center()
-                                                .gap_2p5()
-                                                .when_some(used_fraction, |row, used| {
-                                                    row.child(
-                                                        div()
-                                                            .w(rems(6.))
-                                                            .h_1p5()
-                                                            .rounded_full()
-                                                            .bg(bg)
-                                                            .overflow_hidden()
-                                                            .child(
-                                                                div()
-                                                                    .h_full()
-                                                                    .w(relative(used))
-                                                                    .rounded_full()
-                                                                    .bg(if low_space {
-                                                                        danger
-                                                                    } else {
-                                                                        primary
-                                                                    }),
-                                                            ),
-                                                    )
-                                                })
-                                                .child(
+                                    .child(
+                                        h_flex()
+                                            .flex_shrink_0()
+                                            .items_center()
+                                            .gap_2p5()
+                                            .when_some(free_text, |row, free| {
+                                                row.child(
                                                     div()
-                                                        .flex_shrink_0()
                                                         .text_xs()
                                                         .text_color(if low_space {
                                                             danger
                                                         } else {
                                                             muted_fg
                                                         })
+                                                        .when(low_space, |d| d.font_medium())
                                                         .child(free),
-                                                ),
-                                        )
-                                    }),
+                                                )
+                                            })
+                                            .child(
+                                                Button::new("add-change-folder")
+                                                    .debug_selector(|| "add-change-folder".into())
+                                                    .outline()
+                                                    .small()
+                                                    .label(t("manage.downloads.add.change_folder"))
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.pick_destination(window, cx)
+                                                        },
+                                                    )),
+                                            ),
+                                    ),
                             )
-                            .child(
-                                Button::new("add-change-folder")
-                                    .outline()
-                                    .small()
-                                    .label(t("manage.downloads.add.change_folder"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.pick_destination(window, cx)
-                                    })),
-                            ),
+                            .when_some(used_fraction, |card, used| {
+                                card.child(
+                                    div()
+                                        .id("add-download-disk-bar")
+                                        .debug_selector(|| "add-download-disk-bar".into())
+                                        .w_full()
+                                        .h_1p5()
+                                        .rounded_full()
+                                        .bg(border)
+                                        .overflow_hidden()
+                                        .when(used > 0.0, |bar| {
+                                            bar.child(
+                                                div()
+                                                    .h_full()
+                                                    .w(relative(used))
+                                                    .rounded_full()
+                                                    .bg(if low_space { danger } else { primary }),
+                                            )
+                                        }),
+                                )
+                            }),
                     ),
             )
             .child(after_download)
@@ -1008,5 +1014,56 @@ mod tests {
         });
         assert!(vcx.debug_bounds("add-aria2-cmd-box").is_some());
         assert!(vcx.debug_bounds("add-aria2-open-terminal").is_none());
+    }
+
+    #[gpui_kit::test]
+    fn disk_bar_spans_full_width_of_save_to_card(cx: &mut TestAppContext) {
+        crate::ui_tests::setup(cx);
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1200.), px(900.)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, dialog) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| AddDownloadDialog::new(None, window, cx))
+            })
+            .expect("window opens")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+
+        vcx.update(|window, cx| {
+            dialog.update(cx, |d, cx| {
+                d.free_space_task = None;
+                d.free_space = Some(1_200_000_000_000);
+                d.total_space = Some(2_000_000_000_000);
+                cx.notify();
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+
+        let card = vcx
+            .debug_bounds("add-save-to-card")
+            .expect("save-to card bounds");
+        let bar = vcx
+            .debug_bounds("add-download-disk-bar")
+            .expect("disk bar bounds");
+        let change_btn = vcx
+            .debug_bounds("add-change-folder")
+            .expect("change folder button bounds");
+
+        assert!(
+            bar.size.width > card.size.width * 0.85,
+            "disk bar should span the save-to card width: bar={bar:?} card={card:?}"
+        );
+        assert!(
+            (bar.right() - change_btn.right()).abs() <= px(2.),
+            "disk bar right edge should align with Change button: bar={bar:?} button={change_btn:?}"
+        );
     }
 }
