@@ -114,6 +114,16 @@ impl RecompStore {
         {
             return Ok((entry, release, asset, kind));
         }
+        if let Some((release, asset, kind)) =
+            catalog::resolve_web_release(&self.layout, &entry, os, boot_kind, check).await
+        {
+            return Ok((entry, release, asset, kind));
+        }
+        if let Some((release, asset, kind)) =
+            catalog::resolve_direct_assets_entry(&self.layout, &entry, os, boot_kind).await
+        {
+            return Ok((entry, release, asset, kind));
+        }
         let release = catalog::fetch_latest_release(&self.layout, owner, repo, check).await?;
         let assets = release.release_assets();
         let pattern = entry.assets.get(os.catalog_key()).map(String::as_str);
