@@ -215,6 +215,7 @@ pub struct BigPictureView {
     found_roms: Vec<std::path::PathBuf>,
     /// Whether adding discovered ROM folders is currently running.
     adding_roms: bool,
+    language: irori_ui::i18n::LanguageStamp,
     _editor_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -389,6 +390,7 @@ impl BigPictureView {
             empty_ix: 0,
             found_roms: Vec::new(),
             adding_roms: false,
+            language: irori_ui::i18n::LanguageStamp::new(),
             _editor_subscription: None,
             _subscriptions: subscriptions,
         };
@@ -1279,6 +1281,11 @@ impl Focusable for BigPictureView {
 
 impl Render for BigPictureView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.language.changed() {
+            self.library.search.update(cx, |s, cx| {
+                s.set_placeholder(t("bigpicture.search.placeholder"), window, cx);
+            });
+        }
         let c = Colors::of(cx, self.look.theme());
         let metrics = self.metrics(window);
         let font = self.look.theme().font.family(&cx.theme().mono_font_family);

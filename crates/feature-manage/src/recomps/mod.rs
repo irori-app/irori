@@ -89,6 +89,7 @@ pub(crate) struct RecompsSection {
     images: Entity<LruImageCache>,
     featured_width: Rc<Cell<Pixels>>,
     grid_width: Rc<Cell<Pixels>>,
+    language: irori_ui::i18n::LanguageStamp,
     _search_debounce: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -213,6 +214,7 @@ impl RecompsSection {
             images: LruImageCache::new(96, cx),
             featured_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
+            language: irori_ui::i18n::LanguageStamp::new(),
             _search_debounce: None,
             _subs: subs,
         };
@@ -469,6 +471,11 @@ impl RecompsSection {
 
 impl Render for RecompsSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.language.changed() {
+            self.search_input.update(cx, |s, cx| {
+                s.set_placeholder(t("manage.recomps.search_placeholder"), window, cx);
+            });
+        }
         let muted = cx.theme().muted_foreground;
 
         let body: AnyElement = match &self.load {

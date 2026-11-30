@@ -78,6 +78,7 @@ pub struct NewsSection {
     pub(crate) images: Entity<LruImageCache>,
     load_gen: u64,
     visit_marked: bool,
+    language: irori_ui::i18n::LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -148,6 +149,7 @@ impl NewsSection {
             images: LruImageCache::new(NEWS_IMAGE_CACHE_CAPACITY, cx),
             load_gen: 0,
             visit_marked: false,
+            language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
         };
         section.load_my_games(false, window, cx);
@@ -298,6 +300,17 @@ impl NewsSection {
 
 impl Render for NewsSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.language.changed() {
+            self.search.update(cx, |s, cx| {
+                s.set_placeholder(t("manage.news.filter_games"), window, cx);
+            });
+            self.gaming_search.update(cx, |s, cx| {
+                s.set_placeholder(t("manage.news.gaming.search"), window, cx);
+            });
+            self.releases_search.update(cx, |s, cx| {
+                s.set_placeholder(t("manage.news.releases.search"), window, cx);
+            });
+        }
         let subtab = self.subtab;
         let seg_btn = |id: &'static str, label: gpui_kit::SharedString, target: NewsSubTab| {
             let active = subtab == target;
