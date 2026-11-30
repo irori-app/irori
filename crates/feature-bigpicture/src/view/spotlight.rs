@@ -14,8 +14,10 @@ use irori_ui::components::{art_img, physical_width};
 use irori_ui::motion::rise_in;
 
 use super::home::InfoStyle;
+use super::osk;
 use super::{BigPictureView, Colors};
 use crate::layout::Metrics;
+use crate::layout::home::RAIL_GAP;
 
 impl BigPictureView {
     pub(super) fn render_spotlight(
@@ -26,12 +28,17 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let s = m.spotlight();
-        let lens = self.lens();
-        let focused = self.grid.focused(&lens);
+        let focused = self.home_focused();
         let (row, _) = focused.unwrap_or((0, 0));
         let shape = self.look.theme().covers.shape;
         let game = self.tab_game().cloned();
         let key = game.as_ref().map(|g| g.id().key()).unwrap_or_default();
+        let osk_h = if self.home_search.osk.is_some() {
+            osk::dock_height(m)
+        } else {
+            0.0
+        };
+        let hero_h = (s.hero - osk_h).max(0.0);
 
         let feature = game.as_ref().map(|game| {
             let art = shape
@@ -80,8 +87,9 @@ impl BigPictureView {
         });
         let hero = h_flex()
             .w_full()
-            .h(rems(s.hero))
+            .h(rems(hero_h))
             .flex_shrink_0()
+            .overflow_hidden()
             .px(rems(m.gutter))
             .gap(rems(m.gutter))
             .items_center()
@@ -92,12 +100,13 @@ impl BigPictureView {
                     .justify_center()
                     .when_some(info, |d, info| d.child(info)),
             )
-            .when_some(feature, |d, f| d.child(f));
+            .when(osk_h == 0.0, |d| d.when_some(feature, |d, f| d.child(f)));
 
         let strip = v_flex()
             .w_full()
             .h(rems(s.strip))
             .flex_shrink_0()
+            .gap(rems(RAIL_GAP))
             .child(div().px(rems(m.gutter)).child(self.shelf_switcher(
                 row,
                 (IconName::ChevronUp, IconName::ChevronDown),
@@ -116,6 +125,7 @@ impl BigPictureView {
 
         v_flex()
             .size_full()
+            .when(osk_h > 0.0, |d| d.pb(rems(osk_h)))
             .child(rise_in(
                 SharedString::from(format!("bp-spotlight-{key}")),
                 hero,

@@ -18,7 +18,7 @@ use irori_ui::motion::{fade_in, rise_in};
 
 use super::home::{InfoStyle, SCROLL_SPRING};
 use super::tile::{Cover, CoverSlot, focus_frame};
-use super::{BigPictureView, Colors};
+use super::{BigPictureView, Colors, HomeFocus};
 use crate::layout::Metrics;
 use crate::layout::home::WHEEL_SIDE;
 
@@ -31,8 +31,7 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let wheel = m.wheel();
-        let lens = self.lens();
-        let focused = self.grid.focused(&lens);
+        let focused = self.home_focused();
         let (row_ix, col) = focused.unwrap_or((0, 0));
         let shape = self.look.theme().covers.shape;
         let game = self.tab_game().cloned();
@@ -51,14 +50,16 @@ impl BigPictureView {
 
         let mut covers: Vec<(usize, AnyElement)> = Vec::new();
         if let Some(row) = self.rows.get(row_ix) {
+            let games = self.home_games(row_ix);
             let from = col.saturating_sub(WHEEL_SIDE);
-            let to = (col + WHEEL_SIDE + 1).min(row.games.len());
+            let to = (col + WHEEL_SIDE + 1).min(games.len());
             let (w, h) = (wheel.tile, wheel.tile * shape.ratio());
             let width = m.width;
-            for ix in from..to {
-                let game = row.games[ix].clone();
+            for (ix, game) in games.iter().enumerate().take(to).skip(from) {
+                let game = game.clone();
                 let id =
                     SharedString::from(format!("bp-wheel-{}-{}", row.kind.id(), game.id().key()));
+                let wheel_focused = self.home_focus == HomeFocus::Games && self.overlay.is_none();
                 let cover = Cover {
                     game,
                     id: id.clone(),
@@ -66,7 +67,7 @@ impl BigPictureView {
                     scale: 1.0,
                     shape,
                     gap: 0.0,
-                    focused: ix == col && self.overlay.is_none(),
+                    focused: ix == col && wheel_focused,
                     slot: CoverSlot::Shelf {
                         row: row_ix,
                         col: ix,
@@ -80,7 +81,11 @@ impl BigPictureView {
                         SpringAnimation::new(SCROLL_SPRING).to(d),
                         move |el, v: f32| {
                             let p = wheel.place(v, width);
-                            let front = (1.0 - v.abs()).clamp(0.0, 1.0);
+                            let front = if wheel_focused {
+                                (1.0 - v.abs()).clamp(0.0, 1.0)
+                            } else {
+                                0.0
+                            };
                             focus_frame(
                                 el.absolute()
                                     .left(rems(p.x - w * p.scale / 2.0))

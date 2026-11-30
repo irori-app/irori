@@ -6,7 +6,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -17,10 +17,13 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
 
-use super::{BigPictureView, Colors, LibraryFocus, Overlay, Tab, clock_text};
+use super::{
+    BigPictureView, Colors, HomeFocus, LibraryFocus, Overlay, Tab, clock_text, uses_shelf_rail,
+};
 use crate::gamepad::{self, ControllerKind, GamepadInput};
 use crate::layout::Metrics;
 use crate::model::{Chip, GameAction, main_action, page_rows};
+use crate::osk::OskLayer;
 
 /// A hint: the buttons (one, or a pair such as LB RB) and what they do.
 type Hint = (Vec<GamepadInput>, SharedString);
@@ -116,9 +119,9 @@ impl BigPictureView {
     }
 
     fn render_tab(&self, tab: Tab, c: Colors, cx: &mut Context<Self>) -> AnyElement {
-        let active = self.tab == tab && self.page.is_none();
         let current = self.tab == tab;
-        v_flex()
+        let is_dark = c.background.l < 0.5;
+        h_flex()
             .id(match tab {
                 Tab::Home => "bp-tab-home",
                 Tab::Library => "bp-tab-library",
@@ -126,31 +129,28 @@ impl BigPictureView {
             .role(Role::Tab)
             .aria_selected(current)
             .flex_shrink_0()
+            .h(rems(2.0))
+            .px_4()
             .items_center()
-            .gap_1()
-            .pt_1()
+            .justify_center()
+            .rounded_full()
+            .border_1()
             .cursor_pointer()
-            .text_xl()
+            .text_base()
             .map(|d| {
                 if current {
-                    d.font_bold().text_color(c.foreground)
+                    d.bg(c.foreground.opacity(if is_dark { 0.18 } else { 0.14 }))
+                        .border_color(c.foreground.opacity(if is_dark { 0.24 } else { 0.2 }))
+                        .font_bold()
+                        .text_color(c.foreground)
                 } else {
-                    d.text_color(c.muted_foreground)
+                    d.border_color(gpui_kit::transparent_black())
+                        .font_semibold()
+                        .text_color(c.foreground.opacity(0.68))
+                        .hover(|s| s.bg(c.foreground.opacity(0.08)).text_color(c.foreground))
                 }
             })
             .child(tab.label())
-            .child(
-                div()
-                    .h(rems(0.2))
-                    .w_full()
-                    .rounded_full()
-                    .when(active, |d| {
-                        d.child(irori_ui::motion::fade_in(
-                            SharedString::from(format!("bp-tab-line-{tab:?}")),
-                            div().size_full().rounded_full().bg(c.foreground),
-                        ))
-                    }),
-            )
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.page = None;
                 this.set_tab(tab, cx);
@@ -176,40 +176,79 @@ impl BigPictureView {
             .items_center()
             .map(|d| {
                 if self.page.is_some() {
-                    // The mouse's way off a page; Back and Esc do the same.
+                    // On a game page, LB/RB switch the right-hand info tabs rather
+                    // than top-level Home/Library tabs, so show Back + breadcrumb.
                     d.child(
-                        Button::new("bp-page-back")
-                            .ghost()
-                            .large()
+                        h_flex()
                             .flex_shrink_0()
-                            .icon(IconName::ArrowLeft)
-                            .label(t("bigpicture.hint.back"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.settings.is_some() {
-                                    this.close_settings(window, cx);
-                                    return;
-                                }
-                                this.overlay = None;
-                                this.page = None;
-                                this.after_focus_change(cx);
-                                this.focus.focus(window, cx);
-                            })),
+                            .gap_3()
+                            .items_center()
+                            .child(
+                                Button::new("bp-page-back")
+                                    .ghost()
+                                    .large()
+                                    .flex_shrink_0()
+                                    .icon(IconName::ArrowLeft)
+                                    .label(t("bigpicture.hint.back"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if this.settings.is_some() {
+                                            this.close_settings(window, cx);
+                                            return;
+                                        }
+                                        this.overlay = None;
+                                        this.page = None;
+                                        this.after_focus_change(cx);
+                                        this.focus.focus(window, cx);
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(c.muted_foreground.opacity(0.6))
+                                    .child("/"),
+                            )
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_semibold()
+                                    .text_color(c.muted_foreground)
+                                    .child(self.tab.label()),
+                            ),
                     )
                 } else {
-                    d.child(BrandMark::new(rems(1.75)))
+                    let is_dark = c.background.l < 0.5;
+                    let capsule_bg = if irori_ui::theme::reduce_transparency(cx) {
+                        c.popover
+                    } else {
+                        c.background.opacity(if is_dark { 0.58 } else { 0.78 })
+                    };
+                    d.child(BrandMark::new(rems(1.75))).child(
+                        h_flex()
+                            .id("bp-tabs")
+                            .role(Role::TabList)
+                            .flex_shrink_0()
+                            .h(rems(2.6))
+                            .px_2()
+                            .gap_1p5()
+                            .items_center()
+                            .rounded_full()
+                            .bg(capsule_bg)
+                            .border_1()
+                            .border_color(c.foreground.opacity(if is_dark { 0.14 } else { 0.18 }))
+                            .child(
+                                div()
+                                    .px_1()
+                                    .child(glyph(GamepadInput::PrevPage, kind, c, cx)),
+                            )
+                            .children(Tab::ALL.map(|tab| self.render_tab(tab, c, cx)))
+                            .child(
+                                div()
+                                    .px_1()
+                                    .child(glyph(GamepadInput::NextPage, kind, c, cx)),
+                            ),
+                    )
                 }
             })
-            .child(
-                h_flex()
-                    .id("bp-tabs")
-                    .role(Role::TabList)
-                    .flex_shrink_0()
-                    .gap_4()
-                    .items_center()
-                    .child(glyph(GamepadInput::PrevPage, kind, c, cx))
-                    .children(Tab::ALL.map(|tab| self.render_tab(tab, c, cx)))
-                    .child(glyph(GamepadInput::NextPage, kind, c, cx)),
-            )
             .child(
                 h_flex()
                     .flex_1()
@@ -328,7 +367,20 @@ impl BigPictureView {
             ));
             return out;
         }
-        if self.library.searching || self.log_filter.editing {
+        if let Some((_, osk)) = self.active_osk() {
+            let layer_key = match osk.layer {
+                OskLayer::Alpha => "bigpicture.osk.symbols",
+                OskLayer::Symbols => "bigpicture.osk.letters",
+            };
+            return vec![
+                one(Confirm, "bigpicture.osk.type"),
+                one(Alt, "bigpicture.osk.backspace"),
+                one(Search, "bigpicture.osk.space"),
+                (vec![PrevPage, NextPage], t(layer_key)),
+                one(Back, "bigpicture.hint.done"),
+            ];
+        }
+        if self.library.searching || self.home_search.searching || self.log_filter.editing {
             return vec![one(Confirm, "bigpicture.hint.done")];
         }
         if self.settings.is_some() {
@@ -414,7 +466,13 @@ impl BigPictureView {
             out.push(one(Menu, "bigpicture.hint.menu"));
             return out;
         }
+        let on_shelf_rail = self.tab == Tab::Home
+            && uses_shelf_rail(self.look.layout())
+            && self.home_focus == HomeFocus::ShelfBar;
         match (self.tab, self.library.focus) {
+            (Tab::Home, _) if on_shelf_rail => {
+                out.push(one(Confirm, "bigpicture.hint.select"));
+            }
             (Tab::Library, LibraryFocus::Chips(ix)) => {
                 let search = Chip::ALL.get(ix) == Some(&Chip::Search);
                 out.push(one(
@@ -432,11 +490,14 @@ impl BigPictureView {
             }
         }
         out.push((vec![PrevPage, NextPage], other_tab.label()));
-        out.push(one(Menu, "bigpicture.hint.menu"));
+        out.push(one(Search, "bigpicture.hint.search"));
         out.push(match self.tab {
+            Tab::Home if on_shelf_rail => one(Back, "bigpicture.hint.back"),
+            Tab::Home if !self.home_search.query.is_empty() => one(Back, "bigpicture.osk.clear"),
             Tab::Home => one(Back, "bigpicture.hint.exit"),
             Tab::Library => one(Back, "bigpicture.hint.back"),
         });
+        out.push(one(Menu, "bigpicture.hint.menu"));
         out
     }
 
@@ -448,6 +509,39 @@ impl BigPictureView {
     ) -> impl IntoElement {
         let kind = active_kind(cx);
         let hints = self.hints(cx);
+        let mut left = Vec::with_capacity(hints.len());
+        let mut right = Vec::new();
+        for (i, (inputs, label)) in hints.into_iter().enumerate() {
+            let is_menu = inputs.len() == 1 && inputs[0] == GamepadInput::Menu;
+            let first = inputs[0];
+            let el = h_flex()
+                .id(("bp-hint", i))
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .flex_shrink_0()
+                .gap_2()
+                .items_center()
+                .cursor_pointer()
+                .children(inputs.into_iter().map(|input| glyph(input, kind, c, cx)))
+                .child(div().text_color(c.foreground.opacity(0.85)).child(label))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.library.searching {
+                        this.close_search(window, cx);
+                    } else if this.home_search.searching {
+                        this.close_home_search_input(window, cx);
+                    } else if this.log_filter.editing {
+                        this.close_log_filter(window, cx);
+                    } else {
+                        this.on_input(first, window, cx);
+                    }
+                }))
+                .into_any_element();
+            if is_menu {
+                right.push(el);
+            } else {
+                left.push(el);
+            }
+        }
         h_flex()
             .id("bp-hints")
             .w_full()
@@ -461,28 +555,16 @@ impl BigPictureView {
             .border_color(c.border.opacity(0.5))
             .bg(c.background.opacity(0.55))
             .text_base()
-            .children(hints.into_iter().enumerate().map(|(i, (inputs, label))| {
-                let first = inputs[0];
-                h_flex()
-                    .id(("bp-hint", i))
-                    .role(Role::Button)
-                    .aria_label(label.clone())
-                    .flex_shrink_0()
-                    .gap_2()
-                    .items_center()
-                    .cursor_pointer()
-                    .children(inputs.into_iter().map(|input| glyph(input, kind, c, cx)))
-                    .child(div().text_color(c.foreground.opacity(0.85)).child(label))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if this.library.searching {
-                            this.close_search(window, cx);
-                        } else if this.log_filter.editing {
-                            this.close_log_filter(window, cx);
-                        } else {
-                            this.on_input(first, window, cx);
-                        }
-                    }))
-            }))
+            .child(h_flex().gap_6().items_center().children(left))
+            .when(!right.is_empty(), |d| {
+                d.child(div().flex_1()).child(
+                    h_flex()
+                        .flex_shrink_0()
+                        .gap_6()
+                        .items_center()
+                        .children(right),
+                )
+            })
     }
 }
 
@@ -502,30 +584,50 @@ pub(super) fn glyph(
     let Some(kind) = kind else {
         return keycap(input, c);
     };
+    let button = gamepad::bindings::current().button_for(input, kind);
     let face = matches!(
-        input,
-        GamepadInput::Confirm | GamepadInput::Back | GamepadInput::Alt | GamepadInput::Menu
+        button,
+        Some(
+            gamepad::PadButton::South
+                | gamepad::PadButton::East
+                | gamepad::PadButton::West
+                | gamepad::PadButton::North
+        )
     );
     if !face {
         return match input {
             GamepadInput::Left | GamepadInput::Right | GamepadInput::Up | GamepadInput::Down => {
                 arrow(input, c)
             }
-            _ => div()
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .justify_center()
-                .h(rems(1.5))
-                .min_w(rems(2.25))
-                .px_1p5()
-                .rounded(c.radius)
-                .bg(c.foreground.opacity(0.14))
-                .text_xs()
-                .font_bold()
-                .text_color(c.foreground)
-                .child(kind.glyph(input))
-                .into_any_element(),
+            _ => {
+                let playstation = matches!(
+                    kind,
+                    ControllerKind::PlayStation4 | ControllerKind::PlayStation5
+                );
+                let label = if button == Some(gamepad::PadButton::Start)
+                    && !playstation
+                    && kind != ControllerKind::Nintendo
+                {
+                    "Start"
+                } else {
+                    kind.glyph(input)
+                };
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .h(rems(1.5))
+                    .min_w(rems(2.25))
+                    .px_1p5()
+                    .rounded(c.radius)
+                    .bg(c.foreground.opacity(0.14))
+                    .text_xs()
+                    .font_bold()
+                    .text_color(c.foreground)
+                    .child(label)
+                    .into_any_element()
+            }
         };
     }
     let playstation = matches!(
@@ -607,6 +709,7 @@ fn keycap(input: GamepadInput, c: Colors) -> AnyElement {
         GamepadInput::Confirm => "Enter",
         GamepadInput::Back => "Esc",
         GamepadInput::Alt => "Space",
+        GamepadInput::Search => "/",
         GamepadInput::Menu => "M",
         GamepadInput::PrevPage => "PgUp",
         GamepadInput::NextPage => "PgDn",

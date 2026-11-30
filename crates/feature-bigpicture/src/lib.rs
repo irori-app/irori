@@ -12,6 +12,7 @@ mod grid;
 mod layout;
 mod model;
 pub mod nav_sound;
+mod osk;
 pub mod overlay;
 mod text;
 mod theme;
@@ -106,6 +107,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-enter", gamepad::Alt, ctx),
         KeyBinding::new("escape", gamepad::Back, ctx),
         KeyBinding::new("backspace", gamepad::Back, ctx),
+        KeyBinding::new("/", gamepad::Search, ctx),
         KeyBinding::new("m", gamepad::Menu, ctx),
         KeyBinding::new("shift-f10", gamepad::Menu, ctx),
         KeyBinding::new("pageup", gamepad::PrevPage, ctx),

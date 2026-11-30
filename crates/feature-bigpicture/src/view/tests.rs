@@ -143,6 +143,28 @@ fn library() -> Vec<Arc<GameInfo>> {
 /// against parallel tests that open `BigPictureView` expecting it to exist.
 static WELCOME_MARKER_LOCK: parking_lot::RwLock<()> = parking_lot::RwLock::new(());
 
+/// Serializes tests that mutate shared on-disk `userdata.json` (favourites or
+/// user collections) against parallel tests loading `UserDataService`.
+static USERDATA_LOCK: parking_lot::RwLock<()> = parking_lot::RwLock::new(());
+
+struct ExclusiveUserdataGuard {
+    backend: Backend,
+    _lock: parking_lot::RwLockWriteGuard<'static, ()>,
+}
+
+impl Drop for ExclusiveUserdataGuard {
+    fn drop(&mut self) {
+        let alpha = GameId::new(Runner::Gog, "a");
+        let bravo = GameId::new(Runner::Gog, "b");
+        self.backend.userdata.set_favourite(&alpha, false);
+        self.backend.userdata.set_category(&bravo, "Cozy", false);
+        self.backend.userdata.set_category_look(
+            &irori_services::CategoryRef::Manual("Cozy".into()),
+            irori_services::CategoryLook::default(),
+        );
+    }
+}
+
 fn init_test_paths() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -152,7 +174,7 @@ fn init_test_paths() {
     });
 }
 
-pub(crate) fn start_backend() -> Backend {
+fn start_backend_unlocked() -> Backend {
     init_test_paths();
     // Existing Home/Library tests open Big Picture directly into the shelves.
     {
@@ -184,6 +206,11 @@ pub(crate) fn start_backend() -> Backend {
     backend
 }
 
+pub(crate) fn start_backend() -> Backend {
+    let _userdata = USERDATA_LOCK.read();
+    start_backend_unlocked()
+}
+
 fn focused_title(view: &Entity<BigPictureView>, cx: &TestAppContext) -> String {
     cx.read(|cx| {
         view.read(cx)
@@ -206,10 +233,12 @@ pub(crate) fn wait_for(cx: &mut TestAppContext, done: impl Fn(&gpui_kit::App) ->
     }
 }
 
-fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BigPictureView>) {
+fn open_with_backend(
+    cx: &mut TestAppContext,
+    backend: Backend,
+) -> (AnyWindowHandle, Entity<BigPictureView>) {
     // This integration test receives events from the real Tokio backend.
     cx.executor().allow_parking();
-    let backend = start_backend();
     cx.update(|cx| {
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
@@ -238,9 +267,30 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BigPictureView>) {
     (handle, view)
 }
 
+fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BigPictureView>) {
+    open_with_backend(cx, start_backend())
+}
+
+fn open_exclusive_userdata(
+    cx: &mut TestAppContext,
+) -> (
+    ExclusiveUserdataGuard,
+    AnyWindowHandle,
+    Entity<BigPictureView>,
+) {
+    let lock = USERDATA_LOCK.write();
+    let backend = start_backend_unlocked();
+    let guard = ExclusiveUserdataGuard {
+        backend: backend.clone(),
+        _lock: lock,
+    };
+    let (handle, view) = open_with_backend(cx, backend);
+    (guard, handle, view)
+}
+
 #[gpui_kit::test]
 fn home_library_page_and_overlays_follow_keyboard_and_gamepad(cx: &mut TestAppContext) {
-    let (handle, view) = open(cx);
+    let (_userdata, handle, view) = open_exclusive_userdata(cx);
 
     let fullscreen = cx
         .update_window(handle, |_, window, _| window.is_fullscreen())
@@ -281,10 +331,13 @@ fn home_library_page_and_overlays_follow_keyboard_and_gamepad(cx: &mut TestAppCo
     assert_eq!(focused_title(&view, cx), "Charlie");
 
     // Search: letters go to the field (M doesn't open the menu), Enter
-    // returns to the results.
-    // (Category sits between Status and Search.)
-    cx.simulate_keystrokes(handle, "up right right right right enter");
-    cx.read(|cx| assert!(view.read(cx).library.searching));
+    // returns to the results. (Show, Sort, Install, Search — Category removed.)
+    cx.simulate_keystrokes(handle, "up right right right enter");
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.library.searching, "keyboard opens inline search");
+        assert!(v.library.osk.is_none(), "keyboard never opens OSK");
+    });
     // The library revision and user data the Show choices were read for.
     let show_key = |v: &BigPictureView| v.show_options.as_ref().map(|(key, _)| *key);
     let (computes, key) = cx.read(|cx| {
@@ -331,7 +384,8 @@ fn home_library_page_and_overlays_follow_keyboard_and_gamepad(cx: &mut TestAppCo
     wait_for(cx, |cx| models(cx).library.read(cx).is_favourite(&alpha));
 
     // Uninstall asks first; Back answers the question, not the page.
-    cx.simulate_keystrokes(handle, "down down down down enter");
+    // (Settings, Show log, Uninstall — non-interactive Playtime row removed.)
+    cx.simulate_keystrokes(handle, "down down down enter");
     cx.read(|cx| {
         assert_eq!(
             view.read(cx).overlay,
@@ -644,7 +698,7 @@ fn wheel(cx: &mut TestAppContext, handle: AnyWindowHandle, dx: f32, dy: f32) {
 fn the_wheel_moves_through_every_layout_the_library_and_the_page(cx: &mut TestAppContext) {
     use crate::layout::HomeLayout;
 
-    let (handle, view) = open(cx);
+    let (_userdata, handle, view) = open_exclusive_userdata(cx);
     // Tests share a data folder: a Favourites shelf another test left
     // (Alpha alone) would come first and leave the wheel nowhere to go.
     let alpha = GameId::new(Runner::Gog, "a");
@@ -1310,4 +1364,186 @@ fn page_pane_tabs_cycle_and_render_in_dark_and_light_themes(cx: &mut TestAppCont
             draw(cx);
         }
     }
+}
+
+#[gpui_kit::test]
+fn controller_search_opens_virtual_keyboard_and_filters_live(cx: &mut TestAppContext) {
+    use crate::gamepad::GamepadInput;
+    let (handle, view) = open(cx);
+    let pad = |input: GamepadInput, cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            gamepad::route_in_window(input, window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+
+    // Switch to Library and move up onto the Search chip via controller.
+    pad(GamepadInput::NextPage, cx);
+    pad(GamepadInput::Up, cx);
+    pad(GamepadInput::Right, cx);
+    pad(GamepadInput::Right, cx);
+    pad(GamepadInput::Right, cx);
+    pad(GamepadInput::Confirm, cx);
+
+    // Controller activation opens the OSK rather than the keyboard InputState.
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.library.osk.is_some(), "controller opens OSK");
+        assert!(!v.library.searching, "keyboard input stays closed");
+    });
+
+    // Move to 'B' (row 2, col 5: 123, Z, X, C, V, B) and type it -> filters to "Bravo".
+    pad(GamepadInput::Down, cx);
+    pad(GamepadInput::Down, cx);
+    for _ in 0..5 {
+        pad(GamepadInput::Right, cx);
+    }
+    pad(GamepadInput::Confirm, cx);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.library.filter.query, "b");
+        let titles: Vec<&str> = v.library.games.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, vec!["Bravo"]);
+    });
+
+    // X (Alt) deletes the character and restores all 3 games live.
+    pad(GamepadInput::Alt, cx);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.library.filter.query.is_empty());
+        assert_eq!(v.library.games.len(), 3);
+    });
+
+    // Draw the OSK frame to verify rendering without errors, then B closes to grid.
+    cx.update_window(handle, |_, w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    pad(GamepadInput::Back, cx);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.library.osk.is_none());
+        assert_eq!(v.library.focus, LibraryFocus::Grid);
+    });
+
+    // Return to Home, press Y (Search) -> stays on Home and opens the Home OSK
+    // scoped to the active Home shelf/collection (Installed: Alpha, Bravo).
+    pad(GamepadInput::PrevPage, cx);
+    cx.read(|cx| assert_eq!(view.read(cx).tab, Tab::Home));
+    pad(GamepadInput::Search, cx);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.tab, Tab::Home);
+        assert!(v.home_search.osk.is_some(), "Y on Home opens Home OSK");
+        assert!(v.library.osk.is_none(), "Library OSK stays closed");
+    });
+
+    // Type 'B' on the Home OSK -> Bravo is NOT installed, so 0 matches in Installed.
+    pad(GamepadInput::Down, cx);
+    pad(GamepadInput::Down, cx);
+    for _ in 0..5 {
+        pad(GamepadInput::Right, cx);
+    }
+    pad(GamepadInput::Confirm, cx);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.home_search.query, "b");
+        assert!(
+            v.home_search.games.is_empty(),
+            "uninstalled Bravo is excluded when searching Installed"
+        );
+    });
+
+    // Backspace 'b' and type 'C' (2 left from 'B') -> matches Installed "Charlie".
+    pad(GamepadInput::Alt, cx);
+    pad(GamepadInput::Left, cx);
+    pad(GamepadInput::Left, cx);
+    pad(GamepadInput::Confirm, cx);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.home_search.query, "c");
+        let titles: Vec<&str> = v
+            .home_search
+            .games
+            .iter()
+            .map(|g| g.title.as_str())
+            .collect();
+        assert_eq!(titles, vec!["Charlie"]);
+    });
+
+    // Draw the Home Cinema + OSK frame, close OSK with B, then clear filter with B.
+    cx.update_window(handle, |_, w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    pad(GamepadInput::Back, cx);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.home_search.osk.is_none());
+        assert_eq!(v.home_search.query, "c");
+    });
+    pad(GamepadInput::Back, cx);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.home_search.query.is_empty());
+    });
+
+    // Start (Menu) opens the quick menu overlay.
+    pad(GamepadInput::Menu, cx);
+    cx.read(|cx| {
+        assert!(matches!(view.read(cx).overlay, Some(Overlay::Menu { .. })));
+    });
+}
+
+#[gpui_kit::test]
+fn cinema_shelf_rail_navigates_horizontally_across_user_collections(cx: &mut TestAppContext) {
+    use super::HomeFocus;
+    use crate::layout::HomeLayout;
+    let (_userdata, handle, view) = open_exclusive_userdata(cx);
+    let b = cx.read(irori_ui::backend);
+    // Add an unpinned user collection with a custom icon.
+    let bravo = GameId::new(Runner::Gog, "b");
+    b.userdata.set_category(&bravo, "Cozy", true);
+    b.userdata.set_category_look(
+        &irori_services::CategoryRef::Manual("Cozy".into()),
+        irori_services::CategoryLook {
+            icon: Some("coffee".into()),
+            colour: Some("green".into()),
+            pinned: false,
+            ..Default::default()
+        },
+    );
+    wait_for(cx, |cx| {
+        view.read(cx)
+            .rows
+            .iter()
+            .any(|r| r.kind.is_collection() && r.kind.title() == "Cozy")
+    });
+
+    view.update(cx, |v, cx| {
+        v.look.layout = HomeLayout::Cinema;
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    // Starts on Games; Up moves focus onto the horizontal shelf/collection rail.
+    cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::Games));
+    cx.dispatch_action(handle, gamepad::Up);
+    cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::ShelfBar));
+
+    // Right moves along the horizontal rail onto the Cozy collection shelf.
+    cx.dispatch_action(handle, gamepad::Right);
+    assert_eq!(focused_title(&view, cx), "Bravo");
+
+    // Draw Cinema with ShelfBar focused, then Down returns focus to Games.
+    cx.update_window(handle, |_, w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    cx.dispatch_action(handle, gamepad::Down);
+    cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::Games));
 }

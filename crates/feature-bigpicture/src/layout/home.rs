@@ -96,6 +96,10 @@ pub fn grid_move(layout: HomeLayout, dir: Dir) -> GridMove {
 
 // ---- spotlight -------------------------------------------------------------
 
+/// Breathing room between the horizontal shelf/collection rail and the cover
+/// strip below it so a scaled focused cover stays clear of the pills.
+pub const RAIL_GAP: f32 = 0.75;
+
 /// The spotlight layout: a hero with the focused game's cover large, and a
 /// strip of the shelf's covers under it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -115,10 +119,11 @@ impl Metrics {
     pub fn spotlight(&self) -> Spotlight {
         let area = self.area();
         let limit = shape_scale(self.ratio);
-        let tile = ((area * 0.3 - SHELF_HEADING - TILE_GAP) / (self.ratio * FOCUS_SCALE))
-            .min(7.5 * limit * self.size)
+        let tile = ((area * 0.33 - SHELF_HEADING - RAIL_GAP - TILE_GAP)
+            / (self.ratio * FOCUS_SCALE))
+            .min(8.5 * limit * self.size)
             .max(3.5 * limit);
-        let strip = SHELF_HEADING + tile * self.ratio * FOCUS_SCALE + TILE_GAP;
+        let strip = SHELF_HEADING + RAIL_GAP + tile * self.ratio * FOCUS_SCALE + TILE_GAP;
         let hero = area - strip;
         let mut feature_h = hero * 0.82;
         let mut feature_w = feature_h / self.ratio;
@@ -159,11 +164,12 @@ pub struct Cinema {
 impl Metrics {
     pub fn cinema(&self) -> Cinema {
         let area = self.area();
-        let still = ((area * 0.3 - SHELF_HEADING - TILE_GAP) / (STILL_RATIO * FOCUS_SCALE))
-            .min(15.0 * self.size)
+        let still = ((area * 0.37 - SHELF_HEADING - RAIL_GAP - TILE_GAP)
+            / (STILL_RATIO * FOCUS_SCALE))
+            .min(18.5 * self.size)
             .max(7.0)
             .min(((self.width - self.gutter) / 2.0 - TILE_GAP) / FOCUS_SCALE);
-        let strip = SHELF_HEADING + still * STILL_RATIO * FOCUS_SCALE + TILE_GAP;
+        let strip = SHELF_HEADING + RAIL_GAP + still * STILL_RATIO * FOCUS_SCALE + TILE_GAP;
         let room = area - strip;
         // Bars of at least half a rem keep the band reading as a frame.
         let band = (self.width / SCOPE).min(room - 1.0).max(0.0);

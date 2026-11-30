@@ -58,10 +58,11 @@ pub const CALIBRATION_ORDER: [PadButton; 17] = [
 ];
 
 /// The jobs a rebindable button can take.
-pub const BINDABLE: [GamepadInput; 6] = [
+pub const BINDABLE: [GamepadInput; 7] = [
     GamepadInput::Confirm,
     GamepadInput::Back,
     GamepadInput::Alt,
+    GamepadInput::Search,
     GamepadInput::Menu,
     GamepadInput::PrevPage,
     GamepadInput::NextPage,
@@ -113,6 +114,7 @@ impl GamepadInput {
             GamepadInput::Confirm => "confirm",
             GamepadInput::Back => "back",
             GamepadInput::Alt => "alt",
+            GamepadInput::Search => "search",
             GamepadInput::Menu => "menu",
             GamepadInput::PrevPage => "prev_page",
             GamepadInput::NextPage => "next_page",
@@ -193,11 +195,11 @@ pub fn base_input(button: PadButton, swap: bool) -> Option<GamepadInput> {
         PadButton::South if swap => GamepadInput::Back,
         PadButton::East if swap => GamepadInput::Confirm,
         PadButton::North if swap => GamepadInput::Alt,
-        PadButton::West if swap => GamepadInput::Menu,
+        PadButton::West if swap => GamepadInput::Search,
         PadButton::South => GamepadInput::Confirm,
         PadButton::East => GamepadInput::Back,
         PadButton::West => GamepadInput::Alt,
-        PadButton::North => GamepadInput::Menu,
+        PadButton::North => GamepadInput::Search,
         PadButton::Start | PadButton::Select => GamepadInput::Menu,
         PadButton::LeftShoulder => GamepadInput::PrevPage,
         PadButton::RightShoulder => GamepadInput::NextPage,
@@ -515,6 +517,10 @@ mod tests {
         );
         assert_eq!(
             south.input(PadButton::North, switch),
+            Some(GamepadInput::Search)
+        );
+        assert_eq!(
+            south.input(PadButton::Start, switch),
             Some(GamepadInput::Menu)
         );
 
@@ -605,7 +611,7 @@ mod tests {
             ButtonMap::assigning(&start, GamepadInput::Alt, PadButton::North, xbox).unwrap();
         let map = ButtonMap::from_prefs(&swapped);
         assert_eq!(map.input(PadButton::North, xbox), Some(GamepadInput::Alt));
-        assert_eq!(map.input(PadButton::West, xbox), Some(GamepadInput::Menu));
+        assert_eq!(map.input(PadButton::West, xbox), Some(GamepadInput::Search));
         assert_eq!(swapped.buttons.len(), 2);
         // Swapping back leaves nothing written.
         let back =

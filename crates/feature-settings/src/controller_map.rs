@@ -98,7 +98,7 @@ pub(crate) fn entries(place: Place) -> &'static [Entry] {
     }
 }
 
-use GamepadInput::{Alt, Back, Confirm, Down, Guide, Menu, NextPage, PrevPage, Up};
+use GamepadInput::{Alt, Back, Confirm, Down, Guide, Menu, NextPage, PrevPage, Search, Up};
 use Job::{Chord, Input, Move};
 
 const SCREENS: &[Entry] = &[
@@ -118,6 +118,7 @@ const BIG_PICTURE: &[Entry] = &[
     ),
     entry(Input(Back), "settings.controller_map.big_picture.back"),
     entry(Input(Alt), "settings.controller_map.big_picture.alt"),
+    entry(Input(Search), "settings.controller_map.big_picture.search"),
     entry(Input(Menu), "settings.controller_map.big_picture.menu"),
     entry(Input(PrevPage), "settings.controller_map.big_picture.tabs"),
     entry(Input(NextPage), "settings.controller_map.big_picture.tabs"),
@@ -204,6 +205,7 @@ pub(super) fn job_label(input: GamepadInput) -> SharedString {
         GamepadInput::Confirm => "settings.controller_map.job.confirm",
         GamepadInput::Back => "settings.controller_map.job.back",
         GamepadInput::Alt => "settings.controller_map.job.alt",
+        GamepadInput::Search => "settings.controller_map.job.search",
         GamepadInput::Menu => "settings.controller_map.job.menu",
         GamepadInput::PrevPage => "settings.controller_map.job.prev",
         GamepadInput::NextPage => "settings.controller_map.job.next",

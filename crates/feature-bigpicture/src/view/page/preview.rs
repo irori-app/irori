@@ -122,17 +122,22 @@ fn kv_table(rows: Vec<(SharedString, AnyElement)>, label_w: f32, c: Colors) -> A
         .into_any_element()
 }
 
-fn kpi_tile(label: SharedString, value: SharedString, c: Colors) -> AnyElement {
+fn kpi_tile(icon: IconName, label: SharedString, value: SharedString, c: Colors) -> AnyElement {
     card_box(c)
         .flex_1()
         .px_3()
         .py_2p5()
-        .gap_0p5()
+        .gap_1()
         .child(
-            trunc(label)
+            h_flex()
+                .min_w_0()
+                .gap_1p5()
+                .items_center()
                 .text_xs()
                 .font_semibold()
-                .text_color(c.muted_foreground),
+                .text_color(c.muted_foreground)
+                .child(Icon::new(icon).xsmall())
+                .child(trunc(label)),
         )
         .child(trunc(value).text_base().font_bold())
         .into_any_element()
@@ -208,11 +213,11 @@ impl BigPictureView {
         let (track_bg, active_bg, active_border) = if c.background.l < 0.5 {
             (
                 c.background.opacity(0.55),
-                c.foreground.opacity(0.16),
-                c.foreground.opacity(0.22),
+                c.primary.opacity(0.2),
+                c.primary.opacity(0.48),
             )
         } else {
-            (c.muted.opacity(0.95), c.background, c.border)
+            (c.muted.opacity(0.95), c.background, c.primary.opacity(0.5))
         };
         let shoulder = |id: &'static str, input: GamepadInput| {
             div()
@@ -340,13 +345,14 @@ impl BigPictureView {
                 "bigpicture.state.not_installed"
             })
         });
+        let media_w = if m.compact {
+            16.0
+        } else {
+            (m.width * 0.24).clamp(16.0, 22.0)
+        };
+        let media_h = media_w * 9.0 / 16.0;
         let media = preview_art(game).and_then(|url| {
-            let preview_h = if m.compact {
-                7.0
-            } else {
-                (m.height * 0.17).clamp(7.5, 10.25)
-            };
-            let width_px = physical_width(rems((m.width * 0.55).clamp(24.0, 56.0)), window);
+            let width_px = physical_width(rems(media_w), window);
             let inner: AnyElement = match art_image(url, width_px, false, cx) {
                 ArtImage::Ready(img) => img
                     .image_cache(&self.image_cache)
@@ -359,8 +365,8 @@ impl BigPictureView {
             Some(
                 div()
                     .id("bp-overview-media")
-                    .w_full()
-                    .h(rems(preview_h))
+                    .w(rems(media_w))
+                    .h(rems(media_h))
                     .flex_shrink_0()
                     .rounded(c.radius)
                     .overflow_hidden()
@@ -370,31 +376,77 @@ impl BigPictureView {
                     .child(inner),
             )
         });
-        let synopsis = match text::description(game) {
-            Some(desc) => div()
-                .text_base()
-                .line_height(rems(1.45))
-                .line_clamp(if m.compact { 2 } else { 3 })
-                .text_color(c.foreground.opacity(0.88))
-                .child(desc),
-            None => div()
-                .text_sm()
-                .text_color(c.muted_foreground)
-                .child(t("bigpicture.page.no_description")),
+        let clean_desc =
+            text::description(game).filter(|d| !d.trim().eq_ignore_ascii_case(game.title.trim()));
+        let g_tags = genres(game);
+        let synopsis_block = v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_2p5()
+            .child(match clean_desc {
+                Some(desc) => div()
+                    .text_base()
+                    .line_height(rems(1.5))
+                    .line_clamp(if m.compact { 3 } else { 5 })
+                    .text_color(c.foreground.opacity(0.88))
+                    .child(desc),
+                None => div()
+                    .text_sm()
+                    .text_color(c.muted_foreground)
+                    .child(t("bigpicture.page.no_description")),
+            })
+            .when(!g_tags.is_empty(), |d| {
+                d.child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_1p5()
+                        .children(g_tags.iter().take(5).map(|genre| {
+                            div()
+                                .px_2p5()
+                                .py_0p5()
+                                .rounded(c.radius)
+                                .bg(c.foreground.opacity(0.08))
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(c.muted_foreground)
+                                .child(genre.clone())
+                        })),
+                )
+            });
+        let mid_icon = if hltb.is_some() {
+            IconName::Hourglass
+        } else {
+            IconName::Clock
         };
         let kpis = h_flex()
             .w_full()
             .min_w_0()
             .gap_3()
-            .child(kpi_tile(t("bigpicture.details.playtime"), playtime, c))
-            .child(kpi_tile(mid_label, mid_val, c))
-            .child(kpi_tile(size_label, size_val, c));
-        col()
-            .gap_3()
-            .when_some(media, |d, el| d.child(el))
-            .child(synopsis)
-            .child(kpis)
-            .into_any_element()
+            .child(kpi_tile(
+                IconName::Clock,
+                t("bigpicture.details.playtime"),
+                playtime,
+                c,
+            ))
+            .child(kpi_tile(mid_icon, mid_label, mid_val, c))
+            .child(kpi_tile(IconName::HardDrive, size_label, size_val, c));
+        let lower: AnyElement = match media {
+            Some(media_el) if !m.compact => h_flex()
+                .w_full()
+                .min_w_0()
+                .gap_4()
+                .items_start()
+                .child(media_el)
+                .child(synopsis_block)
+                .into_any_element(),
+            Some(media_el) => col()
+                .gap_3()
+                .child(media_el)
+                .child(synopsis_block)
+                .into_any_element(),
+            None => synopsis_block.into_any_element(),
+        };
+        col().gap_4().child(kpis).child(lower).into_any_element()
     }
 
     fn render_achievements_tab(

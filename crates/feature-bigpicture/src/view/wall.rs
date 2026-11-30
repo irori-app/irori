@@ -4,12 +4,13 @@
 //! the wall glides to keep the focused row two fifths of the way down, and
 //! only the rows near the view are built.
 
-use gpui_kit::component::{StyledExt as _, h_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::{
     AnimationExt as _, AnyElement, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, SharedString, SpringAnimation, StatefulInteractiveElement as _,
     Styled as _, Window, div, rems,
 };
+use irori_ui::models;
 
 use super::home::SCROLL_SPRING;
 use super::tile::{Cover, CoverSlot};
@@ -27,7 +28,7 @@ impl BigPictureView {
     ) -> AnyElement {
         let wall = m.wall();
         let lens = self.lens();
-        let focused = self.grid.focused(&lens);
+        let focused = self.home_focused();
         let (tops, total) = wall.sections(&lens);
         let view = m.area();
         let scroll = focused.map_or(0.0, |f| wall.scroll(&tops, total, f, view));
@@ -41,9 +42,11 @@ impl BigPictureView {
         let slot = wall.tile * WALL_FOCUS_SCALE + WALL_GAP;
         let left = m.gutter - WALL_GAP / 2.0;
 
+        let user = models(cx).library.read(cx).user.clone();
         let mut children: Vec<AnyElement> = Vec::new();
         for (section, row) in self.rows.iter().enumerate() {
-            let len = row.games.len();
+            let games = self.home_games(section);
+            let len = games.len();
             if len == 0 {
                 continue;
             }
@@ -53,6 +56,8 @@ impl BigPictureView {
                 continue;
             }
             let current = focused.is_some_and(|(r, _)| r == section);
+            let icon = row.kind.icon(&user);
+            let tint = row.kind.colour(&user, cx);
             children.push(
                 h_flex()
                     .absolute()
@@ -63,6 +68,11 @@ impl BigPictureView {
                     .gap_2()
                     .items_center()
                     .text_xl()
+                    .child(Icon::new(icon).small().text_color(match tint {
+                        Some(color) if current => color,
+                        Some(color) => color.opacity(0.65),
+                        None => c.foreground.opacity(if current { 1.0 } else { 0.6 }),
+                    }))
                     .child(
                         div()
                             .min_w_0()
@@ -88,7 +98,7 @@ impl BigPictureView {
                 let end = (start + wall.cols).min(len);
                 let tiles: Vec<AnyElement> = (start..end)
                     .map(|ix| {
-                        let game = row.games[ix].clone();
+                        let game = games[ix].clone();
                         let key = game.id().key();
                         let cover = Cover {
                             game,
