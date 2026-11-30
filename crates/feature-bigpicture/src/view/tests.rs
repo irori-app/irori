@@ -143,6 +143,28 @@ fn library() -> Vec<Arc<GameInfo>> {
 /// against parallel tests that open `BigPictureView` expecting it to exist.
 static WELCOME_MARKER_LOCK: parking_lot::RwLock<()> = parking_lot::RwLock::new(());
 
+/// Serializes tests that mutate shared on-disk `userdata.json` (favourites or
+/// user collections) against parallel tests loading `UserDataService`.
+static USERDATA_LOCK: parking_lot::RwLock<()> = parking_lot::RwLock::new(());
+
+struct ExclusiveUserdataGuard {
+    backend: Backend,
+    _lock: parking_lot::RwLockWriteGuard<'static, ()>,
+}
+
+impl Drop for ExclusiveUserdataGuard {
+    fn drop(&mut self) {
+        let alpha = GameId::new(Runner::Gog, "a");
+        let bravo = GameId::new(Runner::Gog, "b");
+        self.backend.userdata.set_favourite(&alpha, false);
+        self.backend.userdata.set_category(&bravo, "Cozy", false);
+        self.backend.userdata.set_category_look(
+            &irori_services::CategoryRef::Manual("Cozy".into()),
+            irori_services::CategoryLook::default(),
+        );
+    }
+}
+
 fn init_test_paths() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -152,7 +174,7 @@ fn init_test_paths() {
     });
 }
 
-pub(crate) fn start_backend() -> Backend {
+fn start_backend_unlocked() -> Backend {
     init_test_paths();
     // Existing Home/Library tests open Big Picture directly into the shelves.
     {
@@ -184,6 +206,11 @@ pub(crate) fn start_backend() -> Backend {
     backend
 }
 
+pub(crate) fn start_backend() -> Backend {
+    let _userdata = USERDATA_LOCK.read();
+    start_backend_unlocked()
+}
+
 fn focused_title(view: &Entity<BigPictureView>, cx: &TestAppContext) -> String {
     cx.read(|cx| {
         view.read(cx)
@@ -206,10 +233,12 @@ pub(crate) fn wait_for(cx: &mut TestAppContext, done: impl Fn(&gpui_kit::App) ->
     }
 }
 
-fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BigPictureView>) {
+fn open_with_backend(
+    cx: &mut TestAppContext,
+    backend: Backend,
+) -> (AnyWindowHandle, Entity<BigPictureView>) {
     // This integration test receives events from the real Tokio backend.
     cx.executor().allow_parking();
-    let backend = start_backend();
     cx.update(|cx| {
         gpui_kit::init(cx);
         irori_ui::init(backend, cx);
@@ -238,9 +267,30 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BigPictureView>) {
     (handle, view)
 }
 
+fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BigPictureView>) {
+    open_with_backend(cx, start_backend())
+}
+
+fn open_exclusive_userdata(
+    cx: &mut TestAppContext,
+) -> (
+    ExclusiveUserdataGuard,
+    AnyWindowHandle,
+    Entity<BigPictureView>,
+) {
+    let lock = USERDATA_LOCK.write();
+    let backend = start_backend_unlocked();
+    let guard = ExclusiveUserdataGuard {
+        backend: backend.clone(),
+        _lock: lock,
+    };
+    let (handle, view) = open_with_backend(cx, backend);
+    (guard, handle, view)
+}
+
 #[gpui_kit::test]
 fn home_library_page_and_overlays_follow_keyboard_and_gamepad(cx: &mut TestAppContext) {
-    let (handle, view) = open(cx);
+    let (_userdata, handle, view) = open_exclusive_userdata(cx);
 
     let fullscreen = cx
         .update_window(handle, |_, window, _| window.is_fullscreen())
@@ -648,7 +698,7 @@ fn wheel(cx: &mut TestAppContext, handle: AnyWindowHandle, dx: f32, dy: f32) {
 fn the_wheel_moves_through_every_layout_the_library_and_the_page(cx: &mut TestAppContext) {
     use crate::layout::HomeLayout;
 
-    let (handle, view) = open(cx);
+    let (_userdata, handle, view) = open_exclusive_userdata(cx);
     // Tests share a data folder: a Favourites shelf another test left
     // (Alpha alone) would come first and leave the wheel nowhere to go.
     let alpha = GameId::new(Runner::Gog, "a");
@@ -1452,7 +1502,7 @@ fn controller_search_opens_virtual_keyboard_and_filters_live(cx: &mut TestAppCon
 fn cinema_shelf_rail_navigates_horizontally_across_user_collections(cx: &mut TestAppContext) {
     use super::HomeFocus;
     use crate::layout::HomeLayout;
-    let (handle, view) = open(cx);
+    let (_userdata, handle, view) = open_exclusive_userdata(cx);
     let b = cx.read(irori_ui::backend);
     // Add an unpinned user collection with a custom icon.
     let bravo = GameId::new(Runner::Gog, "b");
