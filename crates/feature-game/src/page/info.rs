@@ -8,7 +8,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -18,6 +17,7 @@ use gpui_kit::{
     SharedString, Styled, Window, div, rems,
 };
 use irori_core::{GameId, GameInfo};
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -137,10 +137,21 @@ impl GamePage {
         }
         let selected = tabs.iter().position(|(t, _)| *t == self.tab).unwrap_or(0);
         let kinds: Vec<InfoTab> = tabs.iter().map(|(t, _)| *t).collect();
-        let bar = TabBar::new("game-tabs")
-            .underline()
+        let bar = CapsuleTabs::new("game-tabs")
             .selected_index(selected)
-            .children(tabs.into_iter().map(|(_, label)| Tab::new().label(label)))
+            .children(tabs.into_iter().map(|(tab, label)| {
+                let icon = match tab {
+                    InfoTab::About => IconName::Info,
+                    InfoTab::Achievements => IconName::Trophy,
+                    InfoTab::Compatibility => IconName::ShieldCheck,
+                    InfoTab::Requirements => IconName::Cpu,
+                    InfoTab::News => IconName::Megaphone,
+                    InfoTab::Changelog => IconName::ScrollText,
+                    InfoTab::Extras => IconName::Package,
+                    InfoTab::Mods => IconName::Puzzle,
+                };
+                CapsuleTab::new(label).icon(icon)
+            }))
             .on_click(cx.listener(move |this, ix: &usize, window, cx| {
                 if let Some(t) = kinds.get(*ix) {
                     this.select_tab(*t, window, cx);

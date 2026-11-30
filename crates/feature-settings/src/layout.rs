@@ -6,6 +6,7 @@
 //! sub-tabs and parent hiding so every setting remains directly searchable and
 //! per-game behavior stays unchanged.
 
+use gpui_kit::assets::IconName;
 use serde_json::Value;
 
 use crate::registry::{FieldSection, FieldSpec};
@@ -54,6 +55,7 @@ pub(crate) const SIDEBAR_GROUPS: &[SidebarGroup] = &[
 pub(crate) struct SubTab {
     pub id: &'static str,
     pub label_key: &'static str,
+    pub icon: IconName,
 }
 
 /// Sub-tabs of Settings -> General.
@@ -61,18 +63,22 @@ pub(crate) const GENERAL_TABS: &[SubTab] = &[
     SubTab {
         id: "basics",
         label_key: "settings.subtab.general.basics",
+        icon: IconName::SlidersHorizontal,
     },
     SubTab {
         id: "window",
         label_key: "settings.subtab.general.window",
+        icon: IconName::AppWindow,
     },
     SubTab {
         id: "downloads",
         label_key: "settings.subtab.general.downloads",
+        icon: IconName::Download,
     },
     SubTab {
         id: "integrations",
         label_key: "settings.subtab.general.integrations",
+        icon: IconName::Puzzle,
     },
 ];
 
@@ -81,22 +87,27 @@ pub(crate) const DEFAULTS_TABS: &[SubTab] = &[
     SubTab {
         id: "wine",
         label_key: "settings.subtab.defaults.wine",
+        icon: IconName::Wine,
     },
     SubTab {
         id: "performance",
         label_key: "settings.subtab.defaults.performance",
+        icon: IconName::Gauge,
     },
     SubTab {
         id: "gpu",
         label_key: "settings.subtab.defaults.gpu",
+        icon: IconName::Gpu,
     },
     SubTab {
         id: "launch",
         label_key: "settings.subtab.defaults.launch",
+        icon: IconName::Rocket,
     },
     SubTab {
         id: "replay",
         label_key: "settings.subtab.defaults.replay",
+        icon: IconName::Video,
     },
 ];
 
@@ -105,10 +116,12 @@ pub(crate) const GAME_PERFORMANCE_TABS: &[SubTab] = &[
     SubTab {
         id: "performance",
         label_key: "settings.subtab.defaults.performance",
+        icon: IconName::Gauge,
     },
     SubTab {
         id: "replay",
         label_key: "settings.subtab.defaults.replay",
+        icon: IconName::Video,
     },
 ];
 
@@ -117,14 +130,17 @@ pub(crate) const BACKUP_TABS: &[SubTab] = &[
     SubTab {
         id: "saves",
         label_key: "settings.subtab.backup.saves",
+        icon: IconName::Save,
     },
     SubTab {
         id: "library",
         label_key: "settings.subtab.backup.library",
+        icon: IconName::ArchiveRestore,
     },
     SubTab {
         id: "sync",
         label_key: "settings.subtab.backup.sync",
+        icon: IconName::RefreshCw,
     },
 ];
 
@@ -133,14 +149,17 @@ pub(crate) const ADVANCED_TABS: &[SubTab] = &[
     SubTab {
         id: "artwork",
         label_key: "settings.subtab.advanced.artwork",
+        icon: IconName::Image,
     },
     SubTab {
         id: "compat",
         label_key: "settings.subtab.advanced.compat",
+        icon: IconName::Wrench,
     },
     SubTab {
         id: "imports",
         label_key: "settings.subtab.advanced.imports",
+        icon: IconName::Import,
     },
 ];
 

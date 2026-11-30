@@ -4,7 +4,6 @@ use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
@@ -17,7 +16,7 @@ use gpui_kit::{
 };
 use irori_core::{FpsLimitMethod, GameHudMode, GlobalHudMode, HudBackend, HudPreset};
 use irori_ui::backend;
-use irori_ui::components::StoreLogo;
+use irori_ui::components::{CapsuleTab, CapsuleTabs, StoreLogo};
 
 use crate::hud::steam_guide::open_steam_launch_guide_dialog;
 use crate::widgets::{RowState, field_row, group_heading, group_panel, muted};
@@ -707,13 +706,18 @@ impl HudPanel {
             .w_full()
             .pt_1()
             .child(
-                TabBar::new("hud-tabs")
-                    .underline()
-                    .large()
+                CapsuleTabs::new("hud-tabs")
                     .selected_index(selected)
-                    .child(Tab::new().label(self.labels.tab_metrics.clone()))
-                    .child(Tab::new().label(self.labels.tab_layout.clone()))
-                    .child(Tab::new().label(self.labels.tab_appearance.clone()))
+                    .child(
+                        CapsuleTab::new(self.labels.tab_metrics.clone()).icon(IconName::Activity),
+                    )
+                    .child(
+                        CapsuleTab::new(self.labels.tab_layout.clone())
+                            .icon(IconName::LayoutDashboard),
+                    )
+                    .child(
+                        CapsuleTab::new(self.labels.tab_appearance.clone()).icon(IconName::Palette),
+                    )
                     .on_click(cx.listener(|this, ix: &usize, _, cx| {
                         let next = match ix {
                             1 => HudTab::Layout,
