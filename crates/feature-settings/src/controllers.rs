@@ -9,9 +9,12 @@ use gpui_kit::{
     Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div,
 };
+use irori_bigpicture::gamepad::bindings::ButtonMap;
 use irori_bigpicture::gamepad::{self, Battery, ControllerInfo, ControllerKind};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::models;
 
+use crate::controller_map::wizard::open_calibration_wizard;
 use crate::widgets::{muted, panel};
 
 /// Display name of a controller family.
@@ -62,6 +65,8 @@ impl ControllersPanel {
         if let Some(model) = gamepad::model(cx) {
             subscriptions.push(cx.observe(&model, |this, _, cx| this.refresh(cx)));
         }
+        let settings = models(cx).settings.clone();
+        subscriptions.push(cx.observe(&settings, |_, _, cx| cx.notify()));
         Self {
             controllers: gamepad::controllers(),
             _subscriptions: subscriptions,
@@ -140,11 +145,14 @@ impl Render for ControllersPanel {
                     ),
             )
         } else {
+            let map = ButtonMap::from_prefs(&models(cx).settings.read(cx).app.controller);
             self.controllers.iter().enumerate().fold(
                 panel(cx).bg(bg.opacity(0.45)),
                 |list, (ix, c)| {
                     let battery = battery_text(c.battery);
                     let low = c.battery.is_low();
+                    let calibrated = map.has_calibration(&c.identity());
+                    let pad = c.clone();
                     let player = t_args(
                         "settings.controllers.player_slot",
                         &[("index", &(ix + 1).to_string())],
@@ -175,6 +183,14 @@ impl Render for ControllersPanel {
                                     )
                                     .child(Tag::secondary().xsmall().outline().child(player)),
                             )
+                            .when(calibrated, |r| {
+                                r.child(
+                                    Tag::primary()
+                                        .xsmall()
+                                        .outline()
+                                        .child(t("settings.controllers.calibrated")),
+                                )
+                            })
                             .child(Tag::secondary().xsmall().outline().child(kind_text(c.kind)))
                             .when_some(battery, |r, b| {
                                 r.child(
@@ -194,7 +210,16 @@ impl Render for ControllersPanel {
                                                 .child(b),
                                         ),
                                 )
-                            }),
+                            })
+                            .child(
+                                Button::new(("controller-remap", ix))
+                                    .outline()
+                                    .xsmall()
+                                    .label(t("settings.controllers.remap"))
+                                    .on_click(move |_, window, cx| {
+                                        open_calibration_wizard(pad.clone(), window, cx);
+                                    }),
+                            ),
                     )
                 },
             )

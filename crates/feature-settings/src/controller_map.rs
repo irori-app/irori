@@ -12,6 +12,7 @@ mod rows;
 mod stage;
 #[cfg(test)]
 mod tests;
+pub(crate) mod wizard;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -19,8 +20,8 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
+    WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -603,6 +604,68 @@ impl Render for ButtonMapPanel {
                     .child(control)
             };
 
+        let primary_pad = gamepad::model(cx)
+            .and_then(|m| m.read(cx).primary().cloned())
+            .or_else(|| gamepad::controllers().into_iter().next());
+        let is_calibrated = primary_pad
+            .as_ref()
+            .is_some_and(|pad| map.has_calibration(&pad.identity()));
+        let remap_btn = {
+            let pad = primary_pad.clone();
+            let disabled = pad.is_none();
+            Button::new("controller-remap-wizard")
+                .primary()
+                .small()
+                .icon(IconName::Gamepad2)
+                .label(t("settings.controller_map.remap_with_controller"))
+                .disabled(disabled)
+                .when(disabled, |btn| {
+                    btn.tooltip(t("settings.controller_map.remap_connect_tooltip"))
+                })
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let Some(target) = pad.clone() else {
+                        return;
+                    };
+                    this.stop_editing(cx);
+                    wizard::open_calibration_wizard(target, window, cx);
+                }))
+        };
+        let clear_calibration = is_calibrated.then(|| {
+            let pad = primary_pad.clone();
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(
+                    Tag::primary()
+                        .xsmall()
+                        .outline()
+                        .child(t("settings.controller_map.calibrated")),
+                )
+                .child(
+                    Button::new("controller-clear-calibration")
+                        .outline()
+                        .small()
+                        .label(t("settings.controller_map.clear_calibration"))
+                        .on_click(move |_, window, cx| {
+                            let Some(target) = pad.as_ref() else {
+                                return;
+                            };
+                            let next = ButtonMap::clearing_calibration(
+                                &ButtonMapPanel::prefs(cx),
+                                &target.identity(),
+                            );
+                            ButtonMapPanel::save(next, cx);
+                            window.push_notification(
+                                Notification::info(t_args(
+                                    "settings.controller_map.wizard.cleared_toast",
+                                    &[("controller", target.name.as_str())],
+                                )),
+                                cx,
+                            );
+                        }),
+                )
+        });
+
         let rebound = !prefs.buttons.is_empty();
         let prefs_bar = h_flex()
             .w_full()
@@ -626,12 +689,15 @@ impl Render for ButtonMapPanel {
                         confirm.into_any_element(),
                     )),
             )
-            .when(rebound, |row| {
-                row.child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .items_center()
+                    .child(remap_btn)
+                    .children(clear_calibration)
+                    .when(rebound, |row| {
+                        row.child(
                             Tag::primary()
                                 .xsmall()
                                 .outline()
@@ -648,9 +714,9 @@ impl Render for ButtonMapPanel {
                                     ButtonMapPanel::save(next, cx);
                                     this.stop_editing(cx);
                                 })),
-                        ),
-                )
-            });
+                        )
+                    }),
+            );
 
         let tabs = Place::ALL.into_iter().enumerate().fold(
             h_flex()
