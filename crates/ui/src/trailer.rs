@@ -320,6 +320,7 @@ impl TrailerPlayer {
         let has_sound = self.ffmpeg.is_some_and(|f| f.sound);
         let request = TrailerRequest {
             url,
+            audio_url: None,
             width: self.width.get(),
             start: self.position,
             volume: (has_sound && !self.muted).then_some(self.volume),

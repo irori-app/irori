@@ -37,6 +37,8 @@ const QUEUE: usize = 2;
 pub struct TrailerRequest {
     /// The `https` file or stream address.
     pub url: String,
+    /// Optional separate `https` audio stream (used for DASH streams like YouTube).
+    pub audio_url: Option<String>,
     /// Width the page draws the trailer at, in pixels.
     pub width: u32,
     /// Where to start.
@@ -123,6 +125,14 @@ fn args_with(
         args.extend(["-ss".into(), format!("{:.3}", request.start.as_secs_f64())]);
     }
     args.extend(["-i".into(), request.url.clone()]);
+    let separate_audio = request.volume.and(audio).and(request.audio_url.as_deref());
+    if let Some(audio_url) = separate_audio {
+        args.extend(["-re", "-protocol_whitelist", protocols].map(String::from));
+        if !request.start.is_zero() {
+            args.extend(["-ss".into(), format!("{:.3}", request.start.as_secs_f64())]);
+        }
+        args.extend(["-i".into(), audio_url.to_string()]);
+    }
     let video = format!(
         "scale={width}:{height}:force_original_aspect_ratio=decrease:flags=bilinear,\
          pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps={FPS}"
@@ -135,7 +145,12 @@ fn args_with(
     );
     if let (Some(volume), Some(device)) = (request.volume, audio) {
         let volume = format!("volume={:.2}", volume.clamp(0., 1.));
-        args.extend(["-map", "0:a:0", "-af", &volume, "-ac", "2"].map(String::from));
+        let audio_map = if separate_audio.is_some() {
+            "1:a:0"
+        } else {
+            "0:a:0"
+        };
+        args.extend(["-map", audio_map, "-af", &volume, "-ac", "2"].map(String::from));
         args.extend(["-f".into(), device.to_string()]);
         // PulseAudio names the stream after the "file"; AudioToolbox wants `-`.
         args.push(if device == "pulse" { "Irori" } else { "-" }.into());
@@ -146,7 +161,12 @@ fn args_with(
 /// Start playing `request` with `ffmpeg`. Must run inside the backend's
 /// runtime.
 pub fn play(ffmpeg: Arc<Ffmpeg>, request: TrailerRequest) -> Result<Trailer> {
-    if !request.url.starts_with("https://") {
+    if !request.url.starts_with("https://")
+        || request
+            .audio_url
+            .as_deref()
+            .is_some_and(|u| !u.starts_with("https://"))
+    {
         bail!("Trailers play only from secure addresses");
     }
     Ok(start(ffmpeg, request, PROTOCOLS))
@@ -281,6 +301,7 @@ mod tests {
     fn request(volume: Option<f32>, start: u64) -> TrailerRequest {
         TrailerRequest {
             url: "https://cdn.example/movie480.mp4".into(),
+            audio_url: None,
             width: 1000,
             start: Duration::from_secs(start),
             volume,
@@ -341,6 +362,21 @@ mod tests {
         // No output device (Windows): muted whatever the request says.
         let none = strings(trailer_args(&request(Some(0.5), 0), (960, 540), None));
         assert!(!none.contains(&"0:a:0".into()));
+
+        // Separate DASH audio maps input 1 when sound is enabled and omits it when muted.
+        let dash = TrailerRequest {
+            audio_url: Some("https://cdn.example/audio.m4a".into()),
+            ..request(Some(0.7), 5)
+        };
+        let dash_args = strings(trailer_args(&dash, (960, 540), Some("pulse")));
+        assert!(dash_args.contains(&"https://cdn.example/audio.m4a".into()));
+        assert!(dash_args.contains(&"1:a:0".into()));
+        let dash_muted = TrailerRequest {
+            volume: None,
+            ..dash
+        };
+        let dash_muted_args = strings(trailer_args(&dash_muted, (960, 540), Some("pulse")));
+        assert!(!dash_muted_args.contains(&"https://cdn.example/audio.m4a".into()));
     }
 
     #[test]
@@ -398,6 +434,7 @@ mod tests {
         }
         let req = TrailerRequest {
             url: clip.to_string_lossy().into_owned(),
+            audio_url: None,
             width: 320,
             start: Duration::from_millis(500),
             volume: Some(0.5),

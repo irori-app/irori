@@ -22,7 +22,7 @@ use irori_services::{ArticleContent, FeedArticle, NewsFeedsConfig, PRESET_FEEDS}
 use irori_ui::backend;
 use irori_ui::components::{ArtImage, art_image, art_img};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::rich_text::rich_text_keyed;
+use irori_ui::rich_text::{prepare_html_news_cached, render_news_blocks};
 use irori_ui::style::{KeyboardFocusable as _, panel};
 
 use super::my_games::format_date;
@@ -198,6 +198,7 @@ impl NewsSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.news_video.update(cx, |host, cx| host.stop(cx));
         self.gaming.reader_gen = self.gaming.reader_gen.wrapping_add(1);
         let generation = self.gaming.reader_gen;
         self.gaming.selected_article = Some(article.clone());
@@ -669,10 +670,10 @@ impl NewsSection {
             .and_then(|c| c.image_url.as_deref())
             .or(article.image_url.as_deref());
         let banner = resolved_image
-            .and_then(|url| art_img(url, 800, false, cx))
+            .and_then(|url| art_img(url, 1280, false, cx))
             .map(|img| {
                 img.w_full()
-                    .max_h(rems(18.))
+                    .max_h(rems(24.))
                     .rounded_md()
                     .object_fit(ObjectFit::Cover)
             });
@@ -703,6 +704,12 @@ impl NewsSection {
                 .child(Skeleton::new().h(rems(8.)).w_full())
                 .into_any_element()
         } else {
+            let blocks = prepare_html_news_cached(body_html, resolved_image);
+            let blocks_key = format!(
+                "gaming-article:{}:{}",
+                article.id,
+                usize::from(self.gaming.reader_content.is_some())
+            );
             v_flex()
                 .w_full()
                 .gap_3()
@@ -714,13 +721,13 @@ impl NewsSection {
                             .child(t("manage.news.gaming.loading_article")),
                     )
                 })
-                .child(rich_text_keyed(
-                    format!(
-                        "gaming-article:{}:{}",
-                        article.id,
-                        usize::from(self.gaming.reader_content.is_some())
-                    ),
-                    body_html,
+                .child(render_news_blocks(
+                    &blocks_key,
+                    &blocks,
+                    rems(32.),
+                    Some(&self.images),
+                    Some(&self.news_video),
+                    cx,
                 ))
                 .when(show_summary_note, |v| {
                     v.child(
@@ -733,18 +740,20 @@ impl NewsSection {
                 .into_any_element()
         };
 
-        let reader_panel = panel(cx)
+        // Sticky reader action bar stays pinned above the scroll container so
+        // Back and Open in browser remain one click away at any scroll depth.
+        let sticky_bar = h_flex()
+            .flex_shrink_0()
             .w_full()
-            .debug_selector(|| "gaming-reader-panel".into())
-            .p_6()
-            .gap_5()
+            .items_center()
+            .justify_between()
+            .gap_3()
             .child(
                 h_flex()
-                    .w_full()
-                    .flex_wrap()
+                    .flex_1()
+                    .min_w_0()
                     .items_center()
-                    .justify_between()
-                    .gap_2()
+                    .gap_2p5()
                     .child(
                         Button::new("gaming-reader-back")
                             .small()
@@ -752,23 +761,39 @@ impl NewsSection {
                             .icon(IconName::ArrowLeft)
                             .label(t("manage.news.gaming.back"))
                             .on_click(cx.listener(|this, _, _, cx| {
+                                this.news_video.update(cx, |host, cx| host.stop(cx));
                                 this.gaming.selected_article = None;
                                 this.gaming.reader_content = None;
                                 this.gaming.reader_loading = false;
                                 cx.notify();
                             })),
                     )
-                    .when_some(open_url, |r, url| {
-                        r.child(
-                            Button::new("gaming-reader-open")
-                                .small()
-                                .primary()
-                                .icon(IconName::ExternalLink)
-                                .label(t("manage.news.gaming.open_browser"))
-                                .on_click(move |_, _, cx| cx.open_url(&url)),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(muted)
+                            .truncate()
+                            .child(article.title.clone()),
+                    ),
             )
+            .when_some(open_url, |r, url| {
+                r.child(
+                    Button::new("gaming-reader-open")
+                        .small()
+                        .primary()
+                        .icon(IconName::ExternalLink)
+                        .label(t("manage.news.gaming.open_browser"))
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                )
+            });
+
+        let reader_panel = panel(cx)
+            .w_full()
+            .debug_selector(|| "gaming-reader-panel".into())
+            .p_6()
+            .gap_5()
             .child(
                 v_flex()
                     .gap_2()
@@ -798,13 +823,21 @@ impl NewsSection {
                     .child(reader_body),
             );
 
-        div()
-            .id("gaming-news-reader-scroll")
+        v_flex()
             .size_full()
             .min_h_0()
-            .overflow_y_scrollbar()
-            .pr_1()
-            .child(reader_panel)
+            .gap_3()
+            .child(sticky_bar)
+            .child(
+                div()
+                    .id("gaming-news-reader-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scrollbar()
+                    .pr_1()
+                    .child(v_flex().w_full().pb_6().child(reader_panel)),
+            )
             .into_any_element()
     }
 

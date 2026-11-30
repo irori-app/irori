@@ -8,12 +8,14 @@ pub mod ffmpeg_download;
 pub mod posters;
 pub(crate) mod steam;
 pub mod trailer;
+pub mod ytdlp;
 
 use anyhow::{Context as _, Result};
 use irori_core::process::CancellationToken;
 
 use crate::Backend;
 pub use trailer::{Frame, Trailer, TrailerEvent, TrailerRequest, TrailerStop};
+pub use ytdlp::{ResolvedStream, YtDlpError};
 
 /// What this computer's ffmpeg allows, for the game page.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -68,5 +70,21 @@ impl Backend {
             .await
             .context("Trailers need ffmpeg, which isn't installed")?;
         trailer::play(ffmpeg, request)
+    }
+
+    /// Resolve direct HTTPS video (and optional DASH audio) stream URLs for a
+    /// YouTube video via `yt-dlp`.
+    pub async fn resolve_youtube_stream(&self, video_id: &str) -> Result<ResolvedStream> {
+        ytdlp::resolve_youtube_stream(video_id).await
+    }
+
+    /// Clear any cached resolved YouTube stream URLs for `video_id`.
+    pub fn invalidate_youtube_stream(&self, video_id: &str) {
+        ytdlp::invalidate_cache(video_id);
+    }
+
+    /// Download and verify the official `yt-dlp` binary into Irori's tools folder.
+    pub async fn install_ytdlp(&self, cancel: CancellationToken) -> Result<()> {
+        ytdlp::install_managed(&cancel).await.map(|_| ())
     }
 }

@@ -499,5 +499,16 @@
   "ui.logs.upload_failed": "Couldn’t upload the log",
   "ui.logs.upload_link_copied": "{url} (link copied)",
   "ui.logs.upload_title": "Upload this log?",
-  "ui.logs.wrap_tooltip": "Wrap long lines"
+  "ui.logs.wrap_tooltip": "Wrap long lines",
+  "ui.news.open_image": "Open image",
+  "ui.news.open_video": "Open video",
+  "ui.news.video_close": "Close video",
+  "ui.news.video_fullscreen": "Theater view",
+  "ui.news.video_exit_fullscreen": "Exit theater view",
+  "ui.news.video_loading": "Loading video…",
+  "ui.news.watch_youtube": "Watch on YouTube",
+  "ui.news.install_ytdlp": "Install yt-dlp",
+  "ui.news.installing_ytdlp": "Installing yt-dlp…",
+  "ui.news.ffmpeg_missing": "Install ffmpeg to play videos inside Irori, or open it in your browser.",
+  "ui.news.ytdlp_missing": "To watch YouTube videos inside Irori, download yt-dlp."
 }

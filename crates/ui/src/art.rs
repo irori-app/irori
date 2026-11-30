@@ -838,4 +838,19 @@ mod tests {
         assert!(!image::open(&jpg).unwrap().color().has_alpha());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn resizes_gif_thumbnails() {
+        let dir = std::env::temp_dir().join(format!("irori-art-gif-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("sample.gif");
+        image::RgbaImage::from_pixel(320, 160, image::Rgba([20, 180, 90, 255]))
+            .save_with_format(&src, image::ImageFormat::Gif)
+            .unwrap();
+        let out = dir.join("thumb.jpg");
+        resize(&src, 160, false, &out).unwrap();
+        let img = image::open(&out).unwrap();
+        assert_eq!((img.width(), img.height()), (160, 80));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

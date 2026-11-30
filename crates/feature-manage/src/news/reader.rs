@@ -11,14 +11,13 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
-    Styled as _, StyledImage as _, div, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    div, rems,
 };
 use irori_core::UpdateRequest;
 use irori_services::NewsKind;
-use irori_ui::components::art_img;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::rich_text::{prepare_steam_news, rich_text_keyed};
+use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};
 use irori_ui::style::panel;
 use irori_ui::{Route, backend, hooks, models, navigate};
 
@@ -47,7 +46,7 @@ impl NewsSection {
                 .into_any_element();
         };
 
-        let prep = prepare_steam_news(&entry.item.contents);
+        let prep = prepare_steam_news_cached(&entry.item.contents);
         let date = format_date(entry.item.date, now_ts);
         let meta = if !entry.item.author.trim().is_empty() && !date.is_empty() {
             format!("{date} · {}", entry.item.author.trim())
@@ -163,22 +162,20 @@ impl NewsSection {
                 .xsmall()
                 .child(t("manage.news.filter.promo")),
         };
-        let banner = prep
-            .banner_url
-            .as_deref()
-            .and_then(|url| art_img(url, 800, false, cx))
-            .map(|img| {
-                img.w_full()
-                    .max_h(rems(15.))
-                    .rounded_md()
-                    .object_fit(ObjectFit::Cover)
-            });
         let source_footer = if entry.via_steam {
             t("manage.news.source_via_steam")
         } else {
             t("manage.news.source_steam")
         };
         let open_url = irori_ui::web_url(&entry.item.url);
+        let body = render_news_blocks(
+            &format!("stores-news:{}:{}", entry.app_id, entry.item.gid),
+            &prep.blocks,
+            rems(26.),
+            None,
+            Some(&self.news_video),
+            cx,
+        );
 
         panel(cx)
             .w_full()
@@ -235,11 +232,7 @@ impl NewsSection {
                         v.child(div().text_xs().text_color(muted).child(meta))
                     }),
             )
-            .children(banner)
-            .child(rich_text_keyed(
-                format!("stores-news:{}:{}", entry.app_id, entry.item.gid),
-                &prep.markdown,
-            ))
+            .child(body)
             .child(
                 h_flex()
                     .w_full()

@@ -23,7 +23,9 @@ use url::Url;
 
 use crate::util::{cache_dir, cache_read, cache_read_entry, cache_write};
 
-pub use reader::{ArticleContent, fetch_reader_article, sanitize_article_html};
+pub use reader::{
+    ArticleContent, fetch_reader_article, sanitize_article_html, sanitize_article_html_with_base,
+};
 
 /// Feed cache freshness window (30 minutes).
 const FEED_TTL: Duration = Duration::from_secs(30 * 60);
@@ -732,7 +734,10 @@ mod tests {
         )
         .await;
         assert!(!fallback.used_reader_mode);
-        assert_eq!(fallback.body_html, "<p>RSS summary fallback</p>");
+        assert_eq!(
+            fallback.body_html,
+            "<p><img src=\"https://example.com/inline.jpg\">RSS summary fallback</p>"
+        );
         assert_eq!(
             fallback.image_url.as_deref(),
             Some("https://example.com/rss.jpg")
