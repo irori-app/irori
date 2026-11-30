@@ -1179,6 +1179,14 @@ pub(crate) mod title_bar_tests {
     /// default 16 px root size.
     const CONTENT_PADDING_PX: f32 = crate::title_bar::CONTENT_PADDING_REM * 16.;
 
+    /// Serializes title-bar UI tests that render `tour::mark` or drive the
+    /// process-global `irori_ui::tour` state so concurrent test threads cannot
+    /// overwrite each other's anchor bounds or active flag.
+    fn lock_tour_test() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     struct TitleBarHarness {
         downloads: Entity<irori_manage::DownloadsPill>,
         rail: crate::title_bar::RailConfig,
@@ -1364,6 +1372,7 @@ pub(crate) mod title_bar_tests {
 
     #[gpui_kit::test]
     fn the_search_button_keeps_its_place_when_the_playing_pill_appears(cx: &mut TestAppContext) {
+        let _tour_guard = lock_tour_test();
         let (backend, store) = start(cx);
         let id = add_game(cx, &backend, &store);
 
@@ -1531,6 +1540,7 @@ pub(crate) mod title_bar_tests {
     ) {
         use gpui_kit::{WindowButton, WindowButtonLayout};
 
+        let _tour_guard = lock_tour_test();
         let _ = start(cx);
         let right_layout = WindowButtonLayout {
             left: [None; 3],
@@ -1838,6 +1848,7 @@ pub(crate) mod title_bar_tests {
     fn tour_occlude_starts_below_title_bar_and_keeps_title_bar_clickable(cx: &mut TestAppContext) {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
+        let _tour_guard = lock_tour_test();
         let _ = start(cx);
         let title_clicks = Arc::new(AtomicUsize::new(0));
         let body_clicks = Arc::new(AtomicUsize::new(0));
