@@ -2463,14 +2463,10 @@ fn look_popover_slider_clearance_and_single_line_segments(cx: &mut TestAppContex
         "slider must leave clearance on right edge too: wrap={slider_wrap:?} body={body:?}"
     );
 
-    // Top of page (4 segments) stays on one horizontal line and uses proportional
-    // width so longer labels ("Favourites") get more room than short ones ("Off").
-    let top_ids = [
-        "look-top-recent",
-        "look-top-installed",
-        "look-top-favourites",
-        "look-top-none",
-    ];
+    // Top of page (3 segments: Continue, Favourites, Off) stays on one
+    // horizontal line and omits the redundant Installed option.
+    assert!(vcx.debug_bounds("look-top-installed").is_none());
+    let top_ids = ["look-top-recent", "look-top-favourites", "look-top-none"];
     let top_bounds: Vec<_> = top_ids
         .iter()
         .map(|id| vcx.debug_bounds(id).expect(id))
@@ -2490,7 +2486,7 @@ fn look_popover_slider_clearance_and_single_line_segments(cx: &mut TestAppContex
         "Top of page segments must stay within Look panel"
     );
     assert!(
-        top_bounds[2].size.width > top_bounds[3].size.width,
+        top_bounds[1].size.width > top_bounds[2].size.width,
         "Favourites should receive more width than Off with flex_auto: {top_bounds:?}"
     );
 
