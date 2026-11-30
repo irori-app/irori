@@ -771,7 +771,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "integrated",
         "discrete",
     ])
-    .needs(&[Need::Linux, Need::SeveralGpus]),
+    .needs(&[Need::LinuxGpu, Need::SeveralGpus]),
     // Windows' own per-program choice, in place of `iroriGpu` there.
     game(
         "iroriWindowsGpu",

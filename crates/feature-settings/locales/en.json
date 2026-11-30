@@ -2856,5 +2856,10 @@
   "settings.page.stores": "Stores",
   "settings.subtab.controller.controller": "Controller",
   "settings.subtab.controller.big_picture": "Big Picture",
-  "settings.subtab.controller.overlay": "In-game overlay"
+  "settings.subtab.controller.overlay": "In-game overlay",
+  "settings.nav.settings_folder": "Settings folder",
+  "settings.nav.settings_folder_tip": "Open the folder where Irori stores settings and state",
+  "settings.error.config_folder": "Couldn’t open the settings folder",
+  "settings.error.folder_missing": "That folder doesn’t exist yet",
+  "settings.needs.linux": "Only on Linux."
 }

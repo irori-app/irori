@@ -313,6 +313,26 @@ impl SettingsForm {
                         })
                         .into_any_element();
                 }
+                let open_dir = (kind == TextKind::Directory).then(|| {
+                    let raw = self
+                        .value(path)
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string();
+                    let has_path = !raw.is_empty();
+                    Button::new(id("open-dir"))
+                        .debug_selector(move || format!("open-dir-{path}"))
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::ExternalLink)
+                        .accessibility_label(t("settings.action.open_folder"))
+                        .tooltip(t("settings.action.open_folder"))
+                        .disabled(disabled || !has_path)
+                        .on_click(move |_, window, cx| {
+                            super::open_existing_directory(&raw, window, cx);
+                        })
+                });
                 let picker = matches!(kind, TextKind::Directory | TextKind::File).then(|| {
                     Button::new(id("pick"))
                         .ghost()
@@ -331,12 +351,22 @@ impl SettingsForm {
                 let prefixes = (path == "winePrefix")
                     .then(|| self.prefix_menu(disabled, cx))
                     .flatten();
-                let picker = match (picker, prefixes) {
-                    (Some(picker), Some(menu)) => {
-                        Some(h_flex().child(menu).child(picker).into_any_element())
-                    }
-                    (picker, _) => picker.map(IntoElement::into_any_element),
-                };
+                let mut suffix_controls: Vec<AnyElement> = Vec::new();
+                if let Some(menu) = prefixes {
+                    suffix_controls.push(menu.into_any_element());
+                }
+                if let Some(open) = open_dir {
+                    suffix_controls.push(open.into_any_element());
+                }
+                if let Some(pick) = picker {
+                    suffix_controls.push(pick.into_any_element());
+                }
+                let picker = (!suffix_controls.is_empty()).then(|| {
+                    h_flex()
+                        .items_center()
+                        .children(suffix_controls)
+                        .into_any_element()
+                });
                 let wide = matches!(
                     kind,
                     TextKind::Plain | TextKind::Directory | TextKind::File | TextKind::Secret

@@ -9,6 +9,8 @@ mod render;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use actions::{open_config_folder, open_existing_directory};
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 

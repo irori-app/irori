@@ -204,7 +204,16 @@ pub(crate) fn render_moved_strip(
                         .icon(icon)
                         .label(t(label_key))
                         .on_click(move |_, window, cx| open(section, window, cx))
-                })),
+                }))
+                .child(
+                    Button::new("advanced-open-config-folder")
+                        .debug_selector(|| "advanced-open-config-folder".into())
+                        .outline()
+                        .xsmall()
+                        .icon(IconName::FolderOpen)
+                        .label(t("settings.nav.settings_folder"))
+                        .on_click(|_, window, cx| crate::form::open_config_folder(window, cx)),
+                ),
         )
         .into_any_element()
 }

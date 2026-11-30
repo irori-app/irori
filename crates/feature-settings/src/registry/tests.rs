@@ -232,10 +232,19 @@ fn needs_say_what_is_missing() {
     assert_eq!(Need::Linux.blocker(&cx(Linux, Some(one))), None);
     assert_eq!(
         Need::Linux.blocker(&cx(Mac, None)),
-        Some("settings.needs.linux_mac")
+        Some("settings.needs.linux")
     );
     assert_eq!(
         Need::Linux.blocker(&cx(Windows, None)),
+        Some("settings.needs.linux")
+    );
+    assert_eq!(Need::LinuxGpu.blocker(&cx(Linux, Some(one))), None);
+    assert_eq!(
+        Need::LinuxGpu.blocker(&cx(Mac, None)),
+        Some("settings.needs.linux_mac")
+    );
+    assert_eq!(
+        Need::LinuxGpu.blocker(&cx(Windows, None)),
         Some("settings.needs.linux_windows")
     );
     assert_eq!(
