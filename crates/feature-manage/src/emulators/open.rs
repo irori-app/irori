@@ -167,6 +167,7 @@ mod tests {
             },
             default: None,
             cores: Vec::new(),
+            managed_flatpak: None,
             manifest,
         }
     }

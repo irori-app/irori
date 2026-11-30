@@ -1971,13 +1971,14 @@ fn emulators_page_features_retroarch_avoids_false_bios_badge_and_lists_ra_engine
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    if !ra_dl && vcx.debug_bounds("expand-manual-engines").is_some() {
-        click(&mut vcx, "expand-manual-engines");
-    }
     for _ in 0..2 {
         vcx.update(|w, cx| _ = w.draw(cx));
         vcx.run_until_parked();
     }
+    assert!(
+        vcx.debug_bounds("expand-manual-engines").is_none(),
+        "manual setup section renders expanded without a collapse banner"
+    );
 
     let retro = vcx.debug_bounds("engine-retroarch").expect("RetroArch");
     let standalone = vcx.debug_bounds(standalone_id).expect("standalone card");

@@ -94,7 +94,8 @@ fn build_supported_engines(statuses: Option<&[EngineStatus]>) -> Vec<SupportedEn
                 name: m.name.clone(),
                 systems_hint: preview_names(&shorts, 3),
                 installed: status.is_some_and(EngineStatus::is_installed),
-                downloadable: m.downloadable_on(host),
+                downloadable: m.downloadable_on(host)
+                    || m.installable_via_flatpak(host, irori_engines::flatpak::is_available()),
                 can_open: irori_engines::open::can_open(&m),
                 manual_login: *id == "duckstation",
             })

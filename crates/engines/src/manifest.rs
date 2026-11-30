@@ -379,6 +379,23 @@ impl EngineManifest {
     pub fn downloadable_on(&self, host: Host) -> bool {
         self.sources.iter().any(|s| s.asset_for(host).is_some())
     }
+
+    /// The primary Flatpak application ID declared by this manifest, if any.
+    pub fn flatpak_id(&self) -> Option<&str> {
+        self.sources.iter().find_map(|s| match s {
+            Source::Flatpak { id } => Some(id.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Whether Irori can install this engine from Flathub on `host` when
+    /// `has_flatpak` is true and no direct portable download is available.
+    pub fn installable_via_flatpak(&self, host: Host, has_flatpak: bool) -> bool {
+        host.os == Os::Linux
+            && has_flatpak
+            && !self.downloadable_on(host)
+            && self.flatpak_id().is_some()
+    }
 }
 
 impl EngineOption {
