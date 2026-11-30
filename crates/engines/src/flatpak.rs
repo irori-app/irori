@@ -6,7 +6,9 @@
 //! elevation, and records installed app IDs in [`crate::state::EngineState`]
 //! so Irori only offers to uninstall Flatpaks it installed itself.
 
-use anyhow::{Context as _, Result, bail};
+#[cfg(target_os = "linux")]
+use anyhow::Context as _;
+use anyhow::{Result, bail};
 use irori_core::OpContext;
 
 use crate::manifest::EngineManifest;
