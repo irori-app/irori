@@ -317,5 +317,12 @@
   "shell.palette.game_settings_keywords": "configurações wine proton desempenho gráficos ferramentas opções",
   "shell.palette.preview_open_setting": "Enter abre esta configuração",
   "shell.palette.preview_current_value": "Atual: {value}",
-  "shell.palette.preview_enter_open_installed": "Enter abre a página do jogo; Shift+Enter inicia; → mostra suas ações"
+  "shell.palette.preview_enter_open_installed": "Enter abre a página do jogo; Shift+Enter inicia; → mostra suas ações",
+  "shell.palette.library_look": "Personalizar visual da biblioteca",
+  "shell.palette.library_look_keywords": "visual layout grade lista foco capa tamanho formato cantos selos legenda estrela categorias saudação colunas",
+  "shell.quit_downloads.title": "Downloads em andamento",
+  "shell.quit_downloads.body": "O Irori ainda está baixando. Pausar salva o seu progresso para que você possa continuar na próxima vez.",
+  "shell.quit_downloads.keep_open": "Manter aberto",
+  "shell.quit_downloads.minimize": "Minimizar",
+  "shell.quit_downloads.pause_and_quit": "Pausar e sair"
 }

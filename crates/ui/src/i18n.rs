@@ -322,6 +322,35 @@ pub fn language() -> String {
     STATE.read().code.clone()
 }
 
+/// Tracks the interface language that retained widget text (such as input
+/// placeholders or select items) was last built with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LanguageStamp(String);
+
+impl Default for LanguageStamp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LanguageStamp {
+    /// Capture the currently active interface language.
+    pub fn new() -> Self {
+        Self(language())
+    }
+
+    /// Returns `true` and updates the stamp when the active interface language
+    /// changed since the last check.
+    pub fn changed(&mut self) -> bool {
+        let current = language();
+        if current == self.0 {
+            return false;
+        }
+        self.0 = current;
+        true
+    }
+}
+
 /// Translate `key`. Missing keys fall back to English, then to the key itself
 /// (so a missing string is visible rather than blank).
 pub fn t(key: &str) -> SharedString {

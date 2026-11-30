@@ -147,10 +147,11 @@ pub(crate) fn parse_product_config(v: &Value, slug: &str) -> Option<ExtraInfo> {
 pub(crate) fn store_locale(ui_language: &str) -> String {
     match ui_language {
         "" => "en-US".into(),
-        "pt" => "pt-BR".into(),
+        "pt" | "pt_BR" => "pt-BR".into(),
         "zh_Hans" => "zh-CN".into(),
+        "zh_Hant" => "zh-Hant".into(),
         "es" => "es-ES".into(),
-        other => other.into(),
+        other => other.replace('_', "-"),
     }
 }
 
@@ -288,6 +289,10 @@ mod tests {
     #[test]
     fn locales_and_status() {
         assert_eq!(store_locale("pt"), "pt-BR");
+        assert_eq!(store_locale("pt_BR"), "pt-BR");
+        assert_eq!(store_locale("zh_Hans"), "zh-CN");
+        assert_eq!(store_locale("zh_Hant"), "zh-Hant");
+        assert_eq!(store_locale("ro"), "ro");
         assert_eq!(store_locale(""), "en-US");
         assert_eq!(store_locale("de"), "de");
         let down = json!({"components":[{"name":"Fortnite","status":"major_outage"},
