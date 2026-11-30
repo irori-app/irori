@@ -9,22 +9,44 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use gpui_kit::{App, Global};
 
-use super::input::{ControllerKind, PadButton};
+use super::input::{ControllerKind, PadButton, PadIdentity};
 
-type ButtonCallback = Rc<dyn Fn(PadButton, ControllerKind, &mut App)>;
+pub(super) const CAPTURE_NONE: u8 = 0;
+pub(super) const CAPTURE_CALIBRATED: u8 = 1;
+pub(super) const CAPTURE_RAW: u8 = 2;
+
+/// Whether capture receives calibrated logical buttons or untranslated raw
+/// physical buttons (for the per-controller calibration wizard).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CaptureMode {
+    Calibrated,
+    Raw,
+}
+
+impl CaptureMode {
+    fn code(self) -> u8 {
+        match self {
+            CaptureMode::Calibrated => CAPTURE_CALIBRATED,
+            CaptureMode::Raw => CAPTURE_RAW,
+        }
+    }
+}
+
+type ButtonCallback = Rc<dyn Fn(PadButton, ControllerKind, PadIdentity, &mut App)>;
 
 struct CaptureEntry {
     id: u64,
+    mode: CaptureMode,
     callback: ButtonCallback,
 }
 
 pub(super) struct CaptureState {
     next_id: Cell<u64>,
-    active: Arc<AtomicBool>,
+    active: Arc<AtomicU8>,
     entry: RefCell<Option<CaptureEntry>>,
 }
 
@@ -32,12 +54,12 @@ impl CaptureState {
     fn new() -> Self {
         Self {
             next_id: Cell::new(0),
-            active: Arc::new(AtomicBool::new(false)),
+            active: Arc::new(AtomicU8::new(CAPTURE_NONE)),
             entry: RefCell::new(None),
         }
     }
 
-    pub(super) fn active_flag(&self) -> Arc<AtomicBool> {
+    pub(super) fn active_flag(&self) -> Arc<AtomicU8> {
         self.active.clone()
     }
 }
@@ -46,10 +68,10 @@ struct CaptureGlobal(Rc<CaptureState>);
 
 impl Global for CaptureGlobal {}
 
-/// Active raw physical button capture handle.
+/// Active controller button capture handle.
 ///
-/// While this guard is alive, physical controller button presses are routed to
-/// the registered callback and normal controller UI navigation is suppressed.
+/// While this guard is alive, controller button presses are routed to the
+/// registered callback and normal controller UI navigation is suppressed.
 /// Dropping the guard restores normal controller input.
 pub struct ButtonCapture {
     id: u64,
@@ -61,7 +83,7 @@ impl Drop for ButtonCapture {
         let mut slot = self.state.entry.borrow_mut();
         if slot.as_ref().is_some_and(|entry| entry.id == self.id) {
             *slot = None;
-            self.state.active.store(false, Ordering::Release);
+            self.state.active.store(CAPTURE_NONE, Ordering::Release);
         }
     }
 }
@@ -75,7 +97,16 @@ pub(super) fn state(cx: &mut App) -> Rc<CaptureState> {
     state
 }
 
-/// Begin capturing raw physical controller button presses.
+fn install(cx: &mut App, mode: CaptureMode, callback: ButtonCallback) -> ButtonCapture {
+    let state = state(cx);
+    let id = state.next_id.get().wrapping_add(1).max(1);
+    state.next_id.set(id);
+    *state.entry.borrow_mut() = Some(CaptureEntry { id, mode, callback });
+    state.active.store(mode.code(), Ordering::Release);
+    ButtonCapture { id, state }
+}
+
+/// Begin capturing calibrated controller button presses (for job remapping).
 ///
 /// Replaces any previous active capture listener; dropping an older
 /// [`ButtonCapture`] guard afterwards will not cancel the newer capture.
@@ -83,33 +114,49 @@ pub fn capture_buttons(
     cx: &mut App,
     on_button: impl Fn(PadButton, ControllerKind, &mut App) + 'static,
 ) -> ButtonCapture {
-    let state = state(cx);
-    let id = state.next_id.get().wrapping_add(1).max(1);
-    state.next_id.set(id);
-    *state.entry.borrow_mut() = Some(CaptureEntry {
-        id,
-        callback: Rc::new(on_button),
-    });
-    state.active.store(true, Ordering::Release);
-    ButtonCapture { id, state }
+    install(
+        cx,
+        CaptureMode::Calibrated,
+        Rc::new(move |button, kind, _, cx| on_button(button, kind, cx)),
+    )
 }
 
-/// Whether raw physical button capture is currently suppressing controller navigation.
+/// Begin capturing untranslated raw physical controller button presses with
+/// device identity (for the sequential controller calibration wizard).
+pub fn capture_buttons_raw(
+    cx: &mut App,
+    on_button: impl Fn(PadButton, ControllerKind, PadIdentity, &mut App) + 'static,
+) -> ButtonCapture {
+    install(cx, CaptureMode::Raw, Rc::new(on_button))
+}
+
+/// Current capture mode, or `None` when not capturing.
+pub(super) fn mode(cx: &App) -> Option<CaptureMode> {
+    cx.try_global::<CaptureGlobal>()
+        .and_then(|g| g.0.entry.borrow().as_ref().map(|e| e.mode))
+}
+
+/// Whether button capture is currently suppressing controller navigation.
 pub fn is_capturing(cx: &App) -> bool {
     cx.try_global::<CaptureGlobal>()
-        .is_some_and(|g| g.0.active.load(Ordering::Acquire))
+        .is_some_and(|g| g.0.active.load(Ordering::Acquire) != CAPTURE_NONE)
 }
 
-/// Deliver a raw button press to the active capture callback, returning
-/// whether a capture listener consumed it.
-pub(super) fn deliver(button: PadButton, kind: ControllerKind, cx: &mut App) -> bool {
+/// Deliver a button press to the active capture callback, returning whether a
+/// capture listener consumed it.
+pub(super) fn deliver(
+    button: PadButton,
+    kind: ControllerKind,
+    identity: PadIdentity,
+    cx: &mut App,
+) -> bool {
     // Clone the Rc and drop the RefCell borrow before invoking the callback,
     // because the callback commonly drops its ButtonCapture guard immediately.
     let callback = cx
         .try_global::<CaptureGlobal>()
         .and_then(|g| g.0.entry.borrow().as_ref().map(|e| e.callback.clone()));
     if let Some(cb) = callback {
-        cb(button, kind, cx);
+        cb(button, kind, identity, cx);
         true
     } else {
         false
@@ -134,7 +181,12 @@ mod tests {
         });
         cx.update(|cx| {
             assert!(is_capturing(cx));
-            assert!(deliver(PadButton::East, ControllerKind::Xbox, cx));
+            assert!(deliver(
+                PadButton::East,
+                ControllerKind::Xbox,
+                PadIdentity::default(),
+                cx
+            ));
         });
 
         // Replacing with a second guard keeps capture active even after dropping the first.
@@ -147,13 +199,23 @@ mod tests {
         drop(g1);
         cx.update(|cx| {
             assert!(is_capturing(cx));
-            assert!(deliver(PadButton::LeftShoulder, ControllerKind::Xbox, cx));
+            assert!(deliver(
+                PadButton::LeftShoulder,
+                ControllerKind::Xbox,
+                PadIdentity::default(),
+                cx
+            ));
         });
 
         drop(g2);
         cx.update(|cx| {
             assert!(!is_capturing(cx));
-            assert!(!deliver(PadButton::South, ControllerKind::Xbox, cx));
+            assert!(!deliver(
+                PadButton::South,
+                ControllerKind::Xbox,
+                PadIdentity::default(),
+                cx
+            ));
         });
 
         assert_eq!(
@@ -179,9 +241,19 @@ mod tests {
 
         cx.update(|cx| {
             assert!(is_capturing(cx));
-            assert!(deliver(PadButton::RightShoulder, ControllerKind::Xbox, cx));
+            assert!(deliver(
+                PadButton::RightShoulder,
+                ControllerKind::Xbox,
+                PadIdentity::default(),
+                cx
+            ));
             assert!(!is_capturing(cx));
-            assert!(!deliver(PadButton::South, ControllerKind::Xbox, cx));
+            assert!(!deliver(
+                PadButton::South,
+                ControllerKind::Xbox,
+                PadIdentity::default(),
+                cx
+            ));
         });
         assert_eq!(captured.get(), Some(PadButton::RightShoulder));
     }

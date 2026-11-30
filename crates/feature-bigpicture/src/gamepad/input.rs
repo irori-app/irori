@@ -135,9 +135,9 @@ pub fn is_ignored_device(vendor: Option<u16>, product: Option<u16>, name: &str) 
     name.contains("motion sensors") || name.contains("touchpad")
 }
 
-/// A face or shoulder button by position (SDL / gilrs convention: south is the
-/// bottom face button).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A face, shoulder, trigger, stick-click, or system button by position
+/// (SDL / gilrs convention: south is the bottom face button).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PadButton {
     South,
     East,
@@ -145,6 +145,10 @@ pub enum PadButton {
     North,
     LeftShoulder,
     RightShoulder,
+    LeftTrigger,
+    RightTrigger,
+    LeftStickClick,
+    RightStickClick,
     Start,
     Select,
     Guide,
@@ -156,7 +160,7 @@ pub enum PadButton {
 
 /// The input a physical button produces on a controller family before the
 /// user changes anything (see `bindings` for the map in use).
-pub fn map_button(button: PadButton, kind: ControllerKind) -> GamepadInput {
+pub fn map_button(button: PadButton, kind: ControllerKind) -> Option<GamepadInput> {
     super::bindings::base_input(button, kind.swaps_face_buttons())
 }
 
@@ -452,11 +456,22 @@ impl GuideTap {
 /// A controller as [`ConnectWatch`] tells them apart. A controller that
 /// changes mode (an 8BitDo pad switched between XInput, DInput and Switch)
 /// reports other ids and another name, so it counts as another controller.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct PadIdentity {
     pub vendor: Option<u16>,
     pub product: Option<u16>,
     pub name: String,
+}
+
+impl PadIdentity {
+    /// Stable profile key used to store per-controller calibration:
+    /// `"vvvv:pppp"` when USB ids are reported, otherwise `"name:<lowercase>"`.
+    pub fn profile_key(&self) -> String {
+        match (self.vendor, self.product) {
+            (Some(v), Some(p)) => format!("{v:04x}:{p:04x}"),
+            _ => format!("name:{}", self.name.trim().to_ascii_lowercase()),
+        }
+    }
 }
 
 /// Decides when a controller connecting opens Big Picture
@@ -1250,24 +1265,45 @@ mod tests {
     fn nintendo_layout_swaps_face_buttons() {
         assert_eq!(
             map_button(PadButton::South, ControllerKind::Xbox),
-            GamepadInput::Confirm
+            Some(GamepadInput::Confirm)
         );
         assert_eq!(
             map_button(PadButton::East, ControllerKind::Nintendo),
-            GamepadInput::Confirm
+            Some(GamepadInput::Confirm)
         );
         assert_eq!(
             map_button(PadButton::South, ControllerKind::Nintendo),
-            GamepadInput::Back
+            Some(GamepadInput::Back)
         );
         assert_eq!(
             map_button(PadButton::North, ControllerKind::PlayStation5),
-            GamepadInput::Menu
+            Some(GamepadInput::Menu)
+        );
+        assert_eq!(
+            map_button(PadButton::LeftTrigger, ControllerKind::Xbox),
+            None
         );
         assert_eq!(
             ControllerKind::PlayStation5.glyph(GamepadInput::Confirm),
             "✕"
         );
+    }
+
+    #[test]
+    fn profile_key_uses_usb_ids_or_lowercased_name() {
+        let with_ids = PadIdentity {
+            vendor: Some(0x045e),
+            product: Some(0x0b12),
+            name: "Xbox Wireless Controller".into(),
+        };
+        assert_eq!(with_ids.profile_key(), "045e:0b12");
+
+        let by_name = PadIdentity {
+            vendor: None,
+            product: None,
+            name: "  8BitDo Pro 2  ".into(),
+        };
+        assert_eq!(by_name.profile_key(), "name:8bitdo pro 2");
     }
 
     #[test]

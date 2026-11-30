@@ -13,11 +13,13 @@
 //! button to confirm or to go back would strand the user, so it is never
 //! used (the defaults stand in) and Settings refuses to save one.
 
+use std::collections::{BTreeMap, HashMap};
+
 use irori_core::controller_prefs::{ConfirmButton, ControllerPrefs, GlyphStyle};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 
-use super::input::{ControllerKind, GamepadInput, PadButton};
+use super::input::{ControllerKind, GamepadInput, PadButton, PadIdentity};
 
 /// The buttons the user can give another job, in the order the hints look
 /// for a button that gives an input (face buttons before Start and Select).
@@ -32,6 +34,29 @@ pub const REBINDABLE: [PadButton; 8] = [
     PadButton::Select,
 ];
 
+/// Full 17-button physical calibration sequence in ergonomic flow:
+/// D-pad, face buttons, shoulders & triggers (top view), stick clicks, and
+/// center system buttons.
+pub const CALIBRATION_ORDER: [PadButton; 17] = [
+    PadButton::DPadUp,
+    PadButton::DPadDown,
+    PadButton::DPadLeft,
+    PadButton::DPadRight,
+    PadButton::South,
+    PadButton::East,
+    PadButton::West,
+    PadButton::North,
+    PadButton::LeftShoulder,
+    PadButton::LeftTrigger,
+    PadButton::RightShoulder,
+    PadButton::RightTrigger,
+    PadButton::LeftStickClick,
+    PadButton::RightStickClick,
+    PadButton::Select,
+    PadButton::Start,
+    PadButton::Guide,
+];
+
 /// The jobs a rebindable button can take.
 pub const BINDABLE: [GamepadInput; 6] = [
     GamepadInput::Confirm,
@@ -43,7 +68,7 @@ pub const BINDABLE: [GamepadInput; 6] = [
 ];
 
 impl PadButton {
-    /// Stable id in `iroriController.buttons`.
+    /// Stable id in `iroriController.buttons` and `iroriController.calibrations`.
     pub fn id(self) -> &'static str {
         match self {
             PadButton::South => "south",
@@ -52,6 +77,10 @@ impl PadButton {
             PadButton::North => "north",
             PadButton::LeftShoulder => "left_shoulder",
             PadButton::RightShoulder => "right_shoulder",
+            PadButton::LeftTrigger => "left_trigger",
+            PadButton::RightTrigger => "right_trigger",
+            PadButton::LeftStickClick => "left_stick_click",
+            PadButton::RightStickClick => "right_stick_click",
             PadButton::Start => "start",
             PadButton::Select => "select",
             PadButton::Guide => "guide",
@@ -65,6 +94,11 @@ impl PadButton {
     /// The rebindable button of an id.
     pub fn from_id(id: &str) -> Option<PadButton> {
         REBINDABLE.into_iter().find(|b| b.id() == id)
+    }
+
+    /// Any physical controller button matching `id` (all 17 buttons).
+    pub fn from_any_id(id: &str) -> Option<PadButton> {
+        CALIBRATION_ORDER.into_iter().find(|b| b.id() == id)
     }
 }
 
@@ -110,6 +144,10 @@ impl ControllerKind {
             PadButton::North if playstation => "△",
             PadButton::LeftShoulder if playstation => "L1",
             PadButton::RightShoulder if playstation => "R1",
+            PadButton::LeftTrigger if playstation => "L2",
+            PadButton::RightTrigger if playstation => "R2",
+            PadButton::LeftStickClick if playstation => "L3",
+            PadButton::RightStickClick if playstation => "R3",
             PadButton::Start if playstation => "Options",
             PadButton::Select if self == ControllerKind::PlayStation5 => "Create",
             PadButton::Select if playstation => "Share",
@@ -119,6 +157,10 @@ impl ControllerKind {
             PadButton::North if nintendo => "X",
             PadButton::LeftShoulder if nintendo => "L",
             PadButton::RightShoulder if nintendo => "R",
+            PadButton::LeftTrigger if nintendo => "ZL",
+            PadButton::RightTrigger if nintendo => "ZR",
+            PadButton::LeftStickClick if nintendo => "LS",
+            PadButton::RightStickClick if nintendo => "RS",
             PadButton::Start if nintendo => "+",
             PadButton::Select if nintendo => "−",
             PadButton::South => "A",
@@ -127,6 +169,10 @@ impl ControllerKind {
             PadButton::North => "Y",
             PadButton::LeftShoulder => "LB",
             PadButton::RightShoulder => "RB",
+            PadButton::LeftTrigger => "LT",
+            PadButton::RightTrigger => "RT",
+            PadButton::LeftStickClick => "LS",
+            PadButton::RightStickClick => "RS",
             PadButton::Start => "Menu",
             PadButton::Select => "View",
             PadButton::Guide => "Guide",
@@ -140,9 +186,10 @@ impl ControllerKind {
 
 /// The job a button has on a family before anything is rebound: the bottom
 /// face button confirms, the right one goes back, unless `swap` (Nintendo's
-/// layout, or the user's choice) turns the face buttons round.
-pub fn base_input(button: PadButton, swap: bool) -> GamepadInput {
-    match button {
+/// layout, or the user's choice) turns the face buttons round. Triggers and
+/// stick clicks have no default navigation job (`None`).
+pub fn base_input(button: PadButton, swap: bool) -> Option<GamepadInput> {
+    Some(match button {
         PadButton::South if swap => GamepadInput::Back,
         PadButton::East if swap => GamepadInput::Confirm,
         PadButton::North if swap => GamepadInput::Alt,
@@ -159,7 +206,11 @@ pub fn base_input(button: PadButton, swap: bool) -> GamepadInput {
         PadButton::DPadDown => GamepadInput::Down,
         PadButton::DPadLeft => GamepadInput::Left,
         PadButton::DPadRight => GamepadInput::Right,
-    }
+        PadButton::LeftTrigger
+        | PadButton::RightTrigger
+        | PadButton::LeftStickClick
+        | PadButton::RightStickClick => return None,
+    })
 }
 
 /// The buttons' jobs (see the module docs).
@@ -169,6 +220,9 @@ pub struct ButtonMap {
     glyphs: GlyphStyle,
     /// Rebound buttons: the job each has, `None` for none.
     rebound: Vec<(PadButton, Option<GamepadInput>)>,
+    /// Per-device physical-to-logical button calibration maps keyed by
+    /// [`PadIdentity::profile_key`].
+    calibrations: HashMap<String, HashMap<PadButton, PadButton>>,
 }
 
 impl ButtonMap {
@@ -188,10 +242,27 @@ impl ButtonMap {
                 Some((button, job))
             })
             .collect();
+        let calibrations = prefs
+            .calibrations
+            .iter()
+            .filter_map(|(key, entries)| {
+                let mut compiled = HashMap::new();
+                for (phys_id, logical_id) in entries {
+                    if let (Some(phys), Some(logical)) = (
+                        PadButton::from_any_id(phys_id),
+                        PadButton::from_any_id(logical_id),
+                    ) {
+                        compiled.insert(phys, logical);
+                    }
+                }
+                (!compiled.is_empty()).then(|| (key.clone(), compiled))
+            })
+            .collect();
         let map = ButtonMap {
             confirm: prefs.confirm_button,
             glyphs: prefs.glyphs,
             rebound,
+            calibrations,
         };
         if map.usable() {
             map
@@ -202,6 +273,52 @@ impl ButtonMap {
                 ..map
             }
         }
+    }
+
+    /// Translate a raw physical button press on `identity` into its calibrated
+    /// logical button, falling back to identity when uncalibrated.
+    pub fn translate_physical(&self, button: PadButton, identity: &PadIdentity) -> PadButton {
+        self.calibrations
+            .get(&identity.profile_key())
+            .and_then(|map| map.get(&button).copied())
+            .unwrap_or(button)
+    }
+
+    /// Whether a saved physical calibration exists for `identity`.
+    pub fn has_calibration(&self, identity: &PadIdentity) -> bool {
+        self.calibrations
+            .get(&identity.profile_key())
+            .is_some_and(|map| !map.is_empty())
+    }
+
+    /// Return updated preferences with `physical_to_logical` saved for `identity`.
+    pub fn saving_calibration(
+        prefs: &ControllerPrefs,
+        identity: &PadIdentity,
+        physical_to_logical: &[(PadButton, PadButton)],
+    ) -> ControllerPrefs {
+        let mut next = prefs.clone();
+        let key = identity.profile_key();
+        let mut entries = BTreeMap::new();
+        for &(physical, logical) in physical_to_logical {
+            entries.insert(physical.id().to_owned(), logical.id().to_owned());
+        }
+        if entries.is_empty() {
+            next.calibrations.remove(&key);
+        } else {
+            next.calibrations.insert(key, entries);
+        }
+        next
+    }
+
+    /// Return updated preferences with any saved calibration for `identity` removed.
+    pub fn clearing_calibration(
+        prefs: &ControllerPrefs,
+        identity: &PadIdentity,
+    ) -> ControllerPrefs {
+        let mut next = prefs.clone();
+        next.calibrations.remove(&identity.profile_key());
+        next
     }
 
     /// The family a controller of `kind` is shown as.
@@ -229,7 +346,7 @@ impl ButtonMap {
     pub fn input(&self, button: PadButton, kind: ControllerKind) -> Option<GamepadInput> {
         match self.rebound.iter().find(|(b, _)| *b == button) {
             Some((_, job)) => *job,
-            None => Some(base_input(button, self.swaps(kind))),
+            None => base_input(button, self.swaps(kind)),
         }
     }
 
@@ -290,7 +407,7 @@ impl ButtonMap {
         let swap = map.swaps(kind);
         let mut next = prefs.clone();
         for (b, j) in jobs {
-            if j == Some(base_input(b, swap)) {
+            if j == base_input(b, swap) {
                 next.buttons.remove(b.id());
             } else {
                 next.buttons.insert(
@@ -346,6 +463,12 @@ pub(crate) fn button_for(input: GamepadInput, kind: ControllerKind) -> Option<Pa
 /// The job `button` has on a controller of `kind` with the map in use.
 pub(crate) fn input(button: PadButton, kind: ControllerKind) -> Option<GamepadInput> {
     CURRENT.read().input(button, kind)
+}
+
+/// Translate a raw physical button press on `identity` through the active
+/// per-device calibration map (falling back to identity when uncalibrated).
+pub fn translate_physical(button: PadButton, identity: &PadIdentity) -> PadButton {
+    CURRENT.read().translate_physical(button, identity)
 }
 
 #[cfg(test)]
@@ -505,9 +628,73 @@ mod tests {
         for button in REBINDABLE {
             assert_eq!(PadButton::from_id(button.id()), Some(button));
         }
+        for button in CALIBRATION_ORDER {
+            assert_eq!(PadButton::from_any_id(button.id()), Some(button));
+        }
         for job in BINDABLE {
             assert_eq!(GamepadInput::from_id(job.id()), Some(job));
         }
         assert_eq!(PadButton::from_id("guide"), None, "Guide keeps its job");
+        assert_eq!(PadButton::from_any_id("guide"), Some(PadButton::Guide));
+        assert_eq!(
+            PadButton::from_any_id("left_trigger"),
+            Some(PadButton::LeftTrigger)
+        );
+    }
+
+    #[test]
+    fn per_device_calibration_translates_and_clears_cleanly() {
+        let pad_a = PadIdentity {
+            vendor: Some(0x045e),
+            product: Some(0x0b12),
+            name: "Xbox Wireless Controller".into(),
+        };
+        let pad_b = PadIdentity {
+            vendor: Some(0x054c),
+            product: Some(0x0ce6),
+            name: "DualSense".into(),
+        };
+
+        let saved = ButtonMap::saving_calibration(
+            &ControllerPrefs::default(),
+            &pad_a,
+            &[
+                (PadButton::East, PadButton::South),
+                (PadButton::South, PadButton::East),
+                (PadButton::LeftTrigger, PadButton::LeftShoulder),
+            ],
+        );
+        let map = ButtonMap::from_prefs(&saved);
+        assert!(map.has_calibration(&pad_a));
+        assert!(!map.has_calibration(&pad_b));
+        assert_eq!(
+            map.translate_physical(PadButton::East, &pad_a),
+            PadButton::South
+        );
+        assert_eq!(
+            map.translate_physical(PadButton::South, &pad_a),
+            PadButton::East
+        );
+        assert_eq!(
+            map.translate_physical(PadButton::LeftTrigger, &pad_a),
+            PadButton::LeftShoulder
+        );
+        // Unmapped buttons on the calibrated pad and all buttons on other pads stay identity.
+        assert_eq!(
+            map.translate_physical(PadButton::North, &pad_a),
+            PadButton::North
+        );
+        assert_eq!(
+            map.translate_physical(PadButton::East, &pad_b),
+            PadButton::East
+        );
+
+        let cleared = ButtonMap::clearing_calibration(&saved, &pad_a);
+        let cleared_map = ButtonMap::from_prefs(&cleared);
+        assert!(!cleared_map.has_calibration(&pad_a));
+        assert_eq!(
+            cleared_map.translate_physical(PadButton::East, &pad_a),
+            PadButton::East
+        );
     }
 }

@@ -13,15 +13,20 @@ use futures::channel::mpsc::UnboundedSender;
 use gilrs::LinuxGamepadExt as _;
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs, GilrsBuilder, MappingSource, PowerInfo};
 
+use super::capture::{CAPTURE_CALIBRATED, CAPTURE_NONE};
 use super::input::{
     AxisChange, Chord, Chords, ControllerKind, Deduper, GamepadInput, GuideTap, HoldRelease,
-    HoldTimer, PadButton, Repeater, SteamIgnoreList, StickAxis, is_ignored_device,
+    HoldTimer, PadButton, PadIdentity, Repeater, SteamIgnoreList, StickAxis, is_ignored_device,
 };
 use super::{Battery, ControllerInfo};
 use parking_lot::Mutex;
 
 /// How often battery levels are re-read while a controller is connected.
 const BATTERY_REFRESH: Duration = Duration::from_secs(30);
+/// Analog trigger threshold for a digital press (e.g. L2 / R2 / LT / RT).
+const TRIGGER_PRESS: f32 = 0.5;
+/// Analog trigger release threshold (hysteresis).
+const TRIGGER_RELEASE: f32 = 0.25;
 
 /// Settings shared with the GPUI side, updated live when settings change.
 pub(crate) struct SharedConfig {
@@ -43,10 +48,10 @@ pub(crate) struct SharedConfig {
     /// Guide held across that may have had its release taken by another
     /// program.
     pub focus_changes: AtomicU64,
-    /// Raw physical button capture is active (e.g. button remapping in Settings):
-    /// send raw [`PadButton`] presses and suppress normal navigation, holds,
-    /// directional repeat, and chords until cleared.
-    pub capturing: Arc<AtomicBool>,
+    /// Button capture mode (`CAPTURE_NONE`, `CAPTURE_CALIBRATED`, or
+    /// `CAPTURE_RAW`): sends [`Message::RawButton`] presses and suppresses
+    /// normal navigation, holds, directional repeat, and chords until cleared.
+    pub capturing: Arc<AtomicU8>,
 }
 
 impl SharedConfig {
@@ -55,7 +60,7 @@ impl SharedConfig {
         initial_ms: u32,
         repeat_ms: u32,
         chords: Chords,
-        capturing: Arc<AtomicBool>,
+        capturing: Arc<AtomicU8>,
     ) -> Self {
         Self {
             disabled: AtomicBool::new(disabled),
@@ -130,10 +135,11 @@ pub(crate) enum Message {
         input: GamepadInput,
         kind: ControllerKind,
     },
-    /// A raw physical button press intercepted during remapping capture.
+    /// A button press intercepted during remapping or calibration capture.
     RawButton {
         button: PadButton,
         kind: ControllerKind,
+        identity: PadIdentity,
     },
     Controllers(Vec<ControllerInfo>),
     /// A button pressed with Guide held.
@@ -166,9 +172,12 @@ enum Source {
 
 struct Device {
     kind: ControllerKind,
+    identity: PadIdentity,
     ignored: bool,
     stick_x: StickAxis,
     stick_y: StickAxis,
+    left_trigger_pressed: bool,
+    right_trigger_pressed: bool,
     /// Its Bluetooth address, read once when it connects (Linux).
     bluetooth: Option<String>,
     /// Its top and left face buttons come in each other's names (see
@@ -306,7 +315,7 @@ pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         }
 
         let now = Instant::now();
-        if reader.shared.capturing.load(Ordering::Acquire) {
+        if reader.shared.capturing.load(Ordering::Acquire) != CAPTURE_NONE {
             reader.repeater.reset();
             if reader.hold.cancel() {
                 reader.holding = None;
@@ -336,6 +345,10 @@ fn pad_button(button: Button) -> Option<PadButton> {
         Button::North => PadButton::North,
         Button::LeftTrigger => PadButton::LeftShoulder,
         Button::RightTrigger => PadButton::RightShoulder,
+        Button::LeftTrigger2 => PadButton::LeftTrigger,
+        Button::RightTrigger2 => PadButton::RightTrigger,
+        Button::LeftThumb => PadButton::LeftStickClick,
+        Button::RightThumb => PadButton::RightStickClick,
         Button::Start => PadButton::Start,
         Button::Select => PadButton::Select,
         Button::Mode => PadButton::Guide,
@@ -391,10 +404,19 @@ impl Reader {
                 id,
                 Device {
                     kind: ControllerKind::detect(vendor, product, name),
+                    identity: PadIdentity {
+                        vendor,
+                        product,
+                        name: name.to_string(),
+                    },
                     ignored: is_ignored_device(vendor, product, name)
                         || self.steam_ignored.ignores(vendor, product),
                     stick_x: previous.as_ref().map(|d| d.stick_x).unwrap_or_default(),
                     stick_y: previous.as_ref().map(|d| d.stick_y).unwrap_or_default(),
+                    left_trigger_pressed: previous.as_ref().is_some_and(|d| d.left_trigger_pressed),
+                    right_trigger_pressed: previous
+                        .as_ref()
+                        .is_some_and(|d| d.right_trigger_pressed),
                     swap_north_west: match &previous {
                         Some(previous) => previous.swap_north_west,
                         None => swaps_north_west(
@@ -475,119 +497,90 @@ impl Reader {
                 self.refresh_devices(gilrs);
             }
             EventType::ButtonPressed(button, _) => {
-                let Some(device) = self.devices.get(&id) else {
+                let Some(raw) = pad_button(button) else {
                     return;
                 };
-                let Some(button) = pad_button(button) else {
-                    return;
-                };
-                let button = face_fix(button, device.swap_north_west);
-                if device.ignored {
-                    return;
-                }
-                if self.shared.capturing.load(Ordering::Acquire) {
-                    let kind = device.kind;
-                    self.repeater.reset();
-                    self.guide.reset();
-                    if self.hold.cancel() {
-                        self.holding = None;
-                        self.send_hold(HoldEvent::Cancelled);
-                    }
-                    if let Some(mapped) = super::bindings::input(button, kind)
-                        && !self.dedupe.accept(mapped, usize::from(id), Instant::now())
-                    {
+                let (button, kind, identity, already_down) = {
+                    let Some(device) = self.devices.get_mut(&id) else {
+                        return;
+                    };
+                    if device.ignored {
                         return;
                     }
-                    let _ = self.tx.unbounded_send(Message::RawButton { button, kind });
-                    return;
-                }
-                // `None`: the user gave this button no job.
-                let input = super::bindings::input(button, device.kind);
-                if input == Some(GamepadInput::Guide) {
-                    self.guide.press(usize::from(id), Instant::now());
-                    return;
-                }
-                // The button that opens Big Picture when held: its own input
-                // waits for the release.
-                if self.enabled()
-                    && let Some((hold, duration)) = self.shared.hold()
-                    && hold == button
-                {
-                    self.hold.press(usize::from(id), Instant::now(), duration);
-                    self.holding = Some(button);
-                    self.send_hold(HoldEvent::Started(duration));
-                    return;
-                }
-                // A chord with Guide held (X: a clip; with the overlay's
-                // shortcuts RB: a screenshot, Up/Down: the volume), even
-                // while a game has the window.
-                let Some(input) = input else {
-                    return;
+                    let fixed = face_fix(raw, device.swap_north_west);
+                    let already = match fixed {
+                        PadButton::LeftTrigger => {
+                            let prev = device.left_trigger_pressed;
+                            device.left_trigger_pressed = true;
+                            prev
+                        }
+                        PadButton::RightTrigger => {
+                            let prev = device.right_trigger_pressed;
+                            device.right_trigger_pressed = true;
+                            prev
+                        }
+                        _ => false,
+                    };
+                    (fixed, device.kind, device.identity.clone(), already)
                 };
-                let chords = self.shared.chords();
-                if let Some(chord) = Chord::of(input, chords)
-                    && self.guide.chord(usize::from(id), Instant::now())
-                {
-                    if self.enabled() {
-                        let _ = self.tx.unbounded_send(Message::Chord(chord));
-                    }
-                    return;
+                if !already_down {
+                    self.handle_button_pressed(id, button, kind, identity);
                 }
-                self.press(id, Source::DPad, input);
             }
             EventType::ButtonReleased(button, _) => {
-                let Some(device) = self.devices.get(&id) else {
+                let Some(raw) = pad_button(button) else {
                     return;
                 };
-                let Some(button) = pad_button(button) else {
+                let (button, kind, identity) = {
+                    let Some(device) = self.devices.get_mut(&id) else {
+                        return;
+                    };
+                    let fixed = face_fix(raw, device.swap_north_west);
+                    match fixed {
+                        PadButton::LeftTrigger => device.left_trigger_pressed = false,
+                        PadButton::RightTrigger => device.right_trigger_pressed = false,
+                        _ => {}
+                    }
+                    (fixed, device.kind, device.identity.clone())
+                };
+                self.handle_button_released(id, button, kind, &identity);
+            }
+            EventType::ButtonChanged(
+                button @ (Button::LeftTrigger2 | Button::RightTrigger2),
+                value,
+                _,
+            ) => {
+                let Some(raw) = pad_button(button) else {
                     return;
                 };
-                let button = face_fix(button, device.swap_north_west);
-                let input = super::bindings::input(button, device.kind);
-                let capturing = self.shared.capturing.load(Ordering::Acquire);
-                if self.holding == Some(button) {
-                    if capturing {
-                        self.holding = None;
-                        if self.hold.cancel() {
-                            self.send_hold(HoldEvent::Cancelled);
-                        }
+                let transition = {
+                    let Some(device) = self.devices.get_mut(&id) else {
+                        return;
+                    };
+                    if device.ignored {
                         return;
                     }
-                    match self.hold.release(usize::from(id), Instant::now()) {
-                        HoldRelease::NotHeld => {}
-                        HoldRelease::Tap => {
-                            self.holding = None;
-                            self.send_hold(HoldEvent::Cancelled);
-                            if let Some(input) = input {
-                                self.press(id, Source::DPad, input);
-                            }
-                            return;
-                        }
-                        HoldRelease::Completed => {
-                            self.holding = None;
-                            self.send_hold(HoldEvent::Completed);
-                            return;
-                        }
-                        HoldRelease::AfterOpening => {
-                            self.holding = None;
-                            return;
-                        }
+                    let slot = if raw == PadButton::LeftTrigger {
+                        &mut device.left_trigger_pressed
+                    } else {
+                        &mut device.right_trigger_pressed
+                    };
+                    if !*slot && value >= TRIGGER_PRESS {
+                        *slot = true;
+                        Some((true, device.kind, device.identity.clone()))
+                    } else if *slot && value < TRIGGER_RELEASE {
+                        *slot = false;
+                        Some((false, device.kind, device.identity.clone()))
+                    } else {
+                        None
                     }
-                }
-                match input {
-                    Some(GamepadInput::Guide) if capturing => {
-                        self.guide.reset();
+                };
+                if let Some((pressed, kind, identity)) = transition {
+                    if pressed {
+                        self.handle_button_pressed(id, raw, kind, identity);
+                    } else {
+                        self.handle_button_released(id, raw, kind, &identity);
                     }
-                    Some(GamepadInput::Guide)
-                        if self.guide.release(usize::from(id), Instant::now()) =>
-                    {
-                        self.press(id, Source::DPad, GamepadInput::Guide);
-                    }
-                    Some(GamepadInput::Guide) => {}
-                    Some(input) if input.is_directional() => {
-                        self.release(id, Source::DPad, input);
-                    }
-                    _ => {}
                 }
             }
             EventType::AxisChanged(axis @ (Axis::LeftStickX | Axis::LeftStickY), value, _) => {
@@ -615,13 +608,135 @@ impl Reader {
                         (false, false) => GamepadInput::Down,
                     };
                     if pressed {
-                        if !self.shared.capturing.load(Ordering::Acquire) {
+                        if self.shared.capturing.load(Ordering::Acquire) == CAPTURE_NONE {
                             self.press(id, Source::Stick, input);
                         }
                     } else {
                         self.release(id, Source::Stick, input);
                     }
                 }
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_button_pressed(
+        &mut self,
+        id: GamepadId,
+        raw_button: PadButton,
+        kind: ControllerKind,
+        identity: PadIdentity,
+    ) {
+        let capture_mode = self.shared.capturing.load(Ordering::Acquire);
+        if capture_mode != CAPTURE_NONE {
+            let button = if capture_mode == CAPTURE_CALIBRATED {
+                super::bindings::translate_physical(raw_button, &identity)
+            } else {
+                raw_button
+            };
+            self.repeater.reset();
+            self.guide.reset();
+            if self.hold.cancel() {
+                self.holding = None;
+                self.send_hold(HoldEvent::Cancelled);
+            }
+            if let Some(mapped) = super::bindings::input(button, kind)
+                && !self.dedupe.accept(mapped, usize::from(id), Instant::now())
+            {
+                return;
+            }
+            let _ = self.tx.unbounded_send(Message::RawButton {
+                button,
+                kind,
+                identity,
+            });
+            return;
+        }
+        let button = super::bindings::translate_physical(raw_button, &identity);
+        // `None`: the user gave this button no job (or it is a trigger / stick click).
+        let input = super::bindings::input(button, kind);
+        if input == Some(GamepadInput::Guide) {
+            self.guide.press(usize::from(id), Instant::now());
+            return;
+        }
+        // The button that opens Big Picture when held: its own input
+        // waits for the release.
+        if self.enabled()
+            && let Some((hold, duration)) = self.shared.hold()
+            && hold == button
+        {
+            self.hold.press(usize::from(id), Instant::now(), duration);
+            self.holding = Some(button);
+            self.send_hold(HoldEvent::Started(duration));
+            return;
+        }
+        // A chord with Guide held (X: a clip; with the overlay's
+        // shortcuts RB: a screenshot, Up/Down: the volume), even
+        // while a game has the window.
+        let Some(input) = input else {
+            return;
+        };
+        let chords = self.shared.chords();
+        if let Some(chord) = Chord::of(input, chords)
+            && self.guide.chord(usize::from(id), Instant::now())
+        {
+            if self.enabled() {
+                let _ = self.tx.unbounded_send(Message::Chord(chord));
+            }
+            return;
+        }
+        self.press(id, Source::DPad, input);
+    }
+
+    fn handle_button_released(
+        &mut self,
+        id: GamepadId,
+        raw_button: PadButton,
+        kind: ControllerKind,
+        identity: &PadIdentity,
+    ) {
+        let button = super::bindings::translate_physical(raw_button, identity);
+        let input = super::bindings::input(button, kind);
+        let capturing = self.shared.capturing.load(Ordering::Acquire) != CAPTURE_NONE;
+        if self.holding == Some(button) {
+            if capturing {
+                self.holding = None;
+                if self.hold.cancel() {
+                    self.send_hold(HoldEvent::Cancelled);
+                }
+                return;
+            }
+            match self.hold.release(usize::from(id), Instant::now()) {
+                HoldRelease::NotHeld => {}
+                HoldRelease::Tap => {
+                    self.holding = None;
+                    self.send_hold(HoldEvent::Cancelled);
+                    if let Some(input) = input {
+                        self.press(id, Source::DPad, input);
+                    }
+                    return;
+                }
+                HoldRelease::Completed => {
+                    self.holding = None;
+                    self.send_hold(HoldEvent::Completed);
+                    return;
+                }
+                HoldRelease::AfterOpening => {
+                    self.holding = None;
+                    return;
+                }
+            }
+        }
+        match input {
+            Some(GamepadInput::Guide) if capturing => {
+                self.guide.reset();
+            }
+            Some(GamepadInput::Guide) if self.guide.release(usize::from(id), Instant::now()) => {
+                self.press(id, Source::DPad, GamepadInput::Guide);
+            }
+            Some(GamepadInput::Guide) => {}
+            Some(input) if input.is_directional() => {
+                self.release(id, Source::DPad, input);
             }
             _ => {}
         }

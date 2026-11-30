@@ -24,6 +24,11 @@ pub struct ControllerPrefs {
     /// `next_page`, or `none`). Buttons not listed keep their own job;
     /// entries a newer Irori writes stay here unread.
     pub buttons: BTreeMap<String, String>,
+    /// Per-controller physical button calibration (`calibrations`): maps a
+    /// controller profile key (`"vvvv:pppp"` or `"name:<lowercase>"`) to a
+    /// map from physical button id to logical button id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub calibrations: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Default for ControllerPrefs {
@@ -33,6 +38,7 @@ impl Default for ControllerPrefs {
             confirm_button: ConfirmButton::Auto,
             glyphs: GlyphStyle::Auto,
             buttons: BTreeMap::new(),
+            calibrations: BTreeMap::new(),
         }
     }
 }
@@ -116,5 +122,23 @@ mod tests {
             serde_json::from_str(r#"{"confirmButton":"left","glyphs":"steam"}"#).unwrap();
         assert_eq!(newer.confirm_button, ConfirmButton::Auto);
         assert_eq!(newer.glyphs, GlyphStyle::Auto);
+    }
+
+    #[test]
+    fn calibrations_round_trip_and_omit_when_empty() {
+        let empty = ControllerPrefs::default();
+        let empty_json = serde_json::to_value(&empty).unwrap();
+        assert!(empty_json.get("calibrations").is_none());
+
+        let mut map = BTreeMap::new();
+        map.insert("south".to_owned(), "east".to_owned());
+        map.insert("left_trigger".to_owned(), "left_trigger".to_owned());
+        let mut prefs = ControllerPrefs::default();
+        prefs.calibrations.insert("045e:0b12".to_owned(), map);
+
+        let json = serde_json::to_value(&prefs).unwrap();
+        assert_eq!(json["calibrations"]["045e:0b12"]["south"], "east");
+        let back: ControllerPrefs = serde_json::from_value(json).unwrap();
+        assert_eq!(back, prefs);
     }
 }
