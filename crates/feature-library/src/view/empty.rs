@@ -114,7 +114,7 @@ impl LibraryView {
                                 .primary()
                                 .icon(IconName::LogIn)
                                 .label(t("library.empty.log_in"))
-                                .on_click(|_, _, cx| navigate(Route::Accounts, cx)),
+                                .on_click(|_, _, cx| navigate(Route::Stores, cx)),
                         )
                         .child(add_game())
                         .child(set_up_emulation()),

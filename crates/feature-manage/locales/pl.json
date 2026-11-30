@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Konta",
-  "manage.accounts.description": "Zaloguj się do każdego sklepu, którego gry chcesz mieć w bibliotece. Możesz być zalogowany do kilku sklepów, a także na kilka kont jednego sklepu, jednocześnie.",
   "manage.accounts.expired_hint": "{store} nie akceptuje już zapisanego logowania. Zaloguj się ponownie, aby odświeżyć bibliotekę oraz instalować, aktualizować i uruchamiać gry online.",
   "manage.accounts.offline": "Jesteś offline. Logowanie i odświeżanie wymagają połączenia z internetem.",
   "manage.accounts.signed_in": "Zalogowano",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "Katalog retro i indie bez DRM.",
   "manage.stores.blurb.itch": "Gry niezależne i pakiety twórców.",
   "manage.stores.blurb.xbox": "Katalog Microsoft PC i Game Pass.",
-  "manage.stores.login": "Zaloguj",
   "manage.stores.open_store": "Otwórz sklep",
   "manage.store_window.back": "Wstecz",
   "manage.store_window.forward": "Dalej",
@@ -932,7 +929,6 @@
   "manage.updates.ignore_tooltip": "Nie proponuj aktualizacji dla tej gry",
   "manage.stores.tab.deals": "Okazje",
   "manage.stores.tab.stores": "Sklepy",
-  "manage.stores.connected": "Połączono",
   "manage.stores.open_browser": "Otwórz w przeglądarce",
   "manage.stores.blurb.steam": "Sklep i biblioteka Steam na PC.",
   "manage.launchers.ea.installed_only_tooltip": "Wyświetlane są tylko gry zainstalowane w EA app, ponieważ EA szyfruje bazę niepobranych gier.",

@@ -2575,7 +2575,6 @@
   "settings.field.ui_library_greeting.label": "Afficher le message d’accueil dans l’en-tête de la bibliothèque",
   "settings.field.ui_library_greeting.help": "Vous salue selon l’heure en haut de la Bibliothèque. Cliquez sur votre nom pour le modifier ou le masquer.",
   "settings.sidebar.setup": "Comptes et outils",
-  "settings.page.accounts": "Comptes",
   "settings.page.wine_manager": "Wine et Proton",
   "settings.page.wine_manager_macos": "Gestionnaire Wine",
   "settings.page.emulators": "Émulateurs",

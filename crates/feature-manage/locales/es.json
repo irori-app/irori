@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Cuentas",
-  "manage.accounts.description": "Inicia sesión en cada tienda cuyos juegos quieras tener en tu biblioteca. Puedes tener la sesión iniciada en varias tiendas, y con varias cuentas de una misma tienda, a la vez.",
   "manage.accounts.expired_hint": "{store} ya no acepta tu inicio de sesión guardado. Vuelve a iniciar sesión para actualizar tu biblioteca e instalar, actualizar o jugar juegos en línea.",
   "manage.accounts.offline": "No tienes conexión. Para iniciar sesión y actualizar necesitas conexión a internet.",
   "manage.accounts.signed_in": "Sesión iniciada",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "Catálogo retro e indie sin DRM.",
   "manage.stores.blurb.itch": "Juegos indie y paquetes de creadores.",
   "manage.stores.blurb.xbox": "Catálogo Microsoft PC y Game Pass.",
-  "manage.stores.login": "Iniciar sesión",
   "manage.stores.open_store": "Abrir tienda",
   "manage.store_window.back": "Atrás",
   "manage.store_window.forward": "Adelante",
@@ -932,7 +929,6 @@
   "manage.updates.ignore_tooltip": "No ofrecer actualizaciones para este juego",
   "manage.stores.tab.deals": "Ofertas",
   "manage.stores.tab.stores": "Tiendas",
-  "manage.stores.connected": "Conectada",
   "manage.stores.open_browser": "Abrir en el navegador",
   "manage.stores.blurb.steam": "Tienda y biblioteca de Steam para PC.",
   "manage.launchers.ea.installed_only_tooltip": "Solo se muestran los juegos instalados en EA app, ya que EA cifra localmente su lista de títulos no instalados.",

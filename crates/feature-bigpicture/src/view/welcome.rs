@@ -46,7 +46,7 @@ pub(crate) fn open_desktop_setup(cx: &mut App) {
     let target = if !onboarding_done && !any_logged_in {
         Route::Onboarding
     } else {
-        Route::Accounts
+        Route::Stores
     };
     navigate(target, cx);
 }

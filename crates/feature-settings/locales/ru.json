@@ -2575,7 +2575,6 @@
   "settings.field.ui_library_greeting.label": "Показывать приветствие в заголовке библиотеки",
   "settings.field.ui_library_greeting.help": "Приветствует вас по времени суток вверху библиотеки. Нажмите на имя, чтобы изменить или скрыть его.",
   "settings.sidebar.setup": "Учётные записи и инструменты",
-  "settings.page.accounts": "Учётные записи",
   "settings.page.wine_manager": "Wine и Proton",
   "settings.page.wine_manager_macos": "Менеджер Wine",
   "settings.page.emulators": "Эмуляторы",

@@ -777,7 +777,7 @@
   "library.lutris.native.title": "Install it natively",
   "library.lutris.native.body": "“{title}” is available from {store} in Irori. A native install gets updates and cloud saves, and needs no script.",
   "library.lutris.native.open_game": "Open the game",
-  "library.lutris.native.open_accounts": "Go to Accounts",
+  "library.lutris.native.open_accounts": "Go to Stores",
   "library.lutris.destination.intro": "The script installs the game into this folder. If the install stops, Irori removes what it created there.",
   "library.lutris.destination.choose": "Choose a folder",
   "library.lutris.destination.free": "{size} free on this disk",

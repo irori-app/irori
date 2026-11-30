@@ -2575,7 +2575,6 @@
   "settings.field.ui_library_greeting.label": "在收藏庫標題列顯示問候語",
   "settings.field.ui_library_greeting.help": "在收藏庫頂部依時段向你問好。點擊名字即可編輯或隱藏。",
   "settings.sidebar.setup": "帳號與工具",
-  "settings.page.accounts": "帳號",
   "settings.page.wine_manager": "Wine 與 Proton",
   "settings.page.wine_manager_macos": "Wine 管理員",
   "settings.page.emulators": "模擬器",

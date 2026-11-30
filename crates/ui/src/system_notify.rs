@@ -74,12 +74,12 @@ fn in_background(cx: &App) -> bool {
     cx.active_window().is_none()
 }
 
-/// The page a click on `notice` opens: its game, or Accounts for a notice
+/// The page a click on `notice` opens: its game, or Stores for a notice
 /// about a store account.
 pub fn notice_route(notice: &Notice) -> Option<Route> {
     match (&notice.game, notice.account) {
         (Some(id), _) => Some(Route::Game(id.clone())),
-        (None, Some(_)) => Some(Route::Accounts),
+        (None, Some(_)) => Some(Route::Stores),
         (None, None) => None,
     }
 }

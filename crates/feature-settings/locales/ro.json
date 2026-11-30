@@ -2575,7 +2575,6 @@
   "settings.field.ui_library_greeting.label": "Arată salutul în antetul bibliotecii",
   "settings.field.ui_library_greeting.help": "Te salută în funcție de ora zilei în partea de sus a Bibliotecii. Dă clic pe numele tău acolo pentru a-l edita sau ascunde.",
   "settings.sidebar.setup": "Conturi și unelte",
-  "settings.page.accounts": "Conturi",
   "settings.page.wine_manager": "Wine și Proton",
   "settings.page.wine_manager_macos": "Manager Wine",
   "settings.page.emulators": "Emulatoare",

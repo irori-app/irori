@@ -1,7 +1,9 @@
-//! Store accounts ([`Route::Accounts`](irori_ui::Route::Accounts)): every
-//! account of each store with its game count, sync / log out / add-account
-//! actions, Steam's unified local/client/account sources, and compact tiles
-//! for stores not yet connected.
+//! Store accounts and unified store cards (embedded inside
+//! [`StoresView`](crate::StoresView) at [`Route::Stores`](irori_ui::Route::Stores)):
+//! every account of each store with its game count, storefront access,
+//! sync / log out / add-account actions, Steam's unified local/client/account
+//! sources, Linux Xbox unified Microsoft Store + Xbox Live sources, and compact
+//! tiles for stores not yet connected.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +34,8 @@ use crate::common::{
     backend_op, card, card_grid_capped, info_tip, notify_error, notify_success, plain_tooltip,
 };
 use crate::login::{open_account_login_dialog, open_login_dialog};
+use crate::store_window::open_store_window;
+use crate::stores::website_url_and_blurb;
 
 /// Stores with a card on the accounts page, in display order. Steam is
 /// detected on this computer and also supports an optional account sign-in.
@@ -82,11 +86,85 @@ pub(crate) fn classify_card(card: &StoreCard) -> AccountSection {
     } else if card.user.is_some()
         || card.accounts.iter().any(|a| a.signed_in)
         || card.expired.is_some()
+        || card.xbox_live_connected
     {
         AccountSection::Connected
     } else {
         AccountSection::Available
     }
+}
+
+#[derive(Clone, Copy)]
+enum StorefrontStyle {
+    /// Connected card: "Open store" outline button plus browser link icon (non-Steam).
+    Full,
+    /// Compact available tile: quiet icon-only "Open store" button with tooltip.
+    IconOnly,
+    /// Turned-off card: quiet ghost "Open store" button with label.
+    GhostLabel,
+}
+
+fn render_storefront_buttons(
+    runner: Runner,
+    style: StorefrontStyle,
+    cx: &App,
+) -> Option<AnyElement> {
+    let (url, _) = website_url_and_blurb(runner)?;
+    let is_steam = runner == Runner::Steam;
+    let open_id = ElementId::Name(format!("open-store-{}", runner.id()).into());
+    let selector = format!("store-open-{}", runner.id());
+    let open_store = move |window: &mut Window, cx: &mut App| {
+        if is_steam {
+            cx.open_url(url);
+        } else {
+            open_store_window(runner, None, window, cx);
+        }
+    };
+    let el = match style {
+        StorefrontStyle::Full => {
+            let mut row = h_flex().gap_1().items_center().child(
+                Button::new(open_id)
+                    .debug_selector(move || selector.clone())
+                    .small()
+                    .outline()
+                    .icon(IconName::Store)
+                    .label(t("manage.stores.open_store"))
+                    .on_click(move |_, window, cx| open_store(window, cx)),
+            );
+            if !is_steam {
+                let browser_id = ElementId::Name(format!("open-browser-{}", runner.id()).into());
+                row = row.child(
+                    Button::new(browser_id)
+                        .small()
+                        .ghost()
+                        .icon(IconName::ExternalLink)
+                        .accessibility_label(t("manage.stores.open_browser"))
+                        .tooltip(t("manage.stores.open_browser"))
+                        .on_click(move |_, _, cx| cx.open_url(url)),
+                );
+            }
+            let _ = cx;
+            row.into_any_element()
+        }
+        StorefrontStyle::IconOnly => Button::new(open_id)
+            .debug_selector(move || selector.clone())
+            .small()
+            .ghost()
+            .icon(IconName::Store)
+            .accessibility_label(t("manage.stores.open_store"))
+            .tooltip(t("manage.stores.open_store"))
+            .on_click(move |_, window, cx| open_store(window, cx))
+            .into_any_element(),
+        StorefrontStyle::GhostLabel => Button::new(open_id)
+            .debug_selector(move || selector.clone())
+            .small()
+            .ghost()
+            .icon(IconName::Store)
+            .label(t("manage.stores.open_store"))
+            .on_click(move |_, window, cx| open_store(window, cx))
+            .into_any_element(),
+    };
+    Some(el)
 }
 
 #[derive(Clone, Copy)]
@@ -237,6 +315,9 @@ pub(crate) struct StoreCard {
     pub steam_hidden_chip: Option<SharedString>,
     /// Steam: the shortcut changes waiting for Steam to close.
     pub steam_waiting: Option<SharedString>,
+    /// Linux Xbox: whether the optional Xbox Live account (playtime,
+    /// achievements, friends) is signed in or expired.
+    pub xbox_live_connected: bool,
 }
 
 /// Enable local Steam detection in one click and scan for installed games.
@@ -316,6 +397,12 @@ pub(crate) fn store_cards(cx: &App) -> Vec<StoreCard> {
                 steam_waiting: (runner == Runner::Steam)
                     .then(|| steam_waiting_text(b.steam_shortcuts_waiting()))
                     .flatten(),
+                xbox_live_connected: cfg!(target_os = "linux")
+                    && runner == Runner::Xbox
+                    && crate::launchers::launchers_store(cx).is_some_and(|s| {
+                        let st = s.xbox_account_status();
+                        st.gamertag.is_some() || st.expired.is_some()
+                    }),
             }
         })
         .collect()
@@ -374,8 +461,20 @@ fn account_name(account: &StoreAccount) -> String {
 /// A store's own card actions use this in place of an account's slot.
 const STORE_WIDE: &str = "";
 
+/// Read-only snapshot used by [`StoresView`](crate::StoresView) to render
+/// header summary and bulk actions when the Stores tab is active.
+pub(crate) struct AccountsHeaderState {
+    pub summary: Option<SharedString>,
+    pub connected_runners: Vec<Runner>,
+    pub online: bool,
+    pub syncing_all: bool,
+    pub disconnecting_all: bool,
+}
+
 /// One card per store with its account state and actions.
 pub struct AccountsView {
+    embedded: bool,
+    launchers: Option<Entity<crate::launchers::LaunchersSection>>,
     cards: Vec<StoreCard>,
     /// Measured widths of each grid at the last layout.
     connected_grid_width: Rc<Cell<Pixels>>,
@@ -390,18 +489,40 @@ pub struct AccountsView {
     disconnecting: BTreeSet<Runner>,
     steam_ops: gpui_kit::Entity<crate::steam_library::SteamLibraryOps>,
     xbox_market: Entity<InputState>,
+    #[cfg(target_os = "linux")]
+    xbox_live: irori_launchers::XboxAccountStatus,
+    #[cfg(target_os = "linux")]
+    xbox_live_signing_out: bool,
     _subscriptions: Vec<Subscription>,
 }
 
 impl AccountsView {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(false, None, window, cx)
+    }
+
+    pub(crate) fn new_embedded(
+        launchers: Entity<crate::launchers::LaunchersSection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::build(true, Some(launchers), window, cx)
+    }
+
+    fn build(
+        embedded: bool,
+        launchers: Option<Entity<crate::launchers::LaunchersSection>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         crate::i18n::register();
         let m = models(cx).clone();
         let steam_ops = crate::steam_library::steam_library_ops(cx);
         let initial_market = m.settings.read(cx).app.xbox_market.clone();
         let xbox_market = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("US")
+                .placeholder(t("manage.accounts.xbox_market_placeholder"))
                 .default_value(initial_market)
         });
         let subscriptions = vec![
@@ -423,6 +544,8 @@ impl AccountsView {
             ),
         ];
         let mut this = Self {
+            embedded,
+            launchers,
             cards: Vec::new(),
             connected_grid_width: Rc::new(Cell::new(px(0.))),
             available_grid_width: Rc::new(Cell::new(px(0.))),
@@ -435,10 +558,30 @@ impl AccountsView {
             disconnecting: BTreeSet::new(),
             steam_ops,
             xbox_market,
+            #[cfg(target_os = "linux")]
+            xbox_live: irori_launchers::XboxAccountStatus::default(),
+            #[cfg(target_os = "linux")]
+            xbox_live_signing_out: false,
             _subscriptions: subscriptions,
         };
         this.rebuild(cx);
         this
+    }
+
+    pub(crate) fn header_state(&self) -> AccountsHeaderState {
+        let connected_runners = self
+            .cards
+            .iter()
+            .filter(|c| classify_card(c) == AccountSection::Connected)
+            .map(|c| c.runner)
+            .collect();
+        AccountsHeaderState {
+            summary: connected_summary_text(&self.cards),
+            connected_runners,
+            online: self.online,
+            syncing_all: self.syncing_all,
+            disconnecting_all: self.disconnecting_all,
+        }
     }
 
     fn sync_xbox_market(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -476,7 +619,18 @@ impl AccountsView {
     fn rebuild(&mut self, cx: &mut Context<Self>) {
         let cards = store_cards(cx);
         let online = models(cx).accounts.read(cx).online;
-        if cards != self.cards || online != self.online {
+        #[cfg(target_os = "linux")]
+        let xbox_live_changed = {
+            let next = crate::launchers::launchers_store(cx)
+                .map(|s| s.xbox_account_status())
+                .unwrap_or_default();
+            let changed = next != self.xbox_live;
+            self.xbox_live = next;
+            changed
+        };
+        #[cfg(not(target_os = "linux"))]
+        let xbox_live_changed = false;
+        if cards != self.cards || online != self.online || xbox_live_changed {
             self.cards = cards;
             self.online = online;
             cx.notify();
@@ -484,7 +638,7 @@ impl AccountsView {
     }
 
     /// Refresh every connected store in one action.
-    fn refresh_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.syncing_all || !self.online {
             return;
         }
@@ -697,7 +851,20 @@ impl AccountsView {
         }
         cx.notify();
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.disconnect_store(runner).await });
+        #[cfg(target_os = "linux")]
+        let launchers = (runner == Runner::Xbox)
+            .then(|| crate::launchers::launchers_store(cx))
+            .flatten();
+        let task = irori_ui::run(cx, async move {
+            b.disconnect_store(runner).await?;
+            #[cfg(target_os = "linux")]
+            if let Some(store) = launchers
+                && store.has_xbox_account()
+            {
+                irori_core::Store::logout(store.as_ref()).await?;
+            }
+            Ok(())
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -728,7 +895,7 @@ impl AccountsView {
     }
 
     /// Ask before disconnecting every connected store.
-    fn confirm_disconnect_all(
+    pub(crate) fn confirm_disconnect_all(
         &mut self,
         runners: Vec<Runner>,
         window: &mut Window,
@@ -815,7 +982,7 @@ impl AccountsView {
                 &[("count", &installed_count.to_string())],
             ))
         } else {
-            None
+            website_url_and_blurb(runner).map(|(_, blurb)| blurb)
         };
         let connect_btn: AnyElement = if runner == Runner::Steam {
             Button::new("connect-steam")
@@ -842,6 +1009,7 @@ impl AccountsView {
                 })
                 .into_any_element()
         };
+        let open_store = render_storefront_buttons(runner, StorefrontStyle::IconOnly, cx);
         let top_row = h_flex()
             .w_full()
             .gap_3()
@@ -861,7 +1029,7 @@ impl AccountsView {
                             .gap_0p5()
                             .child(div().font_semibold().truncate().child(runner.store_name()))
                             .when_some(subtitle, |col, text| {
-                                col.child(div().text_xs().text_color(muted).child(text))
+                                col.child(div().text_xs().text_color(muted).truncate().child(text))
                             }),
                     ),
             )
@@ -870,6 +1038,7 @@ impl AccountsView {
                     .gap_1()
                     .items_center()
                     .flex_shrink_0()
+                    .children(open_store)
                     .child(connect_btn)
                     .children(turn_off),
             );
@@ -885,12 +1054,277 @@ impl AccountsView {
             .border_color(theme.border)
             .bg(theme.group_box)
             .child(top_row);
-        if runner == Runner::Xbox && cfg!(target_os = "linux") {
-            tile.child(self.render_xbox_market_row(cx))
-                .into_any_element()
-        } else {
-            tile.into_any_element()
+        #[cfg(target_os = "linux")]
+        if runner == Runner::Xbox
+            && let Some(live_row) = self.render_xbox_live_row(cx)
+        {
+            return tile.child(live_row).into_any_element();
         }
+        tile.into_any_element()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn xbox_live_sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(store) = crate::launchers::launchers_store(cx) else {
+            return;
+        };
+        if self.xbox_live_signing_out {
+            return;
+        }
+        self.xbox_live_signing_out = true;
+        cx.notify();
+        let task = irori_ui::run(cx, async move {
+            irori_core::Store::logout(store.as_ref()).await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.xbox_live_signing_out = false;
+                if let Err(e) = result {
+                    notify_error(
+                        t("manage.launchers.xbox.account.sign_out_failed"),
+                        &e,
+                        window,
+                        cx,
+                    );
+                }
+                this.rebuild(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Optional Xbox Live account row embedded inside the Linux Xbox store
+    /// card for playtime, achievements, friends, and played PC games.
+    #[cfg(target_os = "linux")]
+    fn render_xbox_live_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let account = &self.xbox_live;
+        if !account.available {
+            return None;
+        }
+        let theme = cx.theme();
+        let (muted, radius, background, border, warning, success) = (
+            theme.muted_foreground,
+            theme.radius,
+            theme.background,
+            theme.border,
+            theme.warning,
+            theme.success,
+        );
+        let sign_in = |id: &'static str, label: SharedString, primary: bool| {
+            Button::new(id)
+                .debug_selector(|| "launcher-xbox-sign-in".to_string())
+                .small()
+                .when(primary, |b| b.primary())
+                .when(!primary, |b| b.outline())
+                .icon(IconName::LogIn)
+                .label(label)
+                .disabled(!self.online)
+                .on_click(|_, window, cx| {
+                    crate::launchers::ensure_third_party_launchers_enabled(cx);
+                    open_login_dialog(Runner::Launchers, window, cx);
+                })
+        };
+        let row = match (&account.gamertag, &account.expired) {
+            (Some(_), Some(_)) => h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .px_3()
+                .py_2p5()
+                .rounded(radius)
+                .bg(background)
+                .border_1()
+                .border_color(warning)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .child(t("manage.accounts.xbox_live_title")),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "launcher-xbox-expired".to_string())
+                                .text_xs()
+                                .text_color(warning)
+                                .child(t("manage.launchers.xbox.account.expired")),
+                        ),
+                )
+                .child(sign_in(
+                    "xbox-live-sign-in-again",
+                    t("manage.launchers.xbox.account.sign_in_again"),
+                    true,
+                )),
+            (Some(name), None) => {
+                let played = match account.titles {
+                    1 => t("manage.launchers.xbox.account.titles_one"),
+                    n => t_args(
+                        "manage.launchers.xbox.account.titles_other",
+                        &[("count", &n.to_string())],
+                    ),
+                };
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2p5()
+                    .px_3()
+                    .py_2p5()
+                    .rounded(radius)
+                    .bg(background)
+                    .border_1()
+                    .border_color(border)
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2p5()
+                            .child(
+                                div()
+                                    .w_8()
+                                    .h_8()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .bg(success.opacity(0.12))
+                                    .border_1()
+                                    .border_color(success.opacity(0.24))
+                                    .flex_shrink_0()
+                                    .child(
+                                        Icon::new(IconName::CircleUser).small().text_color(success),
+                                    ),
+                            )
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(
+                                        h_flex()
+                                            .gap_2()
+                                            .items_center()
+                                            .flex_wrap()
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .font_medium()
+                                                    .truncate()
+                                                    .debug_selector(|| {
+                                                        "launcher-xbox-gamertag".to_string()
+                                                    })
+                                                    .child(name.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(success)
+                                                    .child(t("manage.accounts.xbox_live_title")),
+                                            ),
+                                    )
+                                    .child(
+                                        div().text_xs().text_color(muted).truncate().child(played),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .items_center()
+                            .flex_shrink_0()
+                            .child(
+                                Button::new("launcher-xbox-friends")
+                                    .debug_selector(|| "launcher-xbox-friends".to_string())
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::Users)
+                                    .label(t("manage.friends.button"))
+                                    .on_click(|_, window, cx| {
+                                        crate::friends::open_friends_dialog(
+                                            crate::friends::FriendsSource::Xbox,
+                                            window,
+                                            cx,
+                                        )
+                                    }),
+                            )
+                            .child(
+                                Button::new("launcher-xbox-sign-out")
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::LogOut)
+                                    .label(t("manage.launchers.xbox.account.sign_out"))
+                                    .loading(self.xbox_live_signing_out)
+                                    .disabled(self.xbox_live_signing_out)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.xbox_live_sign_out(window, cx)
+                                    })),
+                            ),
+                    )
+            }
+            (None, _) => h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .px_3()
+                .py_2p5()
+                .rounded(radius)
+                .bg(background.opacity(0.6))
+                .border_1()
+                .border_color(border)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_medium()
+                                        .child(t("manage.accounts.xbox_live_title")),
+                                )
+                                .child(
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(radius / 2.)
+                                        .bg(theme.muted.opacity(0.6))
+                                        .border_1()
+                                        .border_color(border)
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(t("manage.accounts.optional_badge")),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(t("manage.launchers.xbox.account.about")),
+                        ),
+                )
+                .child(sign_in(
+                    "xbox-live-sign-in",
+                    t("manage.launchers.xbox.account.sign_in"),
+                    false,
+                )),
+        };
+        Some(row.into_any_element())
     }
 
     fn render_xbox_market_row(&self, cx: &Context<Self>) -> AnyElement {
@@ -999,6 +1433,7 @@ impl AccountsView {
                         .update_app(|s| set_store_enabled(s, runner, true))
                 })
             });
+        let open_store = render_storefront_buttons(runner, StorefrontStyle::GhostLabel, cx);
         card(cx)
             .id(ElementId::Name(format!("account-{}", runner.id()).into()))
             .debug_selector(move || format!("account-{}", runner.id()))
@@ -1024,7 +1459,15 @@ impl AccountsView {
                     .text_color(theme.muted_foreground)
                     .child(description),
             )
-            .child(h_flex().pt_1().child(action))
+            .child(
+                h_flex()
+                    .pt_1()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(action)
+                    .children(open_store),
+            )
             .into_any_element()
     }
 
@@ -1039,18 +1482,25 @@ impl AccountsView {
             return self.render_local_card(card_data, cx);
         }
 
-        let (muted, radius, background, warning) = {
+        let (muted, radius, background, border, warning) = {
             let theme = cx.theme();
             (
                 theme.muted_foreground,
                 theme.radius,
                 theme.background,
+                theme.border,
                 theme.warning,
             )
         };
         let runner = card_data.runner;
-        let any_expired = card_data.accounts.iter().any(|a| a.expired.is_some());
-        let signed_in = card_data.accounts.iter().any(|a| a.signed_in);
+        #[cfg(target_os = "linux")]
+        let xbox_live_expired = runner == Runner::Xbox && self.xbox_live.expired.is_some();
+        #[cfg(not(target_os = "linux"))]
+        let xbox_live_expired = false;
+        let any_expired =
+            card_data.accounts.iter().any(|a| a.expired.is_some()) || xbox_live_expired;
+        let signed_in =
+            card_data.accounts.iter().any(|a| a.signed_in) || card_data.xbox_live_connected;
         let state_pill = if card_data.expired.is_some() || any_expired {
             status_pill(t("manage.accounts.state.expired"), StatusTone::Warning, cx)
         } else if signed_in {
@@ -1080,6 +1530,26 @@ impl AccountsView {
                 cx.listener(move |this, _, window, cx| this.confirm_disconnect(runner, window, cx)),
             );
 
+        let multi_summary = (card_data.accounts.len() > 1).then(|| {
+            let accounts_label = t_args(
+                "manage.accounts.accounts_count_other",
+                &[("count", &card_data.accounts.len().to_string())],
+            );
+            let total_games: usize = card_data.accounts.iter().map(|a| a.games).sum();
+            let games_label = match total_games {
+                1 => t("manage.accounts.games_one"),
+                n => t_args("manage.accounts.games_other", &[("count", &n.to_string())]),
+            };
+            div()
+                .text_xs()
+                .text_color(muted)
+                .child(t_args(
+                    "manage.accounts.accounts_summary",
+                    &[("accounts", &accounts_label), ("games", &games_label)],
+                ))
+                .into_any_element()
+        });
+
         let detail: AnyElement = if !card_data.accounts.is_empty() {
             let several = card_data.accounts.len() > 1;
             v_flex()
@@ -1090,6 +1560,7 @@ impl AccountsView {
                         .iter()
                         .map(|account| self.render_account(runner, account, several, cx)),
                 )
+                .children(multi_summary)
                 .into_any_element()
         } else if let Some(reason) = &card_data.expired {
             v_flex()
@@ -1119,86 +1590,114 @@ impl AccountsView {
                     col.child(div().text_xs().text_color(muted).child(reason.clone()))
                 })
                 .into_any_element()
+        } else if runner == Runner::Xbox && cfg!(target_os = "linux") {
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .px_3()
+                .py_2p5()
+                .rounded(radius)
+                .bg(background)
+                .border_1()
+                .border_color(border)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .child(t("manage.accounts.xbox_store_title")),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(t("manage.stores.blurb.xbox")),
+                        ),
+                )
+                .child(
+                    Button::new("xbox-store-connect")
+                        .small()
+                        .outline()
+                        .icon(IconName::LogIn)
+                        .label(t("manage.accounts.connect"))
+                        .disabled(!self.online)
+                        .on_click(move |_, window, cx| open_login_dialog(runner, window, cx)),
+                )
+                .into_any_element()
         } else {
             div().into_any_element()
         };
         let detail = if runner == Runner::Xbox && cfg!(target_os = "linux") {
+            #[cfg(target_os = "linux")]
+            let live_row = self.render_xbox_live_row(cx);
+            #[cfg(not(target_os = "linux"))]
+            let live_row: Option<AnyElement> = None;
             v_flex()
-                .gap_2p5()
+                .gap_2()
                 .child(detail)
+                .children(live_row)
                 .child(self.render_xbox_market_row(cx))
                 .into_any_element()
         } else {
             detail
         };
 
-        let multi_summary = (card_data.accounts.len() > 1).then(|| {
-            let accounts_label = t_args(
-                "manage.accounts.accounts_count_other",
-                &[("count", &card_data.accounts.len().to_string())],
-            );
-            let total_games: usize = card_data.accounts.iter().map(|a| a.games).sum();
-            let games_label = match total_games {
-                1 => t("manage.accounts.games_one"),
-                n => t_args("manage.accounts.games_other", &[("count", &n.to_string())]),
-            };
-            div()
-                .text_xs()
-                .text_color(muted)
-                .child(t_args(
-                    "manage.accounts.accounts_summary",
-                    &[("accounts", &accounts_label), ("games", &games_label)],
-                ))
-                .into_any_element()
-        });
-
+        let storefront = render_storefront_buttons(runner, StorefrontStyle::Full, cx);
         let turn_off = Self::turn_off_button(runner);
-        let footer: Option<AnyElement> = if signed_in {
-            (card_data.can_add || multi_summary.is_some() || turn_off.is_some()).then(|| {
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .when(card_data.can_add, |row| {
-                        row.child(
-                            Button::new("add-account")
-                                .debug_selector(|| "add-account".into())
-                                .small()
-                                .ghost()
-                                .icon(IconName::Plus)
-                                .label(t("manage.accounts.add_account"))
-                                .disabled(!self.online)
-                                .on_click(move |_, window, cx| {
-                                    open_account_login_dialog(runner, None, window, cx)
-                                }),
-                        )
-                    })
-                    .children(multi_summary)
-                    .children(turn_off)
-                    .into_any_element()
-            })
-        } else {
-            Some(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        Button::new("login")
+        let right_actions = if signed_in {
+            h_flex()
+                .gap_1()
+                .items_center()
+                .flex_wrap()
+                .when(card_data.can_add, |row| {
+                    row.child(
+                        Button::new("add-account")
+                            .debug_selector(|| "add-account".into())
                             .small()
-                            .primary()
-                            .icon(IconName::LogIn)
-                            .label(t("manage.accounts.login_again"))
+                            .ghost()
+                            .icon(IconName::Plus)
+                            .label(t("manage.accounts.add_account"))
                             .disabled(!self.online)
-                            .on_click(move |_, window, cx| open_login_dialog(runner, window, cx)),
+                            .on_click(move |_, window, cx| {
+                                open_account_login_dialog(runner, None, window, cx)
+                            }),
                     )
-                    .children(turn_off)
-                    .into_any_element(),
-            )
+                })
+                .children(turn_off)
+        } else {
+            h_flex()
+                .gap_1()
+                .items_center()
+                .flex_wrap()
+                .child(
+                    Button::new("login")
+                        .small()
+                        .primary()
+                        .icon(IconName::LogIn)
+                        .label(t("manage.accounts.login_again"))
+                        .disabled(!self.online)
+                        .on_click(move |_, window, cx| open_login_dialog(runner, window, cx)),
+                )
+                .children(turn_off)
         };
+        let footer = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .pt_2p5()
+            .border_t_1()
+            .border_color(border)
+            .children(storefront)
+            .child(right_actions);
 
         card(cx)
             .id(ElementId::Name(format!("account-{}", runner.id()).into()))
@@ -1221,7 +1720,7 @@ impl AccountsView {
                     .child(disconnect_btn),
             )
             .child(div().flex_1().child(detail))
-            .children(footer)
+            .child(footer)
             .into_any_element()
     }
 
@@ -1599,6 +2098,14 @@ impl AccountsView {
             .has_optional_account()
             .then(|| self.render_optional_account(card_data, cx));
 
+        let open_store = render_storefront_buttons(runner, StorefrontStyle::Full, cx);
+        let steam_connected = found
+            || account_signed_in
+            || card_data
+                .steam_client
+                .as_ref()
+                .is_some_and(|c| c.steam_found && c.read_at.is_some());
+
         card(cx)
             .id(ElementId::Name(format!("account-{}", runner.id()).into()))
             .debug_selector(move || format!("account-{}", runner.id()))
@@ -1614,13 +2121,21 @@ impl AccountsView {
                             .items_center()
                             .child(store_icon_tile(runner, !found && !account_signed_in, cx))
                             .child(div().font_semibold().child(runner.store_name()))
-                            .child(state_pill),
+                            .child(
+                                div()
+                                    .when(steam_connected, |d| {
+                                        d.debug_selector(|| "store-connected-steam".into())
+                                    })
+                                    .child(state_pill),
+                            ),
                     )
                     .child(
                         h_flex()
-                            .gap_1()
+                            .flex_wrap()
+                            .gap_1p5()
                             .items_center()
                             .children(hidden_chip)
+                            .children(open_store)
                             .child(disconnect_btn),
                     ),
             )
@@ -1995,11 +2510,17 @@ impl AccountsView {
 impl Render for AccountsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = self.cards.clone();
+        #[cfg(target_os = "linux")]
+        let xbox_live_expired = self.xbox_live.expired.is_some();
+        #[cfg(not(target_os = "linux"))]
+        let xbox_live_expired = false;
         let expired_stores: Vec<&str> = snapshot
             .iter()
             .filter(|c| {
                 !c.disabled
-                    && (c.expired.is_some() || c.accounts.iter().any(|a| a.expired.is_some()))
+                    && (c.expired.is_some()
+                        || c.accounts.iter().any(|a| a.expired.is_some())
+                        || (c.runner == Runner::Xbox && xbox_live_expired))
             })
             .map(|c| c.runner.store_name())
             .collect();
@@ -2027,14 +2548,96 @@ impl Render for AccountsView {
         }
 
         let has_connected = !connected_cards.is_empty() || connected_steam.is_some();
-        let summary_text = connected_summary_text(&snapshot);
         let theme = cx.theme();
         let muted = theme.muted_foreground;
+        let connected_max_cols = if self.embedded { 3 } else { 2 };
+        let compact_max_cols = if self.embedded { 4 } else { 2 };
+
+        let sections = v_flex()
+            .w_full()
+            .gap_8()
+            .when(!self.online, |this| {
+                this.child(Alert::warning(
+                    "accounts-offline",
+                    t("manage.accounts.offline"),
+                ))
+            })
+            .when(!expired_stores.is_empty(), |this| {
+                this.child(Alert::warning(
+                    "accounts-expired-banner",
+                    t_args(
+                        "manage.accounts.expired_banner",
+                        &[("stores", &expired_stores.join(", "))],
+                    ),
+                ))
+            })
+            .when(has_connected, |this| {
+                this.child(
+                    v_flex()
+                        .gap_3()
+                        .child(SectionTitle::new(t("manage.accounts.section.connected")))
+                        .when(!connected_cards.is_empty(), |sec| {
+                            sec.child(card_grid_capped(
+                                &self.connected_grid_width,
+                                CONNECTED_CARD_REM,
+                                connected_max_cols,
+                                connected_cards,
+                                window,
+                            ))
+                        })
+                        .children(connected_steam),
+                )
+            })
+            .when(!available_cards.is_empty(), |this| {
+                this.child(
+                    v_flex()
+                        .gap_3()
+                        .child(
+                            SectionTitle::new(t("manage.accounts.section.available")).trailing(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(t("manage.accounts.available_hint")),
+                            ),
+                        )
+                        .child(card_grid_capped(
+                            &self.available_grid_width,
+                            COMPACT_CARD_REM,
+                            compact_max_cols,
+                            available_cards,
+                            window,
+                        )),
+                )
+            })
+            .children(self.launchers.clone())
+            .when(!inactive_cards.is_empty(), |this| {
+                this.child(
+                    v_flex()
+                        .gap_3()
+                        .child(SectionTitle::new(t("manage.accounts.section.inactive")))
+                        .child(card_grid_capped(
+                            &self.inactive_grid_width,
+                            COMPACT_CARD_REM,
+                            compact_max_cols,
+                            inactive_cards,
+                            window,
+                        )),
+                )
+            });
+
+        if self.embedded {
+            return div()
+                .id("accounts-embedded")
+                .w_full()
+                .child(sections)
+                .into_any_element();
+        }
+
+        let summary_text = connected_summary_text(&snapshot);
         let summary_bg = theme.muted.opacity(0.6);
         let border = theme.border;
-
-        let mut header = PageHeader::new(t("manage.accounts.title"))
-            .description(t("manage.accounts.description"));
+        let mut header =
+            PageHeader::new(t("manage.stores.title")).description(t("manage.stores.description"));
         if let Some(summary) = summary_text {
             header = header.action(
                 div()
@@ -2093,75 +2696,9 @@ impl Render for AccountsView {
                     .py_6()
                     .gap_6()
                     .child(header)
-                    .when(!self.online, |this| {
-                        this.child(Alert::warning(
-                            "accounts-offline",
-                            t("manage.accounts.offline"),
-                        ))
-                    })
-                    .when(!expired_stores.is_empty(), |this| {
-                        this.child(Alert::warning(
-                            "accounts-expired-banner",
-                            t_args(
-                                "manage.accounts.expired_banner",
-                                &[("stores", &expired_stores.join(", "))],
-                            ),
-                        ))
-                    })
-                    .when(has_connected, |this| {
-                        this.child(
-                            v_flex()
-                                .gap_3()
-                                .child(SectionTitle::new(t("manage.accounts.section.connected")))
-                                .when(!connected_cards.is_empty(), |sec| {
-                                    sec.child(card_grid_capped(
-                                        &self.connected_grid_width,
-                                        CONNECTED_CARD_REM,
-                                        2,
-                                        connected_cards,
-                                        window,
-                                    ))
-                                })
-                                .children(connected_steam),
-                        )
-                    })
-                    .when(!available_cards.is_empty(), |this| {
-                        this.child(
-                            v_flex()
-                                .gap_3()
-                                .child(
-                                    SectionTitle::new(t("manage.accounts.section.available"))
-                                        .trailing(
-                                            div()
-                                                .text_xs()
-                                                .text_color(muted)
-                                                .child(t("manage.accounts.available_hint")),
-                                        ),
-                                )
-                                .child(card_grid_capped(
-                                    &self.available_grid_width,
-                                    COMPACT_CARD_REM,
-                                    2,
-                                    available_cards,
-                                    window,
-                                )),
-                        )
-                    })
-                    .when(!inactive_cards.is_empty(), |this| {
-                        this.child(
-                            v_flex()
-                                .gap_3()
-                                .child(SectionTitle::new(t("manage.accounts.section.inactive")))
-                                .child(card_grid_capped(
-                                    &self.inactive_grid_width,
-                                    COMPACT_CARD_REM,
-                                    2,
-                                    inactive_cards,
-                                    window,
-                                )),
-                        )
-                    }),
+                    .child(sections),
             )
+            .into_any_element()
     }
 }
 
@@ -2184,6 +2721,7 @@ mod tests {
             steam_hidden: None,
             steam_hidden_chip: None,
             steam_waiting: None,
+            xbox_live_connected: false,
         }
     }
 

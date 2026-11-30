@@ -355,6 +355,10 @@ impl Palette {
             if route == Route::Downloads {
                 keywords.push(t("shell.nav.updates"));
                 keywords.push(english("shell.nav.updates").into());
+            } else if route == Route::Stores {
+                keywords.push(
+                    "accounts login sign in logout disconnect unlink auto-detect epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals".into(),
+                );
             }
             push(
                 Entry::new()

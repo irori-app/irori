@@ -148,7 +148,10 @@ impl Cli {
             }
             "library" => self.route = Some(Route::Library),
             "downloads" | "updates" => self.route = Some(Route::Downloads),
-            "accounts" => self.route = Some(Route::Accounts),
+            "accounts" => {
+                self.route = Some(Route::Stores);
+                self.stores_tab = Some("stores".into());
+            }
             "stores" => {
                 self.route = Some(Route::Stores);
                 self.stores_tab = url
@@ -181,7 +184,12 @@ impl Cli {
                     .path_segments()
                     .and_then(|mut s| s.find(|p| !p.is_empty()).map(decode))
                     .unwrap_or_else(|| "general".to_string());
-                self.route = Some(Route::Settings(section.into()));
+                if matches!(section.as_str(), "accounts" | "account" | "login") {
+                    self.route = Some(Route::Stores);
+                    self.stores_tab = Some("stores".into());
+                } else {
+                    self.route = Some(Route::Settings(section.into()));
+                }
             }
             _ => {}
         }

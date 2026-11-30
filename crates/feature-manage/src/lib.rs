@@ -4,7 +4,7 @@
 //! started, and what the empty library found on this computer.
 //!
 //! The shell owns routing and mounts these views for [`irori_ui::Route::Downloads`],
-//! [`irori_ui::Route::WineManager`], [`irori_ui::Route::Accounts`] and
+//! [`irori_ui::Route::WineManager`], [`irori_ui::Route::Emulators`] and
 //! [`irori_ui::Route::Stores`]. It shows [`OnboardingView`] instead of the
 //! library while [`should_show_onboarding`] is true, and removes it on
 //! [`OnboardingEvent::Finished`]. Call [`init`] once at startup to register
@@ -45,7 +45,8 @@ mod xbox {
     pub fn open_offline_play_dialog(_window: &mut Window, _cx: &mut App) {}
 }
 
-pub use accounts::AccountsView;
+#[cfg(test)]
+pub(crate) use accounts::AccountsView;
 pub use deals::set_deals_shown;
 pub use downloads::{
     DownloadCommand, DownloadsBadge, DownloadsPanel, DownloadsPill, DownloadsView,

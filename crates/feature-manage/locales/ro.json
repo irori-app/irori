@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Conturi",
-  "manage.accounts.description": "Conectează-te la fiecare magazin ale cărui jocuri vrei să le ai în bibliotecă. Poți fi conectat la mai multe magazine, și cu mai multe conturi ale aceluiași magazin, în același timp.",
   "manage.accounts.expired_hint": "{store} nu mai acceptă conectarea salvată. Conectează-te din nou ca să reîmprospătezi biblioteca și să instalezi, actualizezi sau joci jocuri online.",
   "manage.accounts.offline": "Ești offline. Conectarea și reîmprospătarea necesită o conexiune la internet.",
   "manage.accounts.signed_in": "Conectat",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "Catalog retro și indie fără DRM.",
   "manage.stores.blurb.itch": "Jocuri indie și pachete ale creatorilor.",
   "manage.stores.blurb.xbox": "Catalog Microsoft PC și Game Pass.",
-  "manage.stores.login": "Conectează-te",
   "manage.stores.open_store": "Deschide magazinul",
   "manage.store_window.back": "Înapoi",
   "manage.store_window.forward": "Înainte",
@@ -932,7 +929,6 @@
   "manage.updates.ignore_tooltip": "Nu mai oferi actualizări pentru acest joc",
   "manage.stores.tab.deals": "Oferte",
   "manage.stores.tab.stores": "Magazine",
-  "manage.stores.connected": "Conectat",
   "manage.stores.open_browser": "Deschide în browser",
   "manage.stores.blurb.steam": "Magazinul și biblioteca Steam pe PC.",
   "manage.launchers.ea.installed_only_tooltip": "Sunt listate doar jocurile instalate în EA app deoarece EA criptează local jocurile neinstalate.",

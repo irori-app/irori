@@ -2575,7 +2575,6 @@
   "settings.field.ui_library_greeting.label": "Pokazuj powitanie w nagłówku biblioteki",
   "settings.field.ui_library_greeting.help": "Wita Cię zależnie od pory dnia u góry Biblioteki. Kliknij tam swoje imię, aby je zmienić lub ukryć.",
   "settings.sidebar.setup": "Konta i narzędzia",
-  "settings.page.accounts": "Konta",
   "settings.page.wine_manager": "Wine i Proton",
   "settings.page.wine_manager_macos": "Menedżer Wine",
   "settings.page.emulators": "Emulatory",

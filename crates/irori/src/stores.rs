@@ -204,10 +204,6 @@ pub fn hooks() -> Hooks {
         uninstall: Some(Arc::new(irori_game::open_uninstall_dialog)),
         game_setup: Some(Arc::new(irori_settings::setup_card)),
         found_sources: Some(Arc::new(irori_manage::found_sources_view)),
-        accounts_view: Some(Arc::new(|window, cx| {
-            cx.new(|cx| irori_manage::AccountsView::new(window, cx))
-                .into()
-        })),
         wine_manager_view: Some(Arc::new(|window, cx| {
             cx.new(|cx| irori_manage::WineManagerView::new(window, cx))
                 .into()

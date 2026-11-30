@@ -465,7 +465,8 @@ impl GettingStarted {
                             .label(t("manage.hub.games.log_in"))
                             .on_click(|_, window, cx| {
                                 window.close_dialog(cx);
-                                navigate(Route::Accounts, cx);
+                                crate::request_stores_tab("stores", cx);
+                                navigate(Route::Stores, cx);
                             }),
                     )
                     .child(

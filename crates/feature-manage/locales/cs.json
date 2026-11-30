@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Účty",
-  "manage.accounts.description": "Přihlaste se do každého obchodu, jehož hry chcete mít v knihovně. Můžete být přihlášeni do více obchodů i do více účtů jednoho obchodu současně.",
   "manage.accounts.expired_hint": "{store} už nepřijímá vaše uložené přihlášení. Přihlaste se znovu, abyste mohli obnovit knihovnu a instalovat, aktualizovat nebo hrát online hry.",
   "manage.accounts.offline": "Jste offline. Přihlášení a obnovení vyžadují připojení k internetu.",
   "manage.accounts.signed_in": "Přihlášeno",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "Retro a indie katalog bez DRM.",
   "manage.stores.blurb.itch": "Indie hry a balíčky tvůrců.",
   "manage.stores.blurb.xbox": "Katalog Microsoft PC a Game Pass.",
-  "manage.stores.login": "Přihlásit",
   "manage.stores.open_store": "Otevřít obchod",
   "manage.store_window.back": "Zpět",
   "manage.store_window.forward": "Vpřed",
@@ -932,7 +929,6 @@
   "manage.updates.ignore_tooltip": "Nenabízet aktualizace pro tuto hru",
   "manage.stores.tab.deals": "Slevy",
   "manage.stores.tab.stores": "Obchody",
-  "manage.stores.connected": "Připojeno",
   "manage.stores.open_browser": "Otevřít v prohlížeči",
   "manage.stores.blurb.steam": "Obchod a knihovna Steam pro PC.",
   "manage.launchers.ea.installed_only_tooltip": "Zobrazují se pouze nainstalované hry v EA app, protože EA místní databázi nenainstalovaných titulů šifruje.",

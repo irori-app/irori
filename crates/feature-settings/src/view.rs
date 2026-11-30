@@ -38,7 +38,6 @@ use crate::widgets::{group_heading, nav_button_with_dot, sidebar_section_label};
 /// Sections of the settings page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SettingsSection {
-    Accounts,
     WineManager,
     Emulators,
     General,
@@ -54,8 +53,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 13] = [
-        SettingsSection::Accounts,
+    pub const ALL: [SettingsSection; 12] = [
         SettingsSection::WineManager,
         SettingsSection::Emulators,
         SettingsSection::General,
@@ -84,14 +82,13 @@ impl SettingsSection {
     fn is_embedded(self) -> bool {
         matches!(
             self,
-            SettingsSection::Accounts | SettingsSection::WineManager | SettingsSection::Emulators
+            SettingsSection::WineManager | SettingsSection::Emulators
         )
     }
 
     /// Route id of the section.
     pub fn id(self) -> &'static str {
         match self {
-            SettingsSection::Accounts => "accounts",
             SettingsSection::WineManager => "wine-manager",
             SettingsSection::Emulators => "emulators",
             SettingsSection::General => "general",
@@ -111,7 +108,6 @@ impl SettingsSection {
     /// ids open General.
     pub fn from_id(id: &str) -> Self {
         let parsed = match id {
-            "accounts" | "account" | "login" => SettingsSection::Accounts,
             "wine-manager" | "wine_manager" | "proton" => SettingsSection::WineManager,
             "emulators" | "emulation" | "roms" => SettingsSection::Emulators,
             "game-defaults" | "games" | "games_settings" | "wine" | "defaults" => {
@@ -143,7 +139,6 @@ impl SettingsSection {
 
     fn label_key(self) -> &'static str {
         match self {
-            SettingsSection::Accounts => "settings.page.accounts",
             SettingsSection::WineManager => {
                 if cfg!(target_os = "macos") {
                     "settings.page.wine_manager_macos"
@@ -178,7 +173,6 @@ impl SettingsSection {
     /// Top-level route that opens this settings section.
     pub fn route(self) -> nav::Route {
         match self {
-            SettingsSection::Accounts => nav::Route::Accounts,
             SettingsSection::WineManager => nav::Route::WineManager,
             SettingsSection::Emulators => nav::Route::Emulators,
             other => nav::Route::Settings(other.id().into()),
@@ -203,9 +197,9 @@ impl SettingsSection {
 
     fn description(self) -> SharedString {
         let key = match self {
-            SettingsSection::Accounts
-            | SettingsSection::WineManager
-            | SettingsSection::Emulators => return SharedString::default(),
+            SettingsSection::WineManager | SettingsSection::Emulators => {
+                return SharedString::default();
+            }
             SettingsSection::General => "settings.page.general_description",
             SettingsSection::Controller => "settings.page.controller_description",
             SettingsSection::GameDefaults => "settings.page.game_defaults_description",
@@ -228,7 +222,6 @@ impl SettingsSection {
     /// Icon representing this settings section.
     pub fn icon(self) -> IconName {
         match self {
-            SettingsSection::Accounts => IconName::CircleUser,
             SettingsSection::WineManager => IconName::Wine,
             SettingsSection::Emulators => IconName::Joystick,
             SettingsSection::General => IconName::Settings,
@@ -248,9 +241,6 @@ impl SettingsSection {
     /// the global command palette).
     pub fn search_keywords(self) -> &'static str {
         match self {
-            SettingsSection::Accounts => {
-                "accounts login sign in logout disconnect unlink auto-detect startup store epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store"
-            }
             SettingsSection::WineManager => {
                 "wine proton ge-proton umu runner prefix prefixes bottle download version rollback"
             }
@@ -319,7 +309,6 @@ pub struct SettingsView {
     about_system: Entity<AboutSystemPanel>,
     preview: Entity<AppearancePreview>,
     storage: Entity<StoragePanel>,
-    accounts_view: Option<AnyView>,
     wine_view: Option<AnyView>,
     emulators_view: Option<AnyView>,
     language: LanguageStamp,
@@ -358,10 +347,7 @@ impl SettingsView {
         let log = cx.new(|cx| LogsHubView::new(window, cx));
         let storage = cx.new(|cx| StoragePanel::new(window, cx));
         let imports = cx.new(ImportsPanel::new);
-        let (accounts, settings_model) = {
-            let m = models(cx);
-            (m.accounts.clone(), m.settings.clone())
-        };
+        let settings_model = models(cx).settings.clone();
         let default_defaults_tab = crate::layout::supported_defaults_tabs()
             .first()
             .map(|tab| tab.id)
@@ -382,17 +368,14 @@ impl SettingsView {
             about_system: cx.new(AboutSystemPanel::new),
             preview: cx.new(AppearancePreview::new),
             storage: storage.clone(),
-            accounts_view: None,
             wine_view: None,
             emulators_view: None,
             language: LanguageStamp::new(),
-            // The header's Rescan button shows the measuring; accounts updates
-            // the expired-login indicator on the Accounts section row; settings
-            // keeps the Advanced summary strip and sub-tab count pills live.
+            // The header's Rescan button shows the measuring; settings keeps
+            // the Advanced summary strip and sub-tab count pills live.
             _subscriptions: vec![
                 sub,
                 cx.observe(&storage, |_, _, cx| cx.notify()),
-                cx.observe(&accounts, |_, _, cx| cx.notify()),
                 cx.observe(&settings_model, |_, _, cx| cx.notify()),
             ],
         };
@@ -429,6 +412,10 @@ impl SettingsView {
                 return;
             }
             self.open(SettingsSection::General, false, window, cx);
+            return;
+        }
+        if matches!(id, "accounts" | "account" | "login") {
+            nav::navigate(nav::Route::Stores, cx);
             return;
         }
         if id == "downloads" {
@@ -551,7 +538,6 @@ impl SettingsView {
 
     fn embedded_view(&self, section: SettingsSection) -> Option<AnyView> {
         match section {
-            SettingsSection::Accounts => self.accounts_view.clone(),
             SettingsSection::WineManager => self.wine_view.clone(),
             SettingsSection::Emulators => self.emulators_view.clone(),
             _ => None,
@@ -687,9 +673,6 @@ impl SettingsView {
             });
         }
         match section {
-            SettingsSection::Accounts if self.accounts_view.is_none() => {
-                self.accounts_view = irori_ui::hooks::accounts_view(window, cx);
-            }
             SettingsSection::WineManager if self.wine_view.is_none() => {
                 self.wine_view = irori_ui::hooks::wine_manager_view(window, cx);
             }
@@ -774,8 +757,6 @@ impl SettingsView {
 
     fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let searching = !self.query.trim().is_empty();
-        let accounts_expired = models(cx).accounts.read(cx).any_expired();
-        let warning_dot = cx.theme().warning;
         let mut list = v_flex()
             .id("settings-nav-list")
             .flex_1()
@@ -794,14 +775,12 @@ impl SettingsView {
             }
             list = list.child(sidebar_section_label(t(group.label_key), gx == 0, cx));
             for s in items {
-                let dot =
-                    (s == SettingsSection::Accounts && accounts_expired).then_some(warning_dot);
                 list = list.child(nav_button_with_dot(
                     ElementId::Name(format!("settings-nav-{}", s.id()).into()),
                     s.icon(),
                     s.label(),
                     !searching && s == self.section,
-                    dot,
+                    None,
                     cx.listener(move |this, _, window, cx| this.open(s, true, window, cx)),
                 ));
             }
@@ -887,7 +866,17 @@ impl SettingsView {
     }
 
     fn render_search(&self, cx: &mut Context<Self>) -> AnyElement {
+        const STORES_KEYWORDS: &str = "stores accounts login sign in logout disconnect unlink auto-detect startup store epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals";
         let q = irori_services::search::fold(&self.query);
+        let stores_match = !q.is_empty() && {
+            let hay = irori_services::search::fold(&format!(
+                "{} {} {}",
+                t("settings.page.stores"),
+                english("settings.page.stores"),
+                STORES_KEYWORDS
+            ));
+            q.split(' ').all(|t| hay.contains(t))
+        };
         let pages: Vec<SettingsSection> = if q.is_empty() {
             Vec::new()
         } else {
@@ -917,7 +906,7 @@ impl SettingsView {
         };
         let count =
             self.app_form.read(cx).visible_count() + self.defaults_form.read(cx).visible_count();
-        if count == 0 && pages.is_empty() {
+        if count == 0 && pages.is_empty() && !stores_match {
             return EmptyState::new(
                 IconName::Search,
                 t_args("settings.common.no_match", &[("query", self.query.trim())]),
@@ -927,12 +916,22 @@ impl SettingsView {
         }
         v_flex()
             .w_full()
-            .when(!pages.is_empty(), |v| {
+            .when(!pages.is_empty() || stores_match, |v| {
                 v.child(group_heading(t("settings.search.pages"), cx))
                     .child(
                         h_flex()
                             .gap_2()
                             .flex_wrap()
+                            .when(stores_match, |row| {
+                                row.child(
+                                    Button::new("search-page-stores")
+                                        .debug_selector(|| "search-page-stores".into())
+                                        .outline()
+                                        .icon(IconName::Store)
+                                        .label(t("settings.page.stores"))
+                                        .on_click(|_, _, cx| nav::navigate(nav::Route::Stores, cx)),
+                                )
+                            })
                             .children(pages.into_iter().map(|s| {
                                 Button::new(ElementId::Name(
                                     format!("search-page-{}", s.id()).into(),
@@ -1161,8 +1160,7 @@ impl Render for SettingsView {
                     SettingsSection::PerformanceHud => self.hud.clone().into_any_element(),
                     SettingsSection::Backup => self.backup.clone().into_any_element(),
                     SettingsSection::About => self.about_system.clone().into_any_element(),
-                    SettingsSection::Accounts
-                    | SettingsSection::WineManager
+                    SettingsSection::WineManager
                     | SettingsSection::Emulators
                     | SettingsSection::Logs => div().into_any_element(),
                 }
@@ -1222,9 +1220,6 @@ mod tests {
             SettingsSection::from_id("wine"),
             SettingsSection::GameDefaults
         );
-        for alias in ["accounts", "account", "login"] {
-            assert_eq!(SettingsSection::from_id(alias), SettingsSection::Accounts);
-        }
         let expected_wine = if SettingsSection::WineManager.supported_on_host() {
             SettingsSection::WineManager
         } else {

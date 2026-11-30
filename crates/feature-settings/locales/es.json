@@ -2575,7 +2575,6 @@
   "settings.field.ui_library_greeting.label": "Mostrar saludo en el encabezado de la biblioteca",
   "settings.field.ui_library_greeting.help": "Te saluda según la hora del día en la parte superior de la Biblioteca. Haz clic en tu nombre allí para editarlo u ocultarlo.",
   "settings.sidebar.setup": "Cuentas y herramientas",
-  "settings.page.accounts": "Cuentas",
   "settings.page.wine_manager": "Wine y Proton",
   "settings.page.wine_manager_macos": "Gestor de Wine",
   "settings.page.emulators": "Emuladores",

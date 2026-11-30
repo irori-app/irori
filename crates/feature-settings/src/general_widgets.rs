@@ -7,7 +7,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, Styled as _, Subscription, Window, div,
+    Render, SharedString, Styled as _, Subscription, Window, div,
 };
 use irori_core::settings::AchievementToastPrefs;
 use irori_ui::i18n::t;
@@ -98,8 +98,37 @@ impl Render for AchievementDetailsPanel {
     }
 }
 
+#[derive(Clone, Copy)]
+enum FooterTarget {
+    Section(SettingsSection),
+    Stores,
+}
+
+impl FooterTarget {
+    fn supported_on_host(self) -> bool {
+        match self {
+            FooterTarget::Section(s) => s.supported_on_host(),
+            FooterTarget::Stores => true,
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            FooterTarget::Section(s) => s.icon(),
+            FooterTarget::Stores => IconName::Store,
+        }
+    }
+
+    fn label(self) -> SharedString {
+        match self {
+            FooterTarget::Section(s) => s.label(),
+            FooterTarget::Stores => t("settings.page.stores"),
+        }
+    }
+}
+
 struct FooterLink {
-    section: SettingsSection,
+    target: FooterTarget,
     hint_key: &'static str,
 }
 
@@ -107,38 +136,38 @@ fn footer_links(tab: &str) -> Vec<FooterLink> {
     match tab {
         "basics" => vec![
             FooterLink {
-                section: SettingsSection::Advanced,
+                target: FooterTarget::Section(SettingsSection::Advanced),
                 hint_key: "settings.general_footer.advanced_paths",
             },
             FooterLink {
-                section: SettingsSection::Storage,
+                target: FooterTarget::Section(SettingsSection::Storage),
                 hint_key: "settings.general_footer.storage",
             },
         ],
         "window" => vec![
             FooterLink {
-                section: SettingsSection::Controller,
+                target: FooterTarget::Section(SettingsSection::Controller),
                 hint_key: "settings.general_footer.controller_big_picture",
             },
             FooterLink {
-                section: SettingsSection::Logs,
+                target: FooterTarget::Section(SettingsSection::Logs),
                 hint_key: "settings.general_footer.logs",
             },
         ],
         "integrations" => {
             let mut links = vec![
                 FooterLink {
-                    section: SettingsSection::Accounts,
+                    target: FooterTarget::Stores,
                     hint_key: "settings.general_footer.accounts",
                 },
                 FooterLink {
-                    section: SettingsSection::Appearance,
+                    target: FooterTarget::Section(SettingsSection::Appearance),
                     hint_key: "settings.general_footer.appearance",
                 },
             ];
             if cfg!(target_os = "linux") {
                 links.push(FooterLink {
-                    section: SettingsSection::Advanced,
+                    target: FooterTarget::Section(SettingsSection::Advanced),
                     hint_key: "settings.general_footer.advanced_windows_files",
                 });
             }
@@ -149,14 +178,14 @@ fn footer_links(tab: &str) -> Vec<FooterLink> {
 }
 
 /// Subtle footer strip pointing users to options that live on other Settings
-/// pages (for example Wine/Steam paths in Advanced or stores in Accounts).
+/// pages or the top-level Stores page.
 pub(crate) fn render_general_footer(
     tab: &str,
     cx: &mut Context<crate::view::SettingsView>,
 ) -> Option<AnyElement> {
     let links: Vec<FooterLink> = footer_links(tab)
         .into_iter()
-        .filter(|link| link.section.supported_on_host())
+        .filter(|link| link.target.supported_on_host())
         .collect();
     if links.is_empty() {
         return None;
@@ -182,7 +211,7 @@ pub(crate) fn render_general_footer(
                     .child(t("settings.general_footer.looking_for")),
             )
             .children(links.into_iter().enumerate().map(|(ix, link)| {
-                let target = link.section;
+                let target = link.target;
                 let label = format!("{} · {}", target.label(), t(link.hint_key));
                 Button::new(ElementId::Name(
                     format!("general-footer-link-{tab}-{ix}").into(),
@@ -191,8 +220,13 @@ pub(crate) fn render_general_footer(
                 .xsmall()
                 .icon(target.icon())
                 .label(label)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_section_from_footer(target, window, cx)
+                .on_click(cx.listener(move |this, _, window, cx| match target {
+                    FooterTarget::Section(section) => {
+                        this.open_section_from_footer(section, window, cx)
+                    }
+                    FooterTarget::Stores => {
+                        irori_ui::nav::navigate(irori_ui::nav::Route::Stores, cx)
+                    }
                 }))
             }))
             .into_any_element(),

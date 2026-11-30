@@ -23,11 +23,7 @@ pub(crate) struct SidebarGroup {
 pub(crate) const SIDEBAR_GROUPS: &[SidebarGroup] = &[
     SidebarGroup {
         label_key: "settings.sidebar.setup",
-        sections: &[
-            SettingsSection::Accounts,
-            SettingsSection::WineManager,
-            SettingsSection::Emulators,
-        ],
+        sections: &[SettingsSection::WineManager, SettingsSection::Emulators],
     },
     SidebarGroup {
         label_key: "settings.sidebar.preferences",
