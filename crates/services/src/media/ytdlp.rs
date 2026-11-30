@@ -32,12 +32,14 @@ const RESOLVE_TIMEOUT: Duration = Duration::from_secs(15);
 const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
 /// Cap the in-memory stream URL cache.
 const MAX_CACHE_ENTRIES: usize = 32;
-/// Prefer direct progressive HTTPS DASH video (up to 720p) + HTTPS audio so
-/// ffmpeg connects directly over `https,tls,tcp,crypto` with sound.
-const FORMAT_SELECTOR: &str = "bestvideo[protocol=https][ext=mp4][height<=720]+bestaudio[protocol=https][ext=m4a]/\
+/// Prefer HLS (`m3u8`) H.264 video up to 720p + HLS audio, which avoids
+/// YouTube's single-file DASH 403/connection-reset throttling in ffmpeg while
+/// working strictly over `https,tls,tcp,crypto`.
+const FORMAT_SELECTOR: &str = "bestvideo[protocol^=m3u8][vcodec^=avc1][height<=720]+bestaudio[protocol^=m3u8]/\
+    bestvideo[protocol^=m3u8][height<=720]+bestaudio[protocol^=m3u8]/\
+    bestvideo[protocol=https][vcodec^=avc1][height<=720]+bestaudio[protocol=https][ext=m4a]/\
     bestvideo[protocol=https][height<=720]+bestaudio[protocol=https]/\
-    best[protocol=https][height<=720]/\
-    bestvideo[height<=720]+bestaudio/best";
+    best[height<=720]/best";
 
 /// Resolved HTTPS media stream(s) returned by `yt-dlp -g`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,6 +263,55 @@ fn store_cached_stream(video_id: &str, stream: ResolvedStream) {
     guard.insert(video_id.to_string(), (stream, now));
 }
 
+/// Drop any cached stream URLs for `video_id` (used on manual retry after a
+/// 403 or expired signature).
+pub fn invalidate_cache(video_id: &str) {
+    STREAM_CACHE.lock().remove(video_id);
+}
+
+async fn run_ytdlp(
+    program: &Path,
+    on_host: bool,
+    watch_url: &str,
+    force_ipv4: bool,
+) -> Result<process::ExecResult, YtDlpError> {
+    let mut args: Vec<&str> = Vec::with_capacity(9);
+    if force_ipv4 {
+        args.push("-4");
+    }
+    args.extend([
+        "--no-playlist",
+        "--no-warnings",
+        "-f",
+        FORMAT_SELECTOR,
+        "-g",
+        "--",
+        watch_url,
+    ]);
+    let spec = CommandSpec::new(program).args(args);
+    let spec = if on_host {
+        host::tied_command(spec)
+    } else {
+        spec
+    };
+
+    let cancel = CancellationToken::new();
+    let opts = RunOptions {
+        cancel: Some(cancel.clone()),
+        capture_limit: Some(32 * 1024),
+        ..RunOptions::default()
+    };
+
+    match tokio::time::timeout(RESOLVE_TIMEOUT, process::run(&spec, opts)).await {
+        Ok(Ok(res)) => Ok(res),
+        Ok(Err(e)) => Err(YtDlpError::ResolveFailed(format!("{e:#}"))),
+        Err(_) => {
+            cancel.cancel();
+            Err(YtDlpError::ResolveFailed("yt-dlp timed out".into()))
+        }
+    }
+}
+
 /// Resolve direct `https://` video (and optional audio) stream URLs for
 /// `video_id` using `yt-dlp`.
 pub async fn resolve_youtube_stream(video_id: &str) -> Result<ResolvedStream> {
@@ -276,36 +327,15 @@ pub async fn resolve_youtube_stream(video_id: &str) -> Result<ResolvedStream> {
     };
 
     let watch_url = format!("https://www.youtube.com/watch?v={video_id}");
-    let spec = CommandSpec::new(&program).args([
-        "--no-playlist",
-        "--no-warnings",
-        "-f",
-        FORMAT_SELECTOR,
-        "-g",
-        "--",
-        &watch_url,
-    ]);
-    let spec = if on_host {
-        host::tied_command(spec)
-    } else {
-        spec
-    };
-
-    let cancel = CancellationToken::new();
-    let opts = RunOptions {
-        cancel: Some(cancel.clone()),
-        capture_limit: Some(32 * 1024),
-        ..RunOptions::default()
-    };
-
-    let output = match tokio::time::timeout(RESOLVE_TIMEOUT, process::run(&spec, opts)).await {
-        Ok(Ok(res)) => res,
-        Ok(Err(e)) => return Err(YtDlpError::ResolveFailed(format!("{e:#}")).into()),
-        Err(_) => {
-            cancel.cancel();
-            return Err(YtDlpError::ResolveFailed("yt-dlp timed out".into()).into());
+    // Prefer IPv4 so YouTube's IP-bound URL matches ffmpeg; fall back cleanly
+    // on IPv6-only networks if `-4` fails.
+    let mut output = run_ytdlp(&program, on_host, &watch_url, true).await?;
+    if !output.success() {
+        let retry = run_ytdlp(&program, on_host, &watch_url, false).await?;
+        if retry.success() {
+            output = retry;
         }
-    };
+    }
 
     if !output.success() {
         let reason = output

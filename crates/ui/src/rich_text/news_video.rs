@@ -32,6 +32,10 @@ use crate::state::{backend, run, run_infallible};
 /// Maximum logical width of a 16:9 inline news video card (34 rem × 19.125 rem).
 pub(super) const VIDEO_CARD_MAX_W_REM: f32 = 34.;
 pub(super) const VIDEO_CARD_H_REM: f32 = 19.125;
+/// Maximum logical width of the centered theater lightbox (matches ffmpeg's
+/// 960px ceiling closely so frames stay crisp without upscaling artifacts).
+const THEATER_MAX_W_REM: f32 = 62.;
+const THEATER_DECODE_WIDTH: u32 = 960;
 const NEWS_VIDEO_THUMB_PX: u32 = 1280;
 const DEFAULT_DECODE_WIDTH: u32 = 720;
 const DEFAULT_VOLUME: f32 = 0.7;
@@ -64,6 +68,16 @@ impl NewsVideoSource {
 
     fn is_youtube(&self) -> bool {
         matches!(self, Self::YouTube { .. })
+    }
+
+    fn backdrop_thumb_url(&self) -> Option<&str> {
+        match self {
+            Self::Direct { poster_url, .. } => poster_url.as_deref(),
+            Self::YouTube {
+                fallback_thumbnail_url,
+                ..
+            } => Some(fallback_thumbnail_url.as_str()),
+        }
     }
 }
 
@@ -165,9 +179,8 @@ pub struct NewsVideoPlayer {
     seen: Rc<Cell<Option<Instant>>>,
     width: Rc<Cell<u32>>,
     suspended: bool,
-    fullscreen: bool,
-    entered_os_fullscreen: bool,
-    fullscreen_focus: FocusHandle,
+    theater: bool,
+    theater_focus: FocusHandle,
 }
 
 impl NewsVideoPlayer {
@@ -208,9 +221,8 @@ impl NewsVideoPlayer {
             seen: Rc::new(Cell::new(None)),
             width: Rc::new(Cell::new(DEFAULT_DECODE_WIDTH)),
             suspended: false,
-            fullscreen: false,
-            entered_os_fullscreen: false,
-            fullscreen_focus: cx.focus_handle(),
+            theater: false,
+            theater_focus: cx.focus_handle(),
         };
         player.begin(cx);
         player
@@ -251,38 +263,38 @@ impl NewsVideoPlayer {
         }
     }
 
-    fn enter_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.fullscreen {
+    fn enter_theater(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.theater {
             return;
         }
-        self.fullscreen = true;
-        if !window.is_fullscreen() {
-            window.toggle_fullscreen();
-            self.entered_os_fullscreen = true;
-        }
-        window.focus(&self.fullscreen_focus, cx);
-        cx.notify();
-    }
-
-    fn exit_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.fullscreen {
-            return;
-        }
-        self.fullscreen = false;
-        if self.entered_os_fullscreen {
-            self.entered_os_fullscreen = false;
-            if window.is_fullscreen() {
-                window.toggle_fullscreen();
-            }
-        }
-        cx.notify();
-    }
-
-    fn toggle_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.fullscreen {
-            self.exit_fullscreen(window, cx);
+        self.theater = true;
+        window.focus(&self.theater_focus, cx);
+        // Upgrade decode resolution from the smaller inline box to full crisp
+        // theater resolution while resuming at the current timestamp.
+        let prev_width = self.width.get();
+        self.width.set(THEATER_DECODE_WIDTH);
+        if prev_width < THEATER_DECODE_WIDTH
+            && matches!(self.state, PlayerState::Starting | PlayerState::Playing)
+        {
+            self.begin(cx);
         } else {
-            self.enter_fullscreen(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn exit_theater(&mut self, cx: &mut Context<Self>) {
+        if !self.theater {
+            return;
+        }
+        self.theater = false;
+        cx.notify();
+    }
+
+    fn toggle_theater(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.theater {
+            self.exit_theater(cx);
+        } else {
+            self.enter_theater(window, cx);
         }
     }
 
@@ -542,6 +554,7 @@ impl Render for NewsVideoPlayer {
         let theme = cx.theme();
         let bg = theme.muted;
         let fs_bg = theme.background;
+        let card_bg = theme.popover;
         let border = theme.border;
         let overlay_bg = fs_bg.opacity(0.85);
         let fg = theme.foreground;
@@ -688,6 +701,11 @@ impl Render for NewsVideoPlayer {
                                         .outline()
                                         .label(t("ui.trailer.try_again"))
                                         .on_click(cx.listener(|this, _, _, cx| {
+                                            if let NewsVideoSource::YouTube { video_id, .. } =
+                                                &this.source
+                                            {
+                                                backend(cx).invalidate_youtube_stream(video_id);
+                                            }
                                             this.resolved_stream = None;
                                             this.begin(cx);
                                         })),
@@ -708,23 +726,37 @@ impl Render for NewsVideoPlayer {
         } else {
             t("ui.news.open_video")
         };
-        let is_fullscreen = self.fullscreen;
+        let is_theater = self.theater;
         let on_close = self.on_close.clone();
 
+        let (stage_w_rem, stage_h_rem) = if is_theater {
+            let frame = crate::style::visible_bounds(window);
+            let rem_px = f32::from(window.rem_size()).max(1.0);
+            let avail_w = f32::from(frame.size.width) / rem_px;
+            let avail_h = f32::from(frame.size.height) / rem_px;
+            // Spotlight at ~2/3 of the window, capped near ffmpeg's 960px ceiling
+            // and leaving comfortable margin + room for the bottom controls bar.
+            let max_stage_h = (avail_h * 0.74 - 3.5).max(12.0);
+            let w = (avail_w * 0.66)
+                .min(THEATER_MAX_W_REM)
+                .min(max_stage_h * 16.0 / 9.0)
+                .max(24.0);
+            (w, w * 9.0 / 16.0)
+        } else {
+            (VIDEO_CARD_MAX_W_REM, VIDEO_CARD_H_REM)
+        };
+
         let stage = div()
-            .id(if is_fullscreen {
-                "news-video-stage-fullscreen"
+            .id(if is_theater {
+                "news-video-stage-theater"
             } else {
                 "news-video-stage"
             })
             .relative()
             .w_full()
-            .when(is_fullscreen, |d| d.flex_1().min_h_0())
-            .when(!is_fullscreen, |d| {
-                d.h(rems(VIDEO_CARD_H_REM))
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(border)
+            .h(rems(stage_h_rem))
+            .when(!is_theater, |d| {
+                d.rounded(radius).border_1().border_color(border)
             })
             .overflow_hidden()
             .bg(bg)
@@ -774,7 +806,7 @@ impl Render for NewsVideoPlayer {
                     .items_center()
                     .gap_1p5()
                     .child(
-                        Button::new(if is_fullscreen {
+                        Button::new(if is_theater {
                             "news-video-fs-toggle"
                         } else {
                             "news-video-toggle"
@@ -795,7 +827,7 @@ impl Render for NewsVideoPlayer {
                     )
                     .when(has_sound, |r| {
                         r.child(
-                            Button::new(if is_fullscreen {
+                            Button::new(if is_theater {
                                 "news-video-fs-mute"
                             } else {
                                 "news-video-mute"
@@ -816,29 +848,29 @@ impl Render for NewsVideoPlayer {
                         )
                     })
                     .child(
-                        Button::new(if is_fullscreen {
+                        Button::new(if is_theater {
                             "news-video-fs-exit"
                         } else {
                             "news-video-fs-enter"
                         })
                         .xsmall()
                         .ghost()
-                        .icon(if is_fullscreen {
+                        .icon(if is_theater {
                             IconName::Minimize
                         } else {
                             IconName::Maximize2
                         })
-                        .tooltip(if is_fullscreen {
+                        .tooltip(if is_theater {
                             t("ui.news.video_exit_fullscreen")
                         } else {
                             t("ui.news.video_fullscreen")
                         })
                         .on_click(
-                            cx.listener(|this, _, window, cx| this.toggle_fullscreen(window, cx)),
+                            cx.listener(|this, _, window, cx| this.toggle_theater(window, cx)),
                         ),
                     )
                     .child(
-                        Button::new(if is_fullscreen {
+                        Button::new(if is_theater {
                             "news-video-fs-close"
                         } else {
                             "news-video-close"
@@ -847,17 +879,15 @@ impl Render for NewsVideoPlayer {
                         .ghost()
                         .icon(IconName::X)
                         .tooltip(t("ui.news.video_close"))
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.exit_fullscreen(window, cx);
-                                on_close(cx);
-                            },
-                        )),
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.exit_theater(cx);
+                            on_close(cx);
+                        })),
                     ),
             )
             .when_some(open_url, |r, url| {
                 r.child(
-                    Button::new(if is_fullscreen {
+                    Button::new(if is_theater {
                         "news-video-fs-open-ext"
                     } else {
                         "news-video-open-ext"
@@ -870,24 +900,45 @@ impl Render for NewsVideoPlayer {
                 )
             });
 
-        if is_fullscreen {
+        if is_theater {
             let frame = crate::style::visible_bounds(window);
+            let blurred_backdrop = self
+                .source
+                .backdrop_thumb_url()
+                .and_then(|url| crate::art::ambient(url, cx))
+                .map(|amb| {
+                    let mut backdrop = img(amb.backdrop)
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .opacity(0.32);
+                    if let Some(cache) = &self.image_cache {
+                        backdrop = backdrop.image_cache(cache);
+                    }
+                    div().absolute().inset_0().overflow_hidden().child(backdrop)
+                });
             let overlay = deferred(
                 anchored()
                     .position_mode(AnchoredPositionMode::Window)
                     .position(frame.origin)
                     .child(
-                        v_flex()
-                            .id("news-video-fullscreen-overlay")
+                        div()
+                            .id("news-video-theater-backdrop")
+                            .relative()
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .w(frame.size.width)
                             .h(frame.size.height)
-                            .bg(fs_bg)
+                            .bg(fs_bg.opacity(0.84))
                             .occlude()
-                            .track_focus(&self.fullscreen_focus)
-                            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                            .track_focus(&self.theater_focus)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.exit_theater(cx);
+                            }))
+                            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
                                 match ev.keystroke.key.as_str() {
                                     "escape" | "f" => {
-                                        this.exit_fullscreen(window, cx);
+                                        this.exit_theater(cx);
                                         cx.stop_propagation();
                                     }
                                     "space" => {
@@ -901,16 +952,33 @@ impl Render for NewsVideoPlayer {
                                     _ => {}
                                 }
                             }))
-                            .child(stage)
+                            .children(blurred_backdrop)
                             .child(
-                                div()
-                                    .w_full()
-                                    .px_4()
-                                    .py_2p5()
-                                    .border_t_1()
+                                v_flex()
+                                    .id("news-video-theater-card")
+                                    .relative()
+                                    .w(rems(stage_w_rem))
+                                    .rounded_lg()
+                                    .overflow_hidden()
+                                    .border_1()
                                     .border_color(border)
-                                    .bg(fs_bg)
-                                    .child(controls),
+                                    .bg(card_bg)
+                                    .shadow_2xl()
+                                    .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation();
+                                    })
+                                    .on_click(|_, _, cx| cx.stop_propagation())
+                                    .child(stage)
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .px_3()
+                                            .py_2()
+                                            .border_t_1()
+                                            .border_color(border)
+                                            .bg(card_bg)
+                                            .child(controls),
+                                    ),
                             ),
                     ),
             )

@@ -78,6 +78,11 @@ impl Backend {
         ytdlp::resolve_youtube_stream(video_id).await
     }
 
+    /// Clear any cached resolved YouTube stream URLs for `video_id`.
+    pub fn invalidate_youtube_stream(&self, video_id: &str) {
+        ytdlp::invalidate_cache(video_id);
+    }
+
     /// Download and verify the official `yt-dlp` binary into Irori's tools folder.
     pub async fn install_ytdlp(&self, cancel: CancellationToken) -> Result<()> {
         ytdlp::install_managed(&cancel).await.map(|_| ())
