@@ -501,6 +501,22 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "offline",
     ]),
     app(
+        "iroriNews",
+        "settings.field.news.label",
+        General,
+        "settings.group.storefront",
+        Toggle,
+    )
+    .help("settings.field.news.help")
+    .keywords(&[
+        "news",
+        "patch notes",
+        "updates",
+        "releases",
+        "rss",
+        "announcements",
+    ]),
+    app(
         "iroriDeals",
         "settings.field.deals.label",
         General,
