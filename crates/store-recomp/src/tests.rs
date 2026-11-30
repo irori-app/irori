@@ -1,6 +1,8 @@
 //! Offline unit and integration tests for `RecompStore` using `tempfile` and
 //! `irori_depot::test_server::TestServer`.
 
+mod web_release;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

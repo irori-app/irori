@@ -1,22 +1,23 @@
 //! Disk-cached catalog fetching (`ETag` / `If-Modified-Since`) and rate-limit
 //! guarded GitHub release resolution.
 
+mod web_release;
+
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::github_releases::{CheckKind, GuardedFetch};
 use irori_core::{json_store, net};
-use irori_recomp_api::{
-    AssetKind, BootKind, Catalog, CatalogEntry, DEFAULT_CATALOG_URL, FetchStatus, Os, ReleaseAsset,
-    classify_asset,
-};
-use reqwest::StatusCode;
-use reqwest::header::{CONTENT_LENGTH, CONTENT_RANGE, RANGE};
+use irori_recomp_api::{Catalog, DEFAULT_CATALOG_URL, FetchStatus, ReleaseAsset};
 use serde::{Deserialize, Serialize};
 
 use crate::records::Layout;
+
+pub use web_release::{
+    resolve_direct_assets_entry, resolve_direct_catalog_asset, resolve_web_release,
+};
 
 /// Freshness TTL for the on-disk catalog copy (1 hour).
 pub const CATALOG_FRESH_SECS: u64 = 3600;
@@ -25,7 +26,6 @@ pub const RELEASE_FRESH_SECS: u64 = 6 * 3600;
 /// Short reuse window for `CheckKind::Manual` so `install_info` followed by
 /// `install` does not hit GitHub twice in a row.
 pub const MANUAL_REUSE_SECS: u64 = 5 * 60;
-const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -347,165 +347,4 @@ fn parse_single_release(v: &serde_json::Value) -> Option<ParsedRelease> {
             .unwrap_or(false),
         assets,
     })
-}
-
-fn is_safe_asset_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.contains(['*', '?', '/', '\\'])
-        && !name.contains("..")
-        && !name.chars().any(char::is_control)
-}
-
-fn build_direct_download_url(
-    base: &str,
-    owner: &str,
-    repo: &str,
-    tag: &str,
-    name: &str,
-) -> Option<String> {
-    if !is_safe_asset_name(name) {
-        return None;
-    }
-    let tag_segments: Vec<&str> = tag.split('/').collect();
-    if tag_segments.is_empty()
-        || tag_segments.iter().any(|seg| {
-            seg.is_empty()
-                || *seg == "."
-                || *seg == ".."
-                || seg.contains('\\')
-                || seg.chars().any(char::is_control)
-        })
-    {
-        return None;
-    }
-    let mut url = reqwest::Url::parse(base).ok()?;
-    {
-        let mut segs = url.path_segments_mut().ok()?;
-        segs.push(owner);
-        segs.push(repo);
-        segs.push("releases");
-        segs.push("download");
-        for seg in tag_segments {
-            segs.push(seg);
-        }
-        segs.push(name);
-    }
-    Some(url.to_string())
-}
-
-fn parse_content_range_total(header: &str) -> Option<u64> {
-    let (_, total) = header.trim().rsplit_once('/')?;
-    total.trim().parse::<u64>().ok().filter(|&n| n > 0)
-}
-
-fn header_content_length(resp: &reqwest::Response) -> Option<u64> {
-    resp.content_length().filter(|&n| n > 0).or_else(|| {
-        resp.headers()
-            .get(CONTENT_LENGTH)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .filter(|&n| n > 0)
-    })
-}
-
-async fn probe_remote_asset_size(url: &str) -> Option<u64> {
-    let client = irori_core::http::client();
-    if let Ok(resp) = client.head(url).timeout(PROBE_TIMEOUT).send().await {
-        if resp.status().is_success()
-            && let Some(len) = header_content_length(&resp)
-        {
-            return Some(len);
-        }
-        if matches!(resp.status(), StatusCode::NOT_FOUND | StatusCode::GONE) {
-            return None;
-        }
-    }
-
-    let resp = client
-        .get(url)
-        .header(RANGE, "bytes=0-0")
-        .timeout(PROBE_TIMEOUT)
-        .send()
-        .await
-        .ok()?;
-    if resp.status() == StatusCode::PARTIAL_CONTENT {
-        return resp
-            .headers()
-            .get(CONTENT_RANGE)
-            .and_then(|v| v.to_str().ok())
-            .and_then(parse_content_range_total);
-    }
-    if resp.status().is_success() {
-        return header_content_length(&resp);
-    }
-    None
-}
-
-/// Resolve a GitHub release asset directly from `pc-catalog.json`'s `tag` and
-/// `files[os].name` using GitHub's uncounted web/CDN download route, avoiding
-/// `api.github.com`'s 60 req/hr rate limit completely.
-///
-/// Returns `None` when the entry lacks an exact catalog filename, when working
-/// offline, or if the direct URL does not respond with a valid file (so the
-/// caller falls back cleanly to `fetch_latest_release`).
-pub async fn resolve_direct_catalog_asset(
-    layout: &Layout,
-    entry: &CatalogEntry,
-    os: Os,
-    boot_kind: Option<BootKind>,
-) -> Option<(ParsedRelease, ReleaseAsset, AssetKind)> {
-    if net::working_offline() {
-        return None;
-    }
-    let (owner, repo) = entry.github_repo()?;
-    let tag = entry
-        .tag
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
-    let file_digest = entry.files.get(os.catalog_key())?;
-    let name = file_digest
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
-    let kind = classify_asset(name, boot_kind);
-    if kind == AssetKind::Unsupported {
-        return None;
-    }
-
-    let base = layout
-        .github_api_base
-        .as_deref()
-        .unwrap_or("https://github.com");
-    let download_url = build_direct_download_url(base, owner, repo, tag, name)?;
-    let size = probe_remote_asset_size(&download_url).await?;
-
-    let sha256 = file_digest
-        .sha256
-        .as_deref()
-        .map(str::trim)
-        .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
-        .map(str::to_ascii_lowercase);
-    let html_url = format!("https://github.com/{owner}/{repo}/releases/tag/{tag}");
-    let asset = ReleaseAsset {
-        name: name.to_owned(),
-        download_url: download_url.clone(),
-        size,
-        sha256: sha256.clone(),
-    };
-    let release = ParsedRelease {
-        tag_name: tag.to_owned(),
-        name: None,
-        html_url: Some(html_url),
-        body: None,
-        prerelease: false,
-        assets: vec![CachedAsset {
-            name: name.to_owned(),
-            browser_download_url: download_url,
-            size,
-            sha256,
-        }],
-    };
-    Some((release, asset, kind))
 }
