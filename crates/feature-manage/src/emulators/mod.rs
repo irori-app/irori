@@ -40,9 +40,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, rems,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Pixels, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
+    px, rems,
 };
 use irori_engines::bios::{FileState, SystemBios, SystemState};
 use irori_engines::releases::{self, Release};
@@ -55,7 +56,10 @@ use irori_ui::components::{EmptyState, PageHeader, SectionTitle};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
-use crate::common::{card, card_grid_natural_rows, info_tip, notify_error, plain_tooltip};
+use crate::common::{
+    card, card_grid_columns, card_grid_natural_rows, info_tip, notify_error, plain_tooltip,
+    with_grid_arrows,
+};
 use crate::format;
 pub use configure::open_engine_settings;
 pub use custom::{confirm_remove_custom_engine, open_custom_engine_dialog};
@@ -337,6 +341,9 @@ pub struct EmulatorsView {
     installed_grid_width: Rc<Cell<Pixels>>,
     available_grid_width: Rc<Cell<Pixels>>,
     manual_grid_width: Rc<Cell<Pixels>>,
+    installed_handles: Vec<FocusHandle>,
+    available_handles: Vec<FocusHandle>,
+    manual_handles: Vec<FocusHandle>,
     folders_grid_width: Rc<Cell<Pixels>>,
     library_systems_grid_width: Rc<Cell<Pixels>>,
     search: Entity<InputState>,
@@ -404,6 +411,9 @@ impl EmulatorsView {
             installed_grid_width: Rc::new(Cell::new(px(0.))),
             available_grid_width: Rc::new(Cell::new(px(0.))),
             manual_grid_width: Rc::new(Cell::new(px(0.))),
+            installed_handles: Vec::new(),
+            available_handles: Vec::new(),
+            manual_handles: Vec::new(),
             folders_grid_width: Rc::new(Cell::new(px(0.))),
             library_systems_grid_width: Rc::new(Cell::new(px(0.))),
             search,
@@ -1770,7 +1780,7 @@ impl EmulatorsView {
             .into_any_element()
     }
 
-    fn render_engines(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_engines(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let Some(statuses) = &self.statuses else {
             return v_flex()
@@ -1919,6 +1929,29 @@ impl EmulatorsView {
         let has_manual = manual_hero.is_some() || has_manual_cards;
         let empty = !has_installed && !has_available && !has_manual;
 
+        let wrap_cards = |cards: Vec<AnyElement>, handles: &mut Vec<FocusHandle>, cx: &mut App| {
+            irori_ui::focus_zones::sync_focus_handles(handles, cards.len(), false, cx);
+            cards
+                .into_iter()
+                .enumerate()
+                .map(|(ix, el)| {
+                    div()
+                        .w_full()
+                        .when_some(handles.get(ix), |d, h| d.track_focus(h))
+                        .child(el)
+                        .into_any_element()
+                })
+                .collect::<Vec<_>>()
+        };
+        let installed_cards = wrap_cards(installed_cards, &mut self.installed_handles, cx);
+        let available_cards = wrap_cards(available_cards, &mut self.available_handles, cx);
+        let manual_cards = wrap_cards(manual_cards, &mut self.manual_handles, cx);
+        let installed_cols =
+            card_grid_columns(&self.installed_grid_width, INSTALLED_CARD_REM, 2, window);
+        let available_cols =
+            card_grid_columns(&self.available_grid_width, COMPACT_CARD_REM, 3, window);
+        let manual_cols = card_grid_columns(&self.manual_grid_width, COMPACT_CARD_REM, 3, window);
+
         v_flex()
             .gap_5()
             .child(tab_toolbar(pills, &self.search))
@@ -1937,12 +1970,17 @@ impl EmulatorsView {
                         .child(SectionTitle::new(t("manage.emulators.section.installed")))
                         .children(installed_hero)
                         .when(!installed_cards.is_empty(), |sec| {
-                            sec.child(card_grid_natural_rows(
-                                &self.installed_grid_width,
-                                INSTALLED_CARD_REM,
-                                2,
-                                installed_cards,
-                                window,
+                            sec.child(with_grid_arrows(
+                                card_grid_natural_rows(
+                                    &self.installed_grid_width,
+                                    INSTALLED_CARD_REM,
+                                    2,
+                                    installed_cards,
+                                    window,
+                                ),
+                                self.installed_handles.clone(),
+                                installed_cols,
+                                true,
                             ))
                         }),
                 )
@@ -1958,12 +1996,17 @@ impl EmulatorsView {
                         )
                         .children(available_hero)
                         .when(!available_cards.is_empty(), |sec| {
-                            sec.child(card_grid_natural_rows(
-                                &self.available_grid_width,
-                                COMPACT_CARD_REM,
-                                3,
-                                available_cards,
-                                window,
+                            sec.child(with_grid_arrows(
+                                card_grid_natural_rows(
+                                    &self.available_grid_width,
+                                    COMPACT_CARD_REM,
+                                    3,
+                                    available_cards,
+                                    window,
+                                ),
+                                self.available_handles.clone(),
+                                available_cols,
+                                true,
                             ))
                         }),
                 )
@@ -1975,12 +2018,17 @@ impl EmulatorsView {
                         .child(SectionTitle::new(t("manage.emulators.section.manual")))
                         .children(manual_hero)
                         .when(has_manual_cards, |sec| {
-                            sec.child(card_grid_natural_rows(
-                                &self.manual_grid_width,
-                                COMPACT_CARD_REM,
-                                3,
-                                manual_cards,
-                                window,
+                            sec.child(with_grid_arrows(
+                                card_grid_natural_rows(
+                                    &self.manual_grid_width,
+                                    COMPACT_CARD_REM,
+                                    3,
+                                    manual_cards,
+                                    window,
+                                ),
+                                self.manual_handles.clone(),
+                                manual_cols,
+                                true,
                             ))
                         }),
                 )
@@ -2923,6 +2971,18 @@ impl Render for EmulatorsView {
             .id("emulators-page")
             .size_full()
             .min_h_0()
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, _, cx| {
+                    this.tab_ix = (this.tab_ix + 2) % 3;
+                    cx.notify();
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::NextTab, _, cx| {
+                    this.tab_ix = (this.tab_ix + 1) % 3;
+                    cx.notify();
+                }),
+            )
             .overflow_y_scrollbar()
             .child(
                 v_flex()

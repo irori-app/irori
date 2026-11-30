@@ -9,9 +9,9 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, v_flex};
 use gpui_kit::{
-    AnyElement, AnyView, App, Div, ElementId, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    canvas, div, px, rems,
+    AnyElement, AnyView, App, Div, ElementId, FocusHandle, InteractiveElement as _,
+    IntoElement as _, KeyDownEvent, ParentElement as _, Pixels, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px, rems,
 };
 use irori_services::Backend;
 use irori_ui::backend;
@@ -153,6 +153,49 @@ pub(crate) fn card_grid_natural_rows(
     window: &Window,
 ) -> Div {
     card_grid_inner(width, min_card, max_columns, cards, false, window)
+}
+
+/// Current column count for a card grid backed by `width`.
+pub(crate) fn card_grid_columns(
+    width: &Rc<Cell<Pixels>>,
+    min_card: f32,
+    max_columns: u16,
+    window: &Window,
+) -> usize {
+    let cap = max_columns.max(1);
+    let measured = width.get();
+    let cols = if measured > px(0.) {
+        card_columns(measured / window.rem_size(), min_card, cap)
+    } else {
+        DEFAULT_COLUMNS.min(cap)
+    };
+    usize::from(cols.max(1))
+}
+
+/// Attach 2D arrow-key focus navigation across `handles` laid out in `cols`
+/// columns. Leaves outer edges (such as `Left` on column 0) unhandled so
+/// [`irori_ui::focus_zones`] can jump to an adjacent column.
+pub(crate) fn with_grid_arrows(
+    el: Div,
+    handles: Vec<FocusHandle>,
+    cols: usize,
+    focus_first_child: bool,
+) -> Div {
+    el.on_key_down(move |event: &KeyDownEvent, window, cx| {
+        if event.keystroke.modifiers.modified() {
+            return;
+        }
+        if irori_ui::focus_zones::handle_grid_arrow(
+            &event.keystroke.key,
+            &handles,
+            cols,
+            focus_first_child,
+            window,
+            cx,
+        ) {
+            cx.stop_propagation();
+        }
+    })
 }
 
 fn card_grid_inner(

@@ -809,24 +809,20 @@ pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
     }
     match input {
         GamepadInput::Guide => crate::toggle_big_picture(cx),
-        GamepadInput::Up | GamepadInput::Left => {
-            let key = if input == GamepadInput::Up {
-                "up"
-            } else {
-                "left"
+        GamepadInput::Up | GamepadInput::Down | GamepadInput::Left | GamepadInput::Right => {
+            let (key, dir, forward) = match input {
+                GamepadInput::Up => ("up", irori_ui::focus_zones::Direction::Up, false),
+                GamepadInput::Down => ("down", irori_ui::focus_zones::Direction::Down, true),
+                GamepadInput::Left => ("left", irori_ui::focus_zones::Direction::Left, false),
+                GamepadInput::Right => ("right", irori_ui::focus_zones::Direction::Right, true),
+                _ => unreachable!(),
             };
-            if !press(window, key, cx) {
-                window.focus_prev(cx);
-            }
-        }
-        GamepadInput::Down | GamepadInput::Right => {
-            let key = if input == GamepadInput::Down {
-                "down"
-            } else {
-                "right"
-            };
-            if !press(window, key, cx) {
-                window.focus_next(cx);
+            if !press(window, key, cx) && !irori_ui::focus_zones::route_direction(dir, window, cx) {
+                if forward {
+                    window.focus_next(cx);
+                } else {
+                    window.focus_prev(cx);
+                }
             }
         }
         GamepadInput::Confirm => activate(window, cx),
@@ -842,12 +838,16 @@ pub fn route_in_window(input: GamepadInput, window: &mut Window, cx: &mut App) {
             press(window, "ctrl-k", cx);
         }
         GamepadInput::PrevPage => {
-            if !press(window, "pageup", cx) {
+            if window.is_action_available(&irori_ui::focus_zones::PrevTab, cx) {
+                window.dispatch_action(Box::new(irori_ui::focus_zones::PrevTab), cx);
+            } else if !press(window, "pageup", cx) {
                 window.focus_prev(cx);
             }
         }
         GamepadInput::NextPage => {
-            if !press(window, "pagedown", cx) {
+            if window.is_action_available(&irori_ui::focus_zones::NextTab, cx) {
+                window.dispatch_action(Box::new(irori_ui::focus_zones::NextTab), cx);
+            } else if !press(window, "pagedown", cx) {
                 window.focus_next(cx);
             }
         }
@@ -991,6 +991,45 @@ mod tests {
         cx.run_until_parked();
         let downs = window.update(cx, |aware, _, _| aware.downs).unwrap();
         assert_eq!(downs, 1);
+    }
+
+    #[gpui_kit::test]
+    fn shoulders_switch_desktop_tabs_when_available(cx: &mut TestAppContext) {
+        struct Tabbed {
+            focus: FocusHandle,
+            tab: usize,
+        }
+        impl Render for Tabbed {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .track_focus(&self.focus)
+                    .on_action(
+                        cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, _, _| {
+                            this.tab = this.tab.saturating_sub(1);
+                        }),
+                    )
+                    .on_action(
+                        cx.listener(|this, _: &irori_ui::focus_zones::NextTab, _, _| {
+                            this.tab += 1;
+                        }),
+                    )
+                    .child("Tabbed")
+            }
+        }
+        let window = cx.add_window(|window, cx| {
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            Tabbed { focus, tab: 0 }
+        });
+        cx.run_until_parked();
+        cx.update_window(window.into(), |_, window, cx| {
+            route_in_window(GamepadInput::NextPage, window, cx);
+            route_in_window(GamepadInput::NextPage, window, cx);
+            route_in_window(GamepadInput::PrevPage, window, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(window.update(cx, |t, _, _| t.tab).unwrap(), 1);
     }
 
     #[gpui_kit::test]

@@ -311,6 +311,8 @@ pub struct SettingsView {
     storage: Entity<StoragePanel>,
     wine_view: Option<AnyView>,
     emulators_view: Option<AnyView>,
+    nav_focus: gpui_kit::FocusHandle,
+    content_focus: gpui_kit::FocusHandle,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -370,6 +372,8 @@ impl SettingsView {
             storage: storage.clone(),
             wine_view: None,
             emulators_view: None,
+            nav_focus: cx.focus_handle(),
+            content_focus: cx.focus_handle(),
             language: LanguageStamp::new(),
             // The header's Rescan button shows the measuring; settings keeps
             // the Advanced summary strip and sub-tab count pills live.
@@ -786,6 +790,7 @@ impl SettingsView {
             }
         }
         v_flex()
+            .track_focus(&self.nav_focus)
             .w(rems(15.))
             .h_full()
             .min_h_0()
@@ -949,6 +954,33 @@ impl SettingsView {
             .child(self.app_form.clone())
             .child(self.defaults_form.clone())
             .into_any_element()
+    }
+
+    fn step_subtab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let (tabs, current): (Vec<crate::layout::SubTab>, &'static str) = match self.section {
+            SettingsSection::General => (crate::layout::GENERAL_TABS.to_vec(), self.general_tab),
+            SettingsSection::GameDefaults => {
+                (crate::layout::supported_defaults_tabs(), self.defaults_tab)
+            }
+            SettingsSection::Advanced => {
+                (crate::layout::supported_advanced_tabs(), self.advanced_tab)
+            }
+            _ => return,
+        };
+        if tabs.len() <= 1 {
+            return;
+        }
+        let idx = tabs.iter().position(|tab| tab.id == current).unwrap_or(0);
+        let len = tabs.len();
+        let next = if delta >= 0 {
+            (idx + 1) % len
+        } else {
+            (idx + len - 1) % len
+        };
+        if let Some(tab) = tabs.get(next) {
+            self.apply_subtab_id(self.section, tab.id, cx);
+            self.open(self.section, false, window, cx);
+        }
     }
 
     fn header_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1190,12 +1222,43 @@ impl Render for SettingsView {
                 )
                 .into_any_element()
         };
+        irori_ui::focus_zones::register_zone(
+            irori_ui::focus_zones::ZoneSlot::SubNav,
+            &self.nav_focus,
+            window,
+            cx,
+        );
+        irori_ui::focus_zones::register_zone(
+            irori_ui::focus_zones::ZoneSlot::Content,
+            &self.content_focus,
+            window,
+            cx,
+        );
         h_flex()
             .id("settings")
             .size_full()
             .items_stretch()
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, window, cx| {
+                    this.step_subtab(-1, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::NextTab, window, cx| {
+                    this.step_subtab(1, window, cx);
+                }),
+            )
             .child(self.render_nav(cx))
-            .child(content)
+            .child(
+                div()
+                    .track_focus(&self.content_focus)
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .h_full()
+                    .flex()
+                    .child(content),
+            )
     }
 }
 

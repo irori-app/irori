@@ -846,6 +846,34 @@ impl Render for ButtonMapPanel {
             .w_full()
             .gap_3()
             .track_focus(&self.focus)
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, _, cx| {
+                    let idx = Place::ALL
+                        .iter()
+                        .position(|&p| p == this.place)
+                        .unwrap_or(0);
+                    let prev = (idx + Place::ALL.len() - 1) % Place::ALL.len();
+                    this.place = Place::ALL[prev];
+                    this.hovered_job = None;
+                    this.hovered_part = None;
+                    this.stop_editing(cx);
+                    cx.notify();
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::NextTab, _, cx| {
+                    let idx = Place::ALL
+                        .iter()
+                        .position(|&p| p == this.place)
+                        .unwrap_or(0);
+                    let next = (idx + 1) % Place::ALL.len();
+                    this.place = Place::ALL[next];
+                    this.hovered_job = None;
+                    this.hovered_part = None;
+                    this.stop_editing(cx);
+                    cx.notify();
+                }),
+            )
             .when(self.editing_job.is_some(), |el| {
                 el.capture_key_down(cx.listener(Self::on_key_down))
             })

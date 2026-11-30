@@ -112,6 +112,8 @@ fn install_close_guard(window: &mut Window, cx: &App) {
 
 pub struct AppShell {
     focus: FocusHandle,
+    sidebar_focus: FocusHandle,
+    content_focus: FocusHandle,
     palette: Palette,
     pages: Pages,
     sidebar_collapsed: bool,
@@ -252,10 +254,16 @@ impl AppShell {
             }
         });
         let collapsed = m.settings.read(cx).app.ui.sidebar_collapsed;
+        cx.on_release_in(window, |_, window, cx| {
+            irori_ui::focus_zones::unregister_window(window, cx);
+        })
+        .detach();
         let reduce = irori_ui::style::reduce_motion(cx);
         cx.set_reduce_motion(reduce);
         Self {
             focus: cx.focus_handle(),
+            sidebar_focus: cx.focus_handle(),
+            content_focus: cx.focus_handle(),
             palette: Palette::default(),
             pages: Pages::default(),
             sidebar_collapsed: collapsed,
@@ -680,6 +688,7 @@ impl AppShell {
         v_flex()
             .id("main-sidebar")
             .debug_selector(|| "main-sidebar".into())
+            .track_focus(&self.sidebar_focus)
             .relative()
             .h_full()
             .w(rems(if collapsed {
@@ -833,6 +842,23 @@ impl Render for AppShell {
             route,
             Route::BigPicture | Route::Onboarding | Route::YearInReview(_)
         );
+        // Clear any stale sub-navigation zone (e.g. Settings category rail)
+        // before the active page renders and registers its own zones.
+        irori_ui::focus_zones::clear_sub_nav(window, cx);
+        if show_sidebar {
+            irori_ui::focus_zones::register_zone(
+                irori_ui::focus_zones::ZoneSlot::Sidebar,
+                &self.sidebar_focus,
+                window,
+                cx,
+            );
+        }
+        irori_ui::focus_zones::register_zone(
+            irori_ui::focus_zones::ZoneSlot::Content,
+            &self.content_focus,
+            window,
+            cx,
+        );
         let content = self.pages.view(&route, window, cx);
         // Each new page settles in from just below; its id changes with the route.
         let content = irori_ui::motion::rise_in(
@@ -944,6 +970,7 @@ impl Render for AppShell {
                     })
                     .child(
                         div()
+                            .track_focus(&self.content_focus)
                             .flex_1()
                             .min_w_0()
                             .h_full()
