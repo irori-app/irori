@@ -780,6 +780,13 @@ fn shutdown_preserves_unpaused_queue_and_load_heals_empty_paused_state() {
         });
         w.running
             .insert(run_id.clone(), RunningWebTask::new(run_cancel.clone()));
+        // Keep the background worker from claiming the synthetic `Queued` item
+        // before `pause_web_downloads_for_shutdown()` runs (e.g. if the worker's
+        // startup pass is still in flight on a slower runner).
+        w.running.insert(
+            queued_id.clone(),
+            RunningWebTask::new(irori_core::process::CancellationToken::new()),
+        );
         w.save();
     }
 
@@ -828,11 +835,13 @@ fn shutdown_preserves_unpaused_queue_and_load_heals_empty_paused_state() {
     // 4. Canceling or removing the last paused item clears `paused` and `has_paused_items()`.
     {
         let mut w = b.web_downloads.lock();
-        w.shutting_down = false;
         w.running.clear();
         w.active.retain(|w| w.id == queued_id);
     }
+    // Pause while `shutting_down` still keeps the background worker from claiming
+    // the synthetic item, then clear `shutting_down`.
     b.pause_web_downloads();
+    b.web_downloads.lock().shutting_down = false;
     assert!(b.web_downloads().paused);
     assert!(b.web_downloads.lock().has_paused_items());
     b.cancel_web_download(&queued_id, false);
@@ -850,6 +859,7 @@ fn pause_all_downloads_skips_empty_queues() {
     let web_id = WebDownloadId::new();
     {
         let mut w = b.web_downloads.lock();
+        w.shutting_down = true;
         w.active.push(WebDownload {
             id: web_id.clone(),
             title: "OnlyWeb".into(),
@@ -861,6 +871,7 @@ fn pause_all_downloads_skips_empty_queues() {
         b.downloads.lock().paused = false;
     }
     b.pause_all_downloads();
+    b.web_downloads.lock().shutting_down = false;
     assert!(b.web_downloads().paused);
     assert!(!b.downloads().paused);
 
@@ -871,13 +882,15 @@ fn pause_all_downloads_skips_empty_queues() {
     assert!(!b.web_downloads().paused);
 
     // Only store queue active: web queue must remain unpaused.
+    // Mark the synthetic item `Running` (without a live task) so the background
+    // store worker does not claim and fail it before `pause_all_downloads()` runs.
     {
         let mut q = b.downloads.lock();
         q.active.push(crate::DownloadItem {
             id: GameId::new(Runner::Gog, "store-only"),
             title: "StoreOnly".into(),
             kind: crate::DownloadKind::Update(irori_core::UpdateRequest::default()),
-            state: crate::DownloadState::Queued,
+            state: crate::DownloadState::Running,
             added_at: 0,
             started_at: None,
             finished_at: None,
