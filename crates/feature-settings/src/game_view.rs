@@ -293,20 +293,24 @@ impl GameSettingsView {
                 cx.new(|cx| SteamCompatPanel::new(id, steam, window, cx))
             });
         let library = models(cx).library.clone();
-        let observe = cx.observe(&library, |_, _, cx| cx.notify());
-        let initial_perf_tab = if section.as_ref() == "replay"
-            && crate::layout::supported_game_performance_tabs()
-                .iter()
-                .any(|t| t.id == "replay")
-        {
-            "replay"
-        } else {
-            "performance"
-        };
+        let observe = cx.observe_in(&library, window, |this, _, window, cx| {
+            if this.section == GameSection::Performance {
+                let resolved = this.resolve_performance_tab(None, cx);
+                if resolved != this.performance_tab {
+                    this.performance_tab = resolved;
+                    if resolved == "optiscaler" {
+                        this.activate_optiscaler(window, cx);
+                    }
+                    this.apply_filter(window, cx);
+                    return;
+                }
+            }
+            cx.notify();
+        });
         let mut this = Self {
             id,
             section: GameSection::Wine,
-            performance_tab: initial_perf_tab,
+            performance_tab: "performance",
             search,
             query: String::new(),
             form,
@@ -320,6 +324,10 @@ impl GameSettingsView {
             on_close: None,
             _subscriptions: [sub, observe].into_iter().chain(mods_changed).collect(),
         };
+        let requested_perf_tab =
+            matches!(section.as_ref(), "performance" | "optiscaler" | "replay")
+                .then_some(section.as_ref());
+        this.performance_tab = this.resolve_performance_tab(requested_perf_tab, cx);
         let initial = GameSection::from_id(&section).unwrap_or_else(|| this.default_section(cx));
         this.open(initial, window, cx);
         this
@@ -351,17 +359,39 @@ impl GameSettingsView {
 
     /// Show a section (route id) without recreating the view.
     pub fn set_section(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if id == "replay"
-            && crate::layout::supported_game_performance_tabs()
-                .iter()
-                .any(|t| t.id == "replay")
-        {
-            self.performance_tab = "replay";
-        } else if id == "optiscaler" || id == "performance" {
-            self.performance_tab = "performance";
+        if matches!(id, "performance" | "optiscaler" | "replay") {
+            self.performance_tab = self.resolve_performance_tab(Some(id), cx);
         }
         let section = GameSection::from_id(id).unwrap_or_else(|| self.default_section(cx));
         self.open(section, window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn performance_tab(&self) -> &'static str {
+        self.performance_tab
+    }
+
+    fn performance_tabs(&self, cx: &Context<Self>) -> Vec<crate::layout::SubTab> {
+        let supports_optiscaler = backend(cx)
+            .game(&self.id)
+            .is_some_and(|g| irori_services::supports_reshade(&g));
+        crate::layout::game_performance_tabs_for(
+            self.id.runner == Runner::Steam,
+            supports_optiscaler,
+        )
+    }
+
+    fn resolve_performance_tab(&self, requested: Option<&str>, cx: &Context<Self>) -> &'static str {
+        let tabs = self.performance_tabs(cx);
+        if let Some(req) = requested
+            && let Some(tab) = tabs.iter().find(|t| t.id == req)
+        {
+            return tab.id;
+        }
+        if let Some(tab) = tabs.iter().find(|t| t.id == self.performance_tab) {
+            return tab.id;
+        }
+        tabs.first().map(|t| t.id).unwrap_or("performance")
     }
 
     fn set_performance_tab(
@@ -375,10 +405,33 @@ impl GameSettingsView {
         }
         self.performance_tab = tab;
         if self.section == GameSection::Performance {
-            if tab == "performance" {
+            if tab == "optiscaler" {
                 self.activate_optiscaler(window, cx);
             }
             self.apply_filter(window, cx);
+        }
+    }
+
+    fn step_performance_tab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.query.trim().is_empty() || self.section != GameSection::Performance {
+            return;
+        }
+        let tabs = self.performance_tabs(cx);
+        if tabs.len() <= 1 {
+            return;
+        }
+        let idx = tabs
+            .iter()
+            .position(|tab| tab.id == self.performance_tab)
+            .unwrap_or(0);
+        let len = tabs.len();
+        let next = if delta >= 0 {
+            (idx + 1) % len
+        } else {
+            (idx + len - 1) % len
+        };
+        if let Some(tab) = tabs.get(next) {
+            self.set_performance_tab(tab.id, window, cx);
         }
     }
 
@@ -389,7 +442,7 @@ impl GameSettingsView {
     }
 
     fn render_performance_tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let tabs = crate::layout::supported_game_performance_tabs();
+        let tabs = self.performance_tabs(cx);
         if tabs.len() <= 1 {
             return None;
         }
@@ -541,8 +594,11 @@ impl GameSettingsView {
             self.reshade.update(cx, |r, cx| r.activate(window, cx));
             self.renodx.update(cx, |r, cx| r.activate(window, cx));
         }
-        if section == GameSection::Performance && self.performance_tab == "performance" {
-            self.activate_optiscaler(window, cx);
+        if section == GameSection::Performance {
+            self.performance_tab = self.resolve_performance_tab(None, cx);
+            if self.performance_tab == "optiscaler" {
+                self.activate_optiscaler(window, cx);
+            }
         }
         self.apply_filter(window, cx);
     }
@@ -1069,6 +1125,16 @@ impl Render for GameSettingsView {
             .id("game-settings")
             .size_full()
             .items_stretch()
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, window, cx| {
+                    this.step_performance_tab(-1, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::NextTab, window, cx| {
+                    this.step_performance_tab(1, window, cx);
+                }),
+            )
             .when(irori_ui::glass::solid_pages(cx), |this| {
                 this.bg(cx.theme().background)
             })

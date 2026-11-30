@@ -2707,3 +2707,285 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
         "About & System should render the automatic app-update check switch"
     );
 }
+
+#[gpui_kit::test]
+fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_replay(
+    cx: &mut TestAppContext,
+) {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use gpui_kit::VisualTestContext;
+    use irori_core::{
+        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
+        RemoveArgs, Store, UpdateRequest, UserInfo, async_trait,
+    };
+
+    use crate::game_view::{GameSection, GameSettingsView};
+
+    struct PerfTestStore {
+        runner: Runner,
+        games: Vec<Arc<GameInfo>>,
+    }
+
+    #[async_trait]
+    impl Store for PerfTestStore {
+        fn runner(&self) -> Runner {
+            self.runner
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("not supported")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                platform,
+                ..Default::default()
+            })
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("not supported")
+        }
+    }
+
+    cx.executor().allow_parking();
+    let _ = test_backend();
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let win_dir = tmp.path().join("win-game");
+    let native_dir = tmp.path().join("native-game");
+    std::fs::create_dir_all(&win_dir).expect("win dir");
+    std::fs::create_dir_all(&native_dir).expect("native dir");
+
+    let win_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "opti-win-game".into(),
+            title: "Opti Win Game".into(),
+            is_installed: true,
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            install: Some(InstalledInfo {
+                install_path: win_dir.to_string_lossy().into_owned(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let native_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "opti-native-game".into(),
+            title: "Opti Native Game".into(),
+            is_installed: true,
+            installable: true,
+            platforms: vec![InstallPlatform::Linux],
+            install: Some(InstalledInfo {
+                install_path: native_dir.to_string_lossy().into_owned(),
+                platform: InstallPlatform::Linux,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let win_id = win_game.id();
+    let native_id = native_game.id();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(PerfTestStore {
+            runner: Runner::Legendary,
+            games: vec![win_game, native_game],
+        }) as DynStore]
+    })
+    .expect("backend");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while (backend.game(&win_id).is_none() || backend.game(&native_id).is_none())
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(backend.game(&win_id).is_some());
+    assert!(backend.game(&native_id).is_some());
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
+            cx.new(|cx| GameSettingsView::new(win_id, "optiscaler".into(), window, cx))
+        })
+        .expect("open window")
+    });
+    cx.run_until_parked();
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+
+    vcx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.section(), GameSection::Performance);
+        assert_eq!(v.performance_tab(), "optiscaler");
+        let paths = v.form().read(cx).visible_paths();
+        assert_eq!(paths, vec!["panel.optiscaler"]);
+    });
+
+    if cfg!(target_os = "linux") {
+        assert!(vcx.debug_bounds("game-performance-tabs").is_some());
+        let perf_pill = vcx
+            .debug_bounds("game-performance-tabs-0")
+            .expect("Performance capsule pill");
+        let opti_pill = vcx
+            .debug_bounds("game-performance-tabs-1")
+            .expect("OptiScaler capsule pill");
+        let replay_pill = vcx
+            .debug_bounds("game-performance-tabs-2")
+            .expect("Replay capsule pill");
+
+        // Switch to Performance pill: HUD/system fields shown, OptiScaler excluded.
+        vcx.simulate_click(perf_pill.center(), Default::default());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.read(|cx| {
+            let v = view.read(cx);
+            assert_eq!(v.performance_tab(), "performance");
+            let paths = v.form().read(cx).visible_paths();
+            assert!(paths.contains(&"panel.performance-hud"));
+            assert!(!paths.contains(&"panel.optiscaler"));
+            assert!(!paths.contains(&"iroriReplay.enabled"));
+        });
+
+        // Switch to Replay pill: replay fields shown, OptiScaler excluded.
+        vcx.simulate_click(replay_pill.center(), Default::default());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.read(|cx| {
+            let v = view.read(cx);
+            assert_eq!(v.performance_tab(), "replay");
+            let paths = v.form().read(cx).visible_paths();
+            assert!(paths.contains(&"iroriReplay.enabled"));
+            assert!(!paths.contains(&"panel.optiscaler"));
+            assert!(!paths.contains(&"panel.performance-hud"));
+        });
+
+        // Switch back to OptiScaler pill.
+        vcx.simulate_click(opti_pill.center(), Default::default());
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.read(|cx| {
+            let v = view.read(cx);
+            assert_eq!(v.performance_tab(), "optiscaler");
+            assert_eq!(v.form().read(cx).visible_paths(), vec!["panel.optiscaler"]);
+        });
+    }
+    drop(vcx);
+
+    if cfg!(target_os = "linux") {
+        // Unsupported native Linux game omits the OptiScaler pill and falls back from "optiscaler".
+        let (native_handle, native_view) = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
+                cx.new(|cx| GameSettingsView::new(native_id, "optiscaler".into(), window, cx))
+            })
+            .expect("open native window")
+        });
+        cx.run_until_parked();
+        let mut nvcx = VisualTestContext::from_window(native_handle, cx);
+        nvcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        nvcx.read(|cx| {
+            let v = native_view.read(cx);
+            assert_eq!(v.section(), GameSection::Performance);
+            assert_eq!(v.performance_tab(), "performance");
+            assert!(
+                !v.form()
+                    .read(cx)
+                    .visible_paths()
+                    .contains(&"panel.optiscaler")
+            );
+        });
+        assert!(nvcx.debug_bounds("game-performance-tabs-0").is_some());
+        assert!(nvcx.debug_bounds("game-performance-tabs-1").is_some());
+        assert!(nvcx.debug_bounds("game-performance-tabs-2").is_none());
+    }
+}

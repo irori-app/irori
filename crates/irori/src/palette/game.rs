@@ -172,7 +172,7 @@ pub(super) fn rows(
                     t("shell.palette.optiscaler_keywords"),
                     english("shell.palette.optiscaler_keywords").into(),
                 ])
-                .icon(IconName::Gauge),
+                .icon(IconName::Scaling),
             PaletteTarget::Optiscaler(game.id()),
         );
     }
