@@ -273,7 +273,7 @@ impl Render for GettingStartedBadge {
                             .text_sm()
                             .font_medium()
                             .truncate()
-                            .child(t("manage.hub.sidebar.label")),
+                            .child(t("manage.hub.title")),
                     )
                     .child(
                         div()

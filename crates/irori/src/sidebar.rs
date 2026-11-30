@@ -26,8 +26,8 @@ use irori_ui::style::{KeyboardFocusable as _, SidebarPalette, caption};
 /// Windows narrower than this (in rem; 1088 px at the default text size)
 /// collapse the sidebar so the page keeps room for its content.
 pub(crate) const NARROW_WINDOW_REM: f32 = 68.;
-/// Width of the expanded and collapsed sidebar (225 px at the 18 px desktop base).
-pub(crate) const WIDTH_REM: f32 = 12.5;
+/// Width of the expanded and collapsed sidebar (247.5 px at the 18 px desktop base).
+pub(crate) const WIDTH_REM: f32 = 13.75;
 pub(crate) const COLLAPSED_REM: f32 = 4.25;
 /// How many recently played games are listed.
 const RECENT_GAMES: usize = 5;

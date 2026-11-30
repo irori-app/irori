@@ -717,13 +717,12 @@ mod tests {
         );
 
         // GNOME with three left window buttons (3 * 34 = 102 px): expanded rail
-        // clamps cleanly to the minimum width so mark + wordmark + toggle never clip;
-        // collapsed rail stays uncrushed.
+        // still reaches the sidebar border; collapsed rail stays uncrushed.
         let gnome_left = title_bar_left_inset_px(false, false, false, 3, rem);
         assert_eq!(gnome_left, 3. * f32::from(TITLE_BAR_HEIGHT));
         assert_eq!(
-            brand_rail_width(false, gnome_left, rem),
-            px(MIN_EXPANDED_RAIL_REM * rem)
+            f32::from(brand_rail_width(false, gnome_left, rem)) + gnome_left,
+            expanded_sidebar
         );
         assert_eq!(
             brand_rail_width(true, gnome_left, rem),
