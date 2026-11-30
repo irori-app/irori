@@ -42,6 +42,7 @@ const FINISHED_LIMIT: usize = 100;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum StopReason {
     Pause { user_initiated: bool },
+    Shutdown,
     Cancel { delete_files: bool },
     Remove,
 }
@@ -75,6 +76,8 @@ pub(crate) struct WebDownloadsState {
     pub(crate) active: Vec<WebDownload>,
     pub(crate) finished: Vec<WebDownload>,
     pub(crate) paused: bool,
+    #[serde(skip)]
+    pub(super) shutting_down: bool,
     #[serde(skip)]
     pub(super) running: HashMap<WebDownloadId, RunningWebTask>,
     #[serde(skip)]
@@ -125,6 +128,9 @@ impl WebDownloadsState {
             state.finished.insert(0, item);
         }
         state.finished.truncate(FINISHED_LIMIT);
+        if state.active.is_empty() {
+            state.paused = false;
+        }
         state
     }
 
@@ -164,11 +170,12 @@ impl WebDownloadsState {
     }
 
     pub(crate) fn has_paused_items(&self) -> bool {
-        self.paused
-            || self
-                .active
-                .iter()
-                .any(|w| w.state == WebDownloadState::Paused)
+        !self.active.is_empty()
+            && (self.paused
+                || self
+                    .active
+                    .iter()
+                    .any(|w| w.state == WebDownloadState::Paused))
     }
 
     pub(crate) fn has_running_direct(&self) -> bool {
@@ -193,6 +200,9 @@ impl WebDownloadsState {
     ) -> Option<WebDownload> {
         let pos = self.active.iter().position(|w| &w.id == id)?;
         let mut item = self.active.remove(pos);
+        if self.active.is_empty() {
+            self.paused = false;
+        }
         item.state = state;
         item.post_action = post_action;
         item.status_note = status_note;
@@ -449,22 +459,29 @@ impl Backend {
 
     /// Pause the entire web download queue (user-initiated).
     pub fn pause_web_downloads(&self) {
-        self.pause_web_downloads_inner(true, false);
+        self.pause_web_downloads_inner(true);
     }
 
     pub(crate) fn pause_web_downloads_for_offline(&self) {
-        self.pause_web_downloads_inner(false, false);
+        self.pause_web_downloads_inner(false);
         let aria2 = self.aria2.clone();
         self.spawn(async move { aria2.shutdown().await });
     }
 
     pub(crate) fn pause_web_downloads_for_shutdown(&self) {
-        self.pause_web_downloads_inner(false, true);
+        {
+            let mut state = self.web_downloads.lock();
+            state.shutting_down = true;
+            for task in state.running.values_mut() {
+                task.stop.get_or_insert(StopReason::Shutdown);
+                task.cancel.cancel();
+            }
+        }
         let aria2 = self.aria2.clone();
         self.spawn(async move { aria2.shutdown().await });
     }
 
-    fn pause_web_downloads_inner(&self, user_initiated: bool, cancel_local: bool) {
+    fn pause_web_downloads_inner(&self, user_initiated: bool) {
         let mut state = self.web_downloads.lock();
         state.paused = true;
         {
@@ -478,10 +495,6 @@ impl Backend {
                         | WebDownloadState::Running
                         | WebDownloadState::FetchingMetadata
                 );
-                let is_local = matches!(
-                    item.state,
-                    WebDownloadState::Extracting | WebDownloadState::Installing
-                );
                 if is_net {
                     if user_initiated {
                         item.user_paused = true;
@@ -489,12 +502,10 @@ impl Backend {
                     if item.state == WebDownloadState::Queued {
                         item.state = WebDownloadState::Paused;
                     }
-                }
-                if (is_net || (cancel_local && is_local))
-                    && let Some(task) = running.get_mut(&item.id)
-                {
-                    task.stop = Some(StopReason::Pause { user_initiated });
-                    task.cancel.cancel();
+                    if let Some(task) = running.get_mut(&item.id) {
+                        task.stop = Some(StopReason::Pause { user_initiated });
+                        task.cancel.cancel();
+                    }
                 }
             }
         }
@@ -607,6 +618,9 @@ impl Backend {
                 .iter()
                 .position(|w| &w.id == id)
                 .map(|p| state.active.remove(p));
+            if active_item.is_some() && state.active.is_empty() {
+                state.paused = false;
+            }
             let finished_item = active_item.or_else(|| {
                 state
                     .finished

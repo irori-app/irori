@@ -26,14 +26,26 @@ pub(super) fn web_icon(kind: WebDownloadKind) -> IconName {
     }
 }
 
+fn is_row_paused(item: &WebDownload, globally_paused: bool) -> bool {
+    item.state == WebDownloadState::Paused
+        || (globally_paused
+            && matches!(
+                item.state,
+                WebDownloadState::Queued
+                    | WebDownloadState::FetchingMetadata
+                    | WebDownloadState::Running
+            ))
+}
+
 fn active_status_right(item: &WebDownload, globally_paused: bool) -> SharedString {
+    if is_row_paused(item, globally_paused) {
+        return t("manage.downloads.summary.paused");
+    }
     match item.state {
         WebDownloadState::Queued => t("manage.downloads.web.state.queued"),
         WebDownloadState::FetchingMetadata => t("manage.downloads.web.state.fetching"),
         WebDownloadState::Extracting => t("manage.downloads.web.state.extracting"),
         WebDownloadState::Installing => t("manage.downloads.web.state.installing"),
-        WebDownloadState::Paused => t("manage.downloads.summary.paused"),
-        WebDownloadState::Running if globally_paused => t("manage.downloads.summary.paused"),
         WebDownloadState::Running => match item.progress_percent() {
             Some(pct) => format!("{pct:.0}%").into(),
             None => t("manage.downloads.summary.downloading"),
@@ -43,9 +55,7 @@ fn active_status_right(item: &WebDownload, globally_paused: bool) -> SharedStrin
 }
 
 fn active_meta_line(item: &WebDownload, globally_paused: bool) -> String {
-    let paused = item.state == WebDownloadState::Paused
-        || (globally_paused && item.state == WebDownloadState::Running);
-    if paused {
+    if is_row_paused(item, globally_paused) {
         let mut parts = vec![t("manage.downloads.web.meta.paused_saved").to_string()];
         if let Some(bytes) = progress_bytes(item) {
             parts.push(bytes);
@@ -179,8 +189,7 @@ impl DownloadsView {
         let fg = theme.foreground;
         let id = item.id.clone();
         let key = id.as_str().to_string();
-        let paused = item.state == WebDownloadState::Paused
-            || (globally_paused && item.state == WebDownloadState::Running);
+        let paused = is_row_paused(item, globally_paused);
         let pausable = matches!(
             item.state,
             WebDownloadState::Queued
@@ -365,5 +374,61 @@ impl DownloadsView {
                     ),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(state: WebDownloadState) -> WebDownload {
+        WebDownload {
+            state,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn queued_and_fetching_rows_render_as_paused_when_queue_globally_paused() {
+        crate::i18n::register();
+
+        for state in [
+            WebDownloadState::Queued,
+            WebDownloadState::FetchingMetadata,
+            WebDownloadState::Running,
+            WebDownloadState::Paused,
+        ] {
+            let item = sample(state);
+            assert!(
+                is_row_paused(&item, true),
+                "{state:?} should be treated as paused when globally paused"
+            );
+            assert_eq!(
+                active_status_right(&item, true),
+                t("manage.downloads.summary.paused")
+            );
+            assert!(
+                active_meta_line(&item, true)
+                    .starts_with(t("manage.downloads.web.meta.paused_saved").as_ref())
+            );
+        }
+
+        // Local post-processing continues even when the download queue is globally paused.
+        for state in [WebDownloadState::Extracting, WebDownloadState::Installing] {
+            let item = sample(state);
+            assert!(!is_row_paused(&item, true));
+        }
+
+        // Normal unpaused queue renders Queued as waiting, not paused.
+        let queued = sample(WebDownloadState::Queued);
+        assert!(!is_row_paused(&queued, false));
+        assert_eq!(
+            active_status_right(&queued, false),
+            t("manage.downloads.web.state.queued")
+        );
+        assert_eq!(
+            active_meta_line(&queued, false),
+            t("manage.downloads.web.meta.waiting").as_ref()
+        );
     }
 }

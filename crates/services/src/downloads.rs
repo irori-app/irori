@@ -135,11 +135,18 @@ fn file() -> std::path::PathBuf {
 
 impl QueueState {
     pub(crate) fn load() -> Self {
-        let mut s: QueueState = json_store::read_or_default(&file());
+        Self::load_from(&file())
+    }
+
+    pub(crate) fn load_from(path: &std::path::Path) -> Self {
+        let mut s: QueueState = json_store::read_or_default(path);
         for item in &mut s.active {
             if item.state == DownloadState::Running {
                 item.state = DownloadState::Queued;
             }
+        }
+        if s.active.is_empty() {
+            s.paused = false;
         }
         s
     }
@@ -302,6 +309,9 @@ impl Backend {
         }
         if let Some(pos) = q.active.iter().position(|i| &i.id == id) {
             let item = q.active.remove(pos);
+            if q.active.is_empty() {
+                q.paused = false;
+            }
             let install = matches!(item.kind, DownloadKind::Install(_));
             q.finish(item, DownloadState::Canceled, None);
             q.save();
@@ -511,6 +521,9 @@ impl Backend {
                     q.active[p].progress = paused_progress;
                 } else {
                     let it = q.active.remove(p);
+                    if q.active.is_empty() {
+                        q.paused = false;
+                    }
                     q.finish(it, state, error);
                 }
             }
@@ -734,5 +747,19 @@ mod tests {
         .await
         .expect("returns after the grace period");
         assert_eq!(stuck, None);
+    }
+
+    #[test]
+    fn load_clears_paused_when_active_queue_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("downloads.json");
+        let empty_paused = QueueState {
+            active: Vec::new(),
+            paused: true,
+            ..Default::default()
+        };
+        json_store::write(&path, &empty_paused).unwrap();
+        let loaded = QueueState::load_from(&path);
+        assert!(!loaded.paused);
     }
 }
