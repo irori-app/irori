@@ -1211,7 +1211,7 @@ fn accounts_opt_in_stores_show_turn_off_and_xbox_shows_region(cx: &mut TestAppCo
     setup_with(cx, || {
         vec![
             TestStore::signed_out(Runner::Zoom),
-            TestStore::signed_out(Runner::Xbox),
+            TestStore::signed_in(Runner::Xbox, "Edward"),
         ]
     });
     let _settings_guard = SHARED_SETTINGS_LOCK
@@ -1381,38 +1381,41 @@ fn rockstar_card_after_adopting_a_prefix(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("launcher-rockstar-close").is_some());
     assert!(vcx.debug_bounds("launcher-rockstar-set-up").is_none());
     assert!(
-        vcx.debug_bounds("launcher-xbox-windows-only").is_some(),
-        "the Xbox app's card says it is Windows-only"
-    );
-    assert!(
         vcx.debug_bounds("launcher-ea-installed-only").is_some(),
         "the EA app's card says why owned games it hasn't installed aren't listed"
     );
-    // The note takes the card's width, so its text wraps there instead of
-    // keeping its own length and running over the neighbouring card. (The
-    // test platform's glyphs are too narrow for the text to overflow, so
-    // the width is what is checked.)
     vcx.simulate_resize(size(px(1400.), px(900.)));
     vcx.run_until_parked();
-    let card = vcx
-        .debug_bounds("launcher-xbox-card")
-        .expect("the Xbox card");
-    let note = vcx
-        .debug_bounds("launcher-xbox-windows-only")
-        .expect("the note");
-    assert!(
-        note.left() >= card.left() && note.right() <= card.right(),
-        "{note:?} stays within {card:?}"
-    );
-    assert!(
-        note.size.width >= card.size.width * 0.8,
-        "{note:?} fills {card:?}"
-    );
-    if std::env::var_os(irori_launchers::XBOX_CLIENT_ID_VAR).is_none() {
-        let sign_in = vcx
-            .debug_bounds("launcher-xbox-sign-in")
-            .expect("the Xbox account's sign-in, on every system");
-        assert!(sign_in.right() <= card.right());
+    if cfg!(target_os = "linux") {
+        assert!(
+            vcx.debug_bounds("launcher-xbox-card").is_none(),
+            "Linux hosts Xbox Live inside the unified Xbox store card instead of a Windows-only launcher card"
+        );
+    } else {
+        assert!(
+            vcx.debug_bounds("launcher-xbox-windows-only").is_some(),
+            "the Xbox app's card says it is Windows-only"
+        );
+        let card = vcx
+            .debug_bounds("launcher-xbox-card")
+            .expect("the Xbox card");
+        let note = vcx
+            .debug_bounds("launcher-xbox-windows-only")
+            .expect("the note");
+        assert!(
+            note.left() >= card.left() && note.right() <= card.right(),
+            "{note:?} stays within {card:?}"
+        );
+        assert!(
+            note.size.width >= card.size.width * 0.8,
+            "{note:?} fills {card:?}"
+        );
+        if std::env::var_os(irori_launchers::XBOX_CLIENT_ID_VAR).is_none() {
+            let sign_in = vcx
+                .debug_bounds("launcher-xbox-sign-in")
+                .expect("the Xbox account's sign-in");
+            assert!(sign_in.right() <= card.right());
+        }
     }
 
     click(&mut vcx, "launcher-rockstar-remove");
@@ -2385,8 +2388,12 @@ fn stores_page_offers_steam_connect_without_false_connected_badge(cx: &mut TestA
         "disconnected Steam must not show a false Connected badge"
     );
     assert!(
-        vcx.debug_bounds("store-connect-steam").is_some(),
+        vcx.debug_bounds("connect-steam").is_some(),
         "Stores page offers 1-click Connect for disconnected Steam"
+    );
+    assert!(
+        vcx.debug_bounds("store-open-steam").is_some(),
+        "Stores page keeps storefront access on disconnected store tiles"
     );
 
     vcx.update(|_, cx| {

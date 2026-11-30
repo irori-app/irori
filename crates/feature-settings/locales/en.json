@@ -2575,7 +2575,6 @@
   "settings.field.ui_library_greeting.label": "Show greeting in library header",
   "settings.field.ui_library_greeting.help": "Greet you by time of day at the top of the Library. Click your name there to edit or hide it.",
   "settings.sidebar.setup": "Accounts & tools",
-  "settings.page.accounts": "Accounts",
   "settings.page.wine_manager": "Wine & Proton",
   "settings.page.wine_manager_macos": "Wine manager",
   "settings.page.emulators": "Emulators",
@@ -2818,5 +2817,6 @@
   "settings.field.recomps.help": "Shows the Recomp tab on the Stores page to browse and install native PC ports and recompilations. Loaded only when opened.",
   "settings.field.recomps_catalog_url.label": "Custom Recomp catalog URL",
   "settings.field.recomps_catalog_url.help": "Optional JSON catalog URL overriding the default RecompLauncher PC catalog. Leave empty to use the default catalog.",
-  "settings.field.recomps_catalog_url.off": "Turn on Show Recomp catalog to override its catalog URL."
+  "settings.field.recomps_catalog_url.off": "Turn on Show Recomp catalog to override its catalog URL.",
+  "settings.page.stores": "Stores"
 }

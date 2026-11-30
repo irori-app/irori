@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Accounts",
-  "manage.accounts.description": "Connect stores to include their games in your library. You can sign in to multiple accounts per store.",
   "manage.accounts.expired_hint": "{store} no longer accepts your saved login. Log in again to refresh your library and to install, update or play online games.",
   "manage.accounts.offline": "You’re offline. Logging in and refreshing need an internet connection.",
   "manage.accounts.signed_in": "Signed in",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "DRM-free retro and indie catalog.",
   "manage.stores.blurb.itch": "Indie games and creator bundles.",
   "manage.stores.blurb.xbox": "Microsoft PC & Game Pass catalog.",
-  "manage.stores.login": "Log in",
   "manage.stores.open_store": "Open store",
   "manage.store_window.back": "Back",
   "manage.store_window.forward": "Forward",
@@ -932,7 +929,6 @@
   "manage.updates.ignore_tooltip": "Don’t offer updates for this game",
   "manage.stores.tab.deals": "Deals",
   "manage.stores.tab.stores": "Stores",
-  "manage.stores.connected": "Connected",
   "manage.stores.open_browser": "Open in browser",
   "manage.stores.blurb.steam": "PC storefront and Steam library.",
   "manage.launchers.ea.installed_only_tooltip": "Only games installed in the EA app are listed, because EA encrypts its unowned/uninstalled library database locally.",
@@ -1065,9 +1061,9 @@
   "manage.retro.view_profile": "View profile",
   "manage.accounts.turn_off": "Turn off",
   "manage.accounts.turn_off_tooltip": "Turns off this store integration and removes its games from your library. You can turn it back on at any time.",
-  "manage.accounts.xbox_market_label": "Microsoft Store region",
-  "manage.accounts.xbox_market_help": "Two-letter country code (blank follows app language).",
-  "manage.accounts.xbox_market_tip": "Sets the two-letter regional store code (such as US, BR, DE, or GB) used for Microsoft Store lookups. Leave blank to follow your app language.",
+  "manage.accounts.xbox_market_label": "Store country",
+  "manage.accounts.xbox_market_help": "Automatic from app language. Only set if your Microsoft account uses another country (e.g. BR, US).",
+  "manage.accounts.xbox_market_tip": "Used to load your Microsoft Store library and Game Pass catalog. For example, if you use Irori in English but your Microsoft account is in Brazil, enter BR.",
   "manage.wine.tab.builds": "Builds",
   "manage.wine.summary.installed": "{count} installed",
   "manage.wine.summary.updates_one": "1 update",
@@ -1356,5 +1352,8 @@
   "manage.steam_library.dialog.warning_keep": "Irori keeps .cef-enable-remote-debugging in Steam’s folder. While active, any program on this computer can control the Steam client through a local debugging port.",
   "manage.steam_library.dialog.cta_once": "Read full library",
   "manage.steam_library.dialog.cta_keep": "Enable & read library",
-  "manage.steam_library.dialog.cta_installed": "Detect installed"
+  "manage.steam_library.dialog.cta_installed": "Detect installed",
+  "manage.accounts.xbox_market_placeholder": "Auto",
+  "manage.accounts.xbox_live_title": "Xbox Live profile",
+  "manage.accounts.xbox_store_title": "Microsoft Store & PC Game Pass"
 }

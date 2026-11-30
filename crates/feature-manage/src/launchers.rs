@@ -24,6 +24,7 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
+#[cfg(not(target_os = "linux"))]
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -41,10 +42,9 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, rems,
 };
 use irori_core::{InstallProgress, OpContext, Runner, WineInstallation};
-use irori_launchers::{
-    LauncherKind as Launcher, LauncherSignIn, LauncherStatus, LaunchersStore, XboxAccountStatus,
-    XboxStatus,
-};
+use irori_launchers::{LauncherKind as Launcher, LauncherSignIn, LauncherStatus, LaunchersStore};
+#[cfg(not(target_os = "linux"))]
+use irori_launchers::{XboxAccountStatus, XboxStatus};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -168,6 +168,7 @@ impl SelectItem for WineChoice {
 }
 
 /// Where the Xbox app comes from when it isn't installed.
+#[cfg(not(target_os = "linux"))]
 const XBOX_APP_PAGE: &str = "https://www.xbox.com/apps/xbox-app-for-pc";
 
 /// What a card's buttons ask of the store.
@@ -188,8 +189,11 @@ struct Live {
 /// The section of the Stores page.
 pub struct LaunchersSection {
     statuses: Vec<LauncherStatus>,
+    #[cfg(not(target_os = "linux"))]
     xbox: Option<XboxStatus>,
+    #[cfg(not(target_os = "linux"))]
     xbox_account: XboxAccountStatus,
+    #[cfg(not(target_os = "linux"))]
     signing_out: bool,
     wines: Vec<WineInstallation>,
     wine_select: Entity<SelectState<Vec<WineChoice>>>,
@@ -212,8 +216,11 @@ impl LaunchersSection {
         ];
         let mut this = Self {
             statuses: Vec::new(),
+            #[cfg(not(target_os = "linux"))]
             xbox: None,
+            #[cfg(not(target_os = "linux"))]
             xbox_account: XboxAccountStatus::default(),
+            #[cfg(not(target_os = "linux"))]
             signing_out: false,
             wines: Vec::new(),
             wine_select,
@@ -232,8 +239,11 @@ impl LaunchersSection {
     fn refresh_statuses(&mut self, cx: &mut Context<Self>) {
         if let Some(store) = launchers_store(cx) {
             self.statuses = store.statuses();
-            self.xbox = Some(store.xbox_status());
-            self.xbox_account = store.xbox_account_status();
+            #[cfg(not(target_os = "linux"))]
+            {
+                self.xbox = Some(store.xbox_status());
+                self.xbox_account = store.xbox_account_status();
+            }
         }
         cx.notify();
     }
@@ -474,6 +484,7 @@ impl LaunchersSection {
     }
 
     /// Open the Xbox app, or look for its games again.
+    #[cfg(not(target_os = "linux"))]
     fn xbox_act(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(store) = launchers_store(cx) else {
             return;
@@ -507,6 +518,7 @@ impl LaunchersSection {
     }
 
     /// Sign out of the Xbox account.
+    #[cfg(not(target_os = "linux"))]
     fn xbox_sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(store) = launchers_store(cx) else {
             return;
@@ -536,6 +548,7 @@ impl LaunchersSection {
 
     /// The Xbox account's part of the card: sign in, who is signed in, or
     /// that Microsoft no longer accepts the sign-in.
+    #[cfg(not(target_os = "linux"))]
     fn render_xbox_account(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let account = &self.xbox_account;
         if !account.available {
@@ -650,6 +663,7 @@ impl LaunchersSection {
     }
 
     /// The Xbox app's card: its games on Windows, a note elsewhere.
+    #[cfg(not(target_os = "linux"))]
     fn render_xbox_card(&self, status: XboxStatus, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let name = irori_launchers::XBOX_APP;
@@ -1006,7 +1020,7 @@ impl LaunchersSection {
     }
 }
 
-fn ensure_third_party_launchers_enabled(cx: &mut App) {
+pub(crate) fn ensure_third_party_launchers_enabled(cx: &mut App) {
     if !models(cx).settings.read(cx).app.third_party_launchers {
         backend_op(cx, |b| {
             b.settings.update_app(|s| s.third_party_launchers = true);
@@ -1019,13 +1033,17 @@ fn ensure_third_party_launchers_enabled(cx: &mut App) {
 impl Render for LaunchersSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        let mut cards: Vec<AnyElement> = self
+        let cards: Vec<AnyElement> = self
             .statuses
             .clone()
             .iter()
             .map(|s| self.render_card(s, cx))
             .collect();
+        #[cfg(not(target_os = "linux"))]
+        let mut cards = cards;
+        #[cfg(not(target_os = "linux"))]
         cards.extend(self.xbox.map(|x| self.render_xbox_card(x, cx)));
+        let max_cols = if cfg!(target_os = "linux") { 4 } else { 5 };
         v_flex()
             .gap_4()
             .child(
@@ -1034,6 +1052,7 @@ impl Render for LaunchersSection {
                     .gap_6()
                     .flex_wrap()
                     .items_center()
+                    .justify_between()
                     .child(
                         v_flex()
                             .gap_1()
@@ -1075,7 +1094,7 @@ impl Render for LaunchersSection {
             .child(crate::common::card_grid_capped(
                 &self.grid_width,
                 20.,
-                5,
+                max_cols,
                 cards,
                 window,
             ))

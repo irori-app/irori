@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Comptes",
-  "manage.accounts.description": "Connectez-vous à chaque boutique dont vous voulez retrouver les jeux dans votre bibliothèque. Vous pouvez être connecté à plusieurs boutiques, et à plusieurs comptes d’une même boutique, à la fois.",
   "manage.accounts.expired_hint": "{store} n’accepte plus votre connexion enregistrée. Reconnectez-vous pour actualiser votre bibliothèque et installer, mettre à jour ou lancer les jeux en ligne.",
   "manage.accounts.offline": "Vous êtes hors ligne. La connexion et l’actualisation nécessitent une connexion Internet.",
   "manage.accounts.signed_in": "Connecté",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "Catalogue rétro et indé sans DRM.",
   "manage.stores.blurb.itch": "Jeux indépendants et bundles créateurs.",
   "manage.stores.blurb.xbox": "Catalogue Microsoft PC et Game Pass.",
-  "manage.stores.login": "Se connecter",
   "manage.stores.open_store": "Ouvrir la boutique",
   "manage.store_window.back": "Précédent",
   "manage.store_window.forward": "Suivant",
@@ -837,7 +834,6 @@
   "manage.updates.ignore_tooltip": "Ne plus proposer de mises à jour pour ce jeu",
   "manage.stores.tab.deals": "Offres",
   "manage.stores.tab.stores": "Boutiques",
-  "manage.stores.connected": "Connecté",
   "manage.stores.open_browser": "Ouvrir dans le navigateur",
   "manage.stores.blurb.steam": "Boutique et bibliothèque Steam pour PC.",
   "manage.launchers.ea.installed_only_tooltip": "Seuls les jeux installés via EA app sont listés car EA chiffre sa base de titres non installés.",

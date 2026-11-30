@@ -2311,7 +2311,6 @@
   "settings.field.ui_library_greeting.label": "Visa hälsning i biblioteksrubriken",
   "settings.field.ui_library_greeting.help": "Hälsar dig efter tid på dygnet överst i Biblioteket. Klicka på ditt namn där för att ändra eller dölja det.",
   "settings.sidebar.setup": "Konton och verktyg",
-  "settings.page.accounts": "Konton",
   "settings.page.wine_manager": "Wine och Proton",
   "settings.page.wine_manager_macos": "Wine-hanterare",
   "settings.page.emulators": "Emulatorer"

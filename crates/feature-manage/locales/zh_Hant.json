@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "帳號",
-  "manage.accounts.description": "登入你想在收藏庫中顯示其遊戲的每個商店。你可以同時登入多個商店，以及同一商店的多個帳號。",
   "manage.accounts.expired_hint": "{store} 不再接受已儲存的登入。請重新登入，以重新整理收藏庫並安裝、更新或遊玩線上遊戲。",
   "manage.accounts.offline": "你目前離線。登入和重新整理需要網路連線。",
   "manage.accounts.signed_in": "已登入",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "無 DRM 復古與獨立目錄。",
   "manage.stores.blurb.itch": "獨立遊戲與創作者合集。",
   "manage.stores.blurb.xbox": "Microsoft PC 與 Game Pass 目錄。",
-  "manage.stores.login": "登入",
   "manage.stores.open_store": "開啟商店",
   "manage.store_window.back": "上一頁",
   "manage.store_window.forward": "下一頁",
@@ -837,7 +834,6 @@
   "manage.updates.ignore_tooltip": "不再為此遊戲提示更新",
   "manage.stores.tab.deals": "特惠",
   "manage.stores.tab.stores": "商店",
-  "manage.stores.connected": "已連線",
   "manage.stores.open_browser": "在瀏覽器中開啟",
   "manage.stores.blurb.steam": "PC 商店與 Steam 收藏庫。",
   "manage.launchers.ea.installed_only_tooltip": "由於 EA 在本機加密未安裝遊戲的清單，因此僅列出 EA app 中已安裝的遊戲。",

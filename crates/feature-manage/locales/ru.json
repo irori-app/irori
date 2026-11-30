@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Аккаунты",
-  "manage.accounts.description": "Войдите в каждый магазин, игры из которого хотите видеть в библиотеке. Можно быть авторизованным в нескольких магазинах и в нескольких аккаунтах одного магазина одновременно.",
   "manage.accounts.expired_hint": "{store} больше не принимает сохранённый вход. Войдите снова, чтобы обновить библиотеку и устанавливать, обновлять или запускать онлайн-игры.",
   "manage.accounts.offline": "Нет подключения к сети. Для входа и обновления нужен интернет.",
   "manage.accounts.signed_in": "Вход выполнен",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "Ретро и инди каталог без DRM.",
   "manage.stores.blurb.itch": "Инди-игры и наборы разработчиков.",
   "manage.stores.blurb.xbox": "Каталог Microsoft PC и Game Pass.",
-  "manage.stores.login": "Войти",
   "manage.stores.open_store": "Открыть магазин",
   "manage.store_window.back": "Назад",
   "manage.store_window.forward": "Вперёд",
@@ -837,7 +834,6 @@
   "manage.updates.ignore_tooltip": "Не предлагать обновления для этой игры",
   "manage.stores.tab.deals": "Скидки",
   "manage.stores.tab.stores": "Магазины",
-  "manage.stores.connected": "Подключено",
   "manage.stores.open_browser": "Открыть в браузере",
   "manage.stores.blurb.steam": "Магазин и библиотека Steam для ПК.",
   "manage.launchers.ea.installed_only_tooltip": "Показываются только установленные в EA app игры, так как EA шифрует локальный список библиотеки.",

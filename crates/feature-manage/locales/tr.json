@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Hesaplar",
-  "manage.accounts.description": "Oyunlarını kütüphanende görmek istediğin her mağazada oturum aç. Aynı anda birden fazla mağazada ve bir mağazanın birden fazla hesabında oturum açık olabilir.",
   "manage.accounts.expired_hint": "{store} kayıtlı oturumunuzu artık kabul etmiyor. Kütüphanenizi yenilemek ve çevrimiçi oyunları yüklemek, güncellemek ya da oynamak için yeniden oturum açın.",
   "manage.accounts.offline": "Çevrimdışısın. Oturum açmak ve yenilemek için internet bağlantısı gerekir.",
   "manage.accounts.signed_in": "Oturum açık",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "DRM’siz retro ve bağımsız katalog.",
   "manage.stores.blurb.itch": "Bağımsız oyunlar ve yapımcı paketleri.",
   "manage.stores.blurb.xbox": "Microsoft PC ve Game Pass kataloğu.",
-  "manage.stores.login": "Oturum aç",
   "manage.stores.open_store": "Mağazayı aç",
   "manage.store_window.back": "Geri",
   "manage.store_window.forward": "İleri",
@@ -837,7 +834,6 @@
   "manage.updates.ignore_tooltip": "Bu oyun için güncelleme önerme",
   "manage.stores.tab.deals": "Fırsatlar",
   "manage.stores.tab.stores": "Mağazalar",
-  "manage.stores.connected": "Bağlı",
   "manage.stores.open_browser": "Tarayıcıda aç",
   "manage.stores.blurb.steam": "PC mağazası ve Steam kütüphanesi.",
   "manage.launchers.ea.installed_only_tooltip": "EA yüklenmemiş oyunların listesini yerel olarak şifrelediği için yalnızca EA app içinde yüklü oyunlar gösterilir.",

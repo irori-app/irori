@@ -1037,7 +1037,7 @@ impl LutrisDialog {
                                 window.close_dialog(cx);
                                 match &native {
                                     Some(id) => navigate(Route::Game(id.clone()), cx),
-                                    None => navigate(Route::Accounts, cx),
+                                    None => navigate(Route::Stores, cx),
                                 }
                             }),
                     ),
@@ -1852,7 +1852,7 @@ impl LutrisDialog {
                             .label(t("library.lutris.native.open_accounts"))
                             .on_click(|_, window, cx| {
                                 window.close_dialog(cx);
-                                navigate(Route::Accounts, cx);
+                                navigate(Route::Stores, cx);
                             }),
                     ),
                 )

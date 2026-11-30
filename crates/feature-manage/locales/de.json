@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Konten",
-  "manage.accounts.description": "Melde dich bei jedem Store an, dessen Spiele in deiner Bibliothek erscheinen sollen. Du kannst bei mehreren Stores und mit mehreren Konten eines Stores gleichzeitig angemeldet sein.",
   "manage.accounts.expired_hint": "{store} akzeptiert deine gespeicherte Anmeldung nicht mehr. Melde dich erneut an, um deine Bibliothek zu aktualisieren und Online-Spiele zu installieren, zu aktualisieren oder zu spielen.",
   "manage.accounts.offline": "Du bist offline. Anmelden und Aktualisieren erfordern eine Internetverbindung.",
   "manage.accounts.signed_in": "Angemeldet",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "DRM-freier Retro- und Indie-Katalog.",
   "manage.stores.blurb.itch": "Indie-Spiele und Creator-Bundles.",
   "manage.stores.blurb.xbox": "Microsoft-PC- und Game-Pass-Katalog.",
-  "manage.stores.login": "Anmelden",
   "manage.stores.open_store": "Store öffnen",
   "manage.store_window.back": "Zurück",
   "manage.store_window.forward": "Vorwärts",
@@ -837,7 +834,6 @@
   "manage.updates.ignore_tooltip": "Keine Updates für dieses Spiel anbieten",
   "manage.stores.tab.deals": "Angebote",
   "manage.stores.tab.stores": "Stores",
-  "manage.stores.connected": "Verbunden",
   "manage.stores.open_browser": "Im Browser öffnen",
   "manage.stores.blurb.steam": "PC-Store und Steam-Bibliothek.",
   "manage.launchers.ea.installed_only_tooltip": "Es werden nur in der EA App installierte Spiele angezeigt, da EA nicht installierte Titel lokal verschlüsselt.",

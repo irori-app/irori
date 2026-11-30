@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Konton",
-  "manage.accounts.description": "Logga in på varje butik vars spel du vill ha i ditt bibliotek. Du kan vara inloggad på flera butiker, och med flera konton i samma butik, samtidigt.",
   "manage.accounts.expired_hint": "{store} godtar inte längre din sparade inloggning. Logga in igen för att uppdatera biblioteket och installera, uppdatera eller spela onlinespel.",
   "manage.accounts.offline": "Du är offline. Inloggning och uppdatering kräver en internetanslutning.",
   "manage.accounts.signed_in": "Inloggad",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "DRM-fri retro- och indiekatalog.",
   "manage.stores.blurb.itch": "Indiespel och paket från skapare.",
   "manage.stores.blurb.xbox": "Microsoft PC- och Game Pass-katalog.",
-  "manage.stores.login": "Logga in",
   "manage.stores.open_store": "Öppna butik",
   "manage.store_window.back": "Bakåt",
   "manage.store_window.forward": "Framåt",
@@ -837,7 +834,6 @@
   "manage.updates.ignore_tooltip": "Erbjud inte uppdateringar för det här spelet",
   "manage.stores.tab.deals": "Erbjudanden",
   "manage.stores.tab.stores": "Butiker",
-  "manage.stores.connected": "Ansluten",
   "manage.stores.open_browser": "Öppna i webbläsaren",
   "manage.stores.blurb.steam": "PC-butik och Steam-bibliotek.",
   "manage.launchers.ea.installed_only_tooltip": "Endast spel installerade i EA app visas eftersom EA krypterar listan över oinstallerade spel.",

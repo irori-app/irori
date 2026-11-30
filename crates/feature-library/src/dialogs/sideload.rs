@@ -1457,7 +1457,7 @@ impl SideloadDialog {
                                     .tooltip(t("library.sideload.store_hint.body"))
                                     .on_click(|_, window, cx| {
                                         window.close_dialog(cx);
-                                        navigate(Route::Accounts, cx);
+                                        navigate(Route::Stores, cx);
                                     }),
                             ),
                     )

@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "계정",
-  "manage.accounts.description": "라이브러리에 게임을 표시할 각 스토어에 로그인하세요. 여러 스토어와 한 스토어의 여러 계정에 동시에 로그인할 수 있습니다.",
   "manage.accounts.expired_hint": "{store}에서 저장된 로그인을 더 이상 받지 않습니다. 라이브러리를 새로 고치고 온라인 게임을 설치, 업데이트하거나 플레이하려면 다시 로그인하세요.",
   "manage.accounts.offline": "오프라인 상태입니다. 로그인하고 새로 고치려면 인터넷 연결이 필요합니다.",
   "manage.accounts.signed_in": "로그인됨",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "DRM 없는 레트로·인디 카탈로그.",
   "manage.stores.blurb.itch": "인디 게임과 크리에이터 번들.",
   "manage.stores.blurb.xbox": "Microsoft PC 및 Game Pass 카탈로그.",
-  "manage.stores.login": "로그인",
   "manage.stores.open_store": "스토어 열기",
   "manage.store_window.back": "뒤로",
   "manage.store_window.forward": "앞으로",
@@ -837,7 +834,6 @@
   "manage.updates.ignore_tooltip": "이 게임의 업데이트를 제안하지 않음",
   "manage.stores.tab.deals": "할인",
   "manage.stores.tab.stores": "스토어",
-  "manage.stores.connected": "연결됨",
   "manage.stores.open_browser": "브라우저에서 열기",
   "manage.stores.blurb.steam": "PC 스토어 및 Steam 라이브러리.",
   "manage.launchers.ea.installed_only_tooltip": "EA가 미설치 보유 게임 목록을 로컬에 암호화해 두기 때문에 EA app에 설치된 게임만 표시됩니다.",

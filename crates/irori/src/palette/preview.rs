@@ -35,7 +35,6 @@ fn shortcut(target: &PaletteTarget) -> Option<Box<dyn Action>> {
         PaletteTarget::Route(Route::Stats) => Box::new(actions::GoStats),
         PaletteTarget::Route(Route::WineManager) => Box::new(actions::GoWine),
         PaletteTarget::Route(Route::Emulators) => Box::new(actions::GoEmulators),
-        PaletteTarget::Route(Route::Accounts) => Box::new(actions::GoAccounts),
         PaletteTarget::Route(Route::Settings(sec)) if sec.as_ref() == "general" => {
             Box::new(actions::GoSettings)
         }

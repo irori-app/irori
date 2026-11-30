@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Accounts",
-  "manage.accounts.description": "Log in bij elke winkel waarvan je de games in je bibliotheek wilt hebben. Je kunt bij meerdere winkels, en met meerdere accounts van één winkel, tegelijk ingelogd zijn.",
   "manage.accounts.expired_hint": "{store} accepteert je opgeslagen inlog niet meer. Log opnieuw in om je bibliotheek te vernieuwen en online games te installeren, bij te werken of te spelen.",
   "manage.accounts.offline": "Je bent offline. Voor inloggen en vernieuwen is een internetverbinding nodig.",
   "manage.accounts.signed_in": "Ingelogd",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "DRM-vrije retro- en indiecatalogus.",
   "manage.stores.blurb.itch": "Indiegames en bundels van makers.",
   "manage.stores.blurb.xbox": "Microsoft pc- en Game Pass-catalogus.",
-  "manage.stores.login": "Inloggen",
   "manage.stores.open_store": "Winkel openen",
   "manage.store_window.back": "Terug",
   "manage.store_window.forward": "Vooruit",
@@ -837,7 +834,6 @@
   "manage.updates.ignore_tooltip": "Geen updates meer aanbieden voor deze game",
   "manage.stores.tab.deals": "Aanbiedingen",
   "manage.stores.tab.stores": "Winkels",
-  "manage.stores.connected": "Verbonden",
   "manage.stores.open_browser": "Open in browser",
   "manage.stores.blurb.steam": "Pc-winkel en Steam-bibliotheek.",
   "manage.launchers.ea.installed_only_tooltip": "Alleen in de EA app geïnstalleerde games worden getoond omdat EA niet-geïnstalleerde titels lokaal versleutelt.",

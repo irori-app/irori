@@ -923,6 +923,7 @@ mod tests {
                 steam_hidden: None,
                 steam_hidden_chip: None,
                 steam_waiting: None,
+                xbox_live_connected: false,
             };
 
         // Steam installed on disk returns UserInfo { account_id: "local", display_name: "" },

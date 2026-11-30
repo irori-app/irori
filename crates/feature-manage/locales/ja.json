@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "アカウント",
-  "manage.accounts.description": "ライブラリに表示したいゲームのストアにそれぞれログインしてください。複数のストアや、同じストアの複数のアカウントに同時にログインできます。",
   "manage.accounts.expired_hint": "{store} は保存されたログインを受け付けなくなりました。ライブラリの更新や、オンラインゲームのインストール・アップデート・プレイを行うには、もう一度ログインしてください。",
   "manage.accounts.offline": "オフラインです。ログインと更新にはインターネット接続が必要です。",
   "manage.accounts.signed_in": "ログイン済み",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "DRM フリーのレトロ・インディー作品。",
   "manage.stores.blurb.itch": "インディーゲームとクリエイター作品集。",
   "manage.stores.blurb.xbox": "Microsoft PC および Game Pass。",
-  "manage.stores.login": "ログイン",
   "manage.stores.open_store": "ストアを開く",
   "manage.store_window.back": "戻る",
   "manage.store_window.forward": "進む",
@@ -837,7 +834,6 @@
   "manage.updates.ignore_tooltip": "このゲームのアップデートを提案しない",
   "manage.stores.tab.deals": "セール",
   "manage.stores.tab.stores": "ストア",
-  "manage.stores.connected": "接続済み",
   "manage.stores.open_browser": "ブラウザーで開く",
   "manage.stores.blurb.steam": "PC ゲームストアと Steam ライブラリ。",
   "manage.launchers.ea.installed_only_tooltip": "EA app が未インストールの所有リストをローカルで暗号化しているため、インストール済みのゲームのみ表示されます。",

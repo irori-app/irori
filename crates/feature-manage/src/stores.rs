@@ -1,19 +1,19 @@
-//! Storefront hub ([`Route::Stores`](irori_ui::Route::Stores)): two large
-//! underlined tabs for Stores (websites, sign-in, and third-party launchers)
-//! and Deals (Free to claim, regional deals, global search).
-
-use std::cell::Cell;
-use std::rc::Rc;
+//! Unified Stores & Accounts hub ([`Route::Stores`](irori_ui::Route::Stores)):
+//! underlined tabs for Stores (connected accounts, storefront links, add a
+//! store, third-party launchers, and turned-off opt-in stores), Deals (Free to
+//! claim, regional deals, global search), News (unified My games feed), and
+//! Recomp (native PC ports and recompilations).
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div, px,
 };
 use irori_core::Runner;
@@ -21,13 +21,10 @@ use irori_ui::components::PageHeader;
 use irori_ui::i18n::t;
 use irori_ui::models;
 
-use crate::accounts::{ACCOUNT_STORES, StoreCard, store_cards, store_icon};
-use crate::common::{card, card_grid_capped};
+use crate::accounts::AccountsView;
 use crate::deals::DealsSection;
-use crate::login::open_login_dialog;
 use crate::news::NewsSection;
 use crate::recomps::RecompsSection;
-use crate::store_window::open_store_window;
 
 /// A store's website.
 pub(crate) struct StoreSite {
@@ -72,7 +69,7 @@ pub(crate) fn store_site(runner: Runner) -> Option<StoreSite> {
     })
 }
 
-fn website_url_and_blurb(runner: Runner) -> Option<(&'static str, SharedString)> {
+pub(crate) fn website_url_and_blurb(runner: Runner) -> Option<(&'static str, SharedString)> {
     if runner == Runner::Steam {
         return Some((
             "https://store.steampowered.com/",
@@ -97,10 +94,6 @@ fn recomps_shown(cx: &gpui_kit::App) -> bool {
     models(cx).settings.read(cx).app.recomps
 }
 
-/// Narrowest a store card gets before the grid drops a column, in rem.
-const MIN_CARD_REM: f32 = 22.;
-const MAX_STORE_COLUMNS: u16 = 4;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StoresTab {
     Stores,
@@ -121,7 +114,7 @@ impl StoresTab {
 
     fn parse(raw: &str) -> Option<Self> {
         match raw.to_ascii_lowercase().as_str() {
-            "stores" => Some(StoresTab::Stores),
+            "stores" | "accounts" => Some(StoresTab::Stores),
             "deals" => Some(StoresTab::Deals),
             "news" => Some(StoresTab::News),
             "recomp" | "recomps" => Some(StoresTab::Recomp),
@@ -143,7 +136,8 @@ fn tab_signal(cx: &mut gpui_kit::App) -> Entity<Option<StoresTab>> {
 }
 
 /// Request that [`StoresView`] select a specific tab (`"stores"`, `"deals"`,
-/// `"news"`, or `"recomp"`), used by `irori://stores/<tab>` deep links.
+/// `"news"`, or `"recomp"`), used by `irori://stores/<tab>`, `irori://accounts`,
+/// and shortcuts.
 pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
     let Some(parsed) = StoresTab::parse(tab) else {
         return;
@@ -155,12 +149,11 @@ pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
     });
 }
 
-/// Store websites, launchers, deals, news, and PC recompilations under underlined tabs.
+/// Store accounts, storefronts, external launchers, deals, news, and PC
+/// recompilations under underlined tabs.
 pub struct StoresView {
     tab: StoresTab,
-    cards: Vec<StoreCard>,
-    /// Width of the store cards' grid at the last layout.
-    grid_width: Rc<Cell<Pixels>>,
+    accounts: Entity<AccountsView>,
     /// Built only while `iroriDeals` is on, so nothing is asked for while
     /// the user has turned deals off.
     deals: Option<Entity<DealsSection>>,
@@ -169,7 +162,6 @@ pub struct StoresView {
     /// Built lazily only when the user clicks the Recomp tab while
     /// `iroriRecomps` is on, keeping startup and other tabs zero-network.
     recomps: Option<Entity<RecompsSection>>,
-    launchers: Entity<crate::launchers::LaunchersSection>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -178,10 +170,11 @@ impl StoresView {
         crate::i18n::register();
         let m = models(cx).clone();
         let sig = tab_signal(cx);
+        let launchers = cx.new(|cx| crate::launchers::LaunchersSection::new(window, cx));
+        let accounts = cx.new(|cx| AccountsView::new_embedded(launchers, window, cx));
         let subscriptions = vec![
-            cx.observe(&m.accounts, |this, _, cx| this.rebuild(cx)),
+            cx.observe(&accounts, |_, _, cx| cx.notify()),
             cx.observe_in(&m.settings, window, |this, _, window, cx| {
-                this.rebuild(cx);
                 this.show_deals(window, cx);
                 this.show_news(cx);
                 this.sync_recomps(cx);
@@ -193,15 +186,12 @@ impl StoresView {
             }),
         ];
         let deals = deals_shown(cx).then(|| cx.new(|cx| DealsSection::new(window, cx)));
-        let launchers = cx.new(|cx| crate::launchers::LaunchersSection::new(window, cx));
         let mut this = Self {
             tab: StoresTab::Stores,
-            cards: store_cards(cx),
-            grid_width: Rc::new(Cell::new(px(0.))),
+            accounts,
             deals,
             news: None,
             recomps: None,
-            launchers,
             _subscriptions: subscriptions,
         };
         if let Some(tab) = sig.update(cx, |p, _| p.take()) {
@@ -283,14 +273,6 @@ impl StoresView {
         cx.notify();
     }
 
-    fn rebuild(&mut self, cx: &mut Context<Self>) {
-        let cards = store_cards(cx);
-        if cards != self.cards {
-            self.cards = cards;
-            cx.notify();
-        }
-    }
-
     fn tabs(&self, cx: &gpui_kit::App) -> Vec<StoresTab> {
         let mut tabs = Vec::with_capacity(4);
         tabs.push(StoresTab::Stores);
@@ -305,158 +287,23 @@ impl StoresView {
         }
         tabs
     }
-
-    fn render_store(&self, data: &StoreCard, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (url, blurb) = website_url_and_blurb(data.runner)?;
-        let theme = cx.theme();
-        let runner = data.runner;
-        let is_steam = runner == Runner::Steam;
-        let connected = if is_steam {
-            (data.steam_local && data.user.is_some())
-                || data.accounts.iter().any(|a| a.signed_in)
-                || (data.steam_local
-                    && data
-                        .steam_client
-                        .as_ref()
-                        .is_some_and(|c| c.steam_found && c.read_at.is_some()))
-        } else {
-            data.user.is_some() || data.accounts.iter().any(|a| a.signed_in)
-        };
-        let can_connect_steam = is_steam && !connected && !data.disabled;
-        let can_login = !is_steam && !connected && !data.disabled;
-
-        Some(
-            card(cx)
-                .id(ElementId::Name(format!("store-{}", runner.id()).into()))
-                .debug_selector(move || format!("store-{}", runner.id()))
-                .p_5()
-                .gap_4()
-                .child(
-                    h_flex()
-                        .gap_2p5()
-                        .items_center()
-                        .child(
-                            store_icon(runner)
-                                .size_5()
-                                .text_color(theme.muted_foreground),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_base()
-                                .font_semibold()
-                                .truncate()
-                                .child(runner.store_name()),
-                        )
-                        .when(connected, |hdr| {
-                            hdr.child(
-                                div()
-                                    .debug_selector(move || {
-                                        format!("store-connected-{}", runner.id())
-                                    })
-                                    .child(
-                                        Tag::success().xsmall().child(t("manage.stores.connected")),
-                                    ),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(blurb),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(
-                            Button::new("open-store")
-                                .outline()
-                                .icon(IconName::Store)
-                                .label(t("manage.stores.open_store"))
-                                .on_click(move |_, window, cx| {
-                                    if is_steam {
-                                        cx.open_url(url);
-                                    } else {
-                                        open_store_window(runner, None, window, cx);
-                                    }
-                                }),
-                        )
-                        .child(
-                            Button::new("open-browser")
-                                .ghost()
-                                .icon(IconName::ExternalLink)
-                                .accessibility_label(t("manage.stores.open_browser"))
-                                .tooltip(t("manage.stores.open_browser"))
-                                .on_click(move |_, _, cx| cx.open_url(url)),
-                        )
-                        .child(div().flex_1())
-                        .when(can_connect_steam, |row| {
-                            row.child(
-                                Button::new("store-connect-steam")
-                                    .debug_selector(|| "store-connect-steam".into())
-                                    .label(t("manage.accounts.connect"))
-                                    .on_click(|_, window, cx| {
-                                        crate::accounts::connect_steam_one_click(window, cx);
-                                    }),
-                            )
-                        })
-                        .when(can_login, |row| {
-                            row.child(
-                                Button::new("login")
-                                    .label(t("manage.stores.login"))
-                                    .on_click(move |_, window, cx| {
-                                        open_login_dialog(runner, window, cx);
-                                    }),
-                            )
-                        }),
-                )
-                .into_any_element(),
-        )
-    }
 }
 
 impl Render for StoresView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs(cx);
-        let (fg, muted, border, primary) = {
+        let (fg, muted, border, primary, summary_bg) = {
             let theme = cx.theme();
             (
                 theme.foreground,
                 theme.muted_foreground,
                 theme.border,
                 theme.primary,
+                theme.muted.opacity(0.6),
             )
         };
         let body: AnyElement = match self.tab {
-            StoresTab::Stores => {
-                let mut sorted: Vec<StoreCard> = self
-                    .cards
-                    .iter()
-                    .filter(|c| ACCOUNT_STORES.contains(&c.runner))
-                    .cloned()
-                    .collect();
-                // Show Steam first among storefronts for fast access.
-                sorted.sort_by_key(|c| u8::from(c.runner != Runner::Steam));
-                let cards: Vec<AnyElement> = sorted
-                    .iter()
-                    .filter_map(|c| self.render_store(c, cx))
-                    .collect();
-                v_flex()
-                    .gap_8()
-                    .child(card_grid_capped(
-                        &self.grid_width,
-                        MIN_CARD_REM,
-                        MAX_STORE_COLUMNS,
-                        cards,
-                        window,
-                    ))
-                    .child(self.launchers.clone())
-                    .into_any_element()
-            }
+            StoresTab::Stores => self.accounts.clone().into_any_element(),
             StoresTab::Deals => match &self.deals {
                 Some(deals) => deals.clone().into_any_element(),
                 None => div().into_any_element(),
@@ -477,44 +324,100 @@ impl Render for StoresView {
             StoresTab::Recomp => t("manage.stores.description.recomp"),
         };
 
-        let tab_bar = h_flex()
-            .w_full()
-            .flex_shrink_0()
-            .gap_10()
-            .border_b_1()
-            .border_color(border)
-            .children(tabs.iter().map(|&tab| {
-                let active = self.tab == tab;
-                let label = match tab {
-                    StoresTab::Stores => t("manage.stores.tab.stores"),
-                    StoresTab::Deals => t("manage.stores.tab.deals"),
-                    StoresTab::News => t("manage.stores.tab.news"),
-                    StoresTab::Recomp => t("manage.stores.tab.recomp"),
-                };
-                v_flex()
-                    .id(ElementId::Name(format!("stores-tab-{}", tab.id()).into()))
-                    .debug_selector(move || format!("stores-tab-{}", tab.id()))
-                    .cursor_pointer()
-                    .gap_2p5()
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.select_tab(tab, window, cx);
-                    }))
-                    .child(
-                        div()
-                            .text_2xl()
-                            .font_semibold()
-                            .text_color(if active { fg } else { muted })
-                            .hover(move |s| s.text_color(fg))
-                            .child(label),
+        let mut header = PageHeader::new(t("manage.stores.title")).description(description);
+        if self.tab == StoresTab::Stores {
+            let state = self.accounts.read(cx).header_state();
+            if let Some(summary) = state.summary {
+                header = header.action(
+                    div()
+                        .debug_selector(|| "accounts-summary".into())
+                        .px_2p5()
+                        .py_1()
+                        .rounded_full()
+                        .bg(summary_bg)
+                        .border_1()
+                        .border_color(border)
+                        .text_xs()
+                        .font_medium()
+                        .text_color(muted)
+                        .child(summary),
+                );
+            }
+            if !state.connected_runners.is_empty() {
+                let runners = state.connected_runners;
+                header = header
+                    .action(
+                        Button::new("accounts-sync-all")
+                            .debug_selector(|| "accounts-sync-all".into())
+                            .small()
+                            .outline()
+                            .icon(IconName::RefreshCw)
+                            .label(t("manage.accounts.sync_all"))
+                            .loading(state.syncing_all)
+                            .disabled(!state.online || state.syncing_all)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.accounts.update(cx, |a, cx| a.refresh_all(window, cx));
+                            })),
                     )
-                    .child(
-                        div()
-                            .h(px(3.5))
-                            .w_full()
-                            .rounded_full()
-                            .when(active, |b| b.bg(primary)),
-                    )
-            }));
+                    .action(
+                        Button::new("accounts-disconnect-all")
+                            .debug_selector(|| "accounts-disconnect-all".into())
+                            .small()
+                            .ghost()
+                            .icon(IconName::Unlink)
+                            .label(t("manage.accounts.disconnect_all"))
+                            .loading(state.disconnecting_all)
+                            .disabled(state.disconnecting_all)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let runners = runners.clone();
+                                this.accounts.update(cx, |a, cx| {
+                                    a.confirm_disconnect_all(runners, window, cx)
+                                });
+                            })),
+                    );
+            }
+        }
+
+        let tab_bar = (tabs.len() > 1).then(|| {
+            h_flex()
+                .w_full()
+                .flex_shrink_0()
+                .gap_10()
+                .border_b_1()
+                .border_color(border)
+                .children(tabs.iter().map(|&tab| {
+                    let active = self.tab == tab;
+                    let label = match tab {
+                        StoresTab::Stores => t("manage.stores.tab.stores"),
+                        StoresTab::Deals => t("manage.stores.tab.deals"),
+                        StoresTab::News => t("manage.stores.tab.news"),
+                        StoresTab::Recomp => t("manage.stores.tab.recomp"),
+                    };
+                    v_flex()
+                        .id(ElementId::Name(format!("stores-tab-{}", tab.id()).into()))
+                        .debug_selector(move || format!("stores-tab-{}", tab.id()))
+                        .cursor_pointer()
+                        .gap_2p5()
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.select_tab(tab, window, cx);
+                        }))
+                        .child(
+                            div()
+                                .text_2xl()
+                                .font_semibold()
+                                .text_color(if active { fg } else { muted })
+                                .hover(move |s| s.text_color(fg))
+                                .child(label),
+                        )
+                        .child(
+                            div()
+                                .h(px(3.5))
+                                .w_full()
+                                .rounded_full()
+                                .when(active, |b| b.bg(primary)),
+                        )
+                }))
+        });
 
         if self.tab == StoresTab::News {
             return v_flex()
@@ -524,8 +427,8 @@ impl Render for StoresView {
                 .px_6()
                 .py_6()
                 .gap_5()
-                .child(PageHeader::new(t("manage.stores.title")).description(description))
-                .child(tab_bar)
+                .child(header)
+                .children(tab_bar)
                 .child(div().flex_1().min_h_0().w_full().child(body))
                 .into_any_element();
         }
@@ -540,8 +443,8 @@ impl Render for StoresView {
                     .px_6()
                     .py_6()
                     .gap_5()
-                    .child(PageHeader::new(t("manage.stores.title")).description(description))
-                    .child(tab_bar)
+                    .child(header)
+                    .children(tab_bar)
                     .child(body),
             )
             .into_any_element()

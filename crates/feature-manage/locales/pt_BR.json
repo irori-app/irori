@@ -1,6 +1,4 @@
 {
-  "manage.accounts.title": "Contas",
-  "manage.accounts.description": "Entre em cada loja cujos jogos você quer ter na sua biblioteca. Você pode estar conectado a várias lojas, e a várias contas da mesma loja, ao mesmo tempo.",
   "manage.accounts.expired_hint": "A {store} não aceita mais seu login salvo. Entre de novo para atualizar sua biblioteca e instalar, atualizar ou jogar jogos online.",
   "manage.accounts.offline": "Você está off-line. Para entrar e atualizar é preciso uma conexão com a internet.",
   "manage.accounts.signed_in": "Conectado",
@@ -89,7 +87,6 @@
   "manage.stores.blurb.zoom": "Catálogo retrô e indie sem DRM.",
   "manage.stores.blurb.itch": "Jogos indies e pacotes de criadores.",
   "manage.stores.blurb.xbox": "Catálogo Microsoft PC e Game Pass.",
-  "manage.stores.login": "Entrar",
   "manage.stores.open_store": "Abrir loja",
   "manage.store_window.back": "Voltar",
   "manage.store_window.forward": "Avançar",
@@ -927,7 +924,6 @@
   "manage.updates.ignore_tooltip": "Não oferecer atualizações para este jogo",
   "manage.stores.tab.deals": "Ofertas",
   "manage.stores.tab.stores": "Lojas",
-  "manage.stores.connected": "Conectada",
   "manage.stores.open_browser": "Abrir no navegador",
   "manage.stores.blurb.steam": "Loja e biblioteca do Steam para PC.",
   "manage.launchers.ea.installed_only_tooltip": "Apenas jogos instalados no EA app aparecem aqui, pois a EA criptografa localmente a lista de jogos não instalados.",
