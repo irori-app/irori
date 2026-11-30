@@ -73,9 +73,37 @@ impl History {
         if route == self.current {
             return false;
         }
+        // Switching sections inside the same game's settings replaces in place
+        // so Back does not step through each settings tab.
+        if let (Route::GameSettings(cur, _), Route::GameSettings(next, _)) = (&self.current, &route)
+            && cur == next
+        {
+            self.current = route;
+            self.forward.clear();
+            return true;
+        }
+        // Returning from a game's settings to that same game never leaves
+        // `GameSettings` behind `Game` on the Back stack, even when settings
+        // were opened straight from the library (Focus layout or context menu).
+        if let (Route::GameSettings(cur, _), Route::Game(target)) = (&self.current, &route)
+            && cur == target
+        {
+            if self.back.last() == Some(&route) {
+                return self.back();
+            }
+            while matches!(self.back.last(), Some(Route::GameSettings(id, _)) if id == target) {
+                self.back.pop();
+            }
+            if self.back.last() == Some(&route) {
+                self.back.pop();
+            }
+            self.current = route;
+            self.forward.clear();
+            return true;
+        }
         // Going to the route just left is going back: a page's own "Back"
-        // button (a game's settings returning to the game) must not stack the
-        // two pages, or the next Back lands on the page just left again.
+        // button must not stack the two pages, or the next Back lands on the
+        // page just left again.
         if self.back.last() == Some(&route) {
             return self.back();
         }
@@ -205,6 +233,49 @@ mod tests {
             "general".into(),
         ));
         // The settings page's own "Back" button navigates to the game.
+        h.go(game());
+        assert_eq!(h.current, game());
+        assert!(h.back());
+        assert_eq!(h.current, Route::Library);
+        assert!(!h.back());
+    }
+
+    #[test]
+    fn returning_from_game_settings_opened_from_library_keeps_library_behind_the_game() {
+        let mut h = History::new(Route::Library);
+        // Focus layout and library context menus open GameSettings directly from Library.
+        h.go(Route::GameSettings(
+            GameId::new(Runner::Gog, "1"),
+            "general".into(),
+        ));
+        h.go(game());
+        assert_eq!(h.current, game());
+        assert!(h.back());
+        assert_eq!(h.current, Route::Library);
+        assert!(!h.back());
+    }
+
+    #[test]
+    fn switching_game_settings_sections_keeps_library_behind_the_game() {
+        let id = GameId::new(Runner::Gog, "1");
+        let mut h = History::new(Route::Library);
+        h.go(game());
+        h.go(Route::GameSettings(id.clone(), "wine".into()));
+        h.go(Route::GameSettings(id, "launch".into()));
+        h.go(game());
+        assert_eq!(h.current, game());
+        assert!(h.back());
+        assert_eq!(h.current, Route::Library);
+        assert!(!h.back());
+    }
+
+    #[test]
+    fn returning_after_visiting_game_defaults_keeps_library_behind_the_game() {
+        let id = GameId::new(Runner::Gog, "1");
+        let mut h = History::new(Route::Library);
+        h.go(Route::GameSettings(id, "general".into()));
+        h.go(Route::Settings("game-defaults".into()));
+        assert!(h.back());
         h.go(game());
         assert_eq!(h.current, game());
         assert!(h.back());

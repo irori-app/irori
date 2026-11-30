@@ -1175,6 +1175,7 @@ impl LibraryView {
         // `GRID_CONTEXT` / `grid_focus` so their arrow keys are never stolen by
         // the game grid.
         let grid_column = div()
+            .debug_selector(|| "library-grid-column".into())
             .relative()
             .h_full()
             .min_h_0()
@@ -1183,10 +1184,8 @@ impl LibraryView {
                 _ => el.flex_1().min_w_0(),
             })
             .child(content)
-            .children(list_toolbar)
-            .when(layout == LibraryLayout::Focus, |el| {
-                el.child(self.render_focus_handle(cx))
-            });
+            .children(list_toolbar);
+        let focus_handle = (layout == LibraryLayout::Focus).then(|| self.render_focus_handle(cx));
         let drawer = (layout == LibraryLayout::Grid && self.panels.drawer_open)
             .then(|| self.render_drawer(window, cx));
         let focus_page = (layout == LibraryLayout::Focus).then(|| self.render_focus_page(cx));
@@ -1201,6 +1200,7 @@ impl LibraryView {
             .on_drag_move(cx.listener(Self::on_focus_drag))
             .child(measure)
             .child(grid_column)
+            .children(focus_handle)
             .children(focus_page)
             .children(drawer)
             .into_any_element()
