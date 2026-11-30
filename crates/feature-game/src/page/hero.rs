@@ -65,7 +65,7 @@ impl GamePage {
         irori_ui::art::ambient(&url, cx).map(|a| art_tint(a.rgb, cx))
     }
 
-    /// Full-bleed Hero banner with bounded centered content, action bar, and KPI strip.
+    /// Full-bleed Hero banner with fluid adaptive content, action bar, and KPI strip.
     pub(super) fn render_header(
         &mut self,
         game: &Arc<GameInfo>,
@@ -77,10 +77,18 @@ impl GamePage {
             let t = cx.theme();
             (t.mode.is_dark(), t.background, t.border, t.radius_lg)
         };
-        let page_rem = self.page_rem(window).unwrap_or(super::PAGE_MAX_WIDTH_REM);
+        let page_rem = self
+            .page_rem(window)
+            .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
         let compact = page_rem < HERO_COMPACT_REM;
         let tight = compact || self.panel == Some(super::GamePanel::Focus);
-        let (cover_w, logo_h) = if tight { (6.0, 3.5) } else { (8.75, 5.25) };
+        let (cover_w, logo_h) = if tight {
+            (6.0, 3.5)
+        } else if page_rem >= super::ULTRAWIDE_REM {
+            (9.25, 5.5)
+        } else {
+            (8.75, 5.25)
+        };
         let art_url = (!irori_ui::theme::reduce_transparency(cx))
             .then(|| game.hero_art().or_else(|| game.wide_cover_art()))
             .flatten();
@@ -145,7 +153,7 @@ impl GamePage {
         .w_full()
         .h(px(0.));
         let status = self.render_status_line(game, cx);
-        let kpi = self.render_kpi_strip(game, compact, cx);
+        let kpi = self.render_kpi_strip(game, page_rem, compact, cx);
         let mut cover = div().w(rems(cover_w)).flex_shrink_0().rounded(rad_lg);
         cover = cover.overflow_hidden().shadow_lg().border_1();
         cover = cover
@@ -174,14 +182,17 @@ impl GamePage {
         main_row = main_row.w_full().child(cover).child(id_col);
         let mut top = h_flex().w_full().items_center().justify_between();
         top = top.gap_3().flex_wrap().child(top_left).child(top_right);
-        let mut inner = v_flex().relative().w_full().mx_auto();
-        inner = inner.max_w(rems(super::PAGE_MAX_WIDTH_REM)).gap_3();
-        inner = if tight {
-            inner.px_4().pt_2()
+        let pad_x = if tight {
+            1.0
         } else {
-            inner.px_8().pt_3()
+            super::page_pad_x_rem(page_rem)
         };
-        inner = if tight { inner.pb_3() } else { inner.pb_5() };
+        let mut inner = v_flex().relative().w_full().gap_3().px(rems(pad_x));
+        inner = if tight {
+            inner.pt_2().pb_3()
+        } else {
+            inner.pt_3().pb_5()
+        };
         inner = inner.child(top).child(main_row).child(kpi);
         let (menu_id, shortcuts) = (self.id.clone(), self.shortcuts_exist);
         let (store_url, page) = (self.store_url(game), cx.entity().downgrade());
@@ -587,6 +598,7 @@ impl GamePage {
     pub(super) fn render_sticky_bar(
         &mut self,
         game: &Arc<GameInfo>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
@@ -626,8 +638,11 @@ impl GamePage {
             b = b.accessibility_label(t("game.hero.settings"));
             acts = acts.child(b.on_click(move |_, _, cx| ops::open_settings(&sid, sec, cx)));
         }
-        let mut inner = h_flex().w_full().mx_auto().px_8().py_2();
-        inner = inner.max_w(rems(super::PAGE_MAX_WIDTH_REM));
+        let page_rem = self
+            .page_rem(window)
+            .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
+        let pad_x = super::page_pad_x_rem(page_rem);
+        let mut inner = h_flex().w_full().px(rems(pad_x)).py_2();
         inner = inner.items_center().gap_3();
         if let Some(img) = thumb {
             let mut i = img.image_cache(&self.image_cache).flex_shrink_0();

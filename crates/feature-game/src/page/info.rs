@@ -29,10 +29,8 @@ use crate::i18n::status_label;
 use crate::load::{Load, looks_like_html};
 use crate::state::{ActionInputs, PrimaryAction, completion_percent};
 
-/// Width of the inspector side column, in rem (tightens slightly below 66 rem).
-const SIDE_COLUMN_REM: f32 = 22.;
 /// Pages at least this wide (in rem) use the two-column layout.
-const TWO_COLUMN_REM: f32 = 58.;
+pub(super) const TWO_COLUMN_REM: f32 = 58.;
 
 /// How the body's columns are arranged for the page's width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,15 +159,66 @@ impl GamePage {
         let left_off = self.render_left_off_callout(game, cx);
         let media = self.render_media_card(window, cx);
         let install_setup = self.render_install_setup_card(game, cx);
-        let hltb = self.render_hltb_card(cx);
         let details = self.render_details_panel(game, cx);
         let copies = self.render_copies(cx);
         let possible = self.render_possible_copies(cx);
         let timeline = self.render_timeline(window, cx);
         let related = self.render_related(game, cx);
-        let page = self.page_rem(window).unwrap_or(f32::MAX);
+        let page = self
+            .page_rem(window)
+            .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
         let layout = Layout::for_page(page);
-        let compact = page < 45.;
+        let main_rem = super::main_column_rem(page);
+        let split_about =
+            self.tab == InfoTab::About && main_rem >= super::media::ULTRAWIDE_MAIN_REM;
+        let tabs_and_below: AnyElement = if split_about {
+            let side_slot: AnyElement = if main_rem >= super::media::SUPERWIDE_MAIN_REM {
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_start()
+                    .gap_6()
+                    .child(div().flex_1().min_w(rems(22.)).child(timeline))
+                    .when_some(related, |row, rel| {
+                        row.child(div().flex_1().min_w(rems(22.)).child(rel))
+                    })
+                    .into_any_element()
+            } else {
+                v_flex()
+                    .flex_1()
+                    .min_w(rems(22.))
+                    .gap_5()
+                    .child(timeline)
+                    .children(related)
+                    .into_any_element()
+            };
+            let about_row = h_flex()
+                .w_full()
+                .items_start()
+                .gap_6()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(rems(26.))
+                        .max_w(rems(52.))
+                        .child(content),
+                )
+                .child(side_slot);
+            v_flex()
+                .w_full()
+                .gap_4()
+                .child(bar)
+                .child(about_row)
+                .into_any_element()
+        } else {
+            v_flex()
+                .w_full()
+                .gap_5()
+                .child(v_flex().w_full().gap_4().child(bar).child(content))
+                .child(timeline)
+                .children(related)
+                .into_any_element()
+        };
         let main = v_flex()
             .flex_1()
             .min_w_0()
@@ -177,18 +226,15 @@ impl GamePage {
             .gap_5()
             .children(left_off)
             .children(media)
-            .child(v_flex().w_full().gap_4().child(bar).child(content))
-            .child(timeline)
-            .children(related);
+            .child(tabs_and_below);
         let side = v_flex()
             .gap_4()
             .child(install_setup)
-            .children(hltb)
             .child(details)
             .children(copies)
             .children(possible)
             .children(self.overlay.clone());
-        let side_w = if page >= 66. { SIDE_COLUMN_REM } else { 20.5 };
+        let side_w = super::side_column_rem(page);
         let body = match layout {
             Layout::Two => div()
                 .w_full()
@@ -208,13 +254,12 @@ impl GamePage {
                 .child(side.w_full()),
         };
         let has_hints = irori_ui::controller_hint::current(cx).active && self.panel.is_none();
+        let pad_x = super::page_pad_x_rem(page);
         div()
             .id("game-body")
             .w_full()
-            .max_w(rems(super::PAGE_MAX_WIDTH_REM))
-            .mx_auto()
             .flex_shrink_0()
-            .when_else(compact, |d| d.px_4(), |d| d.px_8())
+            .px(rems(pad_x))
             .pt_5()
             .when_else(has_hints, |d| d.pb_16(), |d| d.pb_8())
             .child(body)
@@ -634,6 +679,24 @@ mod tests {
         assert_eq!(Layout::for_page(58.), Layout::Two);
         assert_eq!(Layout::for_page(57.9), Layout::Stacked);
         assert_eq!(Layout::for_page(30.), Layout::Stacked);
+    }
+
+    #[test]
+    fn responsive_bands_scale_padding_inspector_and_main_width() {
+        assert_eq!(crate::page::page_pad_x_rem(40.), 1.0);
+        assert_eq!(crate::page::page_pad_x_rem(92.), 2.0);
+        assert_eq!(crate::page::page_pad_x_rem(128.), 2.5);
+        assert_eq!(crate::page::page_pad_x_rem(177.), 3.0);
+
+        assert_eq!(crate::page::side_column_rem(62.), 20.5);
+        assert_eq!(crate::page::side_column_rem(92.), 22.5);
+        assert_eq!(crate::page::side_column_rem(128.), 25.5);
+        assert_eq!(crate::page::side_column_rem(177.), 28.5);
+
+        assert!(crate::page::main_column_rem(62.) < 50.);
+        assert!(crate::page::main_column_rem(93.) >= 50.);
+        assert!(crate::page::main_column_rem(128.) >= crate::page::media::ULTRAWIDE_MAIN_REM);
+        assert!(crate::page::main_column_rem(177.) >= crate::page::media::SUPERWIDE_MAIN_REM);
     }
 
     #[test]

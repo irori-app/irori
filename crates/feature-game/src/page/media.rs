@@ -1,5 +1,6 @@
-//! Unified Cinema Media card: 16:9 stage (trailer capped at 48 rem or
-//! screenshot with fullscreen lightbox) beside a 14.5 rem side rail.
+//! Unified Cinema Media card: 16:9 stage beside an adaptive side rail
+//! (stacking below on narrow/compact columns, expanding to multi-column
+//! trailers and 3x2 screenshots on ultrawide monitors).
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -17,9 +18,82 @@ use irori_ui::style::KeyboardFocusable as _;
 
 use super::GamePage;
 
-const MAX_VIDEO_STAGE_REM: f32 = 48.;
-const RAIL_REM: f32 = 14.5;
-const RAIL_SHOTS: usize = 4;
+/// Default maximum width of the video stage on standard 16:9 screens.
+const MAX_VIDEO_STAGE_REM: f32 = 52.;
+/// Minimum main-column width (in rem) for a side-by-side media rail.
+const SIDE_RAIL_MIN_MAIN_REM: f32 = 50.;
+/// Main-column width (in rem) where ultrawide 2-col trailers + 3x2 shots start.
+pub(super) const ULTRAWIDE_MAIN_REM: f32 = 84.;
+/// Main-column width (in rem) where superwide 3-col trailers start (3440x1440).
+pub(super) const SUPERWIDE_MAIN_REM: f32 = 120.;
+
+/// Responsive sizing of the Cinema Media stage and rail for a given main-column width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct MediaLayout {
+    /// `None` stacks the rail below the stage; `Some(Some(w))` fixes the side
+    /// rail width in rem; `Some(None)` lets the side rail fill remaining width.
+    rail: Option<Option<f32>>,
+    /// Fixed stage width in rem when the rail grows with `flex_1()`, keeping
+    /// the 16:9 player height balanced above the fold.
+    stage_w: Option<f32>,
+    trailer_cols: u16,
+    default_trailers: usize,
+    shot_cols: u16,
+    shot_count: usize,
+}
+
+impl MediaLayout {
+    fn for_main(main_rem: f32, has_rail: bool) -> Self {
+        if !has_rail {
+            return Self {
+                rail: None,
+                stage_w: None,
+                trailer_cols: 1,
+                default_trailers: 2,
+                shot_cols: 4,
+                shot_count: 4,
+            };
+        }
+        if main_rem >= SUPERWIDE_MAIN_REM {
+            Self {
+                rail: Some(None),
+                stage_w: Some((main_rem * 0.52).min(66.)),
+                trailer_cols: 3,
+                default_trailers: 6,
+                shot_cols: 3,
+                shot_count: 6,
+            }
+        } else if main_rem >= ULTRAWIDE_MAIN_REM {
+            Self {
+                rail: Some(None),
+                stage_w: Some((main_rem * 0.56).min(54.)),
+                trailer_cols: 2,
+                default_trailers: 4,
+                shot_cols: 3,
+                shot_count: 6,
+            }
+        } else if main_rem >= SIDE_RAIL_MIN_MAIN_REM {
+            let rail_w = if main_rem >= 62. { 18.0 } else { 14.5 };
+            Self {
+                rail: Some(Some(rail_w)),
+                stage_w: None,
+                trailer_cols: 1,
+                default_trailers: 2,
+                shot_cols: 2,
+                shot_count: 4,
+            }
+        } else {
+            Self {
+                rail: None,
+                stage_w: None,
+                trailer_cols: if main_rem >= 34. { 2 } else { 1 },
+                default_trailers: 2,
+                shot_cols: 4,
+                shot_count: 4,
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MediaSelection {
@@ -96,16 +170,20 @@ impl GamePage {
         let active = self.media_selection.resolve(videos.len(), shots.len())?;
         let total = videos.len() + shots.len();
         let has_rail = total > 1;
-        let page = self.page_rem(window).unwrap_or(super::PAGE_MAX_WIDTH_REM);
-        let rail_w = (has_rail && page >= 46.).then_some(if page >= 66. { RAIL_REM } else { 13.0 });
-        let stage = self.render_media_stage(active, &shots, videos.len(), total, cx);
-        let rail = has_rail.then(|| self.render_media_rail(active, &videos, &shots, rail_w, cx));
-        let inner = if rail_w.is_some() {
-            h_flex().items_start()
+        let page = self
+            .page_rem(window)
+            .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
+        let main_rem = super::main_column_rem(page);
+        let layout = MediaLayout::for_main(main_rem, has_rail);
+        let stage =
+            self.render_media_stage(active, &shots, videos.len(), total, layout.stage_w, cx);
+        let rail = has_rail.then(|| self.render_media_rail(active, &videos, &shots, layout, cx));
+        let inner = if layout.rail.is_some() {
+            h_flex().items_start().gap_4()
         } else {
-            v_flex()
+            v_flex().gap_3()
         };
-        let inner = inner.w_full().gap_3().child(stage).children(rail);
+        let inner = inner.w_full().child(stage).children(rail);
         let card = super::panel(self.ink.panel, cx).p_3().id("game-media-card");
         let card = card.debug_selector(|| "game-media-card".into());
         let on_key = cx.listener(|this, ev: &KeyDownEvent, _, cx| {
@@ -129,14 +207,25 @@ impl GamePage {
         shots: &[String],
         trailers: usize,
         total: usize,
+        stage_w: Option<f32>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if let MediaSelection::Trailer(_) = active
             && let Some(player) = self.trailer.clone()
         {
-            let wrap = div().w_full().max_w(rems(MAX_VIDEO_STAGE_REM));
-            let col = v_flex().flex_1().min_w_0().w_full().items_center();
-            return col.child(wrap.child(player)).into_any_element();
+            return match stage_w {
+                Some(w) => v_flex()
+                    .w(rems(w))
+                    .flex_shrink_0()
+                    .min_w_0()
+                    .child(player)
+                    .into_any_element(),
+                None => {
+                    let wrap = div().w_full().max_w(rems(MAX_VIDEO_STAGE_REM));
+                    let col = v_flex().flex_1().min_w_0().w_full().items_center();
+                    col.child(wrap.child(player)).into_any_element()
+                }
+            };
         }
         let ix = match active {
             MediaSelection::Screenshot(i) | MediaSelection::Trailer(i) => i,
@@ -173,7 +262,10 @@ impl GamePage {
         let (p_k, n_k) = ("game.screenshots.previous", "game.screenshots.next");
         bar = bar.child(nav("media-prev", IconName::ChevronLeft, p_k, -1));
         bar = bar.child(nav("media-next", IconName::ChevronRight, n_k, 1));
-        let col = v_flex().flex_1().min_w_0().w_full().gap_1p5();
+        let col = match stage_w {
+            Some(w) => v_flex().w(rems(w)).flex_shrink_0().min_w_0().gap_1p5(),
+            None => v_flex().flex_1().min_w_0().w_full().gap_1p5(),
+        };
         col.child(s).child(bar).into_any_element()
     }
 
@@ -182,7 +274,7 @@ impl GamePage {
         active: MediaSelection,
         videos: &[Video],
         shots: &[String],
-        rail_w: Option<f32>,
+        layout: MediaLayout,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let th = cx.theme();
@@ -194,7 +286,16 @@ impl GamePage {
         );
         let (s_bg, fg) = if th.mode.is_dark() { dk } else { lt };
         let scrim = s_bg.opacity(0.72);
-        let max_tr = if shots.is_empty() { 4 } else { 2 };
+        let default_tr = if shots.is_empty() {
+            layout.default_trailers.max(4)
+        } else {
+            layout.default_trailers
+        };
+        let max_tr = if self.trailers_expanded {
+            videos.len()
+        } else {
+            default_tr
+        };
         let mut tr = Vec::new();
         for (ix, v) in videos.iter().take(max_tr).enumerate() {
             let sel = active == MediaSelection::Trailer(ix);
@@ -209,10 +310,23 @@ impl GamePage {
             };
             let mut mini = div().w(rems(4.25)).aspect_ratio(16. / 9.);
             mini = mini.flex_shrink_0().rounded_sm().overflow_hidden();
-            let mut name = div().min_w_0().truncate().text_xs().font_semibold();
-            name = name.text_color(self.ink.text).child(title.clone());
+            let mut name = div()
+                .min_w_0()
+                .text_xs()
+                .font_semibold()
+                .text_color(self.ink.text);
+            name = if layout.trailer_cols >= 2 {
+                name.line_clamp(2)
+            } else {
+                name.truncate()
+            };
             let ic = Icon::new(IconName::Play).xsmall().text_color(muted);
-            let info = v_flex().flex_1().min_w_0().gap_0p5().child(name).child(ic);
+            let info = v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(name.child(title.clone()))
+                .child(ic);
             let (bc, bg) = (if sel { pri } else { bdr }, if sel { act } else { mbg });
             let mut row = h_flex().id(("media-trailer", ix)).role(Role::Button);
             row = row.aria_label(title).keyboard_focusable(cx);
@@ -224,8 +338,8 @@ impl GamePage {
             let f = cx.listener(move |t, _, _, cx| t.select_media(sel_t, cx));
             tr.push(row.on_click(f).into_any_element());
         }
-        let shown = shots.len().min(RAIL_SHOTS);
-        let more = (shots.len() > RAIL_SHOTS).then(|| shots.len() - RAIL_SHOTS + 1);
+        let shown = shots.len().min(layout.shot_count);
+        let more = (shots.len() > layout.shot_count).then(|| shots.len() - layout.shot_count + 1);
         let mut st = Vec::new();
         for (ix, url) in shots.iter().take(shown).enumerate() {
             let ex = more.filter(|_| ix + 1 == shown);
@@ -261,9 +375,10 @@ impl GamePage {
             });
             st.push(tile.on_click(click).into_any_element());
         }
-        let mut col = v_flex().flex_shrink_0().min_w_0().gap_2();
-        col = match rail_w {
-            Some(w) => col.w(rems(w)),
+        let mut col = v_flex().min_w_0().gap_2p5();
+        col = match layout.rail {
+            Some(Some(w)) => col.w(rems(w)).flex_shrink_0(),
+            Some(None) => col.flex_1().min_w(rems(20.)),
             None => col.w_full(),
         };
         let head = |lbl, r: AnyElement| {
@@ -273,10 +388,40 @@ impl GamePage {
         if !tr.is_empty() {
             let (a, b) = ("game.trailer.title_one", "game.trailer.title_other");
             let k = if videos.len() == 1 { a } else { b };
-            let mut cnt = div().text_xs().text_color(muted);
-            cnt = cnt.child(videos.len().to_string());
-            let list = v_flex().w_full().gap_1p5().children(tr);
-            col = col.child(head(t(k), cnt.into_any_element())).child(list);
+            let right: AnyElement = if videos.len() > default_tr {
+                let cnt_s = videos.len().to_string();
+                let lbl = if self.trailers_expanded {
+                    t("game.media.fewer_trailers")
+                } else {
+                    t_args("game.media.all_trailers", &[("count", &cnt_s)])
+                };
+                Button::new("media-all-trailers")
+                    .ghost()
+                    .xsmall()
+                    .label(lbl)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.trailers_expanded = !this.trailers_expanded;
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            } else {
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(videos.len().to_string())
+                    .into_any_element()
+            };
+            let list = if layout.trailer_cols > 1 {
+                div()
+                    .w_full()
+                    .grid()
+                    .grid_cols(layout.trailer_cols)
+                    .gap_2()
+                    .children(tr)
+            } else {
+                v_flex().w_full().gap_1p5().children(tr)
+            };
+            col = col.child(head(t(k), right)).child(list);
         }
         if !st.is_empty() {
             let cnt_s = shots.len().to_string();
@@ -284,8 +429,7 @@ impl GamePage {
             all = all.label(t_args("game.media.all_shots", &[("count", &cnt_s)]));
             all = all.on_click(cx.listener(|t, _, w, cx| t.open_screenshot(0, w, cx)));
             let h = head(t("game.info.tab_screenshots"), all.into_any_element());
-            let cols = if rail_w.is_some() { 2 } else { 4 };
-            let grid = div().w_full().grid().grid_cols(cols).gap_1p5();
+            let grid = div().w_full().grid().grid_cols(layout.shot_cols).gap_1p5();
             col = col.child(h).child(grid.children(st));
         }
         col.into_any_element()
@@ -294,6 +438,7 @@ impl GamePage {
 
 #[cfg(test)]
 mod tests {
+    use super::MediaLayout;
     use super::MediaSelection::{Screenshot as S, Trailer as T};
 
     #[test]
@@ -305,5 +450,34 @@ mod tests {
         assert_eq!(T(1).step(1, 2, 3), Some(S(0)));
         assert_eq!(S(0).step(-1, 2, 3), Some(T(1)));
         assert_eq!(S(2).step(1, 2, 3), None);
+    }
+
+    #[test]
+    fn media_layout_adapts_from_compact_to_superwide() {
+        // 1366x768 two-column main (~36 rem): stacks rail below stage so video stays wide.
+        let compact = MediaLayout::for_main(36., true);
+        assert_eq!(compact.rail, None);
+        assert_eq!(compact.shot_cols, 4);
+
+        // 1920x1080 main (~65 rem): side rail at 18 rem, 2x2 shots.
+        let hd = MediaLayout::for_main(65., true);
+        assert_eq!(hd.rail, Some(Some(18.0)));
+        assert_eq!(hd.trailer_cols, 1);
+        assert_eq!(hd.shot_count, 4);
+
+        // 2560x1080 main (~100 rem): flexible rail, 2-col trailers, 3x2 shots, capped stage.
+        let uw = MediaLayout::for_main(100., true);
+        assert_eq!(uw.rail, Some(None));
+        assert_eq!(uw.stage_w, Some(54.));
+        assert_eq!(uw.trailer_cols, 2);
+        assert_eq!(uw.shot_cols, 3);
+        assert_eq!(uw.shot_count, 6);
+
+        // 3440x1440 main (~141 rem): 3-col trailers (up to 6 visible), stage capped at 66 rem.
+        let sw = MediaLayout::for_main(141., true);
+        assert_eq!(sw.rail, Some(None));
+        assert_eq!(sw.stage_w, Some(66.));
+        assert_eq!(sw.trailer_cols, 3);
+        assert_eq!(sw.default_trailers, 6);
     }
 }
