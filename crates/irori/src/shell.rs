@@ -2091,6 +2091,7 @@ pub(crate) mod title_bar_tests {
 
     #[gpui_kit::test]
     fn title_bar_pills_keep_vertical_clearance_inside_bar(cx: &mut TestAppContext) {
+        let _tour_guard = lock_tour_test();
         struct ClearanceHarness {
             downloads: Entity<irori_manage::DownloadsPill>,
             layout: gpui_kit::WindowButtonLayout,
