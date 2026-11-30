@@ -688,7 +688,7 @@ impl AppShell {
                 sidebar::WIDTH_REM
             }))
             .flex_shrink_0()
-            .px_3()
+            .px_2p5()
             .py_3()
             .gap_0p5()
             .bg(glass::chrome(theme.sidebar, cx))
@@ -1655,9 +1655,15 @@ pub(crate) mod title_bar_tests {
         let left_sidebar = vcx
             .debug_bounds("main-sidebar")
             .expect("left-layout expanded sidebar");
+        let expected_left_rail = crate::title_bar::brand_rail_width(
+            false,
+            3. * f32::from(gpui_kit::component::TITLE_BAR_HEIGHT),
+            16.,
+        );
         assert!(
-            (left_rail.right().as_f32() - left_sidebar.right().as_f32()).abs() < 0.5,
-            "left-buttons expanded rail still aligns with sidebar border: {left_rail:?} vs {left_sidebar:?}"
+            (left_rail.size.width.as_f32() - f32::from(expected_left_rail)).abs() < 0.5
+                && left_rail.right() >= left_sidebar.right(),
+            "left-buttons expanded rail respects minimum non-clipping width: {left_rail:?} vs {left_sidebar:?}"
         );
 
         // Quick Tour anchors (`SIDEBAR`, `PALETTE`, `BIG_PICTURE`) remain active and
