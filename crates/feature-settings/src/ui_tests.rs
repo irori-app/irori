@@ -2578,3 +2578,45 @@ fn renodx_not_installed_controls_stay_within_card_bounds(cx: &mut TestAppContext
         }
     }
 }
+
+#[gpui_kit::test]
+fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx, |window, cx| {
+        SettingsView::new("general".into(), window, cx)
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+
+    assert!(
+        vcx.debug_bounds("settings-general-tabs").is_some(),
+        "General sub-tabs capsule container should render"
+    );
+    let downloads_pill = vcx
+        .debug_bounds("settings-general-tabs-2")
+        .expect("Downloads capsule pill should render");
+    vcx.simulate_click(downloads_pill.center(), Default::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("row-iroriWebDownloads.defaultFolder")
+            .is_some(),
+        "Clicking the Downloads capsule pill should switch to the Downloads sub-tab"
+    );
+
+    // Advanced sub-tabs should render as a capsule bar with count badges.
+    vcx.update(|w, cx| {
+        view.update(cx, |v, cx| v.open_section(SettingsSection::Advanced, w, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("settings-advanced-tabs").is_some(),
+        "Advanced sub-tabs capsule container should render"
+    );
+}

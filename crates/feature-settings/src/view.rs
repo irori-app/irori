@@ -6,8 +6,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -15,7 +13,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
     rems,
 };
-use irori_ui::components::{EmptyState, PageHeader};
+use irori_ui::components::{CapsuleTab, CapsuleTabs, EmptyState, PageHeader};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{models, nav};
 
@@ -843,9 +841,7 @@ impl SettingsView {
             div()
                 .pb_2()
                 .child(
-                    TabBar::new(id)
-                        .underline()
-                        .large()
+                    CapsuleTabs::new(id)
                         .selected_index(selected)
                         .children(tabs.iter().map(|tab| {
                             let badge =
@@ -854,11 +850,9 @@ impl SettingsView {
                                     "imports" => Some(launchers.to_string()),
                                     _ => None,
                                 });
-                            Tab::new()
-                                .label(t(tab.label_key))
-                                .when_some(badge, |t, count| {
-                                    t.suffix(Tag::secondary().xsmall().outline().child(count))
-                                })
+                            CapsuleTab::new(t(tab.label_key))
+                                .icon(tab.icon)
+                                .opt_badge(badge.map(SharedString::from))
                         }))
                         .on_click(cx.listener(move |this, ix: &usize, window, cx| {
                             if let Some(&tab_id) = tab_ids.get(*ix) {

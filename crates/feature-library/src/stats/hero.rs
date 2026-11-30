@@ -11,14 +11,13 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, linear_color_stop, linear_gradient, relative, rems,
+    AnyElement, Context, Hsla, IntoElement, ObjectFit, ParentElement as _, SharedString,
+    Styled as _, StyledImage as _, Window, div, linear_color_stop, linear_gradient, relative, rems,
 };
 use irori_core::GameInfo;
 use irori_ui::components::{GameCover, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, art_tint};
+use irori_ui::style::art_tint;
 
 use super::overview::Streak;
 use super::period::Span;
@@ -434,47 +433,24 @@ pub(super) fn pills<T: Copy + 'static>(
     cx: &mut Context<StatsView>,
     on_pick: fn(&mut StatsView, T, &mut Context<StatsView>),
 ) -> AnyElement {
-    let theme = cx.theme();
-    let (track, active, active_fg, fg, hover) = (
-        theme.background.opacity(0.6),
-        theme.foreground,
-        theme.background,
-        theme.foreground,
-        theme.foreground.opacity(0.1),
-    );
-    h_flex()
-        .gap_0p5()
-        .p_1()
-        .rounded_full()
-        .bg(track)
+    let selected = items
+        .iter()
+        .position(|(_, _, is_selected, _)| *is_selected)
+        .unwrap_or(0);
+    let values: Vec<T> = items.iter().map(|(_, _, _, v)| *v).collect();
+    irori_ui::components::CapsuleTabs::new(id)
+        .translucent()
+        .selected_index(selected)
         .children(
-            items
-                .into_iter()
-                .enumerate()
-                .map(|(ix, (icon, label, selected, value))| {
-                    h_flex()
-                        .id(ElementId::Name(format!("{id}-{ix}").into()))
-                        .keyboard_focusable(cx)
-                        .gap_1p5()
-                        .items_center()
-                        .px_3()
-                        .py_1()
-                        .rounded_full()
-                        .text_sm()
-                        .font_medium()
-                        .cursor_pointer()
-                        .map(|d| {
-                            if selected {
-                                d.bg(active).text_color(active_fg)
-                            } else {
-                                d.text_color(fg).hover(move |s| s.bg(hover))
-                            }
-                        })
-                        .children(icon.map(|i| Icon::new(i).small()))
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| on_pick(this, value, cx)))
-                }),
+            items.into_iter().map(|(icon, label, _, _)| {
+                irori_ui::components::CapsuleTab::new(label).opt_icon(icon)
+            }),
         )
+        .on_click(cx.listener(move |this, ix: &usize, _, cx| {
+            if let Some(&value) = values.get(*ix) {
+                on_pick(this, value, cx);
+            }
+        }))
         .into_any_element()
 }
 

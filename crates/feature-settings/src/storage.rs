@@ -20,7 +20,6 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -39,6 +38,7 @@ use irori_services::storage::{
     StorageReport,
 };
 use irori_ui::art::LruImageCache;
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, caption};
 use irori_ui::{Route, backend, models, navigate};
@@ -1467,25 +1467,19 @@ impl StoragePanel {
         let chosen_bytes = self.selected_cleanup_bytes();
         let games_label: SharedString =
             format!("{} ({game_count})", t("settings.storage.tab.games")).into();
-        let cleanup_label: SharedString = if chosen_bytes > 0 {
-            format!(
-                "{} ({})",
-                t("settings.storage.tab.cleanup"),
-                format_bytes(chosen_bytes)
-            )
-            .into()
-        } else {
-            t("settings.storage.tab.cleanup")
-        };
+        let cleanup_badge: Option<SharedString> =
+            (chosen_bytes > 0).then(|| SharedString::from(format_bytes(chosen_bytes)));
         div()
             .w_full()
             .child(
-                TabBar::new("storage-tabs")
-                    .underline()
-                    .large()
+                CapsuleTabs::new("storage-tabs")
                     .selected_index(usize::from(self.active_tab == StorageTab::Cleanup))
-                    .child(Tab::new().label(games_label))
-                    .child(Tab::new().label(cleanup_label))
+                    .child(CapsuleTab::new(games_label).icon(IconName::HardDrive))
+                    .child(
+                        CapsuleTab::new(t("settings.storage.tab.cleanup"))
+                            .icon(IconName::BrushCleaning)
+                            .opt_badge(cleanup_badge),
+                    )
                     .on_click(cx.listener(|this, ix: &usize, _, cx| {
                         this.active_tab = if *ix == 1 {
                             StorageTab::Cleanup

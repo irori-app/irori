@@ -9,7 +9,6 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
@@ -21,7 +20,7 @@ use gpui_kit::{
 };
 use irori_core::{GameId, InstallPlatform, OpContext, Runner};
 use irori_runtime::{DxTool, Target};
-use irori_ui::components::{EmptyState, PageHeader};
+use irori_ui::components::{CapsuleTab, CapsuleTabs, EmptyState, PageHeader};
 use irori_ui::hooks::CloseFn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models};
@@ -403,11 +402,12 @@ impl GameSettingsView {
             div()
                 .pb_2()
                 .child(
-                    TabBar::new("game-performance-tabs")
-                        .underline()
-                        .large()
+                    CapsuleTabs::new("game-performance-tabs")
                         .selected_index(selected)
-                        .children(tabs.iter().map(|tab| Tab::new().label(t(tab.label_key))))
+                        .children(
+                            tabs.iter()
+                                .map(|tab| CapsuleTab::new(t(tab.label_key)).icon(tab.icon)),
+                        )
                         .on_click(cx.listener(move |this, ix: &usize, window, cx| {
                             if let Some(&tab_id) = tab_ids.get(*ix) {
                                 this.set_performance_tab(tab_id, window, cx);

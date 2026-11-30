@@ -2,6 +2,7 @@
 
 mod backdrop;
 mod brand;
+mod capsule_tabs;
 mod clip;
 pub mod color_wheel;
 mod cover;
@@ -15,6 +16,7 @@ pub use backdrop::{
     ArtBackdrop, BackdropInk, library_backdrop, library_backdrop_url, strongest_legible_weight,
 };
 pub use brand::{BrandMark, BrandWordmark};
+pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
 pub use clip::{clip_length, clip_mark, is_clip};
 pub use color_wheel::{
     ColorSwatchTrigger, ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWheelReset,

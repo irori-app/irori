@@ -52,7 +52,7 @@ use irori_engines::{
 };
 use irori_services::EngineStatus;
 use irori_services::engine_health::EngineHealth;
-use irori_ui::components::{EmptyState, PageHeader, SectionTitle};
+use irori_ui::components::{CapsuleTab, CapsuleTabs, EmptyState, PageHeader, SectionTitle};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -2857,15 +2857,9 @@ impl Render for EmulatorsView {
                 .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
         }
 
-        let (fg, muted, border, primary, success) = {
+        let (muted, success) = {
             let theme = cx.theme();
-            (
-                theme.foreground,
-                theme.muted_foreground,
-                theme.border,
-                theme.primary,
-                theme.success,
-            )
+            (theme.muted_foreground, theme.success)
         };
         let host = Host::current();
         let installed_engines = self
@@ -2905,42 +2899,46 @@ impl Render for EmulatorsView {
         };
         let empty = self.statuses.as_ref().is_some_and(|s| s.is_empty());
 
-        let tabs = [
-            (
-                0usize,
-                "engines",
-                t("manage.emulators.tab.engines"),
-                (installed_engines > 0).then(|| {
-                    Tag::secondary()
-                        .xsmall()
-                        .child(installed_engines.to_string())
-                        .into_any_element()
-                }),
-            ),
-            (
-                1usize,
-                "systems",
-                t("manage.emulators.tab.systems"),
-                (systems_attention > 0).then(|| {
-                    div()
-                        .debug_selector(|| "systems-attention-badge".into())
-                        .child(Tag::warning().xsmall().child(systems_attention.to_string()))
-                        .into_any_element()
-                }),
-            ),
-            (
-                2usize,
-                "achievements",
-                t("manage.emulators.tab.achievements"),
-                retro_account.as_ref().map(|_| {
-                    div()
-                        .size(rems(0.5))
-                        .rounded_full()
-                        .bg(success)
-                        .into_any_element()
-                }),
-            ),
-        ];
+        let tabs = CapsuleTabs::new("emulator-tabs")
+            .selected_index(self.tab_ix)
+            .child(
+                CapsuleTab::new(t("manage.emulators.tab.engines"))
+                    .debug_selector("emulators-tab-engines")
+                    .icon(IconName::Joystick)
+                    .opt_badge(
+                        (installed_engines > 0)
+                            .then(|| SharedString::from(installed_engines.to_string())),
+                    ),
+            )
+            .child(
+                CapsuleTab::new(t("manage.emulators.tab.systems"))
+                    .debug_selector("emulators-tab-systems")
+                    .icon(IconName::Cpu)
+                    .opt_suffix((systems_attention > 0).then(|| {
+                        div()
+                            .debug_selector(|| "systems-attention-badge".into())
+                            .child(Tag::warning().xsmall().child(systems_attention.to_string()))
+                            .into_any_element()
+                    })),
+            )
+            .child(
+                CapsuleTab::new(t("manage.emulators.tab.achievements"))
+                    .debug_selector("emulators-tab-achievements")
+                    .icon(IconName::Trophy)
+                    .opt_suffix(retro_account.as_ref().map(|_| {
+                        div()
+                            .size(rems(0.5))
+                            .rounded_full()
+                            .bg(success)
+                            .into_any_element()
+                    })),
+            )
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                if this.tab_ix != *ix {
+                    this.tab_ix = *ix;
+                    cx.notify();
+                }
+            }));
         let total_games: usize = self.counts.values().sum();
         let tab_status: SharedString = match self.tab_ix {
             0 => t_args(
@@ -3073,50 +3071,11 @@ impl Render for EmulatorsView {
                             .w_full()
                             .gap_4()
                             .flex_wrap()
-                            .items_end()
+                            .items_center()
                             .justify_between()
-                            .border_b_1()
-                            .border_color(border)
-                            .child(h_flex().id("emulator-tabs").gap_8().children(
-                                tabs.into_iter().map(|(ix, id, label, badge)| {
-                                    let active = self.tab_ix == ix;
-                                    v_flex()
-                                        .id(ElementId::Name(format!("emulators-tab-{id}").into()))
-                                        .debug_selector(move || format!("emulators-tab-{id}"))
-                                        .cursor_pointer()
-                                        .gap_2p5()
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if this.tab_ix != ix {
-                                                this.tab_ix = ix;
-                                                cx.notify();
-                                            }
-                                        }))
-                                        .child(
-                                            h_flex()
-                                                .gap_2()
-                                                .items_center()
-                                                .child(
-                                                    div()
-                                                        .text_xl()
-                                                        .font_semibold()
-                                                        .text_color(if active { fg } else { muted })
-                                                        .hover(move |s| s.text_color(fg))
-                                                        .child(label),
-                                                )
-                                                .children(badge),
-                                        )
-                                        .child(
-                                            div()
-                                                .h(px(3.))
-                                                .w_full()
-                                                .rounded_full()
-                                                .when(active, |b| b.bg(primary)),
-                                        )
-                                }),
-                            ))
+                            .child(tabs)
                             .child(
                                 div()
-                                    .pb_2p5()
                                     .text_xs()
                                     .text_color(muted)
                                     .truncate()
