@@ -20,8 +20,8 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Pixels, Render,
-    ScrollHandle, Styled as _, Subscription, Window, div, px,
+    App, AppContext as _, Context, Entity, FocusHandle, IntoElement, ParentElement as _, Pixels,
+    Render, ScrollHandle, Styled as _, Subscription, Window, div, px,
 };
 use irori_services::{NewsFeedSnapshot, NewsScope};
 use irori_ui::art::{LruImageCache, art_store};
@@ -86,6 +86,7 @@ pub struct NewsSection {
     pub(crate) grid_width: Rc<Cell<Pixels>>,
     pub(crate) releases_width: Rc<Cell<Pixels>>,
     pub(crate) gaming_scroll: ScrollHandle,
+    pub(crate) gaming_card_handles: Vec<FocusHandle>,
     pub(crate) images: Entity<LruImageCache>,
     image_cache_capacity: usize,
     load_gen: u64,
@@ -160,6 +161,7 @@ impl NewsSection {
             grid_width: Rc::new(Cell::new(px(0.))),
             releases_width: Rc::new(Cell::new(px(0.))),
             gaming_scroll: ScrollHandle::new(),
+            gaming_card_handles: Vec::new(),
             images: LruImageCache::new(NEWS_IMAGE_CACHE_CAPACITY, cx),
             image_cache_capacity: NEWS_IMAGE_CACHE_CAPACITY,
             load_gen: 0,

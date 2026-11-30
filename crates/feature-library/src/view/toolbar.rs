@@ -6,7 +6,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonGroup};
-use gpui_kit::component::input::Input;
+use gpui_kit::component::input::{Input, MoveDown, MoveUp};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -91,6 +91,18 @@ impl LibraryView {
                     .flex_1()
                     .min_w(rems(13.))
                     .max_w(rems(26.))
+                    .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
+                        if !this.any_popover_open() {
+                            this.step_band(super::gamepad_nav::Band::Toolbar, false, window, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
+                        if !this.any_popover_open() {
+                            this.step_band(super::gamepad_nav::Band::Toolbar, true, window, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
                     .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                         if e.keystroke.key == "escape" {
                             this.escape_search(window, cx);
@@ -180,6 +192,10 @@ impl LibraryView {
             .gap_2()
             .items_center()
             .flex_wrap()
+            .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Toolbar))
+            .on_key_down(cx.listener(|this, e, window, cx| {
+                this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);
+            }))
             .child(narrowing)
             .child(display)
             .into_any_element()

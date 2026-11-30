@@ -17,6 +17,7 @@ pub mod dates;
 mod desktop_accent;
 mod desktop_theme;
 mod engine_problem;
+pub mod focus_zones;
 pub mod game_log;
 pub mod game_mode;
 pub mod game_window;
@@ -82,6 +83,7 @@ pub fn init(backend: Backend, cx: &mut App) {
     theme::follow_desktop(cx);
     theme::follow_text_scale(cx);
     art::install(cx);
+    focus_zones::install(cx);
     nav::install(cx);
     models::install(cx);
     controller_hint::install(cx);

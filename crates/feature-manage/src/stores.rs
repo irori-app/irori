@@ -217,6 +217,23 @@ impl StoresView {
         cx.notify();
     }
 
+    fn step_tab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let tabs = self.tabs(cx);
+        if tabs.len() <= 1 {
+            return;
+        }
+        let idx = tabs.iter().position(|&t| t == self.tab).unwrap_or(0);
+        let len = tabs.len();
+        let next = if delta >= 0 {
+            (idx + 1) % len
+        } else {
+            (idx + len - 1) % len
+        };
+        if let Some(&target) = tabs.get(next) {
+            self.select_tab(target, window, cx);
+        }
+    }
+
     fn ensure_news(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if news_shown(cx) && self.news.is_none() {
             self.news = Some(cx.new(|cx| NewsSection::new(window, cx)));
@@ -424,6 +441,16 @@ impl Render for StoresView {
                 .id("stores-page")
                 .size_full()
                 .min_h_0()
+                .on_action(
+                    cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, w, cx| {
+                        this.step_tab(-1, w, cx);
+                    }),
+                )
+                .on_action(
+                    cx.listener(|this, _: &irori_ui::focus_zones::NextTab, w, cx| {
+                        this.step_tab(1, w, cx);
+                    }),
+                )
                 .px_6()
                 .py_6()
                 .gap_5()
@@ -437,6 +464,16 @@ impl Render for StoresView {
             .id("stores-page")
             .size_full()
             .min_h_0()
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, w, cx| {
+                    this.step_tab(-1, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::NextTab, w, cx| {
+                    this.step_tab(1, w, cx);
+                }),
+            )
             .overflow_y_scrollbar()
             .child(
                 v_flex()

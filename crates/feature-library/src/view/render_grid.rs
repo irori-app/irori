@@ -166,8 +166,12 @@ impl LibraryView {
                     .collect::<Vec<_>>()
             })
             .filter(|c| !c.is_empty());
-        let keyboard =
-            self.focused.as_ref() == Some(&id) && self.grid_focus.contains_focused(window, cx);
+        let keyboard = self.focused.as_ref() == Some(&id)
+            && self.grid_focus.contains_focused(window, cx)
+            && !self
+                .nav_focus
+                .band(super::gamepad_nav::Band::TopRow)
+                .contains_focused(window, cx);
         let active =
             keyboard || self.hovered.as_ref() == Some(&id) || self.menu_open.as_ref() == Some(&id);
         // The game the drawer or the Focus page shows keeps its ring.
@@ -684,6 +688,10 @@ impl LibraryView {
             .child(
                 h_flex()
                     .id("library-top-row")
+                    .track_focus(self.nav_focus.band(super::gamepad_nav::Band::TopRow))
+                    .on_key_down(cx.listener(|this, e, window, cx| {
+                        this.on_band_key_down(super::gamepad_nav::Band::TopRow, e, window, cx);
+                    }))
                     .items_start()
                     .overflow_x_scroll()
                     .pt(rems(grid::ROW_INSET_REM))

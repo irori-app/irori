@@ -961,6 +961,16 @@ impl Render for GamePage {
             .on_action(cx.listener(Self::on_toggle_trailer))
             .on_action(cx.listener(|this, _: &NextInfoTab, w, cx| this.step_tab(1, w, cx)))
             .on_action(cx.listener(|this, _: &PrevInfoTab, w, cx| this.step_tab(-1, w, cx)))
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::NextTab, w, cx| {
+                    this.step_tab(1, w, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, w, cx| {
+                    this.step_tab(-1, w, cx)
+                }),
+            )
             .on_mouse_down(MouseButton::Left, |_, _, cx| {
                 irori_ui::controller_hint::clear(cx)
             })

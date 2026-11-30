@@ -23,11 +23,11 @@ use irori_ui::backend;
 use irori_ui::components::{ArtImage, art_image, art_img};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::rich_text::rich_text_keyed;
-use irori_ui::style::panel;
+use irori_ui::style::{KeyboardFocusable as _, panel};
 
 use super::my_games::format_date;
 use super::{NewsSection, now_unix};
-use crate::common::{card, card_grid_capped};
+use crate::common::{card, card_grid_capped, card_grid_columns, with_grid_arrows};
 
 /// Minimum card width (in rem) for the Gaming news grid.
 const MIN_ARTICLE_CARD_REM: f32 = 18.5;
@@ -345,18 +345,41 @@ impl NewsSection {
                 )
                 .into_any_element()
         } else {
-            let cards: Vec<AnyElement> = filtered
+            let articles: Vec<&FeedArticle> = filtered
                 .into_iter()
                 .take(visible_len)
                 .filter_map(|idx| self.gaming.articles.get(idx))
-                .map(|article| self.render_article_card(article, now_ts, cx))
                 .collect();
-            let grid = card_grid_capped(
+            let count = articles.len();
+            irori_ui::focus_zones::sync_focus_handles(
+                &mut self.gaming_card_handles,
+                count,
+                true,
+                cx,
+            );
+            let handles = self.gaming_card_handles.clone();
+            let cards: Vec<AnyElement> = articles
+                .into_iter()
+                .enumerate()
+                .map(|(ix, article)| self.render_article_card(article, handles.get(ix), now_ts, cx))
+                .collect();
+            let cols = card_grid_columns(
                 &self.grid_width,
                 MIN_ARTICLE_CARD_REM,
                 MAX_ARTICLE_COLUMNS,
-                cards,
                 window,
+            );
+            let grid = with_grid_arrows(
+                card_grid_capped(
+                    &self.grid_width,
+                    MIN_ARTICLE_CARD_REM,
+                    MAX_ARTICLE_COLUMNS,
+                    cards,
+                    window,
+                ),
+                handles,
+                cols,
+                false,
             );
             let footer = has_more.then(|| {
                 let muted = cx.theme().muted_foreground;
@@ -549,6 +572,7 @@ impl NewsSection {
     fn render_article_card(
         &self,
         article: &FeedArticle,
+        focus: Option<&gpui_kit::FocusHandle>,
         now_ts: u64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -583,6 +607,8 @@ impl NewsSection {
             .id(ElementId::Name(
                 format!("gaming-card-{}", article.id).into(),
             ))
+            .keyboard_focusable(cx)
+            .when_some(focus, |d, h| d.track_focus(h))
             .cursor_pointer()
             .p_0()
             .gap_0()

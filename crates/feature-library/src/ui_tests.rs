@@ -4147,3 +4147,186 @@ fn collection_dialog_unified_games_pane_shows_tag_matches_exclude_restore_and_ma
         .unwrap();
     settle(cx);
 }
+
+#[gpui_kit::test]
+fn library_controller_navigation_covers_grid_search_toolbar_tabs_list_and_drawer(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::{h_flex, v_flex};
+    use gpui_kit::{
+        InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
+        rems,
+    };
+    use irori_core::settings::LibraryLayout;
+    use irori_ui::focus_zones::{self, Direction, NextTab, PrevTab, ZoneSlot};
+
+    struct ZonedShell {
+        sb: gpui_kit::FocusHandle,
+        sb_item: gpui_kit::FocusHandle,
+        content: gpui_kit::FocusHandle,
+        library: Entity<LibraryView>,
+    }
+    impl Render for ZonedShell {
+        fn render(&mut self, w: &mut Window, cx: &mut gpui_kit::Context<Self>) -> impl IntoElement {
+            focus_zones::clear_sub_nav(w, cx);
+            focus_zones::register_zone(ZoneSlot::Sidebar, &self.sb, w, cx);
+            focus_zones::register_zone(ZoneSlot::Content, &self.content, w, cx);
+            let sb = v_flex()
+                .id("test-sb")
+                .w(rems(12.))
+                .h_full()
+                .track_focus(&self.sb)
+                .child(div().id("test-sb-lib").track_focus(&self.sb_item));
+            let ct = div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .track_focus(&self.content)
+                .child(self.library.clone());
+            h_flex().size_full().child(sb).child(ct)
+        }
+    }
+
+    let _backend = start(cx);
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(720.), px(800.)),
+        ))),
+        ..Default::default()
+    };
+    let (window, shell) = cx
+        .update(|cx| {
+            gpui_kit::open_window(opts, cx, |w, cx| {
+                let library = cx.new(|cx| LibraryView::new(w, cx));
+                cx.new(|cx| ZonedShell {
+                    sb: cx.focus_handle(),
+                    sb_item: cx.focus_handle().tab_stop(true),
+                    content: cx.focus_handle(),
+                    library,
+                })
+            })
+        })
+        .expect("window opens");
+
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    draw(cx);
+
+    let (view, sb_item) = cx.read(|cx| {
+        let s = shell.read(cx);
+        (s.library.clone(), s.sb_item.clone())
+    });
+    let (grid, search) = cx.read(|cx| {
+        let v = view.read(cx);
+        (v.grid_focus_handle(), v.search_focus_handle(cx))
+    });
+    let pad = |cx: &mut TestAppContext, dir: Direction| {
+        let key = match dir {
+            Direction::Up => "up",
+            Direction::Down => "down",
+            Direction::Left => "left",
+            Direction::Right => "right",
+        };
+        cx.update_window(window, |_, w, cx| {
+            if !w.dispatch_keystroke(gpui_kit::Keystroke::parse(key).unwrap(), cx) {
+                focus_zones::route_direction(dir, w, cx);
+            }
+        })
+        .unwrap();
+        draw(cx);
+    };
+    let focused = |cx: &mut TestAppContext, h: &gpui_kit::FocusHandle| {
+        cx.update_window(window, |_, w, _| h.is_focused(w)).unwrap()
+    };
+    let game_id = |cx: &mut TestAppContext| cx.read(|cx| view.read(cx).focused_game().cloned());
+    let gog1 = Some(GameId::new(Runner::Gog, "1"));
+
+    // 1. Right from Sidebar lands on grid with game 1; row 2 col 0 Left returns to Sidebar.
+    cx.update_window(window, |_, w, cx| sb_item.focus(w, cx))
+        .unwrap();
+    draw(cx);
+    pad(cx, Direction::Right);
+    assert!(focused(cx, &grid) && game_id(cx) == gog1);
+    pad(cx, Direction::Down);
+    assert_ne!(game_id(cx), gog1);
+    pad(cx, Direction::Left);
+    assert!(focused(cx, &sb_item));
+    pad(cx, Direction::Right);
+    assert!(focused(cx, &grid));
+
+    // 2. Bottom row Down stops on grid; top row Up enters Search; Down escapes Search to grid.
+    for _ in 0..5 {
+        pad(cx, Direction::Down);
+    }
+    assert!(focused(cx, &grid));
+    for _ in 0..5 {
+        pad(cx, Direction::Up);
+        if !focused(cx, &grid) {
+            break;
+        }
+    }
+    assert!(focused(cx, &search));
+    pad(cx, Direction::Down);
+    assert!(focused(cx, &grid));
+
+    // 3. Right from empty Search moves across Toolbar; Up enters View Tabs; Left returns to Sidebar.
+    pad(cx, Direction::Up);
+    pad(cx, Direction::Right);
+    assert!(!focused(cx, &search) && !focused(cx, &sb_item));
+    pad(cx, Direction::Up);
+    pad(cx, Direction::Left);
+    assert!(focused(cx, &sb_item));
+
+    // 4. LB/RB (`PrevTab` / `NextTab`) cycle Library view tabs.
+    let install = |cx: &mut TestAppContext| cx.read(|cx| view.read(cx).filter(cx).install);
+    pad(cx, Direction::Right);
+    assert_eq!(install(cx), InstallFilter::Any);
+    cx.update_window(window, |_, w, cx| {
+        assert!(w.is_action_available(&NextTab, cx));
+        w.dispatch_action(Box::new(NextTab), cx);
+    })
+    .unwrap();
+    draw(cx);
+    assert_eq!(install(cx), InstallFilter::Installed);
+    cx.update_window(window, |_, w, cx| w.dispatch_action(Box::new(PrevTab), cx))
+        .unwrap();
+    draw(cx);
+    assert_eq!(install(cx), InstallFilter::Any);
+
+    // 5. List layout: Left on any row jumps straight to Sidebar.
+    cx.update(|cx| view.update(cx, |v, cx| v.show_layout_for_test(LibraryLayout::List, cx)));
+    draw(cx);
+    cx.update_window(window, |_, w, cx| grid.focus(w, cx))
+        .unwrap();
+    draw(cx);
+    pad(cx, Direction::Down);
+    pad(cx, Direction::Left);
+    assert!(focused(cx, &sb_item));
+
+    // 6. Open Drawer: Right past rightmost grid column enters Drawer, Left returns to Grid.
+    cx.update(|cx| view.update(cx, |v, cx| v.show_layout_for_test(LibraryLayout::Grid, cx)));
+    draw(cx);
+    pad(cx, Direction::Right);
+    cx.simulate_keystrokes(window, "i");
+    draw(cx);
+    assert!(
+        cx.update_window(window, |_, w, cx| view.read(cx).view_state(w).1)
+            .unwrap()
+    );
+    for _ in 0..6 {
+        pad(cx, Direction::Right);
+        if !focused(cx, &grid) {
+            break;
+        }
+    }
+    assert!(!focused(cx, &grid) && !focused(cx, &sb_item));
+    pad(cx, Direction::Left);
+    assert!(focused(cx, &grid));
+}

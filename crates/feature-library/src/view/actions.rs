@@ -419,8 +419,30 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Leave arrow keys on child controls (such as Continue playing cards
+        // or buttons inside a tile) to those controls.
+        if !self.grid_focus.is_focused(window) {
+            cx.propagate();
+            return;
+        }
         let games = self.frame.games.clone();
         let current = self.focused.as_ref().and_then(|id| self.games.position(id));
+        let sections = self.sections();
+        let cols = self.columns();
+        let zoned = !extend && irori_ui::focus_zones::has_zones(window, cx);
+        if zoned && let Some(ix) = current {
+            match step {
+                Move::Left if grid::at_column_edge(ix, &sections, cols, false) => {
+                    cx.propagate();
+                    return;
+                }
+                Move::Right if grid::at_column_edge(ix, &sections, cols, true) => {
+                    cx.propagate();
+                    return;
+                }
+                _ => {}
+            }
+        }
         let rem = window.rem_size();
         let row_rem = match self.layout {
             LibraryLayout::Grid | LibraryLayout::Focus => self.frame.metrics.row_rem,
@@ -434,8 +456,21 @@ impl LibraryView {
             Move::PageDown(_) => Move::PageDown(page_rows),
             other => other,
         };
-        let target = grid::move_in_sections(current, &self.sections(), self.columns(), step);
+        let target = grid::move_in_sections(current, &sections, cols, step);
         if current.is_some() && target == current {
+            if zoned {
+                match step {
+                    Move::Up => {
+                        self.step_band(super::gamepad_nav::Band::Grid, false, window, cx);
+                        return;
+                    }
+                    Move::Down => {
+                        self.step_band(super::gamepad_nav::Band::Grid, true, window, cx);
+                        return;
+                    }
+                    _ => {}
+                }
+            }
             // At the edge the key is left to others, so a controller (whose
             // arrows are these keys) moves on to the controls around the grid.
             cx.propagate();
