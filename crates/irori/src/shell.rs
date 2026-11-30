@@ -1183,7 +1183,7 @@ pub(crate) mod title_bar_tests {
     /// Serializes title-bar UI tests that render `tour::mark` or drive the
     /// process-global `irori_ui::tour` state so concurrent test threads cannot
     /// overwrite each other's anchor bounds or active flag.
-    fn lock_tour_test() -> std::sync::MutexGuard<'static, ()> {
+    pub(crate) fn lock_tour_test() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: Mutex<()> = Mutex::new(());
         LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
