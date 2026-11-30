@@ -1048,13 +1048,13 @@ Factors outside 0.5 to 3 are ignored. Big Picture's own size multiplies on top.
 
 ### New versions of Irori
 
-Irori checks for its own new versions automatically only where nothing else updates it.
-It works out how it was installed when it starts:
+Irori checks for its own new versions once a day while online (when `iroriCheckForAppUpdates` is enabled) except for Nix, source builds, and packager builds that set `IRORI_UPDATE_EXPLANATION`. It works out how it was installed when it starts:
 
 | Install | Recognised by | Irori |
 | --- | --- | --- |
-| Flatpak (Flathub or the bundle) | `FLATPAK_ID` or `/.flatpak-info` | Never checks automatically or pops up notices; Settings › About offers `flatpak update app.irori.Irori` and a manual "Check now" |
-| apt, dnf (Irori's repository or Fedora COPR), pacman (Irori's repository or the AUR) | the program lives under `/usr` (not `/usr/local`), package manager detected from `/etc/os-release` or `/usr/bin` | Never checks automatically or pops up notices; Settings › About offers the detected `pacman`/`apt`/`dnf` update command and a manual "Check now" |
+| Flatpak with remote (such as Flathub) | `FLATPAK_ID` or `/.flatpak-info` and an HTTP(S) origin remote | Checks daily and announces updates; offers `flatpak update app.irori.Irori` (and one-click "Update in terminal" when a host terminal is available) |
+| Standalone Flatpak bundle (no remote URL) | `FLATPAK_ID` or `/.flatpak-info` whose `*-origin` remote has no HTTP(S) URL | Checks daily and announces updates; links directly to the release page instead of suggesting `flatpak update` |
+| apt, dnf (Irori's repository or Fedora COPR), zypper, pacman (Irori's repository or the AUR) | the program lives under `/usr` (not `/usr/local`), package manager detected from `/etc/os-release` or `/usr/bin` | Checks daily and announces updates; offers one-click "Update in terminal" (with `pacman`/`apt`/`dnf`/`zypper`) alongside the copyable command |
 | Nix | the program lives under `/nix/store` | Never checks |
 | Built from source | the program lives in a Cargo `target` folder | Never checks |
 | Any build with `IRORI_UPDATE_EXPLANATION` | the variable, at build or run time | Never checks; Settings › About shows its text |

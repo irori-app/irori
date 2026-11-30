@@ -102,9 +102,9 @@ policy `release-signing`, and two artifact configurations:
 | Secret | `SIGNPATH_API_TOKEN` | A SignPath CI user's API token |
 | Variable | `SIGNPATH_ORGANIZATION_ID` | Your SignPath organization ID |
 
-### apt, dnf and pacman repositories
+### apt, dnf, zypper and pacman repositories
 
-Served at `https://packages.irori.app` (`apt/`, `rpm/` and `arch/`) from this
+Served at `https://packages.irori.app` (`apt/`, `rpm/`, `arch/`, and `install.sh` from `packaging/install-linux.sh`) from this
 repository's GitHub Pages (`PACKAGES_URL` in `publish.yml`).
 
 1. Verify `irori.app` for the organization (*Organization settings → Pages →

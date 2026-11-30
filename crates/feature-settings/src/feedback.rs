@@ -203,9 +203,11 @@ fn install_words(install: &InstallKind) -> String {
     use irori_services::SystemPackageManager;
     match install {
         InstallKind::Flatpak => "Flatpak",
+        InstallKind::FlatpakBundle => "Flatpak (bundle)",
         InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)) => "system package (pacman)",
         InstallKind::SystemPackage(Some(SystemPackageManager::Apt)) => "system package (apt)",
         InstallKind::SystemPackage(Some(SystemPackageManager::Dnf)) => "system package (dnf)",
+        InstallKind::SystemPackage(Some(SystemPackageManager::Zypper)) => "system package (zypper)",
         InstallKind::SystemPackage(None) => "system package",
         InstallKind::Nix => "Nix",
         InstallKind::Source => "built from source",

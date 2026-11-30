@@ -227,6 +227,8 @@ pub(crate) enum PaletteTarget {
     AppUpdate {
         ready: bool,
     },
+    /// Open a system terminal running the package manager update command.
+    AppUpdateTerminal,
 }
 
 /// The library's state that its palette commands change.
@@ -1009,6 +1011,19 @@ fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
                 .icon(IconName::RotateCw),
             PaletteTarget::AppUpdate { ready: true },
         );
+    } else if irori_ui::app_update::can_run_in_terminal(&update)
+        && let Some(release) = &update.available
+    {
+        push_extra(
+            Entry::new()
+                .label(t_args(
+                    "shell.palette.update_terminal",
+                    &[("version", &release.version)],
+                ))
+                .keywords(kw("shell.palette.install_update_keywords"))
+                .icon(IconName::Terminal),
+            PaletteTarget::AppUpdateTerminal,
+        );
     } else if irori_ui::app_update::can_install(&update)
         && !matches!(
             update.install,
@@ -1333,6 +1348,9 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         PaletteTarget::AppUpdate { ready: false } => {
             irori_ui::app_update::install_update(cx);
             irori_ui::navigate(Route::Downloads, cx);
+        }
+        PaletteTarget::AppUpdateTerminal => {
+            irori_ui::app_update::run_update_in_terminal(window, cx);
         }
         PaletteTarget::SteamPlay(id) => irori_game::ops::open_steam_play(&id, cx),
         // After the palette's own dialog has closed.

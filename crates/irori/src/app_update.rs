@@ -13,7 +13,9 @@ use gpui_kit::component::{Disableable as _, WindowExt as _};
 use gpui_kit::{App, ClipboardItem, Window};
 use irori_services::app_update::release_page;
 use irori_services::{AppUpdateStatus, Release, SelfInstall};
-use irori_ui::app_update::{can_install, install_update, restart_into_update};
+use irori_ui::app_update::{
+    can_install, can_run_in_terminal, install_update, restart_into_update, run_update_in_terminal,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models::models;
 
@@ -40,6 +42,7 @@ enum Announcement {
         release: Release,
         current: String,
         command: Option<&'static str>,
+        can_run_in_terminal: bool,
         installable: bool,
     },
     Ready {
@@ -126,6 +129,7 @@ impl Announced {
                         release: release.clone(),
                         current: status.current.clone(),
                         command: status.kind.update_command(),
+                        can_run_in_terminal: can_run_in_terminal(status),
                         installable: can_install(status),
                     });
                 }
@@ -182,6 +186,7 @@ impl Announced {
                     release,
                     current,
                     command,
+                    can_run_in_terminal,
                     installable,
                 } => {
                     let title = t_args(
@@ -200,8 +205,8 @@ impl Announced {
                     };
                     let url = release.url.clone();
                     let version = release.version.clone();
-                    // Starting a self-update install must not permanently
-                    // dismiss the version before installation succeeds.
+                    // Starting a self-update install or opening a terminal must
+                    // not permanently dismiss the version before installation succeeds.
                     let installing = Arc::new(AtomicBool::new(false));
                     self.available_installing = Some(installing.clone());
                     let installing_click = installing.clone();
@@ -215,6 +220,13 @@ impl Announced {
                             let installing_click = installing_click.clone();
                             let button = Button::new("app-update-get").primary();
                             match command {
+                                Some(_) if can_run_in_terminal => button
+                                    .label(t("shell.app_update.update_in_terminal"))
+                                    .on_click(cx.listener(move |note, _, window, cx| {
+                                        installing_click.store(true, Ordering::Relaxed);
+                                        run_update_in_terminal(window, cx);
+                                        note.dismiss(window, cx);
+                                    })),
                                 Some(command) => button
                                     .label(t("shell.app_update.copy_command"))
                                     .on_click(cx.listener(move |note, _, window, cx| {
@@ -349,6 +361,7 @@ mod tests {
             checking: false,
             checked_at: Some(1),
             install,
+            can_run_in_terminal: false,
         }
     }
 
@@ -466,16 +479,29 @@ mod tests {
     }
 
     #[test]
-    fn system_packages_and_flatpak_never_emit_available_popup() {
-        let mut announced = Announced::default();
+    fn system_packages_and_flatpak_announce_only_when_enabled() {
         for kind in [
             InstallKind::Flatpak,
+            InstallKind::FlatpakBundle,
             InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)),
         ] {
+            let mut disabled = Announced::default();
             let mut s = base_status(SelfInstall::Unavailable);
-            s.kind = kind;
+            s.kind = kind.clone();
             s.announce = false;
-            assert!(announced.next_events(&s).is_empty());
+            assert!(disabled.next_events(&s).is_empty());
+
+            let mut enabled = Announced::default();
+            s.announce = true;
+            s.can_run_in_terminal = kind.update_command().is_some();
+            let events = enabled.next_events(&s);
+            assert!(matches!(
+                events.as_slice(),
+                [Announcement::Available {
+                    installable: false,
+                    ..
+                }]
+            ));
         }
     }
 

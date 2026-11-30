@@ -3,22 +3,22 @@
 //! the version the user dismissed and the version that ran last.
 //!
 //! Package managers' installs are updated by their package manager: Irori
-//! points at its command. The installs nothing else updates (the AppImage,
-//! the tarball, the macOS app, the Windows zips and setup) can download and
-//! check the new release and put it in at the next restart
-//! ([`crate::self_update`]); the release page stays offered too. Installs
-//! that update with the system (Flatpak, distribution packages, Nix) are
-//! never checked automatically or announced in popups; Flatpak and Linux
-//! distribution packages still allow a manual check and show the detected
-//! package manager's update command in Settings > About. Packagers who
-//! build Irori themselves turn the check off by setting
-//! `IRORI_UPDATE_EXPLANATION` when building (or in the environment); its text
-//! is shown instead of checking.
+//! points at its command and, on Linux when a terminal emulator is available,
+//! offers to run it in a terminal window. The installs nothing else updates
+//! (the AppImage, the tarball, the macOS app, the Windows zips and setup) can
+//! download and check the new release and put it in at the next restart
+//! ([`crate::self_update`]); the release page stays offered too. Standalone
+//! Flatpak bundles without a configured remote link directly to the release
+//! page instead of suggesting `flatpak update`. Packagers who build Irori
+//! themselves turn the check off by setting `IRORI_UPDATE_EXPLANATION` when
+//! building (or in the environment); its text is shown instead of checking.
+
+mod terminal;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use irori_core::{json_store, util};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,7 @@ pub enum SystemPackageManager {
     Pacman,
     Apt,
     Dnf,
+    Zypper,
 }
 
 impl SystemPackageManager {
@@ -44,6 +45,7 @@ impl SystemPackageManager {
             Self::Pacman => "sudo pacman -Syu irori",
             Self::Apt => "sudo apt update && sudo apt install irori",
             Self::Dnf => "sudo dnf upgrade irori",
+            Self::Zypper => "sudo zypper refresh && sudo zypper update irori",
         }
     }
 
@@ -53,6 +55,7 @@ impl SystemPackageManager {
             Self::Pacman => "pacman",
             Self::Apt => "apt",
             Self::Dnf => "dnf",
+            Self::Zypper => "zypper",
         }
     }
 }
@@ -60,9 +63,13 @@ impl SystemPackageManager {
 /// How this copy of Irori was installed, which decides who updates it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallKind {
+    /// Flatpak installed from a configured remote (such as Flathub).
     Flatpak,
+    /// Standalone `.flatpak` bundle without a remote URL: `flatpak update`
+    /// cannot fetch newer versions, so Irori links to the release page.
+    FlatpakBundle,
     /// A distribution package under `/usr`: apt, dnf (Irori's repository
-    /// or Fedora COPR), pacman (Irori's repository or the AUR).
+    /// or Fedora COPR), zypper, or pacman (Irori's repository or the AUR).
     SystemPackage(Option<SystemPackageManager>),
     Nix,
     /// Run from a Cargo `target` folder.
@@ -97,13 +104,16 @@ impl InstallKind {
         } else {
             None
         };
+        let flatpak =
+            std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists();
+        let flatpak_bundle = flatpak && !detect_flatpak_has_remote();
         let probe = Probe {
             explanation: option_env!("IRORI_UPDATE_EXPLANATION")
                 .map(str::to_string)
                 .or_else(|| std::env::var("IRORI_UPDATE_EXPLANATION").ok())
                 .filter(|s| !s.trim().is_empty()),
-            flatpak: std::env::var_os("FLATPAK_ID").is_some()
-                || Path::new("/.flatpak-info").exists(),
+            flatpak,
+            flatpak_bundle,
             source_build: exe.ancestors().any(|a| {
                 a.file_name().is_some_and(|n| n == "target")
                     && a.parent().is_some_and(|p| p.join("Cargo.toml").is_file())
@@ -127,13 +137,19 @@ impl InstallKind {
     pub fn checks(&self) -> bool {
         matches!(
             self,
-            Self::Homebrew | Self::Scoop | Self::Winget | Self::Manual
+            Self::Flatpak
+                | Self::FlatpakBundle
+                | Self::SystemPackage(_)
+                | Self::Homebrew
+                | Self::Scoop
+                | Self::Winget
+                | Self::Manual
         )
     }
 
     /// Whether the user can manually check GitHub for newer releases.
     pub fn can_check_manually(&self) -> bool {
-        self.checks() || matches!(self, Self::Flatpak | Self::SystemPackage(_))
+        self.checks()
     }
 
     /// The command that updates Irori, for package managers the user runs.
@@ -200,6 +216,9 @@ fn detect_system_package_manager(
             "fedora" | "rhel" | "centos" | "rocky" | "almalinux" | "nobara" | "ultramarine" => {
                 Some(SystemPackageManager::Dnf)
             }
+            "opensuse" | "opensuse-tumbleweed" | "opensuse-leap" | "suse" => {
+                Some(SystemPackageManager::Zypper)
+            }
             _ => None,
         }) {
             return Some(pm);
@@ -211,9 +230,77 @@ fn detect_system_package_manager(
         Some(SystemPackageManager::Apt)
     } else if has_bin("dnf") {
         Some(SystemPackageManager::Dnf)
+    } else if has_bin("zypper") {
+        Some(SystemPackageManager::Zypper)
     } else {
         None
     }
+}
+
+/// Whether this Flatpak install tracks a configured remote repository (such as
+/// Flathub) rather than a standalone `.flatpak` bundle without a remote URL.
+/// Defaults to `true` if the host `flatpak` CLI cannot be queried so Flathub
+/// installs never regress.
+fn detect_flatpak_has_remote() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let app_id = std::env::var("FLATPAK_ID")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "app.irori.Irori".to_string());
+        let output = std::process::Command::new("flatpak-spawn")
+            .args([
+                "--host",
+                "sh",
+                "-c",
+                "origin=$(flatpak info --show-origin \"$1\" 2>/dev/null) || exit 1; printf '%s\\n---\\n' \"$origin\"; flatpak remotes --show-disabled --columns=name,url 2>/dev/null || true",
+                "sh",
+                &app_id,
+            ])
+            .output();
+        let Ok(out) = output else {
+            return true;
+        };
+        if !out.status.success() {
+            return true;
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let Some((origin, remotes)) = stdout.split_once("\n---\n") else {
+            return true;
+        };
+        flatpak_origin_has_remote(origin, remotes)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+/// Parse `flatpak info --show-origin` and `flatpak remotes --columns=name,url`
+/// to tell a remote-backed install from a standalone `.flatpak` bundle whose
+/// auto-generated `*-origin` remote has no HTTP(S) URL.
+#[cfg(any(target_os = "linux", test))]
+fn flatpak_origin_has_remote(origin: &str, remotes_output: &str) -> bool {
+    let origin = origin.trim();
+    if origin.is_empty() {
+        return false;
+    }
+    let mut saw_any_remote = false;
+    for line in remotes_output.lines() {
+        let mut cols = line.split_whitespace();
+        let Some(name) = cols.next() else {
+            continue;
+        };
+        saw_any_remote = true;
+        if name == origin {
+            let url = cols.next().unwrap_or("");
+            return url.starts_with("https://") || url.starts_with("http://");
+        }
+    }
+    if saw_any_remote {
+        return false;
+    }
+    !origin.ends_with("-origin")
 }
 
 /// What [`classify`] needs to know besides the executable's path.
@@ -221,6 +308,7 @@ fn detect_system_package_manager(
 struct Probe {
     explanation: Option<String>,
     flatpak: bool,
+    flatpak_bundle: bool,
     source_build: bool,
     homebrew_cask: bool,
     /// `install.ini` beside the executable, written by the Windows setup.
@@ -237,7 +325,11 @@ fn classify(exe: &Path, probe: &Probe) -> InstallKind {
         return InstallKind::Packaged(text.clone());
     }
     if probe.flatpak {
-        return InstallKind::Flatpak;
+        return if probe.flatpak_bundle {
+            InstallKind::FlatpakBundle
+        } else {
+            InstallKind::Flatpak
+        };
     }
     if probe.source_build {
         return InstallKind::Source;
@@ -332,6 +424,9 @@ pub struct AppUpdateStatus {
     pub checked_at: Option<u64>,
     /// Installing `available` from Irori.
     pub install: SelfInstall,
+    /// Whether Irori can launch the detected package manager's update command
+    /// in a system terminal window.
+    pub can_run_in_terminal: bool,
 }
 
 impl AppUpdateStatus {
@@ -366,6 +461,8 @@ pub(crate) struct AppUpdater {
     install: RwLock<SelfInstall>,
     /// The staged update's record (`state/app-update-staged.json`).
     staged: PathBuf,
+    /// Cached once at startup so `status()` never probes `PATH` on render.
+    terminal_available: bool,
 }
 
 impl AppUpdater {
@@ -376,6 +473,7 @@ impl AppUpdater {
         let layout = (kind == InstallKind::Manual)
             .then(crate::self_update::detect)
             .flatten();
+        let terminal_available = kind.update_command().is_some() && terminal::has_terminal();
         let mut updater = Self::with(
             RELEASES_API,
             irori_core::Paths::get().state_dir().join("app-update.json"),
@@ -384,6 +482,7 @@ impl AppUpdater {
             app,
         );
         updater.layout = layout;
+        updater.terminal_available = terminal_available;
         updater
     }
 
@@ -431,7 +530,16 @@ impl AppUpdater {
             layout: None,
             install: RwLock::new(install),
             staged,
+            terminal_available: false,
         }
+    }
+
+    pub(crate) fn run_in_terminal(&self) -> Result<()> {
+        let command = self
+            .kind
+            .update_command()
+            .context("This copy of Irori does not have a terminal update command")?;
+        terminal::launch_update(command)
     }
 
     pub(crate) fn layout(&self) -> Option<&crate::self_update::Layout> {
@@ -502,6 +610,7 @@ impl AppUpdater {
             } else {
                 SelfInstall::Unavailable
             },
+            can_run_in_terminal: self.kind.update_command().is_some() && self.terminal_available,
         }
     }
 
@@ -842,14 +951,35 @@ mod tests {
             InstallKind::Packaged("Update with your distribution.".into())
         );
         assert!(InstallKind::Manual.checks() && InstallKind::Winget.checks());
-        assert!(!InstallKind::Flatpak.checks() && !InstallKind::Source.checks());
+        assert!(InstallKind::Flatpak.checks() && InstallKind::FlatpakBundle.checks());
+        assert!(InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)).checks());
+        assert!(!InstallKind::Source.checks());
         assert!(InstallKind::Flatpak.can_check_manually());
+        assert!(InstallKind::FlatpakBundle.can_check_manually());
         assert!(
             InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)).can_check_manually()
         );
         assert!(!InstallKind::Source.can_check_manually());
         assert!(!InstallKind::Nix.can_check_manually());
         assert!(!InstallKind::Packaged("custom".into()).can_check_manually());
+    }
+
+    #[test]
+    fn flatpak_origin_remote_detection() {
+        let flathub = "flathub\thttps://dl.flathub.org/repo/\n";
+        assert!(flatpak_origin_has_remote("flathub", flathub));
+        assert!(!flatpak_origin_has_remote("irori-origin", flathub));
+        assert!(!flatpak_origin_has_remote(
+            "irori-origin",
+            "flathub\thttps://dl.flathub.org/repo/\nirori-origin\t\n"
+        ));
+        assert!(flatpak_origin_has_remote(
+            "irori",
+            "irori\thttps://packages.irori.app/flatpak/\n"
+        ));
+        assert!(!flatpak_origin_has_remote("irori-origin", ""));
+        assert!(flatpak_origin_has_remote("flathub", ""));
+        assert!(!flatpak_origin_has_remote("", flathub));
     }
 
     #[test]
@@ -870,6 +1000,17 @@ mod tests {
         assert_eq!(
             detect_system_package_manager(Some("ID=\"fedora\"\n"), no_bins),
             Some(SystemPackageManager::Dnf)
+        );
+        assert_eq!(
+            detect_system_package_manager(
+                Some("ID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n"),
+                no_bins
+            ),
+            Some(SystemPackageManager::Zypper)
+        );
+        assert_eq!(
+            detect_system_package_manager(Some("ID=\"opensuse-leap\"\n"), no_bins),
+            Some(SystemPackageManager::Zypper)
         );
         // Image-based distros do not get a mutable package manager command,
         // including Fedora Atomic variants identified via VARIANT_ID.
@@ -908,24 +1049,28 @@ mod tests {
             detect_system_package_manager(Some("ID=unknown\n"), |b| b == "dnf"),
             Some(SystemPackageManager::Dnf)
         );
+        assert_eq!(
+            detect_system_package_manager(Some("ID=unknown\n"), |b| b == "zypper"),
+            Some(SystemPackageManager::Zypper)
+        );
         assert_eq!(detect_system_package_manager(None, no_bins), None);
     }
 
     /// Each package channel Irori publishes to is told apart, and updates go
-    /// through its package manager: Irori never checks automatically for
-    /// system-managed installs, while still providing copyable commands and
-    /// manual checks for Flatpak and detected Linux package managers.
+    /// through its package manager: detected Linux package managers and
+    /// remote-backed Flatpaks check for updates and expose their update
+    /// command, while standalone Flatpak bundles link to the release page.
     #[test]
     fn package_channels_defer_to_their_package_manager() {
         let none = Probe::default();
         let kind = |path: &str, probe: &Probe| classify(&exe(path), probe);
-        // Unknown distro under /usr: never auto-checks, no guessed command.
+        // Unknown distro under /usr: checks, no guessed command.
         let system = kind("/usr/bin/irori", &none);
         assert_eq!(system, InstallKind::SystemPackage(None));
-        assert!(!system.checks());
+        assert!(system.checks());
         assert!(system.can_check_manually());
         assert_eq!(system.update_command(), None);
-        // Detected Linux package managers: no auto-check, copyable command.
+        // Detected Linux package managers: auto-checks and exposes command.
         for (pm, expected_cmd) in [
             (SystemPackageManager::Pacman, "sudo pacman -Syu irori"),
             (
@@ -933,6 +1078,10 @@ mod tests {
                 "sudo apt update && sudo apt install irori",
             ),
             (SystemPackageManager::Dnf, "sudo dnf upgrade irori"),
+            (
+                SystemPackageManager::Zypper,
+                "sudo zypper refresh && sudo zypper update irori",
+            ),
         ] {
             let k = kind(
                 "/usr/bin/irori",
@@ -942,11 +1091,11 @@ mod tests {
                 },
             );
             assert_eq!(k, InstallKind::SystemPackage(Some(pm)));
-            assert!(!k.checks());
+            assert!(k.checks());
             assert!(k.can_check_manually());
             assert_eq!(k.update_command(), Some(expected_cmd));
         }
-        // Flathub: Flatpak updates it; no auto-check, copyable command.
+        // Flathub: Flatpak updates it; checks and exposes `flatpak update`.
         let flathub = kind(
             "/app/bin/irori",
             &Probe {
@@ -955,12 +1104,26 @@ mod tests {
             },
         );
         assert_eq!(flathub, InstallKind::Flatpak);
-        assert!(!flathub.checks());
+        assert!(flathub.checks());
         assert!(flathub.can_check_manually());
         assert_eq!(
             flathub.update_command(),
             Some("flatpak update app.irori.Irori")
         );
+        // Standalone `.flatpak` bundle without a remote: checks, no broken
+        // `flatpak update` command.
+        let bundle = kind(
+            "/app/bin/irori",
+            &Probe {
+                flatpak: true,
+                flatpak_bundle: true,
+                ..Probe::default()
+            },
+        );
+        assert_eq!(bundle, InstallKind::FlatpakBundle);
+        assert!(bundle.checks());
+        assert!(bundle.can_check_manually());
+        assert_eq!(bundle.update_command(), None);
         // Scoop, in its default root and in one `SCOOP` moved elsewhere
         // (`current` is resolved to the version folder).
         let scoop_files = Probe {
@@ -1178,12 +1341,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn manual_check_on_flatpak_and_system_package_never_announces() {
+    async fn flatpak_and_system_package_announce_when_enabled() {
         let dir = tempfile::tempdir().unwrap();
         let server = release_server("v1.3.0");
         let endpoint = server.url("/releases/latest");
         for (name, kind) in [
             ("flatpak.json", InstallKind::Flatpak),
+            ("flatpak-bundle.json", InstallKind::FlatpakBundle),
             (
                 "pacman.json",
                 InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)),
@@ -1197,7 +1361,11 @@ mod tests {
             let status = updater.status(true);
             assert_eq!(status.available.as_ref().unwrap().version, "1.3.0");
             assert!(status.has_update());
-            assert!(!status.announce, "system-managed installs must not pop up");
+            assert!(status.announce, "enabled checks should announce updates");
+            assert!(
+                !updater.status(false).announce,
+                "disabled setting suppresses popup"
+            );
             assert!(status.checked_at.is_some());
         }
     }

@@ -41,7 +41,7 @@ const software = {
     }
   </PageHeader>
   <section class="gutter mx-auto grid max-w-7xl gap-12 lg:grid-cols-[minmax(0,8fr)_minmax(0,4fr)]">
-    <InstallTabs client:load t={d} os={t.os} level="h2" />
+    <InstallTabs client:load t={d} os={t.os} assets={latest?.assets} level="h2" />
     <aside class="flex min-w-0 flex-col gap-8">
       <div class="flex flex-col gap-3 rounded-2xl border border-grain bg-soot/60 p-6">
         <h2 class="font-display text-lg font-bold text-paper">{d.signing}</h2>

@@ -419,6 +419,7 @@
   "ui.month.11": "nov",
   "ui.month.12": "dez",
   "ui.app_update.restart_failed": "Não foi possível reiniciar com a atualização",
+  "ui.app_update.terminal_failed": "Não foi possível abrir a atualização no terminal",
   "ui.time.just_now": "agora mesmo",
   "ui.time.minutes_ago": "há {count} min",
   "ui.time.hours_ago": "há {count} h",

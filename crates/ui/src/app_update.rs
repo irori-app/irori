@@ -15,11 +15,38 @@ pub fn can_install(status: &AppUpdateStatus) -> bool {
         && !matches!(status.install, SelfInstall::Unavailable)
 }
 
+/// Whether Irori can launch the detected package manager's update command in a
+/// system terminal window.
+pub fn can_run_in_terminal(status: &AppUpdateStatus) -> bool {
+    status.kind.update_command().is_some() && status.can_run_in_terminal
+}
+
 /// Download, check and stage the newer Irori; progress and outcome appear
 /// through the app update model.
 pub fn install_update(cx: &mut App) {
     let b = crate::backend(cx);
     crate::run(cx, async move { b.install_app_update().await }).detach();
+}
+
+/// Open a system terminal window running the package manager update command.
+pub fn run_update_in_terminal(window: &mut Window, cx: &mut App) {
+    let b = crate::backend(cx);
+    let run = b.clone();
+    let job = b.spawn_blocking(move || run.run_app_update_in_terminal());
+    let task = crate::run(cx, async move { job.await? });
+    window
+        .spawn(cx, async move |cx| {
+            if let Err(e) = task.await {
+                let _ = cx.update(|window, cx| {
+                    window.push_notification(
+                        Notification::error(format!("{e:#}"))
+                            .title(t("ui.app_update.terminal_failed")),
+                        cx,
+                    );
+                });
+            }
+        })
+        .detach();
 }
 
 /// Start the helper that swaps in the staged update, then quit. Tracks the
@@ -84,6 +111,7 @@ mod tests {
             checking: false,
             checked_at: Some(1),
             install,
+            can_run_in_terminal: false,
         }
     }
 
@@ -100,11 +128,23 @@ mod tests {
             SelfInstall::Idle
         )));
         assert!(!can_install(&status(
+            InstallKind::FlatpakBundle,
+            SelfInstall::Unavailable
+        )));
+        assert!(!can_install(&status(
             InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)),
             SelfInstall::Idle
         )));
         let mut none = status(InstallKind::Manual, SelfInstall::Idle);
         none.available = None;
         assert!(!can_install(&none));
+
+        let mut pacman = status(
+            InstallKind::SystemPackage(Some(SystemPackageManager::Pacman)),
+            SelfInstall::Unavailable,
+        );
+        assert!(!super::can_run_in_terminal(&pacman));
+        pacman.can_run_in_terminal = true;
+        assert!(super::can_run_in_terminal(&pacman));
     }
 }
