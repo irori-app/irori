@@ -1131,6 +1131,7 @@
   "manage.hub.play.hud_macos": "Performance HUD (Metal HUD)",
   "manage.hub.tips.deals": "Check Stores for weekly free games and store deals.",
   "manage.hub.tips.mods": "Open any game page to manage mods, launch presets, and per-game settings.",
+  "manage.hub.sidebar.label": "1st Steps",
   "manage.hub.sidebar.progress": "{done}/{total}",
   "manage.hub.sidebar.tooltip": "Getting started · {done} of {total} done",
   "manage.hub.sidebar.dismiss": "Dismiss Getting started",
