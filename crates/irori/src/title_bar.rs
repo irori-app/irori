@@ -38,8 +38,11 @@ pub(crate) const MACOS_TRAFFIC_LIGHTS_PX: f32 = 80.;
 /// left so the mark, wordmark and collapse button never clip at small zooms.
 const MIN_EXPANDED_RAIL_REM: f32 = 8.25;
 /// Compact brand-rail width (in rem) when the sidebar is collapsed and left
-/// window controls already occupy the leading edge.
-const COMPACT_LEFT_RAIL_REM: f32 = 3.;
+/// window controls already occupy the leading edge. At 16 px root size this is
+/// 34 px (`TITLE_BAR_HEIGHT`), which aligns a single left window button
+/// (`34 + 34 = 68 px`) directly with `sidebar::COLLAPSED_REM` (`4.25 rem`) and
+/// gives macOS / 3-button GNOME a clean square slot around the `1.75 rem` mark.
+const COMPACT_LEFT_RAIL_REM: f32 = 2.125;
 /// Horizontal padding (in rem) on each side of the content-area title bar row.
 pub(crate) const CONTENT_PADDING_REM: f32 = 0.75;
 
@@ -60,6 +63,7 @@ pub(crate) struct RailConfig {
 pub(crate) fn title_bar_left_inset_px(
     is_macos: bool,
     is_fullscreen: bool,
+    uses_kit_bar: bool,
     left_buttons: usize,
     rem_px: f32,
 ) -> f32 {
@@ -67,8 +71,9 @@ pub(crate) fn title_bar_left_inset_px(
         left_buttons as f32 * f32::from(TITLE_BAR_HEIGHT)
     } else if is_macos && !is_fullscreen {
         MACOS_TRAFFIC_LIGHTS_PX
-    } else if is_fullscreen {
-        // gpui-kit's TitleBar adds `pl_3()` (0.75 rem) to `#bar` in fullscreen.
+    } else if is_fullscreen && uses_kit_bar {
+        // gpui-kit's TitleBar adds `pl_3()` (0.75 rem) to `#bar` in fullscreen;
+        // DesktopTitleBar does not.
         0.75 * rem_px
     } else {
         0.
@@ -123,6 +128,18 @@ pub(crate) fn vertical_divider(cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// Keeps left-button presses on an interactive title-bar control from bubbling
+/// up to the title bar's drag/double-click handlers.
+fn stop_drag(child: impl IntoElement) -> AnyElement {
+    div()
+        .flex_shrink_0()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+            cx.stop_propagation();
+        })
+        .child(child)
+        .into_any_element()
+}
+
 /// The brand rail sitting above the sidebar: bonfire mark + wordmark + collapse
 /// button when expanded, and the centred bonfire mark swapping to the expand
 /// icon on hover (approved Option B) when collapsed.
@@ -134,8 +151,8 @@ fn brand_rail(
 ) -> AnyElement {
     let theme = cx.theme();
     let palette = SidebarPalette::new(cx);
-    let hover_bg = theme.secondary_hover;
-    let fg = theme.foreground;
+    let hover_bg = palette.highlight;
+    let fg = palette.selected_text;
     let toggle_tooltip = t("shell.nav.toggle_sidebar");
 
     let rail = h_flex()
@@ -213,7 +230,7 @@ fn brand_rail(
                     .child(BrandMark::new(rems(1.3)))
                     .child(BrandWordmark::new(rems(0.95), palette.text)),
             )
-            .child(
+            .child(stop_drag(
                 Button::new("toggle-sidebar")
                     .debug_selector(|| "toggle-sidebar".into())
                     .ghost()
@@ -224,7 +241,7 @@ fn brand_rail(
                         cx.stop_propagation();
                         on_toggle_sidebar(ev, window, cx);
                     }),
-            )
+            ))
             .into_any_element()
     }
 }
@@ -367,7 +384,7 @@ pub(crate) fn content(
                         .items_center()
                         .gap_1()
                         .when(!onboarding, |d| {
-                            d.child(
+                            d.child(stop_drag(
                                 Button::new("nav-back")
                                     .debug_selector(|| "nav-back".into())
                                     .ghost()
@@ -375,9 +392,12 @@ pub(crate) fn content(
                                     .icon(IconName::ChevronLeft)
                                     .tooltip(t("shell.nav.back"))
                                     .disabled(!can_back)
-                                    .on_click(|_, _, cx| nav::go_back(cx)),
-                            )
-                            .child(
+                                    .on_click(|_, _, cx| {
+                                        cx.stop_propagation();
+                                        nav::go_back(cx);
+                                    }),
+                            ))
+                            .child(stop_drag(
                                 Button::new("nav-forward")
                                     .debug_selector(|| "nav-forward".into())
                                     .ghost()
@@ -385,8 +405,11 @@ pub(crate) fn content(
                                     .icon(IconName::ChevronRight)
                                     .tooltip(t("shell.nav.forward"))
                                     .disabled(!can_forward)
-                                    .on_click(|_, _, cx| nav::go_forward(cx)),
-                            )
+                                    .on_click(|_, _, cx| {
+                                        cx.stop_propagation();
+                                        nav::go_forward(cx);
+                                    }),
+                            ))
                         }),
                 )
                 .child(
@@ -410,17 +433,26 @@ pub(crate) fn content(
                         .when(working_offline, |this| {
                             // The user's choice, so it is a button that undoes it.
                             this.child(
-                                Button::new("working-offline")
-                                    .debug_selector(|| "working-offline".into())
-                                    .ghost()
-                                    .small()
+                                div()
                                     .min_w_0()
-                                    .icon(IconName::WifiOff)
-                                    .label(t("shell.working_offline"))
-                                    .tooltip(t("shell.working_offline.tooltip"))
-                                    .on_click(|_, _, cx| {
-                                        irori_ui::models::set_working_offline(false, cx)
-                                    }),
+                                    .flex_shrink(1.)
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation();
+                                    })
+                                    .child(
+                                        Button::new("working-offline")
+                                            .debug_selector(|| "working-offline".into())
+                                            .ghost()
+                                            .small()
+                                            .min_w_0()
+                                            .icon(IconName::WifiOff)
+                                            .label(t("shell.working_offline"))
+                                            .tooltip(t("shell.working_offline.tooltip"))
+                                            .on_click(|_, _, cx| {
+                                                cx.stop_propagation();
+                                                irori_ui::models::set_working_offline(false, cx);
+                                            }),
+                                    ),
                             )
                         })
                         .when(!online && !working_offline, |this| {
@@ -673,7 +705,7 @@ mod tests {
 
         // macOS traffic lights (80 px on left): expanded rail ends right on the
         // sidebar border; collapsed rail keeps a clean compact button slot.
-        let mac_inset = title_bar_left_inset_px(true, false, 0, rem);
+        let mac_inset = title_bar_left_inset_px(true, false, true, 0, rem);
         assert_eq!(mac_inset, MACOS_TRAFFIC_LIGHTS_PX);
         assert_eq!(
             f32::from(brand_rail_width(false, mac_inset, rem)) + mac_inset,
@@ -686,7 +718,7 @@ mod tests {
 
         // GNOME with three left window buttons (3 * 34 = 102 px): expanded rail
         // still reaches the sidebar border; collapsed rail stays uncrushed.
-        let gnome_left = title_bar_left_inset_px(false, false, 3, rem);
+        let gnome_left = title_bar_left_inset_px(false, false, false, 3, rem);
         assert_eq!(gnome_left, 3. * f32::from(TITLE_BAR_HEIGHT));
         assert_eq!(
             f32::from(brand_rail_width(false, gnome_left, rem)) + gnome_left,
@@ -695,6 +727,30 @@ mod tests {
         assert_eq!(
             brand_rail_width(true, gnome_left, rem),
             px(COMPACT_LEFT_RAIL_REM * rem)
+        );
+
+        // GNOME with a single left button (e.g. close on left = 34 px): even the
+        // collapsed rail aligns directly with the 68 px collapsed sidebar.
+        let gnome_one_left = title_bar_left_inset_px(false, false, false, 1, rem);
+        assert_eq!(gnome_one_left, f32::from(TITLE_BAR_HEIGHT));
+        assert_eq!(
+            f32::from(brand_rail_width(true, gnome_one_left, rem)) + gnome_one_left,
+            collapsed_sidebar
+        );
+
+        // Fullscreen adds gpui-kit's `pl_3()` inset only when TitleBar is used,
+        // never on DesktopTitleBar (e.g. GNOME right-only Close button).
+        let kit_fs_inset = title_bar_left_inset_px(false, true, true, 0, rem);
+        assert_eq!(kit_fs_inset, 0.75 * rem);
+        assert_eq!(
+            f32::from(brand_rail_width(false, kit_fs_inset, rem)) + kit_fs_inset,
+            expanded_sidebar
+        );
+        let desktop_fs_inset = title_bar_left_inset_px(false, true, false, 0, rem);
+        assert_eq!(desktop_fs_inset, 0.);
+        assert_eq!(
+            brand_rail_width(false, desktop_fs_inset, rem),
+            px(expanded_sidebar)
         );
 
         // Small zoom (12 px rem) with three left buttons clamps to minimum so

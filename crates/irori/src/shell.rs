@@ -592,6 +592,7 @@ impl AppShell {
         let left_inset_px = crate::title_bar::title_bar_left_inset_px(
             cfg!(target_os = "macos"),
             window.is_fullscreen(),
+            desktop.is_none(),
             left_buttons,
             rem_px,
         );
@@ -1461,8 +1462,13 @@ pub(crate) mod title_bar_tests {
             let left_buttons =
                 crate::title_bar::shown(&self.layout.left, window.window_controls()).len();
             let rem_px = f32::from(window.rem_size());
-            let left_inset_px =
-                crate::title_bar::title_bar_left_inset_px(false, false, left_buttons, rem_px);
+            let left_inset_px = crate::title_bar::title_bar_left_inset_px(
+                false,
+                false,
+                false,
+                left_buttons,
+                rem_px,
+            );
             let rail = crate::title_bar::RailConfig {
                 show: true,
                 collapsed: self.collapsed,
@@ -1696,6 +1702,150 @@ pub(crate) mod title_bar_tests {
         vcx.simulate_keystrokes("escape");
         vcx.run_until_parked();
         assert!(!vcx.read(irori_ui::tour::running));
+    }
+
+    #[gpui_kit::test]
+    fn title_bar_controls_do_not_trigger_drag_or_zoom_and_handle_sidebarless_routes(
+        cx: &mut TestAppContext,
+    ) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct DragProbeHarness {
+            downloads: Entity<irori_manage::DownloadsPill>,
+            rail: crate::title_bar::RailConfig,
+            bubbled_downs: Arc<AtomicUsize>,
+        }
+
+        impl Render for DragProbeHarness {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let bubbled = self.bubbled_downs.clone();
+                h_flex()
+                    .size_full()
+                    .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                        bubbled.fetch_add(1, Ordering::SeqCst);
+                    })
+                    .child(crate::title_bar::content(
+                        window,
+                        cx,
+                        self.rail,
+                        |_, _, _| {},
+                        |_, _, _| {},
+                        self.downloads.clone().into_any_element(),
+                    ))
+            }
+        }
+
+        let _tour_guard = lock_tour_test();
+        let _ = start(cx);
+        let bubbled_downs = Arc::new(AtomicUsize::new(0));
+        let window = cx.open_window(size(px(1100.), px(34.)), |_, cx| DragProbeHarness {
+            downloads: cx.new(irori_manage::DownloadsPill::new),
+            rail: crate::title_bar::RailConfig {
+                show: true,
+                collapsed: false,
+                left_inset_px: 0.,
+            },
+            bubbled_downs: bubbled_downs.clone(),
+        });
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        let draw = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+        };
+
+        // Build 3-step history: Library -> Downloads -> Stores.
+        vcx.update(|_, cx| {
+            nav::navigate(Route::Library, cx);
+            nav::navigate(Route::Downloads, cx);
+            nav::navigate(Route::Stores, cx);
+        });
+        draw(&mut vcx);
+
+        // Interactive title-bar controls must absorb left mouse-down so pressing
+        // or rapidly double-clicking them never starts a window drag or zoom.
+        let back = vcx.debug_bounds("nav-back").expect("nav-back rendered");
+        let toggle = vcx
+            .debug_bounds("toggle-sidebar")
+            .expect("toggle-sidebar rendered");
+        let search = vcx
+            .debug_bounds("open-palette")
+            .expect("open-palette rendered");
+        let downloads = vcx
+            .debug_bounds("title-downloads")
+            .expect("title-downloads rendered");
+        vcx.simulate_click(back.center(), gpui_kit::Modifiers::none());
+        vcx.simulate_click(back.center(), gpui_kit::Modifiers::none());
+        vcx.simulate_click(toggle.center(), gpui_kit::Modifiers::none());
+        vcx.simulate_click(search.center(), gpui_kit::Modifiers::none());
+        vcx.simulate_click(downloads.center(), gpui_kit::Modifiers::none());
+        draw(&mut vcx);
+        assert_eq!(
+            vcx.read(|cx| navigator(cx).read(cx).current().clone()),
+            Route::Library,
+            "double-clicking nav-back should step back through history"
+        );
+        assert_eq!(
+            bubbled_downs.load(Ordering::SeqCst),
+            0,
+            "interactive title-bar controls must not bubble left mouse-down to drag/zoom handlers"
+        );
+
+        // Empty space between nav arrows and search pill stays draggable.
+        let forward = vcx
+            .debug_bounds("nav-forward")
+            .expect("nav-forward rendered");
+        let drag_x = px((forward.right().as_f32() + search.left().as_f32()) * 0.5);
+        vcx.simulate_mouse_down(
+            gpui_kit::point(drag_x, search.center().y),
+            MouseButton::Left,
+            gpui_kit::Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        assert_eq!(
+            bubbled_downs.load(Ordering::SeqCst),
+            1,
+            "empty title bar space must remain draggable"
+        );
+
+        // Sidebarless routes: Onboarding hides brand rail, nav arrows, and search pill;
+        // YearInReview hides only the brand rail while keeping nav arrows and search pill.
+        let rail_hidden = crate::title_bar::RailConfig {
+            show: false,
+            collapsed: false,
+            left_inset_px: 0.,
+        };
+        let bar_window = cx.open_window(size(px(1000.), px(34.)), |_, cx| TitleBarHarness {
+            downloads: cx.new(irori_manage::DownloadsPill::new),
+            rail: rail_hidden,
+        });
+        let mut bar_vcx = VisualTestContext::from_window(bar_window.into(), cx);
+        bar_vcx.update(|_, cx| nav::navigate(Route::Onboarding, cx));
+        draw(&mut bar_vcx);
+        assert!(bar_vcx.debug_bounds("title-bar-brand-rail").is_none());
+        assert!(bar_vcx.debug_bounds("nav-back").is_none());
+        assert!(bar_vcx.debug_bounds("open-palette").is_none());
+        assert!(bar_vcx.debug_bounds("title-downloads").is_some());
+
+        bar_vcx.update(|_, cx| nav::navigate(Route::YearInReview(Some(2025)), cx));
+        draw(&mut bar_vcx);
+        assert!(bar_vcx.debug_bounds("title-bar-brand-rail").is_none());
+        assert!(bar_vcx.debug_bounds("nav-back").is_some());
+        let search = bar_vcx
+            .debug_bounds("open-palette")
+            .expect("search pill stays visible on YearInReview");
+        let row = bar_vcx
+            .debug_bounds("title-bar-content")
+            .expect("title-bar-content");
+        assert!(
+            (search.center().x.as_f32() - row.center().x.as_f32()).abs() < 0.5,
+            "search pill remains centred on sidebarless routes: {search:?} in {row:?}"
+        );
+
+        // Restore Library route so subsequent tests see the default route.
+        bar_vcx.update(|_, cx| nav::navigate(Route::Library, cx));
     }
 
     struct MouseNavHarness {
