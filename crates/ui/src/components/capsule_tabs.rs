@@ -4,8 +4,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled, Window, div,
+    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce,
+    SharedString, StatefulInteractiveElement as _, Styled, Window, div,
 };
 
 use crate::style::KeyboardFocusable as _;
@@ -17,6 +17,8 @@ pub struct CapsuleTab {
     label: SharedString,
     icon: Option<IconName>,
     badge: Option<SharedString>,
+    suffix: Option<AnyElement>,
+    selector: Option<&'static str>,
 }
 
 impl CapsuleTab {
@@ -25,7 +27,15 @@ impl CapsuleTab {
             label: label.into(),
             icon: None,
             badge: None,
+            suffix: None,
+            selector: None,
         }
+    }
+
+    /// Override the pill's element id and debug selector (defaults to `{bar_id}-{ix}`).
+    pub fn debug_selector(mut self, selector: &'static str) -> Self {
+        self.selector = Some(selector);
+        self
     }
 
     pub fn icon(mut self, icon: IconName) -> Self {
@@ -45,6 +55,12 @@ impl CapsuleTab {
 
     pub fn opt_badge(mut self, badge: Option<SharedString>) -> Self {
         self.badge = badge;
+        self
+    }
+
+    /// Append a custom trailing indicator (for example, a warning tag or status dot).
+    pub fn opt_suffix(mut self, suffix: Option<AnyElement>) -> Self {
+        self.suffix = suffix;
         self
     }
 }
@@ -136,9 +152,14 @@ impl RenderOnce for CapsuleTabs {
                 .children(self.items.into_iter().enumerate().map(|(ix, item)| {
                     let selected = ix == selected_ix;
                     let on_click = on_click.clone();
+                    let pill_id: SharedString = match item.selector {
+                        Some(sel) => SharedString::from(sel),
+                        None => format!("{id}-{ix}").into(),
+                    };
+                    let pill_selector = pill_id.clone();
                     let pill = h_flex()
-                        .id(ElementId::Name(format!("{id}-{ix}").into()))
-                        .debug_selector(move || format!("{id}-{ix}"))
+                        .id(ElementId::Name(pill_id))
+                        .debug_selector(move || pill_selector.to_string())
                         .keyboard_focusable(cx)
                         .gap_1p5()
                         .items_center()
@@ -177,7 +198,8 @@ impl RenderOnce for CapsuleTabs {
                                     })
                                     .child(badge),
                             )
-                        });
+                        })
+                        .when_some(item.suffix, |row, suffix| row.child(suffix));
                     match on_click {
                         Some(cb) => pill.on_click(move |_, window, cx| cb(&ix, window, cx)),
                         None => pill,

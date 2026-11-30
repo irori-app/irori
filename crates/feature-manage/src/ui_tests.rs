@@ -1902,6 +1902,7 @@ fn emulators_page_constrains_width_and_hides_search_on_achievements(cx: &mut Tes
         content.size.width < px(2000.),
         "emulators page keeps a comfortable max width on ultrawide windows"
     );
+    assert!(vcx.debug_bounds("emulator-tabs").is_some());
     assert!(vcx.debug_bounds("emulators-search").is_some());
 
     click(&mut vcx, "emulators-tab-systems");
