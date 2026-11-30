@@ -3,9 +3,13 @@ use std::collections::HashSet;
 use irori_core::{GameId, Runner};
 use irori_services::{FeedArticle, GameNewsEntry, NewsKind, SteamNewsItem, StoreReleaseItem};
 
-use super::gaming_news::filter_articles;
+use super::gaming_news::{
+    GAMING_INITIAL_PAGE, GAMING_PAGE_STEP, GamingNewsState, filter_articles, next_page_count,
+    should_load_more,
+};
 use super::my_games::{TimeBucket, filter_entries, group_rows};
 use super::releases::{PlatformFilter, filter_releases};
+use super::{MAX_NEWS_IMAGE_CACHE, NEWS_IMAGE_CACHE_CAPACITY, image_cache_capacity_for};
 
 fn sample_entry(
     game: &str,
@@ -299,4 +303,41 @@ fn calendar_week_buckets_releases_by_day_and_deduplicates_appids() {
     let next_week = build_calendar_week(&refs, today, 1);
     assert_eq!(next_week[2].items.len(), 1);
     assert_eq!(next_week[2].items[0].appid, 300);
+}
+
+#[test]
+fn gaming_news_pagination_starts_at_20_and_steps_by_12() {
+    let state = GamingNewsState::default();
+    assert_eq!(state.visible_count, 20);
+    assert_eq!(GAMING_INITIAL_PAGE, 20);
+    assert_eq!(GAMING_PAGE_STEP, 12);
+
+    assert_eq!(next_page_count(20, 50), 32);
+    assert_eq!(next_page_count(32, 50), 44);
+    assert_eq!(next_page_count(44, 50), 50);
+    assert_eq!(next_page_count(50, 50), 50);
+    assert_eq!(next_page_count(20, 10), 20);
+}
+
+#[test]
+fn gaming_news_infinite_scroll_only_triggers_near_bottom() {
+    // Non-scrollable content never auto-loads.
+    assert!(!should_load_more(0.0, 0.0, 144.0));
+    // At top of a long list.
+    assert!(!should_load_more(0.0, 2000.0, 144.0));
+    // Still far from bottom.
+    assert!(!should_load_more(-1500.0, 2000.0, 144.0));
+    // Within threshold of bottom.
+    assert!(should_load_more(-1860.0, 2000.0, 144.0));
+    // Exactly at bottom.
+    assert!(should_load_more(-2000.0, 2000.0, 144.0));
+}
+
+#[test]
+fn news_image_cache_capacity_grows_above_64_for_all_sources_without_unbounded_growth() {
+    assert_eq!(image_cache_capacity_for(20), NEWS_IMAGE_CACHE_CAPACITY);
+    assert_eq!(image_cache_capacity_for(48), NEWS_IMAGE_CACHE_CAPACITY);
+    assert_eq!(image_cache_capacity_for(68), 84);
+    assert_eq!(image_cache_capacity_for(130), 146);
+    assert_eq!(image_cache_capacity_for(400), MAX_NEWS_IMAGE_CACHE);
 }

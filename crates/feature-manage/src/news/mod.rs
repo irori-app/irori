@@ -21,7 +21,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Pixels, Render,
-    Styled as _, Subscription, Window, div, px,
+    ScrollHandle, Styled as _, Subscription, Window, div, px,
 };
 use irori_services::{NewsFeedSnapshot, NewsScope};
 use irori_ui::art::{LruImageCache, art_store};
@@ -41,8 +41,18 @@ pub(crate) enum NewsSubTab {
     Releases,
 }
 
-/// Image cache capacity for Steam CDN banners and covers inside News.
-const NEWS_IMAGE_CACHE_CAPACITY: usize = 64;
+/// Base image cache capacity for Steam CDN banners and covers inside News.
+pub(crate) const NEWS_IMAGE_CACHE_CAPACITY: usize = 64;
+/// Upper bound for dynamic image cache growth when many News cards are mounted.
+pub(crate) const MAX_NEWS_IMAGE_CACHE: usize = 256;
+
+/// Compute bounded LRU image cache capacity so mounted cards never evict each
+/// other within the same paint pass.
+pub(crate) fn image_cache_capacity_for(visible_cards: usize) -> usize {
+    visible_cards
+        .saturating_add(16)
+        .clamp(NEWS_IMAGE_CACHE_CAPACITY, MAX_NEWS_IMAGE_CACHE)
+}
 
 /// Current Unix timestamp in seconds.
 pub(crate) fn now_unix() -> u64 {
@@ -75,7 +85,9 @@ pub struct NewsSection {
     pub(crate) body_width: Rc<Cell<Pixels>>,
     pub(crate) grid_width: Rc<Cell<Pixels>>,
     pub(crate) releases_width: Rc<Cell<Pixels>>,
+    pub(crate) gaming_scroll: ScrollHandle,
     pub(crate) images: Entity<LruImageCache>,
+    image_cache_capacity: usize,
     load_gen: u64,
     visit_marked: bool,
     language: irori_ui::i18n::LanguageStamp,
@@ -120,6 +132,7 @@ impl NewsSection {
             cx.subscribe(&gaming_search, |this, input, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.gaming.query = input.read(cx).value().to_string();
+                    this.gaming.reset_pagination(&this.gaming_scroll);
                     cx.notify();
                 }
             }),
@@ -146,7 +159,9 @@ impl NewsSection {
             body_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
             releases_width: Rc::new(Cell::new(px(0.))),
+            gaming_scroll: ScrollHandle::new(),
             images: LruImageCache::new(NEWS_IMAGE_CACHE_CAPACITY, cx),
+            image_cache_capacity: NEWS_IMAGE_CACHE_CAPACITY,
             load_gen: 0,
             visit_marked: false,
             language: irori_ui::i18n::LanguageStamp::new(),
@@ -295,6 +310,21 @@ impl NewsSection {
             let _ = b.mark_news_visited();
         });
         cx.notify();
+    }
+
+    /// Resize the News image cache when the mounted card count exceeds the
+    /// current capacity so thumbnails do not thrash within one frame.
+    pub(crate) fn sync_image_cache_capacity(
+        &mut self,
+        visible_cards: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let capacity = image_cache_capacity_for(visible_cards);
+        if capacity != self.image_cache_capacity {
+            self.image_cache_capacity = capacity;
+            self.images
+                .update(cx, |images, cx| images.set_capacity(capacity, cx));
+        }
     }
 }
 

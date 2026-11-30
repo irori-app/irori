@@ -273,7 +273,7 @@ impl BigPictureView {
             }),
             cx.observe(&m.settings, |this, settings, cx| {
                 let ui = settings.read(cx).app.ui.clone();
-                irori_ui::theme::set_zoom(ui.big_picture_zoom(), cx);
+                irori_ui::theme::set_zoom(Some(ui.big_picture_zoom()), cx);
                 this.look.follow_settings(&ui);
                 this.refresh_page_overrides(cx);
                 this.refresh(cx);
@@ -316,8 +316,8 @@ impl BigPictureView {
         subscriptions.push(log_filter_subscription);
 
         // Big Picture's own interface size, for TVs, while it shows.
-        irori_ui::theme::set_zoom(m.settings.read(cx).app.ui.big_picture_zoom(), cx);
-        cx.on_release(|_, cx| irori_ui::theme::set_zoom(1.0, cx))
+        irori_ui::theme::set_zoom(Some(m.settings.read(cx).app.ui.big_picture_zoom()), cx);
+        cx.on_release(|_, cx| irori_ui::theme::set_zoom(None, cx))
             .detach();
 
         // Fullscreen unless the user keeps Big Picture in the window; only a
