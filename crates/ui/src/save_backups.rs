@@ -22,8 +22,11 @@ use gpui_kit::{
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription,
     UniformListScrollHandle, Window, div, rems, uniform_list,
 };
+use irori_core::process::CancellationToken;
 use irori_core::{GameId, GameInfo, Runner, util};
-use irori_services::ludusavi::{Change, INSTALL_URL, Source, TitleMatch};
+use irori_services::ludusavi::{
+    Change, INSTALL_URL, Source, TitleMatch, can_install, is_install_cancelled,
+};
 use irori_services::{BackupItem, GameBackups, LudusaviInfo, RestorePlan, SavesKeeper};
 use serde_json::Value;
 
@@ -221,6 +224,25 @@ pub fn open_install_page(window: &mut Window, cx: &mut App) {
     }
 }
 
+fn report_install(result: &anyhow::Result<LudusaviInfo>, window: &mut Window, cx: &mut App) {
+    match result {
+        Ok(info) => {
+            let msg = match &info.version {
+                Some(v) => t_args("ui.backups.installed_version", &[("version", v)]),
+                None => t("ui.backups.installed"),
+            };
+            window.push_notification(Notification::success(msg), cx);
+        }
+        Err(e) if !is_install_cancelled(e) => {
+            window.push_notification(
+                Notification::error(format!("{e:#}")).title(t("ui.backups.install_failed")),
+                cx,
+            );
+        }
+        Err(_) => {}
+    }
+}
+
 /// Let the user choose the Ludusavi program, and remember it.
 fn choose_program(
     window: &mut Window,
@@ -266,6 +288,8 @@ pub struct SaveBackupsPanel {
     id: GameId,
     game: String,
     load: Load,
+    installing: bool,
+    install_cancel: Option<CancellationToken>,
     backing_up: bool,
     /// The backup a restore is being prepared or run for.
     restoring: Option<String>,
@@ -282,6 +306,14 @@ pub struct SaveBackupsPanel {
     searching: bool,
     scroll: UniformListScrollHandle,
     _subscriptions: Vec<Subscription>,
+}
+
+impl Drop for SaveBackupsPanel {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.install_cancel.take() {
+            cancel.cancel();
+        }
+    }
 }
 
 impl SaveBackupsPanel {
@@ -308,6 +340,8 @@ impl SaveBackupsPanel {
             id,
             game,
             load: Load::Loading,
+            installing: false,
+            install_cancel: None,
             backing_up: false,
             restoring: None,
             editing: None,
@@ -322,6 +356,32 @@ impl SaveBackupsPanel {
         };
         this.reload(window, cx);
         this
+    }
+
+    fn install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.installing {
+            return;
+        }
+        self.installing = true;
+        let cancel = CancellationToken::new();
+        self.install_cancel = Some(cancel.clone());
+        cx.notify();
+        let b = backend(cx);
+        let task = run(cx, async move { b.install_ludusavi(cancel).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.installing = false;
+                this.install_cancel = None;
+                report_install(&result, window, cx);
+                if result.is_ok() {
+                    this.load = Load::Loading;
+                    this.reload(window, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -732,44 +792,89 @@ fn section_title(title: SharedString, cx: &App) -> AnyElement {
 
 /// Ludusavi isn't installed: what it is and how to get it.
 fn render_missing(
+    installing: bool,
+    on_install: impl Fn(&mut Window, &mut App) + 'static,
     on_found: impl Fn(&mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> AnyElement {
     let retry = on_found.clone();
+    let offer_install = can_install();
+    let description = if offer_install {
+        t("ui.backups.missing_description_install")
+    } else {
+        t("ui.backups.missing_description")
+    };
+    let buttons = if offer_install {
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .child(
+                Button::new("ludusavi-install")
+                    .primary()
+                    .icon(IconName::Download)
+                    .label(if installing {
+                        t("ui.backups.installing")
+                    } else {
+                        t("ui.backups.install_ludusavi")
+                    })
+                    .loading(installing)
+                    .disabled(installing)
+                    .on_click(move |_, window, cx| on_install(window, cx)),
+            )
+            .child(
+                Button::new("ludusavi-choose")
+                    .outline()
+                    .icon(IconName::FolderOpen)
+                    .label(t("ui.backups.choose_program"))
+                    .disabled(installing)
+                    .on_click(move |_, window, cx| choose_program(window, cx, on_found.clone())),
+            )
+            .child(
+                Button::new("ludusavi-retry")
+                    .ghost()
+                    .icon(IconName::RefreshCw)
+                    .label(t("ui.backups.check_again"))
+                    .disabled(installing)
+                    .on_click(move |_, window, cx| retry(window, cx)),
+            )
+            .child(
+                Button::new("ludusavi-get")
+                    .ghost()
+                    .icon(IconName::ExternalLink)
+                    .label(t("ui.backups.website"))
+                    .disabled(installing)
+                    .on_click(|_, window, cx| open_install_page(window, cx)),
+            )
+    } else {
+        h_flex()
+            .gap_2()
+            .flex_wrap()
+            .child(
+                Button::new("ludusavi-get")
+                    .primary()
+                    .icon(IconName::ExternalLink)
+                    .label(t("ui.backups.get_ludusavi"))
+                    .on_click(|_, window, cx| open_install_page(window, cx)),
+            )
+            .child(
+                Button::new("ludusavi-choose")
+                    .outline()
+                    .icon(IconName::FolderOpen)
+                    .label(t("ui.backups.choose_program"))
+                    .on_click(move |_, window, cx| choose_program(window, cx, on_found.clone())),
+            )
+            .child(
+                Button::new("ludusavi-retry")
+                    .ghost()
+                    .icon(IconName::RefreshCw)
+                    .label(t("ui.backups.check_again"))
+                    .on_click(move |_, window, cx| retry(window, cx)),
+            )
+    };
     v_flex()
         .gap_3()
-        .child(
-            Alert::info("ludusavi-missing", t("ui.backups.missing_description"))
-                .title(t("ui.backups.missing_title")),
-        )
-        .child(
-            h_flex()
-                .gap_2()
-                .flex_wrap()
-                .child(
-                    Button::new("ludusavi-get")
-                        .primary()
-                        .icon(IconName::ExternalLink)
-                        .label(t("ui.backups.get_ludusavi"))
-                        .on_click(|_, window, cx| open_install_page(window, cx)),
-                )
-                .child(
-                    Button::new("ludusavi-choose")
-                        .outline()
-                        .icon(IconName::FolderOpen)
-                        .label(t("ui.backups.choose_program"))
-                        .on_click(move |_, window, cx| {
-                            choose_program(window, cx, on_found.clone())
-                        }),
-                )
-                .child(
-                    Button::new("ludusavi-retry")
-                        .ghost()
-                        .icon(IconName::RefreshCw)
-                        .label(t("ui.backups.check_again"))
-                        .on_click(move |_, window, cx| retry(window, cx)),
-                ),
-        )
+        .child(Alert::info("ludusavi-missing", description).title(t("ui.backups.missing_title")))
+        .child(buttons)
         .child(
             div()
                 .text_xs()
@@ -1117,7 +1222,14 @@ impl Render for SaveBackupsPanel {
                 .into_any_element(),
             Load::Missing => {
                 let this = cx.entity().downgrade();
+                let install_this = this.clone();
                 render_missing(
+                    self.installing,
+                    move |window, cx| {
+                        if let Some(this) = install_this.upgrade() {
+                            this.update(cx, |p, cx| p.install(window, cx));
+                        }
+                    },
                     move |window, cx| {
                         if let Some(this) = this.upgrade() {
                             this.update(cx, |p, cx| {
@@ -1295,8 +1407,18 @@ impl SaveBackupsPanel {
 /// each session.
 pub struct LudusaviPanel {
     info: Option<Option<LudusaviInfo>>,
+    installing: bool,
+    install_cancel: Option<CancellationToken>,
     status_only: bool,
     _subscriptions: Vec<Subscription>,
+}
+
+impl Drop for LudusaviPanel {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.install_cancel.take() {
+            cancel.cancel();
+        }
+    }
 }
 
 impl LudusaviPanel {
@@ -1316,6 +1438,8 @@ impl LudusaviPanel {
         ];
         let mut this = Self {
             info: None,
+            installing: false,
+            install_cancel: None,
             status_only: false,
             _subscriptions: subscriptions,
         };
@@ -1334,6 +1458,31 @@ impl LudusaviPanel {
     /// installed, `Some(Some(info))` when ready.
     pub fn info(&self) -> Option<Option<&LudusaviInfo>> {
         self.info.as_ref().map(|inner| inner.as_ref())
+    }
+
+    fn install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.installing {
+            return;
+        }
+        self.installing = true;
+        let cancel = CancellationToken::new();
+        self.install_cancel = Some(cancel.clone());
+        cx.notify();
+        let b = backend(cx);
+        let task = run(cx, async move { b.install_ludusavi(cancel).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.installing = false;
+                this.install_cancel = None;
+                report_install(&result, window, cx);
+                if let Ok(info) = result {
+                    this.info = Some(Some(info));
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1363,7 +1512,14 @@ impl Render for LudusaviPanel {
                 .into_any_element(),
             Some(None) => {
                 let this = cx.entity().downgrade();
+                let install_this = this.clone();
                 render_missing(
+                    self.installing,
+                    move |window, cx| {
+                        if let Some(this) = install_this.upgrade() {
+                            this.update(cx, |p, cx| p.install(window, cx));
+                        }
+                    },
                     move |window, cx| {
                         if let Some(this) = this.upgrade() {
                             this.update(cx, |p, cx| p.refresh(window, cx));
