@@ -3325,9 +3325,9 @@ fn collection_dialog_scrolls_all_tags_and_supports_icon_and_manual_games(cx: &mu
 }
 
 #[gpui_kit::test]
-fn greeting_popover_focus_toggle_hide_and_shuffle_dialog(cx: &mut TestAppContext) {
+fn shuffle_dialog_opens_from_toolbar(cx: &mut TestAppContext) {
     let _backend = start(cx);
-    let (window, view) = cx
+    let (window, _view) = cx
         .update(|cx| {
             gpui_kit::open_window(
                 WindowOptions {
@@ -3354,85 +3354,7 @@ fn greeting_popover_focus_toggle_hide_and_shuffle_dialog(cx: &mut TestAppContext
     };
     settle(cx);
 
-    // 1. Click greeting name -> opens popover and immediately focuses input.
-    let name_bounds = {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let b = vcx
-            .debug_bounds("library-greeting-name")
-            .expect("greeting name rendered");
-        vcx.simulate_click(b.center(), Default::default());
-        b
-    };
-    settle(cx);
-    assert!(cx.read(|cx| view.read(cx).is_greeting_open()));
-    let focused = cx
-        .update_window(window, |_, window, cx| {
-            view.read(cx).greeting_input_focused_for_test(window, cx)
-        })
-        .unwrap();
-    assert!(focused, "greeting input must receive focus on open");
-
-    // 2. Clicking the name again while open toggles the popover closed cleanly.
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        vcx.simulate_click(name_bounds.center(), Default::default());
-    }
-    settle(cx);
-    assert!(
-        !cx.read(|cx| view.read(cx).is_greeting_open()),
-        "second click on greeting name must close popover"
-    );
-
-    let select_all = if cfg!(target_os = "macos") {
-        "cmd-a"
-    } else {
-        "ctrl-a"
-    };
-
-    // 3. Re-open, type a custom name + Enter -> saves custom name and closes.
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        vcx.simulate_click(name_bounds.center(), Default::default());
-    }
-    settle(cx);
-    cx.simulate_keystrokes(window, select_all);
-    cx.simulate_input(window, "Borges");
-    cx.simulate_keystrokes(window, "enter");
-    settle(cx);
-    assert!(!cx.read(|cx| view.read(cx).is_greeting_open()));
-    assert_eq!(
-        cx.read(|cx| view.read(cx).greeting_state_for_test()),
-        (true, Some("Borges".into()))
-    );
-
-    // 4. Re-open, clear input to empty + Enter -> hides greeting and clears custom name.
-    let updated_bounds = {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let b = vcx
-            .debug_bounds("library-greeting-name")
-            .expect("updated greeting name rendered");
-        vcx.simulate_click(b.center(), Default::default());
-        b
-    };
-    let _ = updated_bounds;
-    settle(cx);
-    cx.simulate_keystrokes(window, select_all);
-    cx.simulate_keystrokes(window, "backspace");
-    cx.simulate_keystrokes(window, "enter");
-    settle(cx);
-    assert_eq!(
-        cx.read(|cx| view.read(cx).greeting_state_for_test()),
-        (false, None)
-    );
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(
-            vcx.debug_bounds("library-greeting-name").is_none(),
-            "hidden greeting reverts header to plain Library title"
-        );
-    }
-
-    // 5. Clicking "Surprise me" opens the upgraded Shuffle showcase modal.
+    // Clicking "Surprise me" opens the upgraded Shuffle showcase modal.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let b = vcx
@@ -4329,4 +4251,90 @@ fn library_controller_navigation_covers_grid_search_toolbar_tabs_list_and_drawer
     assert!(!focused(cx, &grid) && !focused(cx, &sb_item));
     pad(cx, Direction::Left);
     assert!(focused(cx, &grid));
+}
+
+#[gpui_kit::test]
+fn inline_filter_chips_and_narrowed_count_appear_only_when_narrowed(cx: &mut TestAppContext) {
+    let _backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1400.), px(900.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    settle(cx);
+
+    // Default All view: no redundant right-side count and no filter chips.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("library-narrowed-count").is_none());
+        assert!(vcx.debug_bounds("library-clear-filter-chips").is_none());
+        assert!(vcx.debug_bounds("library-filter-chip-store").is_none());
+    }
+
+    // Switching to Installed tab: tab already shows the count, so no redundant chip or count.
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            v.update_filter(|f| f.install = InstallFilter::Installed, cx);
+        });
+    });
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("library-narrowed-count").is_none());
+        assert!(vcx.debug_bounds("library-clear-filter-chips").is_none());
+    }
+
+    // Adding a store filter surfaces inline removable chips and the narrowed count.
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            v.update_filter(
+                |f| f.store = irori_services::StoreFilter::Store(Runner::Gog),
+                cx,
+            );
+        });
+    });
+    settle(cx);
+    let chip_center = {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("library-narrowed-count").is_some());
+        assert!(vcx.debug_bounds("library-clear-filter-chips").is_some());
+        vcx.debug_bounds("library-filter-chip-store")
+            .expect("inline store chip rendered")
+            .center()
+    };
+
+    // Clicking the store chip removes only that criterion and restores Installed cleanly.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_click(chip_center, Default::default());
+    }
+    settle(cx);
+    let filter = cx.read(|cx| view.read(cx).filter(cx));
+    assert_eq!(filter.store, irori_services::StoreFilter::All);
+    assert_eq!(filter.install, InstallFilter::Installed);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("library-filter-chip-store").is_none());
+        assert!(vcx.debug_bounds("library-narrowed-count").is_none());
+    }
 }

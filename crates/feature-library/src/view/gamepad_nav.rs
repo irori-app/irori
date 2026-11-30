@@ -58,11 +58,7 @@ impl LibraryView {
     }
 
     pub(super) fn any_popover_open(&self) -> bool {
-        self.filters_open
-            || self.look_open
-            || self.sort_open
-            || self.tabs_manager_open
-            || self.greeting_open
+        self.filters_open || self.look_open || self.sort_open || self.tabs_manager_open
     }
 
     pub(super) fn has_side_panel(&self) -> bool {
@@ -106,8 +102,11 @@ impl LibraryView {
         }
     }
 
-    fn vertical_bands(&self) -> Vec<Band> {
-        let mut bands = vec![Band::Header];
+    fn vertical_bands(&self, cx: &Context<Self>) -> Vec<Band> {
+        let mut bands = Vec::new();
+        if self.has_separate_header_band(cx) {
+            bands.push(Band::Header);
+        }
         if self.frame.toolbar_in_list && self.frame.top.is_some() {
             bands.push(Band::TopRow);
         }
@@ -169,7 +168,7 @@ impl LibraryView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let bands = self.vertical_bands();
+        let bands = self.vertical_bands(cx);
         let Some(pos) = bands.iter().position(|&b| b == from) else {
             return false;
         };

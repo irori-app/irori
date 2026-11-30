@@ -103,7 +103,7 @@ pub(crate) fn pill(cx: &mut App) -> Option<AnyElement> {
             // A narrow title bar gives the pill less room than its contents
             // want; the title truncates instead of hiding the stop button.
             .min_w_0()
-            .h(rems(1.75))
+            .h(rems(1.55))
             .pl_1()
             .pr_0p5()
             .gap_1p5()

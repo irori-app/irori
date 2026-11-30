@@ -547,16 +547,6 @@ fn build_look_body(
             ];
             let page = vec![
                 top_section_control(top_section, cx),
-                h_flex()
-                    .w_full()
-                    .child(toggle_pill(
-                        "look-greeting",
-                        t("library.look.greeting"),
-                        ui.library_greeting,
-                        |cx| persist_ui(cx, |u| u.library_greeting = !u.library_greeting),
-                        cx,
-                    ))
-                    .into_any_element(),
                 background_control(ui, cx),
             ];
 
@@ -745,16 +735,6 @@ fn build_look_body(
                     t("library.look.section.page"),
                     [
                         top_section_control(top_section, cx),
-                        h_flex()
-                            .w_full()
-                            .child(toggle_pill(
-                                "look-greeting",
-                                t("library.look.greeting"),
-                                ui.library_greeting,
-                                |cx| persist_ui(cx, |u| u.library_greeting = !u.library_greeting),
-                                cx,
-                            ))
-                            .into_any_element(),
                         background_control(ui, cx),
                     ],
                     cx,

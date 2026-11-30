@@ -633,7 +633,10 @@ impl AppShell {
             cfg!(target_os = "linux"),
             is_client_decorated,
         );
-        let mut title_bar = TitleBar::new().bg(chrome_bg);
+        let mut title_bar = TitleBar::new()
+            .h(rems(crate::title_bar::BAR_HEIGHT_REM))
+            .min_h(gpui_kit::component::TITLE_BAR_HEIGHT)
+            .bg(chrome_bg);
         if !cfg!(target_os = "macos") || window.is_fullscreen() {
             title_bar = title_bar.pl_0();
         }
@@ -2084,5 +2087,69 @@ pub(crate) mod title_bar_tests {
         vcx.simulate_keystrokes("escape");
         vcx.run_until_parked();
         assert!(!vcx.read(irori_ui::tour::running));
+    }
+
+    #[gpui_kit::test]
+    fn title_bar_pills_keep_vertical_clearance_inside_bar(cx: &mut TestAppContext) {
+        struct ClearanceHarness {
+            downloads: Entity<irori_manage::DownloadsPill>,
+            layout: gpui_kit::WindowButtonLayout,
+        }
+        impl Render for ClearanceHarness {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let rail = crate::title_bar::RailConfig {
+                    show: true,
+                    collapsed: false,
+                    left_inset_px: 0.,
+                };
+                let content = crate::title_bar::content(
+                    window,
+                    cx,
+                    rail,
+                    |_, _, _| {},
+                    |_, _, _| {},
+                    self.downloads.clone().into_any_element(),
+                );
+                v_flex()
+                    .size_full()
+                    .child(crate::title_bar::DesktopTitleBar::new(self.layout, content))
+            }
+        }
+
+        let _ = start(cx);
+        let layout = gpui_kit::WindowButtonLayout {
+            left: [None; 3],
+            right: [
+                Some(gpui_kit::WindowButton::Minimize),
+                Some(gpui_kit::WindowButton::Maximize),
+                Some(gpui_kit::WindowButton::Close),
+            ],
+        };
+        let window = cx.open_window(size(px(1200.), px(64.)), |_, cx| ClearanceHarness {
+            downloads: cx.new(irori_manage::DownloadsPill::new),
+            layout,
+        });
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        vcx.update(|window, cx| {
+            window.set_rem_size(px(18.));
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+
+        let bar = vcx
+            .debug_bounds("title-bar-content")
+            .expect("title bar rendered");
+        let search = vcx.debug_bounds("open-palette").expect("search pill");
+        let downloads = vcx.debug_bounds("title-downloads").expect("downloads pill");
+
+        for (name, pill) in [("search", search), ("downloads", downloads)] {
+            let top_gap = f32::from(pill.top() - bar.top());
+            let bottom_gap = f32::from(bar.bottom() - pill.bottom());
+            assert!(
+                top_gap >= 4.0 && bottom_gap >= 4.0,
+                "{name} pill lacks vertical clearance in title bar: top={top_gap:.1}px bottom={bottom_gap:.1}px ({pill:?} in {bar:?})"
+            );
+        }
     }
 }

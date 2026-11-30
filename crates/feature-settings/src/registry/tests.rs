@@ -549,7 +549,6 @@ fn appearance_deduplication_and_relocations() {
         "cover size",
         "store badges",
         "cover corners",
-        "greeting",
         "library layout",
     ] {
         assert!(

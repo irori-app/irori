@@ -373,6 +373,7 @@ struct PillTrigger {
     fg: Hsla,
     hover_fg: Hsla,
     border: Hsla,
+    hover_border: Hsla,
     tooltip: SharedString,
     content: AnyElement,
 }
@@ -390,30 +391,36 @@ impl Selectable for PillTrigger {
 
 impl RenderOnce for PillTrigger {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (bg, fg) = if self.selected {
-            (self.hover_bg, self.hover_fg)
+        let (bg, fg, border) = if self.selected {
+            (self.hover_bg, self.hover_fg, self.hover_border)
         } else {
-            (self.bg, self.fg)
+            (self.bg, self.fg, self.border)
         };
         let hover_bg = self.hover_bg;
         let hover_fg = self.hover_fg;
+        let hover_border = self.hover_border;
         let tooltip = self.tooltip;
         h_flex()
             .id("title-downloads")
             .keyboard_focusable(cx)
-            .h(rems(1.65))
-            .px_2p5()
+            .h(rems(1.55))
+            .min_w(rems(1.55))
+            .px_2()
             .items_center()
             .justify_center()
             .rounded_full()
             .bg(bg)
             .text_color(fg)
             .border_1()
-            .border_color(self.border)
+            .border_color(border)
             .min_w_0()
             .flex_shrink(1.)
             .cursor_pointer()
-            .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+            .hover(move |s| {
+                s.bg(hover_bg)
+                    .border_color(hover_border)
+                    .text_color(hover_fg)
+            })
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .child(self.content)
     }
@@ -428,7 +435,8 @@ impl Render for DownloadsPill {
         let dark = theme.mode.is_dark();
         let muted = theme.muted_foreground;
         let primary = theme.primary;
-        let border = theme.border.opacity(0.55);
+        let border = theme.border.opacity(0.45);
+        let hover_border = theme.border.opacity(0.85);
         let tooltip: SharedString = match mode {
             PillMode::Running { percent } => match &s.title {
                 Some(title) => t_args(
@@ -592,6 +600,7 @@ impl Render for DownloadsPill {
             fg: pill_fg,
             hover_fg,
             border,
+            hover_border,
             tooltip,
             content,
         };

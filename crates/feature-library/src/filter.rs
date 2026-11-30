@@ -856,7 +856,7 @@ impl ViewFilter {
     }
 
     /// The names of the categories left out, as [`Self::category_names`].
-    fn excluded_names(&self, user: &UserData) -> Vec<String> {
+    pub(crate) fn excluded_names(&self, user: &UserData) -> Vec<String> {
         self.excluded_categories
             .iter()
             .map(CategoryFilter::label)
@@ -930,7 +930,7 @@ impl ViewFilter {
 
     /// The names of the picked categories: manual ones (and
     /// "Uncategorized"), then smart ones `user` still has.
-    fn category_names(&self, user: &UserData) -> Vec<String> {
+    pub(crate) fn category_names(&self, user: &UserData) -> Vec<String> {
         self.categories
             .iter()
             .map(CategoryFilter::label)

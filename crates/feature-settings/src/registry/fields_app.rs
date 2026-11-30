@@ -254,7 +254,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "steam deck",
         "categories",
         "tags",
-        "greeting",
         "columns",
         "row size",
     ]),
