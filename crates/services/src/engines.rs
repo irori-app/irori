@@ -14,7 +14,9 @@ use irori_engines::custom::CustomEngine;
 use irori_engines::releases::{self, Release};
 use irori_engines::rom_sources::{self, Plan as RomPlan, RomSource};
 use irori_engines::state::{CoreInstall, ManagedInstall};
-use irori_engines::{EngineManifest, EngineRef, Installation, discovery, install, retroarch};
+use irori_engines::{
+    EngineManifest, EngineRef, Host, Installation, discovery, flatpak, install, retroarch,
+};
 
 use crate::Backend;
 
@@ -32,6 +34,8 @@ pub struct EngineStatus {
     pub default: Option<String>,
     /// Installed cores, by id (RetroArch).
     pub cores: Vec<(String, CoreInstall)>,
+    /// User-scope Flathub app ID installed by Irori for this engine, if any.
+    pub managed_flatpak: Option<String>,
 }
 
 impl EngineStatus {
@@ -79,15 +83,26 @@ impl Backend {
                 .collect();
             irori_engines::engines()
                 .iter()
-                .map(|m| EngineStatus {
-                    installations: discovery::find(m, &state),
-                    default: state.preferred.get(&m.id).cloned(),
-                    cores: if m.kind == irori_engines::EngineKind::Retroarch {
-                        cores.clone()
-                    } else {
-                        Vec::new()
-                    },
-                    manifest: m.clone(),
+                .map(|m| {
+                    let installations = discovery::find(m, &state);
+                    let managed_flatpak = installations.iter().find_map(|i| {
+                        let app_id = i.flatpak.as_deref()?;
+                        state
+                            .managed_flatpaks
+                            .contains(app_id)
+                            .then(|| app_id.to_string())
+                    });
+                    EngineStatus {
+                        installations,
+                        default: state.preferred.get(&m.id).cloned(),
+                        cores: if m.kind == irori_engines::EngineKind::Retroarch {
+                            cores.clone()
+                        } else {
+                            Vec::new()
+                        },
+                        managed_flatpak,
+                        manifest: m.clone(),
+                    }
                 })
                 .collect()
         })
@@ -118,7 +133,9 @@ impl Backend {
     }
 
     /// Install `release` (the newest when `None`). With `make_default`, games
-    /// that don't pin a version switch to it (the Update button).
+    /// that don't pin a version switch to it (the Update button). Falls back to
+    /// a user-scope Flathub install on Linux when no direct portable download
+    /// exists for this host.
     pub async fn install_engine(
         &self,
         engine: &str,
@@ -127,6 +144,28 @@ impl Backend {
         ctx: &OpContext,
     ) -> Result<Option<ManagedInstall>> {
         let manifest = irori_engines::engine(engine).context("unknown emulator")?;
+        let host = Host::current();
+        if release.is_none()
+            && manifest.installable_via_flatpak(host, flatpak::is_available())
+            && let Some(app_id) = manifest.flatpak_id()
+        {
+            let ok = flatpak::install(&manifest, app_id, ctx).await?;
+            if ok && make_default {
+                let id = engine.to_string();
+                self.spawn_blocking(move || install::set_preferred(&id, "flatpak"))
+                    .await
+                    .context("saving the default")??;
+            }
+            self.bus.emit(Event::EnginesChanged);
+            return Ok(ok.then(|| ManagedInstall {
+                version: "Flathub".to_string(),
+                dir: PathBuf::new(),
+                program: PathBuf::from("flatpak"),
+                size: 0,
+                installed_at: String::new(),
+                url: format!("https://flathub.org/apps/{app_id}"),
+            }));
+        }
         let release = match release {
             Some(r) => r,
             None => releases::list(&manifest, false)
@@ -151,6 +190,13 @@ impl Backend {
     /// Delete a managed version of `engine`.
     pub async fn remove_engine_version(&self, engine: &str, version: &str) -> Result<()> {
         let result = install::remove(engine, version, &self.settings.app()).await;
+        self.bus.emit(Event::EnginesChanged);
+        result
+    }
+
+    /// Uninstall a user-scope Flathub emulator installed by Irori.
+    pub async fn remove_flatpak_engine(&self, engine: &str, app_id: &str) -> Result<()> {
+        let result = flatpak::uninstall(engine, app_id).await;
         self.bus.emit(Event::EnginesChanged);
         result
     }

@@ -29,6 +29,7 @@ pub mod bios;
 pub mod cheevos;
 pub mod custom;
 pub mod discovery;
+pub mod flatpak;
 pub mod host;
 pub mod install;
 pub mod iso9660;

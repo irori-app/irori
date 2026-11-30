@@ -113,10 +113,20 @@ pub(crate) enum SystemFilter {
 /// Classify an emulator into Installed, Available (auto-downloadable and
 /// non-experimental), or Manual (manual install, experimental, or missing
 /// custom binary).
-pub(crate) fn classify_engine(status: &EngineStatus, host: Host) -> EngineSection {
+pub(crate) fn can_install_engine(manifest: &EngineManifest, host: Host, has_flatpak: bool) -> bool {
+    manifest.downloadable_on(host) || manifest.installable_via_flatpak(host, has_flatpak)
+}
+
+pub(crate) fn classify_engine(
+    status: &EngineStatus,
+    host: Host,
+    has_flatpak: bool,
+) -> EngineSection {
     if status.is_installed() {
         EngineSection::Installed
-    } else if status.manifest.downloadable_on(host) && !status.manifest.experimental {
+    } else if can_install_engine(&status.manifest, host, has_flatpak)
+        && !status.manifest.experimental
+    {
         EngineSection::Available
     } else {
         EngineSection::Manual
@@ -323,7 +333,6 @@ pub struct EmulatorsView {
     refreshing: bool,
     engine_filter: EngineFilter,
     system_filter: SystemFilter,
-    show_manual: bool,
     show_other_systems: bool,
     installed_grid_width: Rc<Cell<Pixels>>,
     available_grid_width: Rc<Cell<Pixels>>,
@@ -391,7 +400,6 @@ impl EmulatorsView {
             refreshing: false,
             engine_filter: EngineFilter::All,
             system_filter: SystemFilter::All,
-            show_manual: false,
             show_other_systems: false,
             installed_grid_width: Rc::new(Cell::new(px(0.))),
             available_grid_width: Rc::new(Cell::new(px(0.))),
@@ -684,6 +692,69 @@ impl EmulatorsView {
                         t_args(
                             "manage.emulators.remove_failed",
                             &[("engine", &name), ("version", &version)],
+                        ),
+                        &e,
+                        window,
+                        cx,
+                    );
+                }
+                this.load(window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn confirm_remove_flatpak(
+        &mut self,
+        engine: String,
+        name: String,
+        app_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let view = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (view, engine, name, app_id) =
+                (view.clone(), engine.clone(), name.clone(), app_id.clone());
+            alert
+                .confirm()
+                .title(t_args(
+                    "manage.emulators.remove_flatpak_title",
+                    &[("engine", &name)],
+                ))
+                .description(t("manage.emulators.remove_flatpak_message"))
+                .ok_text(t("manage.emulators.remove_confirm"))
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    let (engine, name, app_id) = (engine.clone(), name.clone(), app_id.clone());
+                    let _ = view.update(cx, |this, cx| {
+                        this.remove_flatpak(engine, name, app_id, window, cx)
+                    });
+                    true
+                })
+        });
+    }
+
+    fn remove_flatpak(
+        &mut self,
+        engine: String,
+        name: String,
+        app_id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move {
+            b.remove_flatpak_engine(&engine, &app_id).await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Err(e) = result {
+                    notify_error(
+                        t_args(
+                            "manage.emulators.remove_failed",
+                            &[("engine", &name), ("version", "Flathub")],
                         ),
                         &e,
                         window,
@@ -1072,7 +1143,9 @@ impl EmulatorsView {
                 .loading(opening)
                 .on_click(move |_, window, cx| open_engine(id.clone(), name.clone(), window, cx))
                 .into_any_element()
-        } else if !status.is_installed() && m.downloadable_on(host) {
+        } else if !status.is_installed()
+            && can_install_engine(m, host, irori_engines::flatpak::is_available())
+        {
             let id = m.id.clone();
             Button::new("install")
                 .map(|b| {
@@ -1089,16 +1162,30 @@ impl EmulatorsView {
                 .into_any_element()
         } else if !status.is_installed() && !m.custom {
             let id = m.id.clone();
-            Button::new("use-program")
-                .outline()
-                .small()
-                .icon(IconName::FolderOpen)
-                .label(t("manage.emulators.use_program"))
-                .on_click(
-                    cx.listener(move |this, _, window, cx| {
-                        this.pick_program(id.clone(), window, cx)
-                    }),
+            let download_btn = (!m.homepage.is_empty()).then(|| {
+                let url = m.homepage.clone();
+                Button::new("download-page")
+                    .outline()
+                    .small()
+                    .icon(IconName::ExternalLink)
+                    .label(t("manage.emulators.download_page"))
+                    .on_click(move |_, _, cx| cx.open_url(&url))
+            });
+            h_flex()
+                .gap_1p5()
+                .flex_wrap()
+                .items_center()
+                .child(
+                    Button::new("use-program")
+                        .outline()
+                        .small()
+                        .icon(IconName::FolderOpen)
+                        .label(t("manage.emulators.use_program"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.pick_program(id.clone(), window, cx)
+                        })),
                 )
+                .children(download_btn)
                 .into_any_element()
         } else if !status.is_installed() && m.custom {
             let existing = custom_definition(status);
@@ -1134,7 +1221,11 @@ impl EmulatorsView {
         let single_managed_ver = single
             .filter(|i| i.origin == Origin::Managed)
             .map(|i| i.version.clone().unwrap_or_default());
+        let managed_flatpak = status.managed_flatpak.clone();
         let single_custom = single.is_some_and(|i| i.origin == Origin::Custom && !m.custom);
+        let has_flatpak = irori_engines::flatpak::is_available();
+        let flatpak_installable = m.installable_via_flatpak(host, has_flatpak);
+        let installable = can_install_engine(m, host, has_flatpak);
         let health = self.health.get(&m.id);
         let release_error = match self.releases.get(&m.id) {
             Some(Err(e)) if !status.is_installed() => Some(e.clone()),
@@ -1170,11 +1261,12 @@ impl EmulatorsView {
         let show_dot = status.is_installed() || health.is_some_and(|h| !h.missing.is_empty());
         let is_retroarch = m.kind == EngineKind::Retroarch;
         let has_options = !m.options.is_empty();
-        let can_pick_program = !m.custom && (status.is_installed() || m.downloadable_on(host));
+        let can_pick_program = !m.custom && (status.is_installed() || installable);
         let has_overflow = (!status.is_installed() && has_options)
             || is_retroarch
             || single_folder.is_some()
             || single_managed_ver.is_some()
+            || managed_flatpak.is_some()
             || single_custom
             || can_pick_program
             || !m.homepage.is_empty()
@@ -1260,6 +1352,14 @@ impl EmulatorsView {
                                         Tag::warning()
                                             .xsmall()
                                             .child(t("manage.emulators.tag.experimental")),
+                                    )
+                                })
+                                .when(!status.is_installed() && flatpak_installable, |d| {
+                                    d.child(
+                                        Tag::secondary()
+                                            .xsmall()
+                                            .outline()
+                                            .child(t("manage.emulators.tag.flathub")),
                                     )
                                 })
                                 .when(m.custom, |d| {
@@ -1386,6 +1486,25 @@ impl EmulatorsView {
                                         }),
                                 );
                             }
+                            if let Some(app_id) = managed_flatpak.clone() {
+                                let (id, name, view) =
+                                    (engine_id.clone(), engine_name.clone(), view.clone());
+                                menu = menu.item(
+                                    PopupMenuItem::new(t("manage.emulators.remove"))
+                                        .icon(IconName::Trash)
+                                        .on_click(move |_, window, cx| {
+                                            let _ = view.update(cx, |this, cx| {
+                                                this.confirm_remove_flatpak(
+                                                    id.clone(),
+                                                    name.clone(),
+                                                    app_id.clone(),
+                                                    window,
+                                                    cx,
+                                                )
+                                            });
+                                        }),
+                                );
+                            }
                             if single_custom {
                                 let (id, view) = (engine_id.clone(), view.clone());
                                 menu = menu.item(
@@ -1495,7 +1614,7 @@ impl EmulatorsView {
                         .child(t_args("manage.emulators.releases_failed", &[("error", &e)])),
                 )
             })
-            .when(!status.is_installed() && !m.downloadable_on(host), |d| {
+            .when(!status.is_installed() && !installable, |d| {
                 d.child(div().text_xs().text_color(muted).child(if m.custom {
                     t_args("manage.emulators.custom.missing", &[("engine", &m.name)])
                 } else {
@@ -1668,6 +1787,7 @@ impl EmulatorsView {
                 .into_any_element();
         };
         let host = Host::current();
+        let has_flatpak = irori_engines::flatpak::is_available();
         let query = self.query(cx);
         let matches_query = |s: &&EngineStatus| {
             query.is_empty()
@@ -1684,11 +1804,11 @@ impl EmulatorsView {
         let installed_count = statuses.iter().filter(|s| s.is_installed()).count();
         let available_count = statuses
             .iter()
-            .filter(|s| classify_engine(s, host) == EngineSection::Available)
+            .filter(|s| classify_engine(s, host, has_flatpak) == EngineSection::Available)
             .count();
         let manual_count = statuses
             .iter()
-            .filter(|s| classify_engine(s, host) == EngineSection::Manual)
+            .filter(|s| classify_engine(s, host, has_flatpak) == EngineSection::Manual)
             .count();
         let updates_count = statuses
             .iter()
@@ -1768,10 +1888,9 @@ impl EmulatorsView {
         let mut installed_cards = Vec::new();
         let mut available_cards = Vec::new();
         let mut manual_cards = Vec::new();
-        let mut manual_names = Vec::new();
 
         for status in statuses.iter().filter(matches_query) {
-            let section = classify_engine(status, host);
+            let section = classify_engine(status, host, has_flatpak);
             let matches_filter = match self.engine_filter {
                 EngineFilter::All => true,
                 EngineFilter::Installed => section == EngineSection::Installed,
@@ -1783,9 +1902,6 @@ impl EmulatorsView {
                 continue;
             }
             let featured = is_featured_engine(&status.manifest);
-            if section == EngineSection::Manual && !featured {
-                manual_names.push(status.manifest.name.clone());
-            }
             let rendered = self.render_engine(status, featured, cx);
             match (section, featured) {
                 (EngineSection::Installed, true) => installed_hero = Some(rendered),
@@ -1802,13 +1918,6 @@ impl EmulatorsView {
         let has_manual_cards = !manual_cards.is_empty();
         let has_manual = manual_hero.is_some() || has_manual_cards;
         let empty = !has_installed && !has_available && !has_manual;
-        let can_collapse_manual = (has_installed || has_available)
-            && has_manual_cards
-            && query.is_empty()
-            && self.engine_filter == EngineFilter::All;
-        let manual_expanded = !can_collapse_manual || self.show_manual;
-        let manual_shown = manual_cards.len();
-        let manual_preview = preview_names(&manual_names, 7);
 
         v_flex()
             .gap_5()
@@ -1860,26 +1969,12 @@ impl EmulatorsView {
                 )
             })
             .when(has_manual, |col| {
-                let title = SectionTitle::new(t("manage.emulators.section.manual")).when(
-                    can_collapse_manual,
-                    |s| {
-                        s.trailing(collapse_button(
-                            "toggle-manual-engines",
-                            manual_expanded,
-                            manual_shown,
-                            cx.listener(|this, _, _, cx| {
-                                this.show_manual = !this.show_manual;
-                                cx.notify();
-                            }),
-                        ))
-                    },
-                );
                 col.child(
                     v_flex()
                         .gap_3()
-                        .child(title)
+                        .child(SectionTitle::new(t("manage.emulators.section.manual")))
                         .children(manual_hero)
-                        .when(manual_expanded && has_manual_cards, |sec| {
+                        .when(has_manual_cards, |sec| {
                             sec.child(card_grid_natural_rows(
                                 &self.manual_grid_width,
                                 COMPACT_CARD_REM,
@@ -1887,29 +1982,6 @@ impl EmulatorsView {
                                 manual_cards,
                                 window,
                             ))
-                        })
-                        .when(!manual_expanded && has_manual_cards, |sec| {
-                            let preview = t_args(
-                                "manage.emulators.manual_preview",
-                                &[("engines", &manual_preview)],
-                            );
-                            sec.child(
-                                card(cx).py_3().child(
-                                    row_between()
-                                        .child(muted_xs(preview, cx).flex_1().min_w_0().truncate())
-                                        .child(
-                                            Button::new("expand-manual-engines")
-                                                .debug_selector(|| "expand-manual-engines".into())
-                                                .outline()
-                                                .small()
-                                                .label(t("manage.emulators.expand_catalog"))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.show_manual = true;
-                                                    cx.notify();
-                                                })),
-                                        ),
-                                ),
-                            )
                         }),
                 )
             })
@@ -2446,10 +2518,11 @@ fn system_install_btn(
 }
 
 fn engine_downloadable(statuses: &[EngineStatus], id: &str, host: Host) -> bool {
+    let has_flatpak = irori_engines::flatpak::is_available();
     statuses
         .iter()
         .find(|s| s.manifest.id == id)
-        .is_some_and(|s| s.is_installed() || s.manifest.downloadable_on(host))
+        .is_some_and(|s| s.is_installed() || can_install_engine(&s.manifest, host, has_flatpak))
 }
 
 fn single_install_meta(status: &EngineStatus) -> Option<String> {
@@ -2751,9 +2824,12 @@ impl Render for EmulatorsView {
             .statuses
             .as_ref()
             .map_or(0, |s| s.iter().filter(|st| st.is_installed()).count());
+        let has_flatpak = irori_engines::flatpak::is_available();
         let downloadable_engines = self.statuses.as_ref().map_or(0, |s| {
             s.iter()
-                .filter(|st| st.manifest.downloadable_on(host) && !st.manifest.experimental)
+                .filter(|st| {
+                    can_install_engine(&st.manifest, host, has_flatpak) && !st.manifest.experimental
+                })
                 .count()
         });
         let updates_count = self.statuses.as_ref().map_or(0, |s| {
@@ -3087,6 +3163,7 @@ mod tests {
             installations,
             default: None,
             cores: Vec::new(),
+            managed_flatpak: None,
         }
     }
 
@@ -3095,24 +3172,55 @@ mod tests {
         let host = |os, arch| Host { os, arch };
         let linux = host(Os::Linux, "x86_64");
         let installed = fake_status("duckstation", true, true, false);
-        assert_eq!(classify_engine(&installed, linux), EngineSection::Installed);
+        assert_eq!(
+            classify_engine(&installed, linux, false),
+            EngineSection::Installed
+        );
 
         let available = fake_status("duckstation", false, false, true);
-        assert_eq!(classify_engine(&available, linux), EngineSection::Available);
+        assert_eq!(
+            classify_engine(&available, linux, false),
+            EngineSection::Available
+        );
 
         let experimental = fake_status("duckstation", true, false, true);
-        assert_eq!(classify_engine(&experimental, linux), EngineSection::Manual);
+        assert_eq!(
+            classify_engine(&experimental, linux, false),
+            EngineSection::Manual
+        );
 
         let manual = fake_status("duckstation", false, false, false);
-        assert_eq!(classify_engine(&manual, linux), EngineSection::Manual);
-
-        let retroarch = fake_status("retroarch", false, false, true);
         assert_eq!(
-            classify_engine(&retroarch, host(Os::Linux, "aarch64")),
+            classify_engine(&manual, linux, false),
+            EngineSection::Manual
+        );
+
+        // Flathub-backed engines move to Available on Linux when flatpak is present,
+        // while experimental engines stay in Manual with 1-click install.
+        let dolphin = fake_status("dolphin", false, false, true);
+        assert_eq!(
+            classify_engine(&dolphin, linux, false),
             EngineSection::Manual
         );
         assert_eq!(
-            classify_engine(&retroarch, host(Os::Windows, "aarch64")),
+            classify_engine(&dolphin, linux, true),
+            EngineSection::Available
+        );
+        let ryujinx = fake_status("ryujinx", true, false, true);
+        assert_eq!(
+            classify_engine(&ryujinx, linux, true),
+            EngineSection::Manual
+        );
+        assert!(can_install_engine(&ryujinx.manifest, linux, true));
+        assert!(!can_install_engine(&ryujinx.manifest, linux, false));
+
+        let retroarch = fake_status("retroarch", false, false, true);
+        assert_eq!(
+            classify_engine(&retroarch, host(Os::Linux, "aarch64"), false),
+            EngineSection::Manual
+        );
+        assert_eq!(
+            classify_engine(&retroarch, host(Os::Windows, "aarch64"), false),
             EngineSection::Manual
         );
         assert!(is_featured_engine(&retroarch.manifest));
