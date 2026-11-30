@@ -12,12 +12,19 @@ use std::fmt::Write as _;
 
 use super::input::{ControllerKind, PadButton};
 
-/// Width of the drawing, in its own units.
+/// Width of the front drawing, in its own units.
 pub const WIDTH: f32 = 1000.0;
-/// Height of the drawing, in its own units.
+/// Height of the front drawing, in its own units.
 pub const HEIGHT: f32 = 640.0;
-/// Size GPUI rasterizes the drawing at, in pixels: sharp on HiDPI displays.
+/// Size GPUI rasterizes the front drawing at, in pixels: sharp on HiDPI displays.
 const RASTER: (u32, u32) = (960, 614);
+
+/// Width of the top-edge shoulder/trigger drawing, in its own units.
+pub const TOP_WIDTH: f32 = 1000.0;
+/// Height of the top-edge shoulder/trigger drawing, in its own units.
+pub const TOP_HEIGHT: f32 = 420.0;
+/// Size GPUI rasterizes the top-edge drawing at, in pixels.
+const TOP_RASTER: (u32, u32) = (960, 404);
 
 /// Where the parts of a family's controllers sit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +108,10 @@ pub fn centre(shape: Shape, part: Part) -> (f32, f32) {
             PadButton::North => (fx, fy - FACE),
             PadButton::LeftShoulder => (265.0, 92.0),
             PadButton::RightShoulder => (735.0, 92.0),
+            PadButton::LeftTrigger => (265.0, 56.0),
+            PadButton::RightTrigger => (735.0, 56.0),
+            PadButton::LeftStickClick => c.left_stick,
+            PadButton::RightStickClick => c.right_stick,
             PadButton::Select => c.select,
             PadButton::Start => c.start,
             PadButton::Guide => c.guide,
@@ -110,6 +121,23 @@ pub fn centre(shape: Shape, part: Part) -> (f32, f32) {
             PadButton::DPadRight => (dx + 42.0, dy),
         },
     }
+}
+
+/// Where `button` sits on the top-edge drawing ([`svg_top`]), in drawing units.
+fn top_centre(button: PadButton) -> (f32, f32) {
+    match button {
+        PadButton::LeftTrigger => (235.0, 118.0),
+        PadButton::RightTrigger => (765.0, 118.0),
+        PadButton::LeftShoulder => (235.0, 278.0),
+        PadButton::RightShoulder => (765.0, 278.0),
+        _ => (TOP_WIDTH * 0.5, TOP_HEIGHT * 0.5),
+    }
+}
+
+/// Where a shoulder or trigger sits on [`svg_top`], as fractions of width and height.
+pub fn top_spot(_shape: Shape, button: PadButton) -> (f32, f32) {
+    let (x, y) = top_centre(button);
+    (x / TOP_WIDTH, y / TOP_HEIGHT)
 }
 
 /// Where `part` sits, as fractions of the drawing's width and height.
@@ -183,17 +211,19 @@ pub fn svg(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {WIDTH} {HEIGHT}">"#
     );
 
-    // Subtle rear triggers behind the shoulder bumpers.
-    let _ = write!(
-        out,
-        r#"<path d="M210 74C220 34 310 30 334 52L330 92L204 98Z" fill="{}" stroke="{}" stroke-width="3" opacity="0.72"/>"#,
-        colours.part, colours.outline
-    );
-    let _ = write!(
-        out,
-        r#"<path d="M790 74C780 34 690 30 666 52L670 92L796 98Z" fill="{}" stroke="{}" stroke-width="3" opacity="0.72"/>"#,
-        colours.part, colours.outline
-    );
+    // Rear triggers behind the shoulder bumpers.
+    {
+        let (lt_fill, lt_stroke) = style_of(Part::Button(PadButton::LeftTrigger));
+        let (rt_fill, rt_stroke) = style_of(Part::Button(PadButton::RightTrigger));
+        let _ = write!(
+            out,
+            r#"<path d="M210 74C220 34 310 30 334 52L330 92L204 98Z" fill="{lt_fill}" stroke="{lt_stroke}" stroke-width="3" opacity="0.85"/>"#,
+        );
+        let _ = write!(
+            out,
+            r#"<path d="M790 74C780 34 690 30 666 52L670 92L796 98Z" fill="{rt_fill}" stroke="{rt_stroke}" stroke-width="3" opacity="0.85"/>"#,
+        );
+    }
 
     // Shoulder bumpers, behind the body shell.
     for button in [PadButton::LeftShoulder, PadButton::RightShoulder] {
@@ -224,11 +254,22 @@ pub fn svg(
         );
     }
 
-    // Left and right analog sticks (left stick lights and rings when Move is active).
-    for stick in [Part::LeftStick, Part::RightStick] {
+    // Left and right analog sticks (lighting for Move or stick-click calibration).
+    for (stick, click) in [
+        (Part::LeftStick, Part::Button(PadButton::LeftStickClick)),
+        (Part::RightStick, Part::Button(PadButton::RightStickClick)),
+    ] {
         let (x, y) = centre(shape, stick);
-        let (fill, stroke) = style_of(stick);
-        let inner_stroke = if active.contains(&stick) || lit.contains(&stick) {
+        let is_active = active.contains(&stick) || active.contains(&click);
+        let is_lit = lit.contains(&stick) || lit.contains(&click);
+        let (fill, stroke) = if is_active {
+            (colours.active.as_str(), colours.active.as_str())
+        } else if is_lit {
+            (colours.lit.as_str(), colours.lit_stroke.as_str())
+        } else {
+            (colours.part.as_str(), colours.outline.as_str())
+        };
+        let inner_stroke = if is_active || is_lit {
             colours.body.as_str()
         } else {
             colours.outline.as_str()
@@ -237,15 +278,38 @@ pub fn svg(
             out,
             r#"<circle cx="{x}" cy="{y}" r="{STICK_R}" fill="{fill}" stroke="{stroke}" stroke-width="4"/><circle cx="{x}" cy="{y}" r="33" fill="none" stroke="{inner_stroke}" stroke-width="3" opacity="0.65"/>"#,
         );
+        if active.contains(&click) {
+            let _ = write!(
+                out,
+                r#"<circle cx="{x}" cy="{y}" r="12" fill="none" stroke="{}" stroke-width="3.5" opacity="0.85"/>"#,
+                colours.body
+            );
+        }
     }
 
-    // D-pad drawn as a single cross, lit and ringed as a whole.
+    // D-pad cross: highlights a single arm when one direction is active
+    // (calibration), or the whole cross when multiple directions are active.
     let (dx, dy) = centres(shape).dpad;
-    let dpad_active = active.iter().copied().any(is_dpad);
+    let active_dpads: Vec<PadButton> = active
+        .iter()
+        .filter_map(|p| match *p {
+            Part::Button(
+                b @ (PadButton::DPadUp
+                | PadButton::DPadDown
+                | PadButton::DPadLeft
+                | PadButton::DPadRight),
+            ) => Some(b),
+            _ => None,
+        })
+        .collect();
+    let single_dpad = match active_dpads.as_slice() {
+        [only] => Some(*only),
+        _ => None,
+    };
     let dpad_lit = lit.iter().copied().any(is_dpad);
-    let (dpad_fill, dpad_stroke) = if dpad_active {
+    let (dpad_fill, dpad_stroke) = if !active_dpads.is_empty() && single_dpad.is_none() {
         (colours.active.as_str(), colours.active.as_str())
-    } else if dpad_lit {
+    } else if single_dpad.is_none() && dpad_lit {
         (colours.lit.as_str(), colours.lit_stroke.as_str())
     } else {
         (colours.part.as_str(), colours.outline.as_str())
@@ -256,6 +320,75 @@ pub fn svg(
         dx - 23.0,
         dy - 63.0
     );
+    if let Some(arm) = single_dpad {
+        let (rx, ry, rw, rh, arrow) = match arm {
+            PadButton::DPadUp => (
+                dx - 21.0,
+                dy - 61.0,
+                42.0,
+                42.0,
+                format!(
+                    "M{} {}L{} {}L{} {}",
+                    dx - 9.0,
+                    dy - 36.0,
+                    dx,
+                    dy - 48.0,
+                    dx + 9.0,
+                    dy - 36.0
+                ),
+            ),
+            PadButton::DPadDown => (
+                dx - 21.0,
+                dy + 19.0,
+                42.0,
+                42.0,
+                format!(
+                    "M{} {}L{} {}L{} {}",
+                    dx - 9.0,
+                    dy + 36.0,
+                    dx,
+                    dy + 48.0,
+                    dx + 9.0,
+                    dy + 36.0
+                ),
+            ),
+            PadButton::DPadLeft => (
+                dx - 61.0,
+                dy - 21.0,
+                42.0,
+                42.0,
+                format!(
+                    "M{} {}L{} {}L{} {}",
+                    dx - 36.0,
+                    dy - 9.0,
+                    dx - 48.0,
+                    dy,
+                    dx - 36.0,
+                    dy + 9.0
+                ),
+            ),
+            _ => (
+                dx + 19.0,
+                dy - 21.0,
+                42.0,
+                42.0,
+                format!(
+                    "M{} {}L{} {}L{} {}",
+                    dx + 36.0,
+                    dy - 9.0,
+                    dx + 48.0,
+                    dy,
+                    dx + 36.0,
+                    dy + 9.0
+                ),
+            ),
+        };
+        let _ = write!(
+            out,
+            r#"<rect x="{rx}" y="{ry}" width="{rw}" height="{rh}" rx="8" fill="{}" stroke="{}" stroke-width="3"/><path d="{arrow}" fill="none" stroke="{}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>"#,
+            colours.active, colours.active, colours.body
+        );
+    }
 
     // Face buttons.
     let radius = if shape == Shape::Nintendo {
@@ -328,23 +461,39 @@ pub fn svg(
         if is_dpad(part) {
             if !ringed_dpad {
                 ringed_dpad = true;
-                let _ = write!(
-                    out,
-                    r#"<circle cx="{dx}" cy="{dy}" r="78" fill="none" stroke="{}" stroke-width="7"/>"#,
-                    colours.ring
-                );
+                if let Some(arm) = single_dpad {
+                    let (ax, ay) = centre(shape, Part::Button(arm));
+                    let _ = write!(
+                        out,
+                        r#"<circle cx="{ax}" cy="{ay}" r="34" fill="none" stroke="{}" stroke-width="7"/>"#,
+                        colours.ring
+                    );
+                } else {
+                    let _ = write!(
+                        out,
+                        r#"<circle cx="{dx}" cy="{dy}" r="78" fill="none" stroke="{}" stroke-width="7"/>"#,
+                        colours.ring
+                    );
+                }
             }
             continue;
         }
         let (x, y) = centre(shape, part);
         let ring = colours.ring.as_str();
         let _ = match part {
-            Part::LeftStick | Part::RightStick => write!(
+            Part::LeftStick
+            | Part::RightStick
+            | Part::Button(PadButton::LeftStickClick | PadButton::RightStickClick) => write!(
                 out,
                 r#"<circle cx="{x}" cy="{y}" r="{}" fill="none" stroke="{ring}" stroke-width="7"/>"#,
                 STICK_R + 12.0
             ),
-            Part::Button(PadButton::LeftShoulder | PadButton::RightShoulder) => write!(
+            Part::Button(
+                PadButton::LeftShoulder
+                | PadButton::RightShoulder
+                | PadButton::LeftTrigger
+                | PadButton::RightTrigger,
+            ) => write!(
                 out,
                 r#"<rect x="{}" y="{}" width="212" height="80" rx="38" fill="none" stroke="{ring}" stroke-width="7"/>"#,
                 x - 106.0,
@@ -360,6 +509,104 @@ pub fn svg(
                 out,
                 r#"<circle cx="{x}" cy="{y}" r="48" fill="none" stroke="{ring}" stroke-width="7"/>"#
             ),
+        };
+    }
+
+    out.push_str("</svg>");
+    out
+}
+
+/// Top-edge view of the controller showing shoulders (`L1`/`LB`/`L`,
+/// `R1`/`RB`/`R`) and rear triggers (`L2`/`LT`/`ZL`, `R2`/`RT`/`ZR`).
+pub fn svg_top(shape: Shape, colours: &Colours, lit: &[Part], active: &[Part]) -> String {
+    let style_of = |button: PadButton| -> (&str, &str) {
+        let part = Part::Button(button);
+        if active.contains(&part) {
+            (colours.active.as_str(), colours.active.as_str())
+        } else if lit.contains(&part) {
+            (colours.lit.as_str(), colours.lit_stroke.as_str())
+        } else {
+            (colours.part.as_str(), colours.outline.as_str())
+        }
+    };
+
+    let (w, h) = TOP_RASTER;
+    let mut out = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {TOP_WIDTH} {TOP_HEIGHT}">"#
+    );
+
+    // Top-edge controller shell silhouette.
+    let _ = write!(
+        out,
+        r#"<path d="M90 198C115 150 220 132 340 136L660 136C780 132 885 150 910 198C934 246 922 332 864 358C800 384 680 374 500 374C320 374 200 384 136 358C78 332 66 246 90 198Z" fill="{}" stroke="{}" stroke-width="4"/>"#,
+        colours.body, colours.outline
+    );
+
+    // Center USB-C port and family detail (PlayStation lightbar / sync button).
+    let _ = write!(
+        out,
+        r#"<rect x="466" y="182" width="68" height="26" rx="13" fill="{}" stroke="{}" stroke-width="3"/>"#,
+        colours.part, colours.outline
+    );
+    if shape == Shape::PlayStation {
+        let _ = write!(
+            out,
+            r#"<rect x="404" y="256" width="192" height="16" rx="8" fill="{}" stroke="{}" stroke-width="2.5" opacity="0.85"/>"#,
+            colours.lit, colours.lit_stroke
+        );
+    } else {
+        let _ = write!(
+            out,
+            r#"<circle cx="500" cy="264" r="10" fill="{}" stroke="{}" stroke-width="2.5"/>"#,
+            colours.part, colours.outline
+        );
+    }
+
+    // Rear triggers (L2 / LT / ZL and R2 / RT / ZR) along the upper back edge.
+    for button in [PadButton::LeftTrigger, PadButton::RightTrigger] {
+        let (x, y) = top_centre(button);
+        let (fill, stroke) = style_of(button);
+        let _ = write!(
+            out,
+            r#"<rect x="{}" y="{}" width="214" height="92" rx="34" fill="{fill}" stroke="{stroke}" stroke-width="4"/>"#,
+            x - 107.0,
+            y - 46.0
+        );
+    }
+
+    // Front shoulder bumpers (L1 / LB / L and R1 / RB / R) along the lower front edge.
+    for button in [PadButton::LeftShoulder, PadButton::RightShoulder] {
+        let (x, y) = top_centre(button);
+        let (fill, stroke) = style_of(button);
+        let _ = write!(
+            out,
+            r#"<rect x="{}" y="{}" width="234" height="68" rx="30" fill="{fill}" stroke="{stroke}" stroke-width="4"/>"#,
+            x - 117.0,
+            y - 34.0
+        );
+    }
+
+    // Focus halo rings around active top-edge buttons.
+    for &part in active {
+        let Part::Button(button) = part else {
+            continue;
+        };
+        let (x, y) = top_centre(button);
+        let ring = colours.ring.as_str();
+        let _ = match button {
+            PadButton::LeftTrigger | PadButton::RightTrigger => write!(
+                out,
+                r#"<rect x="{}" y="{}" width="234" height="112" rx="42" fill="none" stroke="{ring}" stroke-width="7"/>"#,
+                x - 117.0,
+                y - 56.0
+            ),
+            PadButton::LeftShoulder | PadButton::RightShoulder => write!(
+                out,
+                r#"<rect x="{}" y="{}" width="254" height="88" rx="38" fill="none" stroke="{ring}" stroke-width="7"/>"#,
+                x - 127.0,
+                y - 44.0
+            ),
+            _ => Ok(()),
         };
     }
 
@@ -479,5 +726,43 @@ mod tests {
         assert_eq!(Shape::of(ControllerKind::PlayStation5), Shape::PlayStation);
         assert_eq!(Shape::of(ControllerKind::Nintendo), Shape::Nintendo);
         assert_eq!(Shape::of(ControllerKind::SteamDeck), Shape::Offset);
+    }
+
+    #[test]
+    fn top_view_separates_shoulders_and_triggers_and_highlights_active_button() {
+        let colours = sample_colours();
+        let top_buttons = [
+            PadButton::LeftShoulder,
+            PadButton::LeftTrigger,
+            PadButton::RightShoulder,
+            PadButton::RightTrigger,
+        ];
+        for shape in [Shape::Offset, Shape::PlayStation, Shape::Nintendo] {
+            for (i, a) in top_buttons.iter().enumerate() {
+                let (ax, ay) = top_spot(shape, *a);
+                assert!((0.0..=1.0).contains(&ax) && (0.0..=1.0).contains(&ay));
+                for b in &top_buttons[i + 1..] {
+                    let (bx, by) = top_spot(shape, *b);
+                    let dist =
+                        (((ax - bx) * TOP_WIDTH).powi(2) + ((ay - by) * TOP_HEIGHT).powi(2)).sqrt();
+                    assert!(dist >= 120.0, "{shape:?}: {a:?} and {b:?} too close");
+                }
+            }
+        }
+
+        let ps_top = svg_top(
+            Shape::PlayStation,
+            &colours,
+            &[
+                Part::Button(PadButton::LeftShoulder),
+                Part::Button(PadButton::LeftTrigger),
+                Part::Button(PadButton::RightShoulder),
+                Part::Button(PadButton::RightTrigger),
+            ],
+            &[Part::Button(PadButton::RightTrigger)],
+        );
+        assert!(ps_top.starts_with("<svg") && ps_top.ends_with("</svg>"));
+        assert!(ps_top.contains("#3366ff"), "active trigger highlighted");
+        assert_eq!(ps_top.matches("#ffcc00").count(), 1, "one active halo ring");
     }
 }

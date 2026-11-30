@@ -88,7 +88,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::nav::{self, navigator};
 use parking_lot::RwLock;
 
-pub use capture::{ButtonCapture, capture_buttons, is_capturing};
+pub use capture::{ButtonCapture, capture_buttons, capture_buttons_raw, is_capturing};
 pub use hint::HoldHintView;
 pub use input::{
     Chord, Chords, ConnectWatch, ControllerKind, Deduper, EchoFilter, GamepadInput, GuideTap,
@@ -181,6 +181,23 @@ pub struct ControllerInfo {
 }
 
 impl ControllerInfo {
+    /// Construct a controller descriptor (useful for calibration fallbacks and tests).
+    pub fn new(
+        name: impl Into<String>,
+        kind: ControllerKind,
+        vendor: Option<u16>,
+        product: Option<u16>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            kind,
+            battery: Battery::Unknown,
+            vendor,
+            product,
+            bluetooth: None,
+        }
+    }
+
     /// Who this controller is, to tell a new one from one already there.
     pub fn identity(&self) -> PadIdentity {
         PadIdentity {
@@ -527,7 +544,11 @@ fn on_message(
                 open_for_controller(cx);
             }
         }
-        Message::RawButton { button, kind } => {
+        Message::RawButton {
+            button,
+            kind,
+            identity,
+        } => {
             if let Some(mapped) = bindings::input(button, kind) {
                 echoes
                     .borrow_mut()
@@ -539,7 +560,7 @@ fn on_message(
                     cx.notify();
                 }
             });
-            capture::deliver(button, kind, cx);
+            capture::deliver(button, kind, identity, cx);
         }
         Message::Chord(chord) => {
             if !capture::is_capturing(cx) {
@@ -745,15 +766,34 @@ pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
     }
 }
 
-/// Deliver a physical controller button press: while a [`ButtonCapture`] guard
-/// is active, invoke the capture callback and suppress normal UI navigation
-/// (returning `true`); otherwise map through the active [`bindings`] and
-/// dispatch normally (returning `false`).
+/// Deliver a physical controller button press for a default device identity:
+/// while a [`ButtonCapture`] guard is active, invoke the capture callback and
+/// suppress normal UI navigation (returning `true`); otherwise map through the
+/// active [`bindings`] and dispatch normally (returning `false`).
 pub fn dispatch_raw_button(button: PadButton, kind: ControllerKind, cx: &mut App) -> bool {
-    if capture::deliver(button, kind, cx) {
-        return true;
+    dispatch_raw_button_for(button, kind, PadIdentity::default(), cx)
+}
+
+/// Deliver a physical controller button press for a specific [`PadIdentity`].
+/// In raw capture mode (`capture_buttons_raw`), the button is delivered
+/// untranslated; in calibrated capture or normal mode, per-device calibration
+/// translates the physical button first.
+pub fn dispatch_raw_button_for(
+    button: PadButton,
+    kind: ControllerKind,
+    identity: PadIdentity,
+    cx: &mut App,
+) -> bool {
+    match capture::mode(cx) {
+        Some(capture::CaptureMode::Raw) => return capture::deliver(button, kind, identity, cx),
+        Some(capture::CaptureMode::Calibrated) => {
+            let translated = bindings::translate_physical(button, &identity);
+            return capture::deliver(translated, kind, identity, cx);
+        }
+        None => {}
     }
-    if let Some(input) = bindings::input(button, kind) {
+    let translated = bindings::translate_physical(button, &identity);
+    if let Some(input) = bindings::input(translated, kind) {
         dispatch_input(input, cx);
     }
     false
