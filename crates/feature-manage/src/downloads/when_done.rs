@@ -158,6 +158,7 @@ pub(crate) fn power_menu_button(
     if choices.is_empty() && can_screen_off {
         return Some(
             Button::new("when-done")
+                .small()
                 .outline()
                 .icon(IconName::MonitorOff)
                 .label(t("manage.downloads.screen_off"))
@@ -172,6 +173,7 @@ pub(crate) fn power_menu_button(
         _ => IconName::Moon,
     };
     let mut btn = Button::new("when-done")
+        .small()
         .outline()
         .icon(icon)
         .dropdown_caret(true);

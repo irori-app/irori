@@ -1,5 +1,5 @@
 //! Unified Stores & Accounts hub ([`Route::Stores`](irori_ui::Route::Stores)):
-//! underlined tabs for Stores (connected accounts, storefront links, add a
+//! capsule pill tabs for Stores (connected accounts, storefront links, add a
 //! store, third-party launchers, and turned-off opt-in stores), Deals (Free to
 //! claim, regional deals, global search), News (unified My games feed), and
 //! Recomp (native PC ports and recompilations).
@@ -10,14 +10,12 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
 use irori_core::Runner;
-use irori_ui::components::PageHeader;
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::t;
 use irori_ui::models;
 
@@ -103,12 +101,30 @@ enum StoresTab {
 }
 
 impl StoresTab {
-    fn id(self) -> &'static str {
+    fn selector(self) -> &'static str {
         match self {
-            StoresTab::Stores => "stores",
-            StoresTab::Deals => "deals",
-            StoresTab::News => "news",
-            StoresTab::Recomp => "recomp",
+            StoresTab::Stores => "stores-tab-stores",
+            StoresTab::Deals => "stores-tab-deals",
+            StoresTab::News => "stores-tab-news",
+            StoresTab::Recomp => "stores-tab-recomp",
+        }
+    }
+
+    fn label(self) -> SharedString {
+        match self {
+            StoresTab::Stores => t("manage.stores.tab.stores"),
+            StoresTab::Deals => t("manage.stores.tab.deals"),
+            StoresTab::News => t("manage.stores.tab.news"),
+            StoresTab::Recomp => t("manage.stores.tab.recomp"),
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            StoresTab::Stores => IconName::Store,
+            StoresTab::Deals => IconName::Tag,
+            StoresTab::News => IconName::Newspaper,
+            StoresTab::Recomp => IconName::Cpu,
         }
     }
 
@@ -150,7 +166,7 @@ pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
 }
 
 /// Store accounts, storefronts, external launchers, deals, news, and PC
-/// recompilations under underlined tabs.
+/// recompilations under capsule tabs.
 pub struct StoresView {
     tab: StoresTab,
     accounts: Entity<AccountsView>,
@@ -309,13 +325,11 @@ impl StoresView {
 impl Render for StoresView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs(cx);
-        let (fg, muted, border, primary, summary_bg) = {
+        let (muted, border, summary_bg) = {
             let theme = cx.theme();
             (
-                theme.foreground,
                 theme.muted_foreground,
                 theme.border,
-                theme.primary,
                 theme.muted.opacity(0.6),
             )
         };
@@ -334,18 +348,12 @@ impl Render for StoresView {
                 None => div().into_any_element(),
             },
         };
-        let description = match self.tab {
-            StoresTab::Stores => t("manage.stores.description"),
-            StoresTab::Deals => t("manage.stores.description.deals"),
-            StoresTab::News => t("manage.stores.description.news"),
-            StoresTab::Recomp => t("manage.stores.description.recomp"),
-        };
 
-        let mut header = PageHeader::new(t("manage.stores.title")).description(description);
+        let mut actions: Vec<AnyElement> = Vec::new();
         if self.tab == StoresTab::Stores {
             let state = self.accounts.read(cx).header_state();
             if let Some(summary) = state.summary {
-                header = header.action(
+                actions.push(
                     div()
                         .debug_selector(|| "accounts-summary".into())
                         .px_2p5()
@@ -357,84 +365,113 @@ impl Render for StoresView {
                         .text_xs()
                         .font_medium()
                         .text_color(muted)
-                        .child(summary),
+                        .child(summary)
+                        .into_any_element(),
                 );
             }
             if !state.connected_runners.is_empty() {
                 let runners = state.connected_runners;
-                header = header
-                    .action(
-                        Button::new("accounts-sync-all")
-                            .debug_selector(|| "accounts-sync-all".into())
-                            .small()
-                            .outline()
-                            .icon(IconName::RefreshCw)
-                            .label(t("manage.accounts.sync_all"))
-                            .loading(state.syncing_all)
-                            .disabled(!state.online || state.syncing_all)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.accounts.update(cx, |a, cx| a.refresh_all(window, cx));
-                            })),
-                    )
-                    .action(
-                        Button::new("accounts-disconnect-all")
-                            .debug_selector(|| "accounts-disconnect-all".into())
-                            .small()
-                            .ghost()
-                            .icon(IconName::Unlink)
-                            .label(t("manage.accounts.disconnect_all"))
-                            .loading(state.disconnecting_all)
-                            .disabled(state.disconnecting_all)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                let runners = runners.clone();
-                                this.accounts.update(cx, |a, cx| {
-                                    a.confirm_disconnect_all(runners, window, cx)
-                                });
-                            })),
-                    );
+                actions.push(
+                    Button::new("accounts-sync-all")
+                        .debug_selector(|| "accounts-sync-all".into())
+                        .small()
+                        .outline()
+                        .icon(IconName::RefreshCw)
+                        .label(t("manage.accounts.sync_all"))
+                        .loading(state.syncing_all)
+                        .disabled(!state.online || state.syncing_all)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.accounts.update(cx, |a, cx| a.refresh_all(window, cx));
+                        }))
+                        .into_any_element(),
+                );
+                actions.push(
+                    Button::new("accounts-disconnect-all")
+                        .debug_selector(|| "accounts-disconnect-all".into())
+                        .small()
+                        .ghost()
+                        .icon(IconName::Unlink)
+                        .label(t("manage.accounts.disconnect_all"))
+                        .loading(state.disconnecting_all)
+                        .disabled(state.disconnecting_all)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let runners = runners.clone();
+                            this.accounts
+                                .update(cx, |a, cx| a.confirm_disconnect_all(runners, window, cx));
+                        }))
+                        .into_any_element(),
+                );
             }
         }
 
+        let selected_ix = tabs.iter().position(|&tab| tab == self.tab).unwrap_or(0);
+        let tabs_for_click = tabs.clone();
         let tab_bar = (tabs.len() > 1).then(|| {
-            h_flex()
-                .w_full()
-                .flex_shrink_0()
-                .gap_10()
-                .border_b_1()
-                .border_color(border)
+            CapsuleTabs::new("stores-tabs")
+                .selected_index(selected_ix)
                 .children(tabs.iter().map(|&tab| {
-                    let active = self.tab == tab;
-                    let label = match tab {
-                        StoresTab::Stores => t("manage.stores.tab.stores"),
-                        StoresTab::Deals => t("manage.stores.tab.deals"),
-                        StoresTab::News => t("manage.stores.tab.news"),
-                        StoresTab::Recomp => t("manage.stores.tab.recomp"),
-                    };
-                    v_flex()
-                        .id(ElementId::Name(format!("stores-tab-{}", tab.id()).into()))
-                        .debug_selector(move || format!("stores-tab-{}", tab.id()))
-                        .cursor_pointer()
-                        .gap_2p5()
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.select_tab(tab, window, cx);
-                        }))
-                        .child(
-                            div()
-                                .text_2xl()
-                                .font_semibold()
-                                .text_color(if active { fg } else { muted })
-                                .hover(move |s| s.text_color(fg))
-                                .child(label),
-                        )
-                        .child(
-                            div()
-                                .h(px(3.5))
-                                .w_full()
-                                .rounded_full()
-                                .when(active, |b| b.bg(primary)),
-                        )
+                    CapsuleTab::new(tab.label())
+                        .debug_selector(tab.selector())
+                        .icon(tab.icon())
                 }))
+                .on_click(cx.listener(move |this, ix: &usize, window, cx| {
+                    if let Some(&target) = tabs_for_click.get(*ix) {
+                        this.select_tab(target, window, cx);
+                    }
+                }))
+                .into_any_element()
         });
+
+        let trailing_actions = (!actions.is_empty()).then(|| {
+            h_flex()
+                .debug_selector(|| "stores-header-actions".into())
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .flex_shrink_0()
+                .children(actions)
+                .into_any_element()
+        });
+
+        let header_row = match (tab_bar, trailing_actions) {
+            (Some(tabs_el), Some(actions_el)) => Some(
+                h_flex()
+                    .debug_selector(|| "stores-header".into())
+                    .w_full()
+                    .flex_shrink_0()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(tabs_el)
+                    .child(actions_el)
+                    .into_any_element(),
+            ),
+            (Some(tabs_el), None) => Some(
+                h_flex()
+                    .debug_selector(|| "stores-header".into())
+                    .w_full()
+                    .flex_shrink_0()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_3()
+                    .child(tabs_el)
+                    .into_any_element(),
+            ),
+            (None, Some(actions_el)) => Some(
+                h_flex()
+                    .debug_selector(|| "stores-header".into())
+                    .w_full()
+                    .flex_shrink_0()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_end()
+                    .gap_3()
+                    .child(actions_el)
+                    .into_any_element(),
+            ),
+            (None, None) => None,
+        };
 
         if self.tab == StoresTab::News {
             return v_flex()
@@ -452,10 +489,10 @@ impl Render for StoresView {
                     }),
                 )
                 .px_6()
-                .py_6()
-                .gap_5()
-                .child(header)
-                .children(tab_bar)
+                .pt_3()
+                .pb_6()
+                .gap_4()
+                .children(header_row)
                 .child(div().flex_1().min_h_0().w_full().child(body))
                 .into_any_element();
         }
@@ -478,10 +515,10 @@ impl Render for StoresView {
             .child(
                 v_flex()
                     .px_6()
-                    .py_6()
-                    .gap_5()
-                    .child(header)
-                    .children(tab_bar)
+                    .pt_3()
+                    .pb_6()
+                    .gap_4()
+                    .children(header_row)
                     .child(body),
             )
             .into_any_element()
