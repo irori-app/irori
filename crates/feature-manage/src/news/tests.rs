@@ -306,6 +306,57 @@ fn calendar_week_buckets_releases_by_day_and_deduplicates_appids() {
 }
 
 #[test]
+fn search_days_groups_matches_chronologically_across_weeks_and_deduplicates() {
+    use chrono::NaiveDate;
+
+    use super::releases::build_search_days;
+
+    let today = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+    let ts = |y, m, d| {
+        NaiveDate::from_ymd_opt(y, m, d)
+            .unwrap()
+            .and_hms_opt(17, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp() as u64
+    };
+    let poe2 = StoreReleaseItem {
+        appid: 2694490,
+        name: "Path of Exile 2".into(),
+        release_date: Some(ts(2026, 12, 11)),
+        is_full_release: true,
+        ..Default::default()
+    };
+    let dow4 = StoreReleaseItem {
+        appid: 2272360,
+        name: "Warhammer 40,000: Dawn of War IV".into(),
+        release_date: Some(ts(2026, 12, 3)),
+        ..Default::default()
+    };
+    let hunger = StoreReleaseItem {
+        appid: 1752080,
+        name: "HUNGER".into(),
+        release_date: Some(ts(2026, 12, 3)),
+        ..Default::default()
+    };
+    let poe2_dup = poe2.clone();
+
+    let refs = vec![&poe2, &dow4, &hunger, &poe2_dup];
+    let days = build_search_days(&refs, today);
+
+    assert_eq!(days.len(), 2);
+    assert_eq!(days[0].date, NaiveDate::from_ymd_opt(2026, 12, 3).unwrap());
+    assert_eq!(days[0].items.len(), 2);
+    assert_eq!(days[0].items[0].appid, 2272360);
+    assert_eq!(days[0].items[1].appid, 1752080);
+
+    assert_eq!(days[1].date, NaiveDate::from_ymd_opt(2026, 12, 11).unwrap());
+    assert_eq!(days[1].items.len(), 1);
+    assert_eq!(days[1].items[0].appid, 2694490);
+    assert!(days[1].items[0].is_full_release);
+}
+
+#[test]
 fn gaming_news_pagination_starts_at_20_and_steps_by_12() {
     let state = GamingNewsState::default();
     assert_eq!(state.visible_count, 20);

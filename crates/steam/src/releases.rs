@@ -16,7 +16,17 @@ pub const MAX_RELEASES_COUNT: u32 = 80;
 pub const RECENT_WINDOW_DAYS: u64 = 7;
 /// Days after `now` retained in the upcoming releases window.
 pub const UPCOMING_WINDOW_DAYS: u64 = 30;
+/// Minimum Steam review count required for an Early Access -> 1.0 graduation
+/// to appear in the calendar, filtering out low-signal titles.
+pub const MIN_EA_GRADUATION_REVIEWS: u32 = 150;
+/// Review threshold above which an Early Access -> 1.0 graduation is treated
+/// as a headline release alongside top pre-orders.
+pub const MAJOR_EA_GRADUATION_REVIEWS: u32 = 1_000;
 const SECS_PER_DAY: u64 = 86_400;
+/// Exclude Adult Only Sexual Content (3) and Frequent Nudity or Sexual Content (4)
+/// while keeping descriptor 1 ("Some Nudity or Sexual Content") so mainstream
+/// M-rated releases like Path of Exile 2 or Attack on Titan 3 are not dropped.
+const EXCLUDED_CONTENT_DESCRIPTORS: [u32; 2] = [3, 4];
 
 fn now_unix() -> u64 {
     SystemTime::now()
@@ -76,10 +86,20 @@ pub fn filter_release_window(items: Vec<StoreReleaseItem>, now_ts: u64) -> Vec<S
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReleaseFeedKind {
-    /// New & Trending released games (`sort = 20`, `released_only = true`).
+    /// Recently released top sellers (`sort = 10`, `released_only = true`,
+    /// server-side `release_date_type = 1` over `now - 7d ..= now`).
     NewThisWeek,
-    /// Popular Upcoming games (`sort = 30`, `coming_soon_only = true`).
+    /// Most wishlisted upcoming games (`sort = 23`, `coming_soon_only = true`,
+    /// server-side `release_date_type = 1` over `now ..= now + 30d`).
     ComingSoon,
+    /// Top-selling upcoming pre-orders (`sort = 13`, `coming_soon_only = true`,
+    /// server-side `release_date_type = 1` over `now ..= now + 30d`), filtered
+    /// to items with a purchase option so Steam's unranked unpriced tail is dropped.
+    ComingSoonPreorders,
+    /// Games graduating from Early Access to 1.0 (`sort = 23`,
+    /// server-side `release_date_type = 3` over `now - 7d ..= now + 30d`),
+    /// using `release_from_early_access_date` and filtering low-review titles.
+    EarlyAccessGraduations,
 }
 
 /// One game entry returned by Steam's store query for weekly releases.
@@ -94,9 +114,11 @@ pub struct StoreReleaseItem {
     pub release_date: Option<u64>,
     pub release_label: Option<String>,
     pub is_coming_soon: bool,
+    pub is_full_release: bool,
     pub is_free: bool,
     pub price_formatted: Option<String>,
     pub discount_pct: Option<i32>,
+    pub review_count: Option<u32>,
     pub windows: bool,
     pub linux: bool,
     pub macos: bool,
@@ -131,6 +153,7 @@ struct RawStoreItem {
     assets: RawAssets,
     release: RawRelease,
     platforms: RawPlatforms,
+    reviews: RawReviews,
     best_purchase_option: Option<RawPurchaseOption>,
 }
 
@@ -160,8 +183,23 @@ struct RawAssets {
 struct RawRelease {
     #[serde(deserialize_with = "lenient_u64")]
     steam_release_date: u64,
+    #[serde(deserialize_with = "lenient_u64")]
+    release_from_early_access_date: u64,
     is_coming_soon: bool,
     custom_release_date_message: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RawReviews {
+    summary_filtered: Option<RawReviewSummary>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RawReviewSummary {
+    #[serde(deserialize_with = "lenient_u64")]
+    review_count: u64,
 }
 
 #[derive(Deserialize, Default)]
@@ -222,7 +260,8 @@ fn resolve_asset_url(assets_base: &str, assets: &RawAssets) -> Option<String> {
 }
 
 impl Client {
-    /// Fetch keyless New & Trending or Popular Upcoming games from Steam.
+    /// Fetch keyless weekly Steam releases, most wishlisted upcoming games,
+    /// top upcoming pre-orders, or Early Access -> 1.0 graduations.
     pub async fn store_releases(
         &self,
         kind: ReleaseFeedKind,
@@ -241,21 +280,60 @@ impl Client {
         } else {
             language.trim()
         };
+        let now_ts = now_unix();
+        let recent_start = now_ts.saturating_sub(RECENT_WINDOW_DAYS * SECS_PER_DAY);
+        let upcoming_end = now_ts.saturating_add(UPCOMING_WINDOW_DAYS * SECS_PER_DAY);
+
         let (sort, filters) = match kind {
             ReleaseFeedKind::NewThisWeek => (
-                20,
+                10,
                 json!({
                     "released_only": true,
                     "type_filters": { "include_games": true },
-                    "content_descriptors_excluded": [1, 3, 4],
+                    "content_descriptors_excluded": EXCLUDED_CONTENT_DESCRIPTORS,
+                    "release_date_filter": {
+                        "release_date_type": 1,
+                        "start_date": recent_start,
+                        "end_date": now_ts,
+                    },
                 }),
             ),
             ReleaseFeedKind::ComingSoon => (
-                30,
+                23,
                 json!({
                     "coming_soon_only": true,
                     "type_filters": { "include_games": true },
-                    "content_descriptors_excluded": [1, 3, 4],
+                    "content_descriptors_excluded": EXCLUDED_CONTENT_DESCRIPTORS,
+                    "release_date_filter": {
+                        "release_date_type": 1,
+                        "start_date": now_ts,
+                        "end_date": upcoming_end,
+                    },
+                }),
+            ),
+            ReleaseFeedKind::ComingSoonPreorders => (
+                13,
+                json!({
+                    "coming_soon_only": true,
+                    "type_filters": { "include_games": true },
+                    "content_descriptors_excluded": EXCLUDED_CONTENT_DESCRIPTORS,
+                    "release_date_filter": {
+                        "release_date_type": 1,
+                        "start_date": now_ts,
+                        "end_date": upcoming_end,
+                    },
+                }),
+            ),
+            ReleaseFeedKind::EarlyAccessGraduations => (
+                23,
+                json!({
+                    "type_filters": { "include_games": true },
+                    "content_descriptors_excluded": EXCLUDED_CONTENT_DESCRIPTORS,
+                    "release_date_filter": {
+                        "release_date_type": 3,
+                        "start_date": recent_start,
+                        "end_date": upcoming_end,
+                    },
                 }),
             ),
         };
@@ -276,6 +354,7 @@ impl Client {
                 "include_release": true,
                 "include_platforms": true,
                 "include_basic_info": true,
+                "include_reviews": true,
                 "include_tag_count": 6,
             },
         });
@@ -285,7 +364,6 @@ impl Client {
         let store_base = self.endpoints().store.trim_end_matches('/');
         let assets_base = self.endpoints().assets.as_str();
 
-        let now_ts = now_unix();
         let items: Vec<StoreReleaseItem> = env
             .response
             .store_items
@@ -297,6 +375,35 @@ impl Client {
                 if name.is_empty() {
                     return None;
                 }
+                let price_formatted = raw
+                    .best_purchase_option
+                    .as_ref()
+                    .map(|p| p.formatted_final_price.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                if kind == ReleaseFeedKind::ComingSoonPreorders && price_formatted.is_none() {
+                    return None;
+                }
+                let review_count = raw
+                    .reviews
+                    .summary_filtered
+                    .as_ref()
+                    .and_then(|s| u32::try_from(s.review_count).ok())
+                    .filter(|&n| n > 0);
+                let (release_date, is_coming_soon, is_full_release) =
+                    if kind == ReleaseFeedKind::EarlyAccessGraduations {
+                        let ea_ts = raw.release.release_from_early_access_date;
+                        if ea_ts == 0 || review_count.unwrap_or(0) < MIN_EA_GRADUATION_REVIEWS {
+                            return None;
+                        }
+                        (Some(ea_ts), ea_ts > now_ts, true)
+                    } else {
+                        (
+                            (raw.release.steam_release_date > 0)
+                                .then_some(raw.release.steam_release_date),
+                            raw.release.is_coming_soon,
+                            false,
+                        )
+                    };
                 let store_url = if !raw.store_url_path.trim().is_empty() {
                     format!(
                         "{store_base}/{}",
@@ -316,11 +423,6 @@ impl Client {
                         }
                     }
                 }
-                let price_formatted = raw
-                    .best_purchase_option
-                    .as_ref()
-                    .map(|p| p.formatted_final_price.trim().to_string())
-                    .filter(|s| !s.is_empty());
                 let discount_pct = raw
                     .best_purchase_option
                     .as_ref()
@@ -343,13 +445,14 @@ impl Client {
                     short_description: raw.basic_info.short_description.trim().to_string(),
                     store_url,
                     header_image: resolve_asset_url(assets_base, &raw.assets),
-                    release_date: (raw.release.steam_release_date > 0)
-                        .then_some(raw.release.steam_release_date),
+                    release_date,
                     release_label,
-                    is_coming_soon: raw.release.is_coming_soon,
+                    is_coming_soon,
+                    is_full_release,
                     is_free: raw.is_free.unwrap_or(false),
                     price_formatted,
                     discount_pct,
+                    review_count,
                     windows: raw.platforms.windows,
                     linux: raw.platforms.steamos_linux,
                     macos: raw.platforms.mac,
@@ -448,12 +551,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetches_new_and_upcoming_releases_and_maps_fields() {
+    async fn fetches_all_release_buckets_and_applies_filters() {
         let now = now_unix();
         let recent_ts = now.saturating_sub(2 * SECS_PER_DAY);
         let upcoming_ts = now.saturating_add(10 * SECS_PER_DAY);
+        let ea_grad_ts = now.saturating_add(11 * SECS_PER_DAY);
         let server = TestServer::start(move |req| {
-            if req.path.contains("sort%22%3A20") || req.path.contains("\"sort\":20") {
+            // Every bucket must exclude only [3, 4] (never descriptor 1) and include a release_date_filter.
+            let has_valid_descriptors =
+                req.path.contains("%5B3%2C4%5D") || req.path.contains("[3,4]");
+            let has_date_filter = req.path.contains("release_date_filter");
+            if req.path.contains("ZZ") {
+                return Resp::status(429);
+            }
+            if !has_valid_descriptors || !has_date_filter {
+                return Resp::status(400);
+            }
+
+            if req.path.contains("sort%22%3A10") || req.path.contains("\"sort\":10") {
                 Resp::json(json!({
                     "response": {
                         "store_items": [
@@ -472,6 +587,7 @@ mod tests {
                                 },
                                 "release": { "steam_release_date": recent_ts },
                                 "platforms": { "windows": true, "steamos_linux": true, "mac": false },
+                                "reviews": { "summary_filtered": { "review_count": 14349 } },
                                 "best_purchase_option": {
                                     "formatted_final_price": "$19.99",
                                     "discount_pct": 10
@@ -486,8 +602,57 @@ mod tests {
                         ]
                     }
                 }))
-            } else if req.path.contains("ZZ") {
-                Resp::status(429)
+            } else if req.path.contains("sort%22%3A13") || req.path.contains("\"sort\":13") {
+                Resp::json(json!({
+                    "response": {
+                        "store_items": [
+                            {
+                                "appid": 3384600,
+                                "name": "Professor Layton and the New World of Steam",
+                                "release": { "steam_release_date": upcoming_ts, "is_coming_soon": true },
+                                "platforms": { "windows": true },
+                                "best_purchase_option": { "formatted_final_price": "$59.99" }
+                            },
+                            {
+                                "appid": 9999991,
+                                "name": "Unpriced Tail Entry",
+                                "release": { "steam_release_date": upcoming_ts, "is_coming_soon": true },
+                                "platforms": { "windows": true }
+                            }
+                        ]
+                    }
+                }))
+            } else if req.path.contains("release_date_type%22%3A3")
+                || req.path.contains("\"release_date_type\":3")
+            {
+                Resp::json(json!({
+                    "response": {
+                        "store_items": [
+                            {
+                                "appid": 2694490,
+                                "name": "Path of Exile 2",
+                                "tagids": [4231, 122],
+                                "release": {
+                                    "steam_release_date": 1733510040,
+                                    "release_from_early_access_date": ea_grad_ts,
+                                    "is_coming_soon": false
+                                },
+                                "reviews": { "summary_filtered": { "review_count": 170706 } },
+                                "platforms": { "windows": true }
+                            },
+                            {
+                                "appid": 9999992,
+                                "name": "Tiny EA Flip",
+                                "release": {
+                                    "steam_release_date": 1733510040,
+                                    "release_from_early_access_date": ea_grad_ts
+                                },
+                                "reviews": { "summary_filtered": { "review_count": 12 } },
+                                "platforms": { "windows": true }
+                            }
+                        ]
+                    }
+                }))
             } else {
                 Resp::json(json!({
                     "response": {
@@ -537,6 +702,8 @@ mod tests {
         );
         assert_eq!(new_games[0].price_formatted.as_deref(), Some("$19.99"));
         assert_eq!(new_games[0].discount_pct, Some(10));
+        assert_eq!(new_games[0].review_count, Some(14349));
+        assert!(!new_games[0].is_full_release);
         assert!(new_games[0].windows && new_games[0].linux && !new_games[0].macos);
         assert_eq!(new_games[0].genres, vec!["Action RPG", "Indie", "Action"]);
 
@@ -547,6 +714,26 @@ mod tests {
         assert_eq!(soon.len(), 1);
         assert_eq!(soon[0].appid, 2999000);
         assert!(soon[0].is_coming_soon);
+        assert!(!soon[0].is_full_release);
+
+        let preorders = api
+            .store_releases(ReleaseFeedKind::ComingSoonPreorders, "US", "english", 10)
+            .await
+            .unwrap();
+        assert_eq!(preorders.len(), 1);
+        assert_eq!(preorders[0].appid, 3384600);
+        assert_eq!(preorders[0].price_formatted.as_deref(), Some("$59.99"));
+
+        let grads = api
+            .store_releases(ReleaseFeedKind::EarlyAccessGraduations, "US", "english", 10)
+            .await
+            .unwrap();
+        assert_eq!(grads.len(), 1);
+        assert_eq!(grads[0].appid, 2694490);
+        assert_eq!(grads[0].release_date, Some(ea_grad_ts));
+        assert!(grads[0].is_full_release);
+        assert!(grads[0].is_coming_soon);
+        assert_eq!(grads[0].review_count, Some(170706));
 
         let err = api
             .store_releases(ReleaseFeedKind::ComingSoon, "ZZ", "english", 10)
