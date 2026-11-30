@@ -26,5 +26,5 @@ Follow [AGENTS.md](../AGENTS.md) as the authoritative engineering contract for I
 - Run `cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings`.
 - Run `cargo test --locked --workspace --no-fail-fast --profile ci` (with `xvfb-run -a` on headless Linux).
 - Run `python3 -m unittest discover -s .github/scripts -p "test_*.py"` and `python3 .github/scripts/check_agent_docs.py`.
-- Validate PR naming, body (`## Plain-language summary` before `## Technical details`), and Rust diff size with `python3 .github/scripts/pr_rules.py --title "..." --head "..." --base-sha origin/main --head-sha HEAD --body-file <file>`.
-- Keep changes offline-tested, panic-free in production paths, and compatible with Linux, macOS, and Windows.
+- Before running `gh pr create`, save the PR body to a file, validate naming, body (`## Plain-language summary` before `## Technical details`, never `## Summary`), and Rust diff size (`<= 1,500` added `*.rs` lines unless `large-pr-approved`) with `python3 .github/scripts/pr_rules.py --title "..." --head "..." --base-sha "$(git merge-base origin/main HEAD)" --head-sha HEAD --body-file <file>`, and pass that same `--body-file` to `gh pr create` only after `OK`.
+- Keep changes offline-tested, panic-free in production paths, and passing on Linux, macOS, and Windows (including `packaging/test_*.py` platform skips and isolated test state).

@@ -12,7 +12,8 @@ Use this skill before committing, pushing, or opening a pull request against `ir
 Run the checks matching your change from the repository root:
 
 ```bash
-# 1. Branch, title, base, PR body structure, and Rust diff-size conventions (.github/workflows/pr-rules.yml)
+# 1. Mandatory pre-PR gate: save the PR body from .github/pull_request_template.md,
+#    validate branch, title, base, body headings, and Rust diff size BEFORE `gh pr create`
 python3 .github/scripts/pr_rules.py \
   --title "<type>(<scope>): <imperative lower-case summary>" \
   --head "<type>/<short-kebab-name>" \
@@ -20,6 +21,7 @@ python3 .github/scripts/pr_rules.py \
   --base-sha "$(git merge-base origin/main HEAD)" \
   --head-sha HEAD \
   --body-file /tmp/pr_body.md
+# Only run `gh pr create --body-file /tmp/pr_body.md ...` after step 1 prints `OK`.
 
 # 2. PR rule tests and agent documentation/graph sync
 python3 -m unittest discover -s .github/scripts -p "test_*.py"
@@ -46,9 +48,11 @@ cargo build --locked --profile quick -p irori -p irori-sign-in
 - Match branch prefix and Conventional Commit PR title `<type>` (`feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `i18n`, `build`, `ci`, `chore`, `revert`), keep the title at 72 characters or fewer, start the summary in lower case (except leading acronyms like `GOG` or `UI`), and omit trailing periods. Never use agent branch prefixes such as `claude/` or `codex/`.
 - Keep pull requests focused and small. `.github/scripts/pr_rules.py` rejects pull requests adding more than 1,500 lines across `*.rs` files unless split into smaller stacked PRs or labeled `large-pr-approved`, and emits a non-blocking warning when any added or modified `.rs` file exceeds 800 lines.
 - Audit every `#[cfg(target_os = "...")]` block so imports, helper functions, and struct fields compile cleanly across Linux, macOS, and Windows without dead-code or unused-import warnings (`-D warnings`).
+- Audit every `packaging/test_*.py` file for cross-platform CI: `.github/workflows/ci.yml` runs `python -m unittest discover -s packaging -p "test_*.py"` on Linux, macOS, and Windows, so tests that execute OS-specific shell scripts, POSIX symlinks, or Linux-only binaries must use `@unittest.skipUnless(sys.platform == "linux", ...)` (or `os.name` / `shutil.which` guards).
+- Audit new parallel tests for shared-state and timing races: serialize and clean up on `Drop` when mutating files under shared `Paths::init` (such as `userdata.json` or welcome markers), lock process-global UI state (such as `lock_tour_test()` in `crates/irori/src/shell.rs` whenever rendering `title_bar::content` or `tour::mark`), and guard synthetic queue rows against background workers on slower runners.
 - Check that new or changed UI text exists in `crates/<crate>/locales/en.json` and that `SECURITY.md` reflects any new external domain or helper process.
 - Verify user-facing changes against the 1-Click UX Litmus Test and automation safety boundary in `AGENTS.md`: safe smart defaults, progressive disclosure for advanced knobs, plain-language errors with 1-click recovery, and explicit user actions for destructive operations, third-party scripts, or heavy downloads.
-- Write the PR description using `.github/pull_request_template.md`: CI enforces that every non-bot PR opens with `## Plain-language summary` (2 to 4 clear sentences for end users, zero fenced code blocks, optional leading Draft blockquote allowed) followed by `## Technical details`, exact verification commands run, and honest notes on which platforms or themes were not visually exercised. Never claim to have inspected a screen you did not render.
+- Write the PR description using `.github/pull_request_template.md` and pass the exact validated `--body-file` to `gh pr create`: CI enforces that every non-bot PR opens with `## Plain-language summary` (2 to 4 clear sentences for end users, zero fenced code blocks, optional leading Draft blockquote allowed; never `## Summary` or `## Changes`) followed by `## Technical details`, exact verification commands run, and honest notes on which platforms or themes were not visually exercised. Never claim to have inspected a screen you did not render.
 - When opening GitHub Issues (via browser or `gh issue create`), follow `.github/ISSUE_TEMPLATE/bug_report.yml` or `.github/ISSUE_TEMPLATE/feature_request.yml`: lead with the user-visible impact in plain language, include Irori version, OS, install channel, and reproduction steps, and strip any tokens, cookies, or account IDs from logs.
 
 ## Few-shot examples
