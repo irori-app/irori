@@ -4,18 +4,16 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, TitleBar, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Sizable as _, TitleBar, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Decorations, Entity, FocusHandle,
-    Focusable, InteractiveElement, IntoElement, MouseButton, NavigationDirection,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, Window, div, rems,
+    AnyElement, App, AppContext as _, Context, Decorations, Entity, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, MouseButton, NavigationDirection, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
+    rems,
 };
 use irori_core::{GameId, NoticeLevel, Runner, StatusKind};
-use irori_ui::components::{BrandMark, BrandWordmark};
 use irori_ui::glass::{self, Glass};
 use irori_ui::i18n::t;
 use irori_ui::models::{self, models};
@@ -572,37 +570,71 @@ impl AppShell {
         cx.notify();
     }
 
-    fn render_title_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        // One flat tint, like the sidebar, instead of the title bar's gradient.
-        let flat = glass::current(cx)
-            .is_translucent()
-            .then(|| glass::chrome(cx.theme().title_bar, cx));
-        let open_palette = cx.listener(|this, _, window, cx| {
-            this.palette.open(window, cx);
-        });
-        let content = title_bar_content(
-            cx,
-            open_palette,
-            self.downloads_pill.clone().into_any_element(),
-        );
+    fn render_title_bar(
+        &self,
+        show_sidebar: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let chrome_bg = glass::chrome(cx.theme().title_bar, cx);
+        let collapsed = self.sidebar_collapsed_now(window);
+        let is_client_decorated = matches!(window.window_decorations(), Decorations::Client { .. });
         // The desktop's own button layout, where Irori draws the buttons.
         let desktop = cx
             .button_layout()
             .filter(|l| !crate::title_bar::is_kits_layout(l))
-            .filter(|_| matches!(window.window_decorations(), Decorations::Client { .. }));
+            .filter(|_| is_client_decorated);
+        let left_buttons = desktop
+            .as_ref()
+            .map(|layout| crate::title_bar::shown(&layout.left, window.window_controls()).len())
+            .unwrap_or(0);
+        let rem_px = f32::from(window.rem_size());
+        let left_inset_px = crate::title_bar::title_bar_left_inset_px(
+            cfg!(target_os = "macos"),
+            window.is_fullscreen(),
+            desktop.is_none(),
+            left_buttons,
+            rem_px,
+        );
+        let rail = crate::title_bar::RailConfig {
+            show: show_sidebar,
+            collapsed,
+            left_inset_px,
+        };
+        let on_toggle_sidebar = cx.listener(|this, _, window, cx| {
+            this.toggle_sidebar(window, cx);
+        });
+        let open_palette = cx.listener(|this, _, window, cx| {
+            this.palette.open(window, cx);
+        });
+        let content = crate::title_bar::content(
+            window,
+            cx,
+            rail,
+            on_toggle_sidebar,
+            open_palette,
+            self.downloads_pill.clone().into_any_element(),
+        );
         if let Some(layout) = desktop {
-            let bar = crate::title_bar::DesktopTitleBar::new(layout, content);
-            return match flat {
-                Some(color) => bar.flat(color),
-                None => bar,
-            }
-            .into_any_element();
+            return crate::title_bar::DesktopTitleBar::new(layout, content)
+                .flat(chrome_bg)
+                .into_any_element();
         }
-        let mut title_bar = TitleBar::new();
-        if let Some(color) = flat {
-            title_bar = title_bar.bg(color);
+        let show_right_divider = crate::title_bar::has_kit_right_controls(
+            cfg!(target_os = "macos"),
+            cfg!(target_os = "linux"),
+            is_client_decorated,
+        );
+        let mut title_bar = TitleBar::new().bg(chrome_bg);
+        if !cfg!(target_os = "macos") || window.is_fullscreen() {
+            title_bar = title_bar.pl_0();
         }
-        title_bar.child(content).into_any_element()
+        title_bar
+            .child(content)
+            .when(show_right_divider, |bar| {
+                bar.child(crate::title_bar::vertical_divider(cx))
+            })
+            .into_any_element()
     }
 
     fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -647,6 +679,8 @@ impl AppShell {
 
         v_flex()
             .id("main-sidebar")
+            .debug_selector(|| "main-sidebar".into())
+            .relative()
             .h_full()
             .w(rems(if collapsed {
                 sidebar::COLLAPSED_REM
@@ -655,30 +689,11 @@ impl AppShell {
             }))
             .flex_shrink_0()
             .px_3()
-            .pb_3()
+            .py_3()
             .gap_0p5()
             .bg(glass::chrome(theme.sidebar, cx))
             .border_r_1()
             .border_color(theme.sidebar_border)
-            .child(
-                h_flex()
-                    .h(rems(4.5))
-                    .items_center()
-                    .gap_2()
-                    .px_1()
-                    .when(collapsed, |d| d.justify_center().px_0())
-                    .child(BrandMark::new(if collapsed {
-                        rems(2.)
-                    } else {
-                        rems(2.15)
-                    }))
-                    .when(!collapsed, |this| {
-                        this.child(BrandWordmark::new(
-                            rems(1.45),
-                            irori_ui::style::SidebarPalette::new(cx).text,
-                        ))
-                    }),
-            )
             .child(item(
                 "nav-library",
                 "shell.nav.library",
@@ -738,24 +753,17 @@ impl AppShell {
                 cx,
             ))
             .child(
-                h_flex()
+                div()
+                    .mt_2()
                     .pt_3()
-                    .gap_1()
-                    .when(collapsed, |d| d.flex_col())
-                    .child(sidebar::big_picture_button(collapsed, cx))
-                    .child(irori_ui::tour::mark(irori_ui::tour::anchors::BIG_PICTURE))
+                    .border_t_1()
+                    .border_color(theme.sidebar_border)
                     .child(
-                        Button::new("toggle-sidebar")
-                            .ghost()
-                            .icon(if collapsed {
-                                IconName::PanelLeftOpen
-                            } else {
-                                IconName::PanelLeftClose
-                            })
-                            .tooltip(t("shell.nav.toggle_sidebar"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx)),
-                            ),
+                        h_flex()
+                            .relative()
+                            .w_full()
+                            .child(sidebar::big_picture_button(collapsed, cx))
+                            .child(irori_ui::tour::mark(irori_ui::tour::anchors::BIG_PICTURE)),
                     ),
             )
             .child(irori_ui::tour::mark(irori_ui::tour::anchors::SIDEBAR))
@@ -784,126 +792,6 @@ fn has_wine_rollback_shortcut(n: &irori_core::Notice) -> bool {
         && n.args
             .iter()
             .any(|(k, v)| *k == irori_services::COMPONENT_ROLLBACK_ARG && !v.is_empty())
-}
-
-/// The title bar's contents: navigation, the search button and the live status
-/// group.
-///
-/// The three tracks grow equally from nothing, and the search button is centred
-/// in the middle one, so its position depends only on the bar's width. A wider
-/// status group (the playing pill, downloads, the offline mark) must not move
-/// it. In a narrow window the tracks give the middle one a third of the bar, and
-/// the button shortens its label rather than pushing the status group under it.
-fn title_bar_content(
-    cx: &mut App,
-    open_palette: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    downloads: AnyElement,
-) -> AnyElement {
-    let nav = navigator(cx).read(cx);
-    let onboarding = *nav.current() == Route::Onboarding;
-    let (can_back, can_forward) = (nav.can_go_back(), nav.can_go_forward());
-    let online = models(cx).accounts.read(cx).online;
-    let working_offline = irori_ui::models::working_offline(cx);
-    let playing = crate::playing::pill(cx);
-
-    h_flex()
-        .debug_selector(|| "title-bar-content".into())
-        .w_full()
-        .pr_2()
-        .gap_1()
-        .child(h_flex().flex_1().min_w_0().gap_1().when(!onboarding, |d| {
-            d.child(
-                Button::new("nav-back")
-                    .ghost()
-                    .small()
-                    .icon(IconName::ChevronLeft)
-                    .tooltip(t("shell.nav.back"))
-                    .disabled(!can_back)
-                    .on_click(|_, _, cx| nav::go_back(cx)),
-            )
-            .child(
-                Button::new("nav-forward")
-                    .ghost()
-                    .small()
-                    .icon(IconName::ChevronRight)
-                    .tooltip(t("shell.nav.forward"))
-                    .disabled(!can_forward)
-                    .on_click(|_, _, cx| nav::go_forward(cx)),
-            )
-        }))
-        .child(
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .justify_center()
-                .when(!onboarding, |d| {
-                    d.child(
-                        Button::new("open-palette")
-                            .debug_selector(|| "open-palette".into())
-                            .outline()
-                            .small()
-                            .w(rems(22.))
-                            .min_w_0()
-                            .flex_shrink(1.)
-                            .icon(IconName::Search)
-                            .label(t("shell.search.placeholder"))
-                            .tooltip("Ctrl+K")
-                            .on_click(open_palette),
-                    )
-                    .child(irori_ui::tour::mark(irori_ui::tour::anchors::PALETTE))
-                }),
-        )
-        .child(
-            h_flex()
-                .id("title-bar-status")
-                .debug_selector(|| "title-bar-status".into())
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .justify_end()
-                .children(playing)
-                .when(working_offline, |this| {
-                    // The user's choice, so it is a button that undoes it.
-                    this.child(
-                        Button::new("working-offline")
-                            .debug_selector(|| "working-offline".into())
-                            .ghost()
-                            .small()
-                            .min_w_0()
-                            .icon(IconName::WifiOff)
-                            .label(t("shell.working_offline"))
-                            .tooltip(t("shell.working_offline.tooltip"))
-                            .on_click(|_, _, cx| irori_ui::models::set_working_offline(false, cx)),
-                    )
-                })
-                .when(!online && !working_offline, |this| {
-                    this.child(
-                        h_flex()
-                            .id("offline")
-                            .min_w_0()
-                            .gap_1()
-                            .px_2()
-                            .text_xs()
-                            .text_color(cx.theme().warning)
-                            .child(Icon::new(IconName::WifiOff).xsmall())
-                            .child(div().min_w_0().truncate().child(t("shell.offline")))
-                            .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(t(
-                                    "shell.offline.tooltip",
-                                ))
-                                .build(window, cx)
-                            }),
-                    )
-                })
-                .child(
-                    div()
-                        .debug_selector(|| "title-downloads".into())
-                        .min_w_0()
-                        .flex_shrink(1.)
-                        .child(downloads),
-                ),
-        )
-        .into_any_element()
 }
 
 impl Focusable for AppShell {
@@ -1043,7 +931,7 @@ impl Render for AppShell {
                 }
             }))
             .when(!fullscreen_mode, |this| {
-                this.child(self.render_title_bar(window, cx))
+                this.child(self.render_title_bar(show_sidebar, window, cx))
             })
             .child(
                 h_flex()
@@ -1288,20 +1176,39 @@ pub(crate) mod title_bar_tests {
     /// Long enough for the playing pill to reach its own truncation limit.
     const GAME_TITLE: &str = "A Deliberately Long Game Title, Part Two: The Return";
 
-    /// The title bar's right padding, `pr_2` in rems.
-    const RIGHT_PADDING: f32 = 8.;
+    /// Horizontal padding (`px_3`) on each side of `title-bar-content` at the
+    /// default 16 px root size.
+    const CONTENT_PADDING_PX: f32 = crate::title_bar::CONTENT_PADDING_REM * 16.;
+
+    /// Serializes title-bar UI tests that render `tour::mark` or drive the
+    /// process-global `irori_ui::tour` state so concurrent test threads cannot
+    /// overwrite each other's anchor bounds or active flag.
+    pub(crate) fn lock_tour_test() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     struct TitleBarHarness {
         downloads: Entity<irori_manage::DownloadsPill>,
+        rail: crate::title_bar::RailConfig,
     }
 
     impl Render for TitleBarHarness {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            title_bar_content(cx, |_, _, _| {}, self.downloads.clone().into_any_element())
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            h_flex().size_full().child(crate::title_bar::content(
+                window,
+                cx,
+                self.rail,
+                |_, _, _| {},
+                |_, _, _| {},
+                self.downloads.clone().into_any_element(),
+            ))
         }
     }
 
     struct BarLayout {
+        rail: Option<Bounds<Pixels>>,
+        nav_back: Option<Bounds<Pixels>>,
         row: Bounds<Pixels>,
         search: Bounds<Pixels>,
         status: Bounds<Pixels>,
@@ -1418,9 +1325,15 @@ pub(crate) mod title_bar_tests {
 
     /// Draw the production title bar row in a window `width` wide and report
     /// what the layout engine placed.
-    fn measure(cx: &mut TestAppContext, width: f32) -> BarLayout {
+    fn measure(cx: &mut TestAppContext, width: f32, collapsed: bool) -> BarLayout {
+        let rail = crate::title_bar::RailConfig {
+            show: true,
+            collapsed,
+            left_inset_px: 0.,
+        };
         let window = cx.open_window(size(px(width), px(34.)), |_, cx| TitleBarHarness {
             downloads: cx.new(irori_manage::DownloadsPill::new),
+            rail,
         });
         let mut cx = VisualTestContext::from_window(window.into(), cx);
         cx.update(|window, cx| {
@@ -1432,12 +1345,16 @@ pub(crate) mod title_bar_tests {
             cx.debug_bounds(selector)
                 .unwrap_or_else(|| panic!("{selector} is drawn"))
         };
+        let rail = cx.debug_bounds("title-bar-brand-rail");
+        let nav_back = cx.debug_bounds("nav-back");
         let row = bounds(&mut cx, "title-bar-content");
         let search = bounds(&mut cx, "open-palette");
         let status = bounds(&mut cx, "title-bar-status");
         let downloads = bounds(&mut cx, "title-downloads");
         let pill = cx.debug_bounds("playing-pill");
         BarLayout {
+            rail,
+            nav_back,
             row,
             search,
             status,
@@ -1456,38 +1373,52 @@ pub(crate) mod title_bar_tests {
 
     #[gpui_kit::test]
     fn the_search_button_keeps_its_place_when_the_playing_pill_appears(cx: &mut TestAppContext) {
+        let _tour_guard = lock_tour_test();
         let (backend, store) = start(cx);
         let id = add_game(cx, &backend, &store);
 
         // The reported width: adding the pill used to drag the search button
-        // half the pill's width to the left.
-        let wide_before = measure(cx, 2000.);
+        // half the pill's width to the left. With the integrated brand rail,
+        // the search pill stays centred over the content area (`title-bar-content`).
+        let wide_before = measure(cx, 2000., false);
         assert!(wide_before.pill.is_none(), "nothing plays yet");
+        let rail = wide_before.rail.expect("brand rail is drawn");
         assert!(
-            (wide_before.search.center().x.as_f32()
-                - (wide_before.row.left().as_f32()
-                    + (wide_before.row.size.width.as_f32() - RIGHT_PADDING) / 2.))
-                .abs()
+            (rail.size.width.as_f32() - sidebar::WIDTH_REM * 16.).abs() < 0.5,
+            "expanded brand rail matches sidebar width: {rail:?}"
+        );
+        let nav_back = wide_before.nav_back.expect("back arrow is drawn");
+        assert!(
+            nav_back.left() >= rail.right(),
+            "navigation arrows sit after the brand rail boundary: {nav_back:?} vs {rail:?}"
+        );
+        assert!(
+            (wide_before.search.center().x.as_f32() - wide_before.row.center().x.as_f32()).abs()
                 < 0.5,
-            "the search button is centred in the bar's content box: {:?} in {:?}",
+            "the search pill is centred over the content area: {:?} in {:?}",
             wide_before.search,
             wide_before.row
         );
 
         backend.statuses.set(&id, StatusKind::Playing);
         wait_for_status(cx, &id, true);
-        let wide_after = measure(cx, 2000.);
+        let wide_after = measure(cx, 2000., false);
         assert!(wide_after.pill.is_some(), "the pill names the game");
         assert_same_place(wide_before.search, wide_after.search);
 
-        // The window's smallest size: the tracks share the bar, so the search
-        // button shortens instead of the groups overlapping each other.
+        // Narrow window with collapsed sidebar: the tracks share the bar, so the
+        // search pill shortens instead of the groups overlapping each other.
         backend.statuses.clear(&id);
         wait_for_status(cx, &id, false);
-        let narrow_before = measure(cx, 800.);
+        let narrow_before = measure(cx, 800., true);
+        let collapsed_rail = narrow_before.rail.expect("collapsed brand rail is drawn");
+        assert!(
+            (collapsed_rail.size.width.as_f32() - sidebar::COLLAPSED_REM * 16.).abs() < 0.5,
+            "collapsed brand rail matches collapsed sidebar width: {collapsed_rail:?}"
+        );
         backend.statuses.set(&id, StatusKind::Playing);
         wait_for_status(cx, &id, true);
-        let narrow_after = measure(cx, 800.);
+        let narrow_after = measure(cx, 800., true);
 
         assert_same_place(narrow_before.search, narrow_after.search);
         let pill = narrow_after
@@ -1499,7 +1430,7 @@ pub(crate) mod title_bar_tests {
             narrow_after.search
         );
         let flush = |edge: Pixels| {
-            (narrow_after.row.right().as_f32() - edge.as_f32() - RIGHT_PADDING).abs() < 0.5
+            (narrow_after.row.right().as_f32() - edge.as_f32() - CONTENT_PADDING_PX).abs() < 0.5
         };
         assert!(
             flush(narrow_after.status.right()),
@@ -1518,6 +1449,403 @@ pub(crate) mod title_bar_tests {
             "the search button stays usable: {:?}",
             narrow_after.search
         );
+    }
+
+    struct IntegratedChromeHarness {
+        downloads: Entity<irori_manage::DownloadsPill>,
+        collapsed: bool,
+        layout: gpui_kit::WindowButtonLayout,
+    }
+
+    impl Render for IntegratedChromeHarness {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let left_buttons =
+                crate::title_bar::shown(&self.layout.left, window.window_controls()).len();
+            let rem_px = f32::from(window.rem_size());
+            let left_inset_px = crate::title_bar::title_bar_left_inset_px(
+                false,
+                false,
+                false,
+                left_buttons,
+                rem_px,
+            );
+            let rail = crate::title_bar::RailConfig {
+                show: true,
+                collapsed: self.collapsed,
+                left_inset_px,
+            };
+            let on_toggle = cx.listener(|this, _, _, cx| {
+                this.collapsed = !this.collapsed;
+                cx.notify();
+            });
+            let content = crate::title_bar::content(
+                window,
+                cx,
+                rail,
+                on_toggle,
+                |_, _, _| {},
+                self.downloads.clone().into_any_element(),
+            );
+            let theme = cx.theme();
+            v_flex()
+                .relative()
+                .size_full()
+                .child(crate::title_bar::DesktopTitleBar::new(self.layout, content))
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .child(
+                            v_flex()
+                                .id("main-sidebar")
+                                .debug_selector(|| "main-sidebar".into())
+                                .relative()
+                                .h_full()
+                                .w(rems(if self.collapsed {
+                                    sidebar::COLLAPSED_REM
+                                } else {
+                                    sidebar::WIDTH_REM
+                                }))
+                                .px_3()
+                                .py_3()
+                                .border_r_1()
+                                .border_color(theme.sidebar_border)
+                                .child(div().flex_1())
+                                .child(
+                                    div()
+                                        .mt_2()
+                                        .pt_3()
+                                        .border_t_1()
+                                        .border_color(theme.sidebar_border)
+                                        .child(
+                                            h_flex()
+                                                .relative()
+                                                .w_full()
+                                                .child(sidebar::big_picture_button(
+                                                    self.collapsed,
+                                                    cx,
+                                                ))
+                                                .child(irori_ui::tour::mark(
+                                                    irori_ui::tour::anchors::BIG_PICTURE,
+                                                )),
+                                        ),
+                                )
+                                .child(irori_ui::tour::mark(irori_ui::tour::anchors::SIDEBAR)),
+                        )
+                        .child(div().flex_1().h_full()),
+                )
+                .when(irori_ui::tour::running(cx), |this| {
+                    this.child(irori_ui::tour::tour(cx))
+                })
+        }
+    }
+
+    #[gpui_kit::test]
+    fn integrated_topbar_brand_rail_toggles_and_respects_left_window_buttons(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui_kit::{WindowButton, WindowButtonLayout};
+
+        let _tour_guard = lock_tour_test();
+        let _ = start(cx);
+        let right_layout = WindowButtonLayout {
+            left: [None; 3],
+            right: [
+                Some(WindowButton::Minimize),
+                Some(WindowButton::Maximize),
+                Some(WindowButton::Close),
+            ],
+        };
+        let left_layout = WindowButtonLayout {
+            left: [
+                Some(WindowButton::Close),
+                Some(WindowButton::Minimize),
+                Some(WindowButton::Maximize),
+            ],
+            right: [None; 3],
+        };
+
+        let window = cx.open_window(size(px(1200.), px(700.)), |_, cx| IntegratedChromeHarness {
+            downloads: cx.new(irori_manage::DownloadsPill::new),
+            collapsed: false,
+            layout: right_layout,
+        });
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        let draw = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+        };
+        draw(&mut vcx);
+
+        // Right-side buttons: divider present, rail and sidebar align, Big Picture spans full inner width.
+        assert!(
+            vcx.debug_bounds("title-bar-controls-divider").is_some(),
+            "vertical divider separates app controls from right window buttons"
+        );
+        assert!(
+            vcx.debug_bounds("open-palette-kbd").is_some(),
+            "search pill renders the shortcut badge"
+        );
+        let rail = vcx
+            .debug_bounds("title-bar-brand-rail")
+            .expect("expanded rail");
+        let sidebar_bounds = vcx.debug_bounds("main-sidebar").expect("expanded sidebar");
+        assert!(
+            (rail.right().as_f32() - sidebar_bounds.right().as_f32()).abs() < 0.5,
+            "expanded brand rail aligns with sidebar edge: {rail:?} vs {sidebar_bounds:?}"
+        );
+        let bp = vcx.debug_bounds("big-picture").expect("big picture button");
+        // Sidebar has px_3 (12 px each side) + 1 px right border; Big Picture takes the full remaining width.
+        assert!(
+            (bp.size.width.as_f32() - (sidebar_bounds.size.width.as_f32() - 25.)).abs() < 1.5,
+            "Big Picture occupies full footer width: {bp:?} inside {sidebar_bounds:?}"
+        );
+
+        // Click the collapse trigger in the brand rail -> switches to Option B collapsed rail.
+        let toggle = vcx
+            .debug_bounds("toggle-sidebar")
+            .expect("collapse trigger in rail");
+        vcx.simulate_click(toggle.center(), gpui_kit::Modifiers::none());
+        draw(&mut vcx);
+        let collapsed_rail = vcx
+            .debug_bounds("title-bar-brand-rail")
+            .expect("collapsed rail");
+        let collapsed_sidebar = vcx.debug_bounds("main-sidebar").expect("collapsed sidebar");
+        assert!(
+            (collapsed_rail.right().as_f32() - collapsed_sidebar.right().as_f32()).abs() < 0.5,
+            "collapsed brand rail aligns with collapsed sidebar: {collapsed_rail:?} vs {collapsed_sidebar:?}"
+        );
+        assert!(
+            vcx.debug_bounds("collapsed-brand-mark").is_some()
+                && vcx.debug_bounds("collapsed-expand-icon").is_some(),
+            "collapsed rail renders Option B bonfire + hover expand icon"
+        );
+
+        // Clicking the collapsed bonfire rail expands the sidebar back.
+        let collapsed_toggle = vcx
+            .debug_bounds("toggle-sidebar")
+            .expect("collapsed expand button");
+        vcx.simulate_click(collapsed_toggle.center(), gpui_kit::Modifiers::none());
+        draw(&mut vcx);
+        let reopened_sidebar = vcx.debug_bounds("main-sidebar").expect("reopened sidebar");
+        assert!(
+            (reopened_sidebar.size.width.as_f32() - sidebar::WIDTH_REM * 16.).abs() < 0.5,
+            "clicking collapsed brand rail expands sidebar: {reopened_sidebar:?}"
+        );
+
+        // Switch to GNOME left-side window buttons: right divider disappears and
+        // expanded brand rail still terminates right on the sidebar edge.
+        window
+            .update(&mut vcx, |view, _, cx| {
+                view.layout = left_layout;
+                cx.notify();
+            })
+            .expect("switch to left window buttons");
+        draw(&mut vcx);
+        assert!(
+            vcx.debug_bounds("title-bar-controls-divider").is_none(),
+            "no orphan right divider when window controls are on the left"
+        );
+        let left_rail = vcx
+            .debug_bounds("title-bar-brand-rail")
+            .expect("left-layout expanded rail");
+        let left_sidebar = vcx
+            .debug_bounds("main-sidebar")
+            .expect("left-layout expanded sidebar");
+        assert!(
+            (left_rail.right().as_f32() - left_sidebar.right().as_f32()).abs() < 0.5,
+            "left-buttons expanded rail still aligns with sidebar border: {left_rail:?} vs {left_sidebar:?}"
+        );
+
+        // Quick Tour anchors (`SIDEBAR`, `PALETTE`, `BIG_PICTURE`) remain active and
+        // highlight the redesigned regions accurately.
+        vcx.update(|window, cx| {
+            irori_ui::tour::start(window, cx);
+        });
+        draw(&mut vcx);
+        draw(&mut vcx);
+        let sidebar_highlight = vcx
+            .debug_bounds("tour-highlight")
+            .expect("tour highlights sidebar on step 1");
+        assert!(
+            sidebar_highlight.size.width >= left_sidebar.size.width,
+            "sidebar tour highlight wraps sidebar: {sidebar_highlight:?} vs {left_sidebar:?}"
+        );
+        // Step 1 -> 2 (header) -> 3 (games) -> 4 (palette).
+        for _ in 0..3 {
+            vcx.simulate_keystrokes("right");
+            draw(&mut vcx);
+        }
+        let search_bounds = vcx.debug_bounds("open-palette").expect("search pill");
+        let palette_highlight = vcx
+            .debug_bounds("tour-highlight")
+            .expect("tour highlights search pill on step 4");
+        assert!(
+            (palette_highlight.center().x.as_f32() - search_bounds.center().x.as_f32()).abs() < 1.5,
+            "palette tour highlight centres on open-palette: {palette_highlight:?} vs {search_bounds:?}"
+        );
+        // Step 4 -> 5 (Big Picture).
+        vcx.simulate_keystrokes("right");
+        draw(&mut vcx);
+        let bp_bounds = vcx.debug_bounds("big-picture").expect("big picture button");
+        let bp_highlight = vcx
+            .debug_bounds("tour-highlight")
+            .expect("tour highlights Big Picture on step 5");
+        assert!(
+            (bp_highlight.center().x.as_f32() - bp_bounds.center().x.as_f32()).abs() < 1.5,
+            "Big Picture tour highlight centres on full-width footer button: {bp_highlight:?} vs {bp_bounds:?}"
+        );
+        // Clean up global tour state.
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        assert!(!vcx.read(irori_ui::tour::running));
+    }
+
+    #[gpui_kit::test]
+    fn title_bar_controls_do_not_trigger_drag_or_zoom_and_handle_sidebarless_routes(
+        cx: &mut TestAppContext,
+    ) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct DragProbeHarness {
+            downloads: Entity<irori_manage::DownloadsPill>,
+            rail: crate::title_bar::RailConfig,
+            bubbled_downs: Arc<AtomicUsize>,
+        }
+
+        impl Render for DragProbeHarness {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let bubbled = self.bubbled_downs.clone();
+                h_flex()
+                    .size_full()
+                    .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                        bubbled.fetch_add(1, Ordering::SeqCst);
+                    })
+                    .child(crate::title_bar::content(
+                        window,
+                        cx,
+                        self.rail,
+                        |_, _, _| {},
+                        |_, _, _| {},
+                        self.downloads.clone().into_any_element(),
+                    ))
+            }
+        }
+
+        let _tour_guard = lock_tour_test();
+        let _ = start(cx);
+        let bubbled_downs = Arc::new(AtomicUsize::new(0));
+        let window = cx.open_window(size(px(1100.), px(34.)), |_, cx| DragProbeHarness {
+            downloads: cx.new(irori_manage::DownloadsPill::new),
+            rail: crate::title_bar::RailConfig {
+                show: true,
+                collapsed: false,
+                left_inset_px: 0.,
+            },
+            bubbled_downs: bubbled_downs.clone(),
+        });
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        let draw = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+        };
+
+        // Build 3-step history: Library -> Downloads -> Stores.
+        vcx.update(|_, cx| {
+            nav::navigate(Route::Library, cx);
+            nav::navigate(Route::Downloads, cx);
+            nav::navigate(Route::Stores, cx);
+        });
+        draw(&mut vcx);
+
+        // Interactive title-bar controls must absorb left mouse-down so pressing
+        // or rapidly double-clicking them never starts a window drag or zoom.
+        let back = vcx.debug_bounds("nav-back").expect("nav-back rendered");
+        let toggle = vcx
+            .debug_bounds("toggle-sidebar")
+            .expect("toggle-sidebar rendered");
+        let search = vcx
+            .debug_bounds("open-palette")
+            .expect("open-palette rendered");
+        let downloads = vcx
+            .debug_bounds("title-downloads")
+            .expect("title-downloads rendered");
+        vcx.simulate_click(back.center(), gpui_kit::Modifiers::none());
+        vcx.simulate_click(back.center(), gpui_kit::Modifiers::none());
+        vcx.simulate_click(toggle.center(), gpui_kit::Modifiers::none());
+        vcx.simulate_click(search.center(), gpui_kit::Modifiers::none());
+        vcx.simulate_click(downloads.center(), gpui_kit::Modifiers::none());
+        draw(&mut vcx);
+        assert_eq!(
+            vcx.read(|cx| navigator(cx).read(cx).current().clone()),
+            Route::Library,
+            "double-clicking nav-back should step back through history"
+        );
+        assert_eq!(
+            bubbled_downs.load(Ordering::SeqCst),
+            0,
+            "interactive title-bar controls must not bubble left mouse-down to drag/zoom handlers"
+        );
+
+        // Empty space between nav arrows and search pill stays draggable.
+        let forward = vcx
+            .debug_bounds("nav-forward")
+            .expect("nav-forward rendered");
+        let drag_x = px((forward.right().as_f32() + search.left().as_f32()) * 0.5);
+        vcx.simulate_mouse_down(
+            gpui_kit::point(drag_x, search.center().y),
+            MouseButton::Left,
+            gpui_kit::Modifiers::none(),
+        );
+        vcx.run_until_parked();
+        assert_eq!(
+            bubbled_downs.load(Ordering::SeqCst),
+            1,
+            "empty title bar space must remain draggable"
+        );
+
+        // Sidebarless routes: Onboarding hides brand rail, nav arrows, and search pill;
+        // YearInReview hides only the brand rail while keeping nav arrows and search pill.
+        let rail_hidden = crate::title_bar::RailConfig {
+            show: false,
+            collapsed: false,
+            left_inset_px: 0.,
+        };
+        let bar_window = cx.open_window(size(px(1000.), px(34.)), |_, cx| TitleBarHarness {
+            downloads: cx.new(irori_manage::DownloadsPill::new),
+            rail: rail_hidden,
+        });
+        let mut bar_vcx = VisualTestContext::from_window(bar_window.into(), cx);
+        bar_vcx.update(|_, cx| nav::navigate(Route::Onboarding, cx));
+        draw(&mut bar_vcx);
+        assert!(bar_vcx.debug_bounds("title-bar-brand-rail").is_none());
+        assert!(bar_vcx.debug_bounds("nav-back").is_none());
+        assert!(bar_vcx.debug_bounds("open-palette").is_none());
+        assert!(bar_vcx.debug_bounds("title-downloads").is_some());
+
+        bar_vcx.update(|_, cx| nav::navigate(Route::YearInReview(Some(2025)), cx));
+        draw(&mut bar_vcx);
+        assert!(bar_vcx.debug_bounds("title-bar-brand-rail").is_none());
+        assert!(bar_vcx.debug_bounds("nav-back").is_some());
+        let search = bar_vcx
+            .debug_bounds("open-palette")
+            .expect("search pill stays visible on YearInReview");
+        let row = bar_vcx
+            .debug_bounds("title-bar-content")
+            .expect("title-bar-content");
+        assert!(
+            (search.center().x.as_f32() - row.center().x.as_f32()).abs() < 0.5,
+            "search pill remains centred on sidebarless routes: {search:?} in {row:?}"
+        );
+
+        // Restore Library route so subsequent tests see the default route.
+        bar_vcx.update(|_, cx| nav::navigate(Route::Library, cx));
     }
 
     struct MouseNavHarness {
@@ -1670,6 +1998,7 @@ pub(crate) mod title_bar_tests {
     fn tour_occlude_starts_below_title_bar_and_keeps_title_bar_clickable(cx: &mut TestAppContext) {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
+        let _tour_guard = lock_tour_test();
         let _ = start(cx);
         let title_clicks = Arc::new(AtomicUsize::new(0));
         let body_clicks = Arc::new(AtomicUsize::new(0));

@@ -10,8 +10,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
+    AnyElement, App, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::GameId;
 use irori_ui::components::GameCover;
@@ -151,7 +151,14 @@ pub(crate) fn pill(cx: &mut App) -> Option<AnyElement> {
                     }),
             )
             .tooltip(move |window, cx| Tooltip::new(open.clone()).build(window, cx))
-            .on_click(move |_, _, cx| nav::navigate(Route::Game(open_id.clone()), cx))
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                window.prevent_default();
+                cx.stop_propagation();
+            })
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                nav::navigate(Route::Game(open_id.clone()), cx);
+            })
             .into_any_element(),
     )
 }

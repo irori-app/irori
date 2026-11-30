@@ -483,6 +483,7 @@ mod tests {
     fn live_notification_lifecycle_and_restart_guard(cx: &mut gpui_kit::TestAppContext) {
         use gpui_kit::{AppContext as _, WindowOptions};
 
+        let _tour_guard = crate::shell::title_bar_tests::lock_tour_test();
         let (_backend, _) = crate::shell::title_bar_tests::start(cx);
         let (handle, _shell) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {

@@ -42,6 +42,7 @@
   "shell.palette.restart_update": "Restart into Irori {version}",
   "shell.palette.install_update_keywords": "update upgrade new version install restart",
   "shell.search.placeholder": "Search games, settings and commands…",
+  "shell.search.short": "Search",
   "shell.offline": "Offline",
   "shell.offline.tooltip": "You're offline. Installed games that support it still launch.",
   "shell.working_offline": "Working offline",
