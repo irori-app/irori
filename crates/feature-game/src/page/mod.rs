@@ -69,8 +69,48 @@ use crate::{
     RunPrimaryAction, ToggleFavourite, ToggleTrailer, TroubleshootLaunch, ops,
 };
 
-/// Maximum centered content width of the desktop game page, in rem.
-pub(super) const PAGE_MAX_WIDTH_REM: f32 = 88.;
+/// Fallback page width (in rem) before the first layout measures the viewport.
+pub(super) const PAGE_DEFAULT_WIDTH_REM: f32 = 88.;
+/// Page width (in rem) where the ultrawide layout activates (e.g. 2560x1080).
+pub(super) const ULTRAWIDE_REM: f32 = 112.;
+/// Page width (in rem) where the extra-wide layout activates (e.g. 3440x1440).
+pub(super) const SUPERWIDE_REM: f32 = 155.;
+
+/// Horizontal page padding (in rem) scaled smoothly across window widths.
+pub(super) fn page_pad_x_rem(page_rem: f32) -> f32 {
+    if page_rem < 45. {
+        1.0
+    } else if page_rem < ULTRAWIDE_REM {
+        2.0
+    } else if page_rem < SUPERWIDE_REM {
+        2.5
+    } else {
+        3.0
+    }
+}
+
+/// Width of the inspector side column (in rem) when the body uses two columns.
+pub(super) fn side_column_rem(page_rem: f32) -> f32 {
+    if page_rem >= SUPERWIDE_REM {
+        28.5
+    } else if page_rem >= ULTRAWIDE_REM {
+        25.5
+    } else if page_rem >= 66. {
+        22.5
+    } else {
+        20.5
+    }
+}
+
+/// Available width (in rem) for the main column (Cinema Media and info tabs).
+pub(super) fn main_column_rem(page_rem: f32) -> f32 {
+    let inner = (page_rem - 2.0 * page_pad_x_rem(page_rem)).max(0.);
+    if page_rem >= info::TWO_COLUMN_REM {
+        (inner - side_column_rem(page_rem) - 1.5).max(0.)
+    } else {
+        inner
+    }
+}
 
 pub use achievements::AchievementFilter;
 pub use menu::{game_menu, recent_game_menu};
@@ -224,6 +264,8 @@ pub struct GamePage {
     trailer_index: usize,
     /// Item currently shown in the unified Cinema Media stage.
     media_selection: media::MediaSelection,
+    /// Every trailer in the media rail is shown, not just the default cap.
+    trailers_expanded: bool,
     /// Every Steam tag chip is shown, not just the strongest.
     tags_expanded: bool,
     /// Index of the screenshot open in the viewer.
@@ -394,6 +436,7 @@ impl GamePage {
             trailer: None,
             trailer_index: 0,
             media_selection: media::MediaSelection::Trailer(0),
+            trailers_expanded: false,
             viewer_focus: cx.focus_handle(),
             viewer_strip: ScrollHandle::new(),
             timeline: timeline::TimelineView::default(),
@@ -1008,7 +1051,9 @@ impl Render for GamePage {
         let header = self.render_header(&game, window, cx);
         let body = self.render_body(&game, window, cx);
         self.sticky = self.sticky_wanted();
-        let sticky = self.sticky.then(|| self.render_sticky_bar(&game, cx));
+        let sticky = self
+            .sticky
+            .then(|| self.render_sticky_bar(&game, window, cx));
         let hints = self.render_controller_hint_bar(cx);
         let viewer = self.render_viewer(window, cx);
         let page_width = self.page_width.clone();

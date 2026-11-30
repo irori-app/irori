@@ -720,6 +720,10 @@ fn hero_kpi_badges_tabs_and_cinema_media(cx: &mut TestAppContext) {
     for sel in expected {
         assert!(vcx.debug_bounds(sel).is_some(), "missing {sel}");
     }
+    assert!(
+        vcx.debug_bounds("game-hltb-card").is_none(),
+        "HowLongToBeat is consolidated into kpi-hltb instead of duplicated in the inspector"
+    );
     let click = |vcx: &mut VisualTestContext, sel: &'static str| {
         let b = vcx.debug_bounds(sel).expect(sel);
         vcx.simulate_click(b.center(), gpui_kit::Modifiers::default());

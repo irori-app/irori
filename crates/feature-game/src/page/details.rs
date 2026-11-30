@@ -7,11 +7,11 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement,
-    SharedString, Styled, div, px, relative,
+    SharedString, Styled, div, relative,
 };
 use irori_core::util::{format_bytes, unix_now};
 use irori_core::{GameInfo, GameMode};
@@ -20,8 +20,7 @@ use irori_ui::{backend, models};
 
 use super::GamePage;
 use crate::detail_rows::DetailRow;
-use crate::hooks::HowLongToBeat;
-use crate::i18n::{platform_label, playtime_label};
+use crate::i18n::platform_label;
 use crate::load::{calendar_date, format_day, parse_date};
 use crate::ops;
 use crate::saves::CloudSupport;
@@ -254,18 +253,7 @@ impl GamePage {
         card.into_any_element()
     }
 
-    /// Inspector Card 2: HowLongToBeat segmented bar and match picker.
-    pub(super) fn render_hltb_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let shown = DetailRow::HowLongToBeat.shown_in(&crate::detail_rows::hidden(cx));
-        let rows = shown.then(|| self.compat_detail_rows(self.ink.panel_muted, cx))?;
-        if rows.is_empty() {
-            return None;
-        }
-        let card = super::panel(self.ink.panel, cx).px_4().py_3().gap_2();
-        Some(card.children(rows).id("game-hltb-card").into_any_element())
-    }
-
-    /// Inspector Card 3: Deduplicated Details (developer, publisher, game modes,
+    /// Inspector Card 2: Deduplicated Details (developer, publisher, game modes,
     /// tags, play dates, reception, inline age rating, and Links with header Edit).
     pub(super) fn render_details_panel(
         &self,
@@ -727,181 +715,6 @@ impl GamePage {
         }
         rows
     }
-
-    /// HowLongToBeat, as a bar marking the user's own play time, with
-    /// "Change match"; without times, a way to find them.
-    fn compat_detail_rows(&self, muted: Hsla, cx: &Context<Self>) -> Vec<AnyElement> {
-        let Some(info) = self.compat.ready() else {
-            return Vec::new();
-        };
-        let page = cx.entity().downgrade();
-        let id = self.id.clone();
-        let title = models(cx)
-            .library
-            .read(cx)
-            .snapshot
-            .get(&self.id)
-            .map(|g| g.title.clone())
-            .unwrap_or_else(|| self.id.app_name.to_string());
-        let change = move |label: &'static str| {
-            let (page, id, title) = (page.clone(), id.clone(), title.clone());
-            Button::new("details-hltb-match")
-                .ghost()
-                .xsmall()
-                .label(t(label))
-                .on_click(move |_, window, cx| {
-                    let page = page.clone();
-                    let on_chosen: crate::hltb_match::OnChosen =
-                        std::rc::Rc::new(move |window, cx| {
-                            page.update(cx, |this, cx| this.reload_compat(window, cx))
-                                .ok();
-                        });
-                    crate::hltb_match::open_hltb_match_dialog(
-                        id.clone(),
-                        title.clone(),
-                        on_chosen,
-                        window,
-                        cx,
-                    );
-                })
-        };
-        let mut rows = Vec::new();
-        match info
-            .how_long_to_beat
-            .as_ref()
-            .filter(|h| h.main.or(h.main_extra).or(h.completionist).is_some())
-        {
-            Some(h) => {
-                let minutes = models(cx).library.read(cx).playtime_minutes(&self.id);
-                rows.push(
-                    v_flex()
-                        .w_full()
-                        .gap_2()
-                        .py_1p5()
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .justify_between()
-                                .gap_2()
-                                .child(super::section_title("HowLongToBeat", self.ink.text))
-                                .child(change("game.hltb.change_match")),
-                        )
-                        .child(hltb_bar(h, minutes as f32 / 60., muted, cx))
-                        .into_any_element(),
-                );
-            }
-            None => rows.push(
-                h_flex()
-                    .w_full()
-                    .justify_between()
-                    .gap_2()
-                    .py_1p5()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .text_color(muted)
-                            .child(t("game.hltb.none_found")),
-                    )
-                    .child(change("game.hltb.find"))
-                    .into_any_element(),
-            ),
-        }
-        rows
-    }
-}
-
-/// Main story, main + extras and completionist as one bar in three segments,
-/// with a mark where the user's own play time reaches.
-fn hltb_bar(h: &HowLongToBeat, played_hours: f32, muted: Hsla, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let values = [h.main, h.main_extra, h.completionist].map(|v| v.unwrap_or(0.).max(0.));
-    let total = values.iter().copied().fold(0., f32::max).max(0.1);
-    // Each segment covers what the previous one doesn't.
-    let mut start = 0.;
-    let colors = [theme.chart_1, theme.chart_2, theme.chart_3];
-    let mut bar = div()
-        .relative()
-        .w_full()
-        .h(px(8.))
-        .rounded_full()
-        .overflow_hidden()
-        .bg(theme.muted);
-    for (value, color) in values.iter().zip(colors) {
-        if *value > start {
-            bar = bar.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(relative(start / total))
-                    .w(relative((value - start) / total))
-                    .bg(color),
-            );
-            start = *value;
-        }
-    }
-    let marker = (played_hours > 0.).then(|| {
-        div()
-            .absolute()
-            .top(px(-3.))
-            .h(px(14.))
-            .w(px(2.))
-            .left(relative((played_hours / total).min(1.)))
-            .bg(theme.foreground)
-    });
-    let labels = [
-        "game.details.hltb_main",
-        "game.details.hltb_extra",
-        "game.details.hltb_complete",
-    ];
-    let legend = labels
-        .iter()
-        .zip(values)
-        .zip(colors)
-        .filter(|((_, v), _)| *v > 0.)
-        .map(|((key, value), color)| {
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_0p5()
-                .child(
-                    h_flex()
-                        .gap_1()
-                        .min_w_0()
-                        .child(div().size(px(8.)).flex_shrink_0().rounded_full().bg(color))
-                        .child(div().truncate().text_xs().text_color(muted).child(t(key))),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .child(super::compat::hours(Some(value))),
-                )
-        });
-    v_flex()
-        .w_full()
-        .gap_2()
-        .child(div().relative().w_full().child(bar).children(marker))
-        .child(h_flex().w_full().gap_3().items_start().children(legend))
-        .when(played_hours > 0., |c| {
-            c.child(
-                h_flex()
-                    .gap_1()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(div().w(px(2.)).h(px(10.)).bg(theme.foreground))
-                    .child(t_args(
-                        "game.details.hltb_you",
-                        &[(
-                            "duration",
-                            &playtime_label((played_hours * 60.) as u64, true),
-                        )],
-                    )),
-            )
-        })
-        .into_any_element()
 }
 
 #[cfg(test)]
