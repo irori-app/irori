@@ -1,6 +1,7 @@
 //! Backend facade for Gaming news RSS/Atom feeds, Reader Mode, and keyless
 //! Steam weekly releases. Respects offline mode and never polls in the background.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -9,6 +10,7 @@ use irori_core::{Event, Paths, json_store};
 use irori_extras::news_feeds::{
     self, ArticleContent, FeedArticle, FeedFetchResult, NewsFeedsConfig,
 };
+use irori_steam_api::releases::MAJOR_EA_GRADUATION_REVIEWS;
 use irori_steam_api::{ReleaseFeedKind, SteamError, StoreReleaseItem};
 use serde::{Deserialize, Serialize};
 
@@ -16,8 +18,13 @@ use crate::Backend;
 
 /// Steam weekly release cache stays fresh for 6 hours.
 const RELEASES_TTL_SECS: u64 = 6 * 60 * 60;
-/// Number of releases requested per section before strict window filtering.
-const RELEASES_PER_SECTION: u32 = 60;
+/// Bump when Steam release query semantics change so stale disk caches refresh immediately.
+const RELEASES_CACHE_VERSION: u32 = 2;
+/// Counts requested per Steam release query bucket.
+const RECENT_RELEASES_COUNT: u32 = 35;
+const UPCOMING_WISHLIST_COUNT: u32 = 60;
+const UPCOMING_PREORDER_COUNT: u32 = 25;
+const EA_GRADUATIONS_COUNT: u32 = 30;
 
 /// Combined New this week + Coming soon snapshot for `Stores -> News -> Releases`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -31,6 +38,7 @@ pub struct ReleasesSnapshot {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct CachedReleases {
+    schema_version: u32,
     fetched_at: u64,
     new_this_week: Vec<StoreReleaseItem>,
     coming_soon: Vec<StoreReleaseItem>,
@@ -77,7 +85,54 @@ fn write_cached_releases(country: &str, payload: &CachedReleases) {
 }
 
 fn is_releases_fresh(cached: &CachedReleases, now: u64) -> bool {
-    now.saturating_sub(cached.fetched_at) < Duration::from_secs(RELEASES_TTL_SECS).as_secs()
+    cached.schema_version == RELEASES_CACHE_VERSION
+        && now.saturating_sub(cached.fetched_at) < Duration::from_secs(RELEASES_TTL_SECS).as_secs()
+}
+
+/// Merge Steam release buckets into `(new_this_week, coming_soon)` in priority order
+/// and deduplicate by `appid`, so headline pre-orders and major 1.0 launches rank
+/// first on their release day, followed by most-wishlisted upcoming titles,
+/// notable Early Access graduations, and recent top sellers.
+fn merge_release_buckets(
+    recent: Vec<StoreReleaseItem>,
+    preorders: Vec<StoreReleaseItem>,
+    wishlisted: Vec<StoreReleaseItem>,
+    ea_graduations: Vec<StoreReleaseItem>,
+) -> (Vec<StoreReleaseItem>, Vec<StoreReleaseItem>) {
+    let (ea_upcoming, ea_recent): (Vec<_>, Vec<_>) = ea_graduations
+        .into_iter()
+        .partition(|item| item.is_coming_soon);
+    let (ea_up_major, ea_up_other): (Vec<_>, Vec<_>) = ea_upcoming
+        .into_iter()
+        .partition(|item| item.review_count.unwrap_or(0) >= MAJOR_EA_GRADUATION_REVIEWS);
+    let (ea_rec_major, ea_rec_other): (Vec<_>, Vec<_>) = ea_recent
+        .into_iter()
+        .partition(|item| item.review_count.unwrap_or(0) >= MAJOR_EA_GRADUATION_REVIEWS);
+
+    let mut seen = HashSet::new();
+    let mut push_unique = |target: &mut Vec<StoreReleaseItem>, items: Vec<StoreReleaseItem>| {
+        for item in items {
+            if seen.insert(item.appid) {
+                target.push(item);
+            }
+        }
+    };
+
+    let mut coming_soon = Vec::with_capacity(
+        preorders.len() + ea_up_major.len() + wishlisted.len() + ea_up_other.len(),
+    );
+    push_unique(&mut coming_soon, preorders);
+    push_unique(&mut coming_soon, ea_up_major);
+    push_unique(&mut coming_soon, wishlisted);
+    push_unique(&mut coming_soon, ea_up_other);
+
+    let mut new_this_week =
+        Vec::with_capacity(ea_rec_major.len() + recent.len() + ea_rec_other.len());
+    push_unique(&mut new_this_week, ea_rec_major);
+    push_unique(&mut new_this_week, recent);
+    push_unique(&mut new_this_week, ea_rec_other);
+
+    (new_this_week, coming_soon)
 }
 
 impl Backend {
@@ -178,55 +233,158 @@ impl Backend {
         }
 
         let client = self.steam_links.client()?;
-        let (new_res, soon_res) = futures::join!(
+        let (new_res, pre_res, wish_res, ea_res) = futures::join!(
             client.store_releases(
                 ReleaseFeedKind::NewThisWeek,
                 &country,
                 "english",
-                RELEASES_PER_SECTION,
+                RECENT_RELEASES_COUNT,
+            ),
+            client.store_releases(
+                ReleaseFeedKind::ComingSoonPreorders,
+                &country,
+                "english",
+                UPCOMING_PREORDER_COUNT,
             ),
             client.store_releases(
                 ReleaseFeedKind::ComingSoon,
                 &country,
                 "english",
-                RELEASES_PER_SECTION,
+                UPCOMING_WISHLIST_COUNT,
+            ),
+            client.store_releases(
+                ReleaseFeedKind::EarlyAccessGraduations,
+                &country,
+                "english",
+                EA_GRADUATIONS_COUNT,
             ),
         );
 
-        let rate_limited = [&new_res, &soon_res].iter().any(|r| {
+        let rate_limited = [&new_res, &pre_res, &wish_res, &ea_res].iter().any(|r| {
             r.as_ref()
                 .is_err_and(|e| e.downcast_ref::<SteamError>() == Some(&SteamError::RateLimited))
         });
 
-        match (new_res, soon_res) {
-            (Ok(new_this_week), Ok(coming_soon)) => {
-                let payload = CachedReleases {
-                    fetched_at: now,
-                    new_this_week: new_this_week.clone(),
-                    coming_soon: coming_soon.clone(),
-                };
-                write_cached_releases(&country, &payload);
-                Ok(ReleasesSnapshot {
-                    new_this_week,
-                    coming_soon,
-                    offline: false,
-                    rate_limited: false,
-                })
-            }
-            (new_opt, soon_opt) => {
-                let fallback = cached.unwrap_or_default();
-                let new_this_week = new_opt.unwrap_or(fallback.new_this_week);
-                let coming_soon = soon_opt.unwrap_or(fallback.coming_soon);
-                if new_this_week.is_empty() && coming_soon.is_empty() && !rate_limited {
-                    anyhow::bail!("failed to load Steam store releases");
-                }
-                Ok(ReleasesSnapshot {
-                    new_this_week,
-                    coming_soon,
-                    offline: false,
-                    rate_limited,
-                })
-            }
+        let all_ok = new_res.is_ok() && pre_res.is_ok() && wish_res.is_ok() && ea_res.is_ok();
+        let any_recent_ok = new_res.is_ok() || ea_res.is_ok();
+        let any_upcoming_ok = pre_res.is_ok() || wish_res.is_ok() || ea_res.is_ok();
+
+        let (merged_new, merged_soon) = merge_release_buckets(
+            new_res.unwrap_or_default(),
+            pre_res.unwrap_or_default(),
+            wish_res.unwrap_or_default(),
+            ea_res.unwrap_or_default(),
+        );
+
+        if all_ok {
+            let payload = CachedReleases {
+                schema_version: RELEASES_CACHE_VERSION,
+                fetched_at: now,
+                new_this_week: merged_new.clone(),
+                coming_soon: merged_soon.clone(),
+            };
+            write_cached_releases(&country, &payload);
+            return Ok(ReleasesSnapshot {
+                new_this_week: merged_new,
+                coming_soon: merged_soon,
+                offline: false,
+                rate_limited: false,
+            });
         }
+
+        let fallback = cached.unwrap_or_default();
+        let new_this_week = if any_recent_ok && !merged_new.is_empty() {
+            merged_new
+        } else {
+            fallback.new_this_week
+        };
+        let coming_soon = if any_upcoming_ok && !merged_soon.is_empty() {
+            merged_soon
+        } else {
+            fallback.coming_soon
+        };
+        if new_this_week.is_empty() && coming_soon.is_empty() && !rate_limited {
+            anyhow::bail!("failed to load Steam store releases");
+        }
+        Ok(ReleasesSnapshot {
+            new_this_week,
+            coming_soon,
+            offline: false,
+            rate_limited,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(
+        appid: u32,
+        name: &str,
+        soon: bool,
+        full_release: bool,
+        reviews: Option<u32>,
+    ) -> StoreReleaseItem {
+        StoreReleaseItem {
+            appid,
+            name: name.into(),
+            is_coming_soon: soon,
+            is_full_release: full_release,
+            review_count: reviews,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn cache_freshness_rejects_old_schema_version() {
+        let now = 1_796_000_000;
+        let v1 = CachedReleases {
+            schema_version: 0,
+            fetched_at: now - 60,
+            ..Default::default()
+        };
+        assert!(!is_releases_fresh(&v1, now));
+
+        let v2 = CachedReleases {
+            schema_version: RELEASES_CACHE_VERSION,
+            fetched_at: now - 60,
+            ..Default::default()
+        };
+        assert!(is_releases_fresh(&v2, now));
+
+        let expired = CachedReleases {
+            schema_version: RELEASES_CACHE_VERSION,
+            fetched_at: now - RELEASES_TTL_SECS - 1,
+            ..Default::default()
+        };
+        assert!(!is_releases_fresh(&expired, now));
+    }
+
+    #[test]
+    fn merge_release_buckets_prioritizes_preorders_major_1_0_then_wishlisted() {
+        let recent = vec![item(10, "Recent Hit", false, false, Some(500))];
+        let preorders = vec![item(1, "Dawn of War IV", true, false, Some(301))];
+        let wishlisted = vec![
+            item(1, "Dawn of War IV", true, false, Some(301)), // dup of preorder
+            item(2, "HUNGER", true, false, None),
+        ];
+        let ea = vec![
+            item(3, "Path of Exile 2", true, true, Some(170_706)),
+            item(4, "Smaller Indie 1.0", true, true, Some(250)),
+            item(5, "Recent Major 1.0", false, true, Some(2_000)),
+            item(6, "Recent Indie 1.0", false, true, Some(200)),
+        ];
+
+        let (new_this_week, coming_soon) = merge_release_buckets(recent, preorders, wishlisted, ea);
+
+        assert_eq!(
+            coming_soon.iter().map(|i| i.appid).collect::<Vec<_>>(),
+            vec![1, 3, 2, 4]
+        );
+        assert_eq!(
+            new_this_week.iter().map(|i| i.appid).collect::<Vec<_>>(),
+            vec![5, 10, 6]
+        );
     }
 }

@@ -3,7 +3,7 @@
 //! window with daily columns, stacked game capsules, week navigation, platform
 //! and genre filters, and library ownership cross-check.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{Datelike as _, Duration, NaiveDate, Weekday};
 use gpui_kit::assets::IconName;
@@ -158,6 +158,41 @@ pub(crate) fn build_calendar_week<'a>(
     days
 }
 
+/// Group matching items across the entire release window chronologically by
+/// release date (deduplicating `appid` and preserving within-day rank order).
+/// Used when the user types a search query so matches in other weeks are visible
+/// immediately without switching weeks.
+pub(crate) fn build_search_days<'a>(
+    items: &[&'a StoreReleaseItem],
+    today: NaiveDate,
+) -> Vec<CalendarDay<'a>> {
+    let mut by_date: BTreeMap<NaiveDate, Vec<&'a StoreReleaseItem>> = BTreeMap::new();
+    let mut seen = HashSet::new();
+    for &item in items {
+        if !seen.insert(item.appid) {
+            continue;
+        }
+        let Some(ts) = item.release_date else {
+            continue;
+        };
+        let Ok(ts_i64) = i64::try_from(ts) else {
+            continue;
+        };
+        let Some(dt) = chrono::DateTime::from_timestamp(ts_i64, 0) else {
+            continue;
+        };
+        by_date.entry(dt.date_naive()).or_default().push(item);
+    }
+    by_date
+        .into_iter()
+        .map(|(date, day_items)| CalendarDay {
+            date,
+            is_today: date == today,
+            items: day_items,
+        })
+        .collect()
+}
+
 fn short_weekday(day: Weekday) -> &'static str {
     match day {
         Weekday::Mon => "Mon",
@@ -188,8 +223,8 @@ fn today_utc(now_ts: u64) -> NaiveDate {
 
 fn combined_releases(snap: &ReleasesSnapshot) -> Vec<StoreReleaseItem> {
     let mut seen = HashSet::new();
-    let mut out = Vec::with_capacity(snap.new_this_week.len() + snap.coming_soon.len());
-    for item in snap.new_this_week.iter().chain(snap.coming_soon.iter()) {
+    let mut out = Vec::with_capacity(snap.coming_soon.len() + snap.new_this_week.len());
+    for item in snap.coming_soon.iter().chain(snap.new_this_week.iter()) {
         if seen.insert(item.appid) {
             out.push(item.clone());
         }
@@ -384,13 +419,18 @@ impl NewsSection {
                 )
                 .into_any_element()
         } else {
-            let days = build_calendar_week(&filtered_refs, today, self.releases.week_offset);
-            let week_total: usize = days.iter().map(|d| d.items.len()).sum();
+            let searching = !self.releases.query.trim().is_empty();
+            let days = if searching {
+                build_search_days(&filtered_refs, today)
+            } else {
+                build_calendar_week(&filtered_refs, today, self.releases.week_offset)
+            };
+            let visible_total: usize = days.iter().map(|d| d.items.len()).sum();
             let measured = self.releases_width.get();
             let wide = measured <= px(0.) || (measured / window.rem_size()) >= CALENDAR_WIDE_REM;
             let width_tracker = self.releases_width.clone();
 
-            let grid: AnyElement = if week_total == 0 {
+            let grid: AnyElement = if visible_total == 0 {
                 panel(cx)
                     .w_full()
                     .p_6()
@@ -403,6 +443,17 @@ impl NewsSection {
                             .child(t("manage.news.releases.week_empty")),
                     )
                     .into_any_element()
+            } else if searching && wide {
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_start()
+                    .gap_2p5()
+                    .children(
+                        days.iter()
+                            .map(|day| self.render_calendar_column(day, &owned, true, cx)),
+                    )
+                    .into_any_element()
             } else if wide {
                 h_flex()
                     .w_full()
@@ -410,7 +461,7 @@ impl NewsSection {
                     .gap_2p5()
                     .children(
                         days.iter()
-                            .map(|day| self.render_calendar_column(day, &owned, cx)),
+                            .map(|day| self.render_calendar_column(day, &owned, false, cx)),
                     )
                     .into_any_element()
             } else {
@@ -420,7 +471,7 @@ impl NewsSection {
                     .children(
                         days.iter()
                             .filter(|day| !day.items.is_empty() || day.is_today)
-                            .map(|day| self.render_calendar_column(day, &owned, cx)),
+                            .map(|day| self.render_calendar_column(day, &owned, false, cx)),
                     )
                     .into_any_element()
             };
@@ -469,6 +520,7 @@ impl NewsSection {
         &self,
         day: &CalendarDay<'_>,
         owned: &HashMap<u32, GameId>,
+        fixed_width: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
@@ -490,8 +542,8 @@ impl NewsSection {
         };
 
         v_flex()
-            .flex_1()
-            .min_w_0()
+            .when(fixed_width, |col| col.w(rems(16.)).flex_shrink_0())
+            .when(!fixed_width, |col| col.flex_1().min_w_0())
             .rounded(theme.radius_lg)
             .border_1()
             .border_color(border)
@@ -612,6 +664,9 @@ impl NewsSection {
                                 h_flex()
                                     .items_center()
                                     .gap_1()
+                                    .when(item.is_full_release, |r| {
+                                        r.child(Tag::info().xsmall().child("1.0"))
+                                    })
                                     .when_some(owned_id, |r, _| {
                                         r.child(
                                             Tag::success()
