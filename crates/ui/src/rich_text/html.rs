@@ -10,7 +10,8 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
 
 use gpui_kit::component::text::TextView;
 use gpui_kit::{AnyElement, ElementId, IntoElement, SharedString};
@@ -18,14 +19,19 @@ use irori_core::GameId;
 use once_cell::sync::Lazy;
 use regex::Regex;
 
+use super::bbcode::{MAX_INLINE_IMAGES, NewsBlock};
 use super::detect::{looks_like_html, skip_code_span_or_fence};
 
 /// Small UI-thread cache for prepared Markdown strings so re-renders of the
 /// same description or changelog avoid repeating regex and HTML conversion.
 const PREPARED_CACHE_CAPACITY: usize = 8;
 
+type PreparedHtmlBlocksKey = (String, Option<String>);
+
 thread_local! {
     static PREPARED_CACHE: RefCell<VecDeque<(String, SharedString)>> =
+        RefCell::new(VecDeque::with_capacity(PREPARED_CACHE_CAPACITY));
+    static PREPARED_HTML_BLOCKS_CACHE: RefCell<VecDeque<(PreparedHtmlBlocksKey, Arc<Vec<NewsBlock>>)>> =
         RefCell::new(VecDeque::with_capacity(PREPARED_CACHE_CAPACITY));
 }
 
@@ -72,6 +78,48 @@ pub fn prepare_markdown(text: &str) -> String {
     } else {
         sanitize_markdown_raw_html(&safe).into_owned()
     }
+}
+
+/// Cached variant of [`prepare_html_news`] for GPUI render paths so redraws
+/// while inline images or videos load do not re-parse article HTML every frame.
+pub fn prepare_html_news_cached(text: &str, hero_image_url: Option<&str>) -> Arc<Vec<NewsBlock>> {
+    PREPARED_HTML_BLOCKS_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(pos) = cache.iter().position(|((src, hero), _)| {
+            src.len() == text.len() && src == text && hero.as_deref() == hero_image_url
+        }) && let Some(entry) = cache.remove(pos)
+        {
+            let blocks = Arc::clone(&entry.1);
+            cache.push_front(entry);
+            return blocks;
+        }
+        let blocks = Arc::new(prepare_html_news(text, hero_image_url));
+        if cache.len() >= PREPARED_CACHE_CAPACITY {
+            cache.pop_back();
+        }
+        cache.push_front((
+            (text.to_owned(), hero_image_url.map(str::to_owned)),
+            Arc::clone(&blocks),
+        ));
+        blocks
+    })
+}
+
+/// Convert sanitized HTML (or plain text) news articles into ordered native
+/// GPUI [`NewsBlock`] items (sanitized Markdown, inline images, YouTube cards,
+/// and direct HTML5 videos) without running Steam BBCode rules.
+pub fn prepare_html_news(text: &str, hero_image_url: Option<&str>) -> Vec<NewsBlock> {
+    let safe = web_links_only(text);
+    if !looks_like_html(&safe) {
+        let md = sanitize_markdown_raw_html(&safe);
+        let trimmed = md.trim();
+        return if trimmed.is_empty() {
+            Vec::new()
+        } else {
+            vec![NewsBlock::Markdown(trimmed.to_owned())]
+        };
+    }
+    html_to_blocks(&safe, hero_image_url)
 }
 
 /// Neutralize raw HTML tags in Markdown documents (outside code spans, fences,
@@ -233,6 +281,36 @@ struct TableBuilder {
     cell_buf: String,
 }
 
+#[derive(Default)]
+struct PendingHtmlVideo {
+    stream_url: Option<String>,
+    stream_is_mp4: bool,
+    poster_url: Option<String>,
+    depth: usize,
+}
+
+struct BlockCollector {
+    blocks: Vec<NewsBlock>,
+    seen_media: HashSet<String>,
+    media_count: usize,
+    pending_video: Option<PendingHtmlVideo>,
+}
+
+impl BlockCollector {
+    fn new(hero_image_url: Option<&str>) -> Self {
+        let mut seen_media = HashSet::new();
+        if let Some(hero) = hero_image_url.and_then(crate::web_url) {
+            seen_media.insert(format!("img:{}", canonical_media_key(&hero)));
+        }
+        Self {
+            blocks: Vec::new(),
+            seen_media,
+            media_count: 0,
+            pending_video: None,
+        }
+    }
+}
+
 struct Converter {
     out: String,
     inline_stack: Vec<InlineFrame>,
@@ -246,10 +324,15 @@ struct Converter {
     code_buf: String,
     table: Option<TableBuilder>,
     nested_table_depth: usize,
+    collector: Option<BlockCollector>,
 }
 
 impl Converter {
     fn new(capacity: usize) -> Self {
+        Self::with_collector(capacity, None)
+    }
+
+    fn with_collector(capacity: usize, collector: Option<BlockCollector>) -> Self {
         Self {
             out: String::with_capacity(capacity),
             inline_stack: Vec::new(),
@@ -263,6 +346,176 @@ impl Converter {
             code_buf: String::new(),
             table: None,
             nested_table_depth: 0,
+            collector,
+        }
+    }
+
+    fn blocks_enabled(&self) -> bool {
+        self.collector.is_some()
+    }
+
+    fn in_pending_video(&self) -> bool {
+        self.collector
+            .as_ref()
+            .is_some_and(|c| c.pending_video.is_some())
+    }
+
+    /// Remove a pending empty list marker (such as `- ` or `1. `) at the tail
+    /// of `self.out` when a `<li>` contained only inline media blocks (even if
+    /// an inner block wrapper like `</figure>` already emitted a newline).
+    fn strip_empty_list_marker_tail(&mut self) {
+        if !self.at_list_item_start || self.inline_stack.iter().any(|f| !f.buf.trim().is_empty()) {
+            return;
+        }
+        let end = self.out.trim_end_matches('\n').len();
+        let line_start = self.out[..end].rfind('\n').map_or(0, |p| p + 1);
+        let tail = &self.out[line_start..end];
+        let mut s = tail.trim_start_matches(' ');
+        while let Some(rest) = s.strip_prefix("> ") {
+            s = rest.trim_start_matches(' ');
+        }
+        let is_empty_marker = s == "-"
+            || s == "- "
+            || s.strip_suffix(". ")
+                .or_else(|| s.strip_suffix('.'))
+                .is_some_and(|digits| {
+                    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+                });
+        if is_empty_marker {
+            self.out.truncate(line_start);
+            self.in_list_item = false;
+            self.at_list_item_start = false;
+        }
+    }
+
+    fn flush_markdown_block(&mut self) {
+        if self.collector.is_none() {
+            return;
+        }
+        if self.inline_stack.iter().any(|f| !f.buf.trim().is_empty()) {
+            self.flush_all_inline();
+        } else {
+            self.strip_empty_list_marker_tail();
+        }
+        let raw = std::mem::take(&mut self.out);
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            let safe = web_links_only(trimmed);
+            if !safe.trim().is_empty()
+                && let Some(collector) = self.collector.as_mut()
+            {
+                collector.blocks.push(NewsBlock::Markdown(safe));
+            }
+        }
+        self.in_list_item = false;
+        self.at_list_item_start = false;
+    }
+
+    fn active_link_href(&self) -> Option<String> {
+        self.inline_stack.iter().rev().find_map(|f| match &f.kind {
+            InlineKind::Link(Some(href)) => crate::web_url(href),
+            _ => None,
+        })
+    }
+
+    fn push_youtube_block(&mut self, video_id: &str) {
+        if self.in_table_cell() {
+            return;
+        }
+        let should_push = self.collector.as_mut().is_some_and(|c| {
+            c.media_count < MAX_INLINE_IMAGES && c.seen_media.insert(format!("yt:{video_id}"))
+        });
+        if !should_push {
+            return;
+        }
+        self.flush_markdown_block();
+        if let Some(collector) = self.collector.as_mut() {
+            collector.media_count += 1;
+            collector.blocks.push(NewsBlock::YouTube {
+                video_id: video_id.to_string(),
+                watch_url: format!("https://www.youtube.com/watch?v={video_id}"),
+                thumbnail_url: format!("https://i.ytimg.com/vi/{video_id}/maxresdefault.jpg"),
+                fallback_thumbnail_url: format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"),
+            });
+        }
+    }
+
+    fn push_video_block(&mut self, stream_url: String, poster_url: Option<String>) {
+        if self.in_table_cell() || !stream_url.starts_with("https://") {
+            return;
+        }
+        let key = format!("vid:{}", canonical_media_key(&stream_url));
+        let should_push = self
+            .collector
+            .as_mut()
+            .is_some_and(|c| c.media_count < MAX_INLINE_IMAGES && c.seen_media.insert(key));
+        if !should_push {
+            return;
+        }
+        self.flush_markdown_block();
+        if let Some(collector) = self.collector.as_mut() {
+            collector.media_count += 1;
+            collector.blocks.push(NewsBlock::Video {
+                stream_url,
+                poster_url,
+            });
+        }
+    }
+
+    fn handle_iframe_block(&mut self, raw_attrs: &str) {
+        if !self.blocks_enabled() || self.in_table_cell() {
+            return;
+        }
+        let attrs = parse_attrs(raw_attrs);
+        let src = attrs
+            .iter()
+            .find(|(k, _)| k == "src")
+            .or_else(|| attrs.iter().find(|(k, _)| k == "data-src"))
+            .map(|(_, v)| decode_entities(v).into_owned());
+        if let Some(video_id) = src.as_deref().and_then(extract_youtube_video_id) {
+            self.push_youtube_block(&video_id);
+        }
+    }
+
+    fn handle_pending_video_open(&mut self, name: &str, raw_attrs: &str, self_closing: bool) {
+        if name == "video" && !self_closing {
+            if let Some(collector) = self.collector.as_mut()
+                && let Some(pending) = collector.pending_video.as_mut()
+            {
+                pending.depth += 1;
+            }
+            return;
+        }
+        if name == "source" {
+            let attrs = parse_attrs(raw_attrs);
+            if let Some(collector) = self.collector.as_mut()
+                && let Some(pending) = collector.pending_video.as_mut()
+            {
+                consider_html_video_source(pending, &attrs);
+            }
+        }
+    }
+
+    fn handle_pending_video_close(&mut self, name: &str) {
+        if name != "video" {
+            return;
+        }
+        let finished = if let Some(collector) = self.collector.as_mut()
+            && let Some(pending) = collector.pending_video.as_mut()
+        {
+            pending.depth = pending.depth.saturating_sub(1);
+            if pending.depth == 0 {
+                collector.pending_video.take()
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(done) = finished
+            && let Some(stream) = done.stream_url
+        {
+            self.push_video_block(stream, done.poster_url);
         }
     }
 
@@ -681,12 +934,40 @@ impl Converter {
             }
             "img" => {
                 let attrs = parse_attrs(raw_attrs);
-                let src = attrs
-                    .iter()
-                    .find(|(k, _)| k == "src")
-                    .map(|(_, v)| decode_entities(v).into_owned())
-                    .and_then(|u| crate::web_url(&u));
+                let src = ["src", "data-src", "data-img-url"]
+                    .into_iter()
+                    .find_map(|key| {
+                        attrs
+                            .iter()
+                            .find(|(k, _)| k == key)
+                            .map(|(_, v)| decode_entities(v).into_owned())
+                            .and_then(|u| crate::web_url(&u))
+                    });
                 if let Some(url) = src {
+                    if self.blocks_enabled() && !self.in_table_cell() {
+                        let link_url = self.active_link_href();
+                        if let Some(yt_id) = link_url.as_deref().and_then(extract_youtube_video_id)
+                            && is_youtube_thumbnail_url(&url)
+                        {
+                            self.push_youtube_block(&yt_id);
+                            return;
+                        }
+                        if is_blocked_image_ext(&url) {
+                            return;
+                        }
+                        let key = format!("img:{}", canonical_media_key(&url));
+                        let should_push = self.collector.as_mut().is_some_and(|c| {
+                            c.media_count < MAX_INLINE_IMAGES && c.seen_media.insert(key)
+                        });
+                        if should_push {
+                            self.flush_markdown_block();
+                            if let Some(collector) = self.collector.as_mut() {
+                                collector.media_count += 1;
+                                collector.blocks.push(NewsBlock::Image { url, link_url });
+                            }
+                        }
+                        return;
+                    }
                     let alt = attrs
                         .iter()
                         .find(|(k, _)| k == "alt")
@@ -705,6 +986,28 @@ impl Converter {
                     target.push_str(&format_markdown_url(&url));
                     target.push(')');
                     self.at_list_item_start = false;
+                }
+            }
+            "video" if self.blocks_enabled() && !self.in_table_cell() => {
+                let attrs = parse_attrs(raw_attrs);
+                let mut pending = PendingHtmlVideo {
+                    depth: 1,
+                    ..PendingHtmlVideo::default()
+                };
+                pending.poster_url = attrs
+                    .iter()
+                    .find(|(k, _)| k == "poster")
+                    .or_else(|| attrs.iter().find(|(k, _)| k == "data-poster"))
+                    .map(|(_, v)| decode_entities(v).into_owned())
+                    .and_then(|u| crate::web_url(&u))
+                    .filter(|u| !is_blocked_image_ext(u));
+                consider_html_video_source(&mut pending, &attrs);
+                if self_closing {
+                    if let Some(stream) = pending.stream_url {
+                        self.push_video_block(stream, pending.poster_url);
+                    }
+                } else if let Some(collector) = self.collector.as_mut() {
+                    collector.pending_video = Some(pending);
                 }
             }
             "strong" | "b" if !self_closing => {
@@ -917,6 +1220,9 @@ impl Converter {
             }
             "li" if !self.in_table_cell() => {
                 self.flush_all_inline();
+                if self.blocks_enabled() {
+                    self.strip_empty_list_marker_tail();
+                }
                 self.ensure_newline();
                 self.in_list_item = false;
                 self.at_list_item_start = false;
@@ -975,21 +1281,54 @@ impl Converter {
         self.flush_all_inline();
         self.out.trim().to_string()
     }
+
+    fn finish_blocks(mut self) -> Vec<NewsBlock> {
+        if let Some(done) = self.collector.as_mut().and_then(|c| c.pending_video.take())
+            && let Some(stream) = done.stream_url
+        {
+            self.push_video_block(stream, done.poster_url);
+        }
+        if self.pre_depth > 0 {
+            self.pre_depth = 0;
+            self.flush_pre();
+        }
+        if self.table.is_some() {
+            self.finish_table();
+        }
+        self.flush_all_inline();
+        self.strip_empty_list_marker_tail();
+        self.flush_markdown_block();
+        self.collector.map(|c| c.blocks).unwrap_or_default()
+    }
 }
 
 /// Convert HTML store markup into Markdown without raw HTML blocks.
 pub(super) fn html_to_markdown(html: &str) -> String {
     let mut conv = Converter::new(html.len());
+    run_converter(html, &mut conv);
+    conv.finish()
+}
+
+/// Convert sanitized article HTML into ordered native GPUI [`NewsBlock`]s.
+fn html_to_blocks(html: &str, hero_image_url: Option<&str>) -> Vec<NewsBlock> {
+    let mut conv = Converter::with_collector(html.len(), Some(BlockCollector::new(hero_image_url)));
+    run_converter(html, &mut conv);
+    conv.finish_blocks()
+}
+
+fn run_converter(html: &str, conv: &mut Converter) {
     let bytes = html.as_bytes();
     let len = bytes.len();
     let mut pos = 0;
 
     while pos < len {
         let Some(rel_lt) = html[pos..].find('<') else {
-            conv.push_collapsed_text(&html[pos..]);
+            if !conv.in_pending_video() {
+                conv.push_collapsed_text(&html[pos..]);
+            }
             break;
         };
-        if rel_lt > 0 {
+        if rel_lt > 0 && !conv.in_pending_video() {
             conv.push_collapsed_text(&html[pos..pos + rel_lt]);
         }
         let lt = pos + rel_lt;
@@ -1031,7 +1370,11 @@ pub(super) fn html_to_markdown(html: &str) -> String {
                 .position(|b| !(b.is_ascii_alphanumeric() || b == b'-' || b == b':'))
                 .unwrap_or(inner.len());
             let name = inner[..name_end].to_ascii_lowercase();
-            conv.handle_close(&name);
+            if conv.in_pending_video() {
+                conv.handle_pending_video_close(&name);
+            } else {
+                conv.handle_close(&name);
+            }
             pos = lt + end + 1;
             continue;
         }
@@ -1042,7 +1385,9 @@ pub(super) fn html_to_markdown(html: &str) -> String {
         {
             let Some(end) = find_tag_end(rest) else {
                 // Unclosed tag at EOF: treat '<' as literal text.
-                conv.push_collapsed_text("<");
+                if !conv.in_pending_video() {
+                    conv.push_collapsed_text("<");
+                }
                 pos = lt + 1;
                 continue;
             };
@@ -1060,13 +1405,25 @@ pub(super) fn html_to_markdown(html: &str) -> String {
                     .first()
                     .is_some_and(|b| b.is_ascii_whitespace() || *b == b'/');
             if !valid_delim {
-                conv.push_collapsed_text("<");
+                if !conv.in_pending_video() {
+                    conv.push_collapsed_text("<");
+                }
                 pos = lt + 1;
                 continue;
             }
             let trimmed_after = after_name.trim_end();
             let self_closing = trimmed_after.ends_with('/') || is_void_tag(&name);
             let raw_attrs = trimmed_after.strip_suffix('/').unwrap_or(trimmed_after);
+
+            if conv.in_pending_video() {
+                conv.handle_pending_video_open(&name, raw_attrs, self_closing);
+                pos = lt + end + 1;
+                continue;
+            }
+
+            if name == "iframe" && conv.blocks_enabled() {
+                conv.handle_iframe_block(raw_attrs);
+            }
 
             if is_skipped_container(&name) && !self_closing {
                 pos = skip_until_close(html, lt + end + 1, &name);
@@ -1079,11 +1436,126 @@ pub(super) fn html_to_markdown(html: &str) -> String {
         }
 
         // Bare '<' not starting a tag (e.g. "a < b" or "<3").
-        conv.push_collapsed_text("<");
+        if !conv.in_pending_video() {
+            conv.push_collapsed_text("<");
+        }
         pos = lt + 1;
     }
+}
 
-    conv.finish()
+fn canonical_media_key(url: &str) -> String {
+    let lower = url.trim().to_ascii_lowercase();
+    let without_scheme = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .unwrap_or(&lower);
+    without_scheme
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(without_scheme)
+        .to_string()
+}
+
+fn is_blocked_image_ext(url: &str) -> bool {
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    path.ends_with(".svg")
+        || path.ends_with(".ico")
+        || path.ends_with(".mp4")
+        || path.ends_with(".webm")
+        || path.ends_with(".gifv")
+}
+
+fn is_youtube_thumbnail_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("i.ytimg.com/vi/")
+        || lower.contains("img.youtube.com/vi/")
+        || lower.contains("/cache/youtube/")
+}
+
+fn extract_youtube_video_id(raw_url: &str) -> Option<String> {
+    let trimmed = raw_url.trim();
+    let after_scheme = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .or_else(|| trimmed.strip_prefix("//"))?;
+    let (host_raw, rest) = after_scheme.split_once('/')?;
+    let host = host_raw.to_ascii_lowercase();
+    let (path_raw, query) = rest
+        .split_once('?')
+        .map(|(p, q)| (p, Some(q.split('#').next().unwrap_or(q))))
+        .unwrap_or((rest.split('#').next().unwrap_or(rest), None));
+    let path = path_raw.trim_matches('/');
+
+    let candidate = if host == "youtu.be" || host.ends_with(".youtu.be") {
+        path.split('/').next()
+    } else if host == "youtube.com"
+        || host.ends_with(".youtube.com")
+        || host == "youtube-nocookie.com"
+        || host.ends_with(".youtube-nocookie.com")
+    {
+        if let Some(tail) = path
+            .strip_prefix("embed/")
+            .or_else(|| path.strip_prefix("shorts/"))
+            .or_else(|| path.strip_prefix("v/"))
+        {
+            tail.split('/').next()
+        } else if path == "watch" {
+            query.and_then(|q| {
+                q.split('&')
+                    .find_map(|pair| pair.strip_prefix("v="))
+                    .filter(|v| !v.is_empty())
+            })
+        } else {
+            None
+        }
+    } else {
+        None
+    }?;
+
+    let valid = (6..=20).contains(&candidate.len())
+        && candidate
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    valid.then(|| candidate.to_string())
+}
+
+fn consider_html_video_source(pending: &mut PendingHtmlVideo, attrs: &[(String, String)]) {
+    let mime = attrs
+        .iter()
+        .find(|(k, _)| k == "type")
+        .map(|(_, v)| v.trim().to_ascii_lowercase());
+    let Some(url) = ["src", "data-src"].into_iter().find_map(|key| {
+        attrs
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| decode_entities(v).into_owned())
+            .and_then(|u| crate::web_url(&u))
+    }) else {
+        return;
+    };
+    if !url.starts_with("https://") {
+        return;
+    }
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let is_mp4 = if path.ends_with(".mp4") || mime.as_deref() == Some("video/mp4") {
+        true
+    } else if path.ends_with(".webm") || mime.as_deref() == Some("video/webm") {
+        false
+    } else {
+        return;
+    };
+    if pending.stream_url.is_none() || (!pending.stream_is_mp4 && is_mp4) {
+        pending.stream_url = Some(url);
+        pending.stream_is_mp4 = is_mp4;
+    }
 }
 
 /// Find the index of the closing `>` of a tag starting at `s[0] == '<'`,
@@ -1392,7 +1864,7 @@ fn escape_alt(alt: &str) -> String {
     collapsed.trim().replace('[', "\\[").replace(']', "\\]")
 }
 
-fn format_markdown_url(url: &str) -> String {
+pub(super) fn format_markdown_url(url: &str) -> String {
     if url.contains([' ', '\t', '\n', '\r', '(', ')', '<', '>']) {
         let mut out = String::with_capacity(url.len() + 8);
         for ch in url.chars() {
@@ -1447,7 +1919,9 @@ mod tests {
     };
     use irori_core::{GameId, Runner};
 
-    use super::{html_to_markdown, prepare_markdown, rich_text, web_links_only};
+    use super::{
+        NewsBlock, html_to_markdown, prepare_html_news, prepare_markdown, rich_text, web_links_only,
+    };
 
     #[test]
     fn keeps_web_links_and_tags_and_empties_the_rest() {
@@ -1754,6 +2228,71 @@ mod tests {
         assert_eq!(
             html_to_markdown(img),
             "![\\<p>banner\\</p>](https://example.com/a%09b.png)"
+        );
+    }
+
+    #[test]
+    fn prepare_html_news_splits_images_youtube_and_videos_without_empty_bullets() {
+        let html = r#"
+            <p>Opening paragraph with [bracketed] text left untouched.</p>
+            <img src="https://cdn.example.com/hero.jpg?w=750" />
+            <ul class="splide__list">
+                <li><figure><img src="https://cdn.example.com/shot1.jpg?w=750"></figure></li>
+                <li><figure><a href="https://example.com/full"><img src="https://cdn.example.com/shot2.png"></a></figure></li>
+                <li><figure><img src="https://cdn.example.com/shot1.jpg?w=1600"></figure></li>
+            </ul>
+            <iframe src="https://www.youtube.com/embed/EkE3tqJoPKs"></iframe>
+            <video src="https://video.example.com/clip.mp4" poster="https://cdn.example.com/poster.png">Fallback ignored</video>
+            <p>Closing paragraph.</p>
+        "#;
+
+        let blocks = prepare_html_news(html, Some("https://cdn.example.com/hero.jpg?w=1200"));
+        assert_eq!(
+            blocks,
+            vec![
+                NewsBlock::Markdown(
+                    "Opening paragraph with [bracketed] text left untouched.".into()
+                ),
+                NewsBlock::Image {
+                    url: "https://cdn.example.com/shot1.jpg?w=750".into(),
+                    link_url: None,
+                },
+                NewsBlock::Image {
+                    url: "https://cdn.example.com/shot2.png".into(),
+                    link_url: Some("https://example.com/full".into()),
+                },
+                NewsBlock::YouTube {
+                    video_id: "EkE3tqJoPKs".into(),
+                    watch_url: "https://www.youtube.com/watch?v=EkE3tqJoPKs".into(),
+                    thumbnail_url: "https://i.ytimg.com/vi/EkE3tqJoPKs/maxresdefault.jpg".into(),
+                    fallback_thumbnail_url: "https://i.ytimg.com/vi/EkE3tqJoPKs/hqdefault.jpg"
+                        .into(),
+                },
+                NewsBlock::Video {
+                    stream_url: "https://video.example.com/clip.mp4".into(),
+                    poster_url: Some("https://cdn.example.com/poster.png".into()),
+                },
+                NewsBlock::Markdown("Closing paragraph.".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn prepare_html_news_promotes_linked_youtube_thumbnail_and_handles_plain_text() {
+        let html = r#"<p><a href="https://www.youtube.com/watch?v=zCY0C8tTddM"><img src="https://i.ytimg.com/vi/zCY0C8tTddM/hqdefault.jpg"></a></p>"#;
+        let blocks = prepare_html_news(html, None);
+        assert_eq!(blocks.len(), 1);
+        assert!(matches!(
+            &blocks[0],
+            NewsBlock::YouTube { video_id, .. } if video_id == "zCY0C8tTddM"
+        ));
+
+        let plain = prepare_html_news("Plain RSS summary without HTML tags.", None);
+        assert_eq!(
+            plain,
+            vec![NewsBlock::Markdown(
+                "Plain RSS summary without HTML tags.".into()
+            )]
         );
     }
 }

@@ -743,8 +743,11 @@ impl NewsSection {
             .border_color(border)
             .bg(bg)
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.my_games.selected_gid = Some(gid.clone());
-                cx.notify();
+                if this.my_games.selected_gid.as_deref() != Some(gid.as_str()) {
+                    this.news_video.update(cx, |host, cx| host.stop(cx));
+                    this.my_games.selected_gid = Some(gid.clone());
+                    cx.notify();
+                }
             }))
             .child(
                 h_flex()

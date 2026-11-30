@@ -160,6 +160,7 @@ pub struct GamePage {
     news: Load<Option<irori_services::GameNewsResult>>,
     news_filter: Option<irori_services::NewsKind>,
     news_expanded: HashSet<String>,
+    news_video: Entity<irori_ui::rich_text::NewsVideoHost>,
     achievement_filter: AchievementFilter,
     achievement_sort: achievements::AchievementSort,
     /// The achievements list's search.
@@ -342,6 +343,8 @@ impl GamePage {
             .map_or(irori_services::SteamLink::Unknown, |g| {
                 backend(cx).steam_link(g)
             });
+        let news_video = cx.new(irori_ui::rich_text::NewsVideoHost::new);
+        subscriptions.push(cx.observe(&news_video, |_, _, cx| cx.notify()));
         let mut this = Self {
             id,
             panel,
@@ -353,6 +356,7 @@ impl GamePage {
             news: Load::Idle,
             news_filter: None,
             news_expanded: HashSet::new(),
+            news_video,
             achievement_filter: AchievementFilter::All,
             achievement_sort: achievements::AchievementSort::default(),
             achievement_query,
@@ -683,6 +687,7 @@ impl GamePage {
                 self.load_reception(window, cx);
                 self.news = Load::Idle;
                 self.news_expanded.clear();
+                self.news_video.update(cx, |host, cx| host.stop(cx));
                 if self.tab == InfoTab::News {
                     self.load_news(false, window, cx);
                 }

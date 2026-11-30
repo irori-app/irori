@@ -26,6 +26,7 @@ use gpui_kit::{
 use irori_services::{NewsFeedSnapshot, NewsScope};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::i18n::t;
+use irori_ui::rich_text::NewsVideoHost;
 use irori_ui::{backend, models};
 
 use self::gaming_news::GamingNewsState;
@@ -88,6 +89,7 @@ pub struct NewsSection {
     pub(crate) gaming_scroll: ScrollHandle,
     pub(crate) gaming_card_handles: Vec<FocusHandle>,
     pub(crate) images: Entity<LruImageCache>,
+    pub(crate) news_video: Entity<NewsVideoHost>,
     image_cache_capacity: usize,
     load_gen: u64,
     visit_marked: bool,
@@ -104,8 +106,10 @@ impl NewsSection {
             cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.news.gaming.search")));
         let releases_search =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.news.releases.search")));
+        let news_video = cx.new(NewsVideoHost::new);
         let m = models(cx).clone();
         let subscriptions = vec![
+            cx.observe(&news_video, |_, _, cx| cx.notify()),
             cx.observe_in(&m.library, window, |this, _, window, cx| {
                 this.reload_cached_my_games(window, cx);
             }),
@@ -163,6 +167,7 @@ impl NewsSection {
             gaming_scroll: ScrollHandle::new(),
             gaming_card_handles: Vec::new(),
             images: LruImageCache::new(NEWS_IMAGE_CACHE_CAPACITY, cx),
+            news_video,
             image_cache_capacity: NEWS_IMAGE_CACHE_CAPACITY,
             load_gen: 0,
             visit_marked: false,
@@ -183,6 +188,7 @@ impl NewsSection {
         if self.my_games.scope == scope {
             return;
         }
+        self.news_video.update(cx, |host, cx| host.stop(cx));
         self.my_games.scope = scope;
         self.my_games.selected_gid = None;
         self.my_games.expanded_groups.clear();
@@ -350,6 +356,7 @@ impl Render for NewsSection {
             let btn = if active { btn.primary() } else { btn.outline() };
             btn.on_click(cx.listener(move |this, _, window, cx| {
                 if this.subtab != target {
+                    this.news_video.update(cx, |host, cx| host.stop(cx));
                     this.subtab = target;
                     if target == NewsSubTab::GamingNews
                         && !this.gaming.loaded
@@ -362,6 +369,13 @@ impl Render for NewsSection {
                     {
                         this.load_releases(false, window, cx);
                     }
+                    cx.notify();
+                } else if target == NewsSubTab::GamingNews && this.gaming.selected_article.is_some()
+                {
+                    this.news_video.update(cx, |host, cx| host.stop(cx));
+                    this.gaming.selected_article = None;
+                    this.gaming.reader_content = None;
+                    this.gaming.reader_loading = false;
                     cx.notify();
                 }
             }))

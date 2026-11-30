@@ -1,16 +1,20 @@
 //! On-demand pure-Rust Reader Mode for RSS articles whose feed only ships a
 //! short summary. Uses a bounded single-pass HTML scanner to strip scripts,
-//! navigation, inline images, and site chrome (follow/social/share widgets,
-//! author bios, newsletters, sign-in prompts, related cards, comments, ads),
-//! deduplicates the article title, caches for 7 days, and falls back gracefully
-//! to sanitized RSS HTML on HTTP errors or paywalls.
+//! navigation, and site chrome (follow/social/share widgets, author bios,
+//! newsletters, sign-in prompts, tags, likes, related cards, comments, ads),
+//! preserves normalized editorial images and embedded videos (YouTube / HTML5
+//! MP4/WebM), deduplicates the article title and duplicate gallery copies,
+//! caches for 7 days, and falls back gracefully to sanitized RSS HTML on HTTP
+//! errors or paywalls.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use super::{decode_entities, download_text_bounded, is_http_url, strip_tags_plain, url_hash};
 use crate::util::{cache_dir, cache_read, cache_write};
@@ -27,9 +31,14 @@ const RICH_RSS_CHARS: usize = 600;
 /// Minimum extracted prose characters required to prefer Reader Mode output
 /// over the RSS summary.
 const MIN_EXTRACTED_CHARS: usize = 220;
-/// Cache filename suffix bumped whenever extraction rules tighten so older
+/// Maximum inline media items (images + videos) retained per article.
+const MAX_INLINE_MEDIA: usize = 20;
+/// Minimum explicit pixel dimension for an editorial image (smaller ones are
+/// icons, badges, or tracking pixels).
+const MIN_EDITORIAL_IMAGE_PX: u32 = 80;
+/// Cache filename suffix bumped whenever extraction rules change so older
 /// cached scrapes re-extract automatically.
-const CACHE_VERSION: &str = "v2";
+const CACHE_VERSION: &str = "v3";
 
 /// Resolved article HTML ready for Irori's native `rich_text` renderer.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,7 +64,8 @@ pub async fn fetch_reader_article(
     fallback_html: &str,
     fallback_image: Option<&str>,
 ) -> ArticleContent {
-    let clean_fallback = sanitize_article_html(fallback_html, Some(article_title));
+    let base = is_http_url(url).then_some(url);
+    let clean_fallback = sanitize_article_html_with_base(fallback_html, Some(article_title), base);
     let fallback = ArticleContent {
         body_html: clean_fallback,
         image_url: fallback_image.map(str::to_string),
@@ -76,7 +86,8 @@ pub async fn fetch_reader_article(
         return fallback;
     };
 
-    let Some((extracted_html, og_image)) = extract_readable_html(&page_html, Some(article_title))
+    let Some((extracted_html, og_image)) =
+        extract_readable_html(&page_html, Some(article_title), base)
     else {
         return fallback;
     };
@@ -106,12 +117,18 @@ static RE_HEADING_TAG: Lazy<Option<Regex>> =
     Lazy::new(|| Regex::new(r"(?is)<h([12])\b[^>]*>(.*?)</h[12]>").ok());
 static RE_LEAF_BLOCK: Lazy<Option<Regex>> =
     Lazy::new(|| Regex::new(r"(?is)<(p|div|span|a|li)\b[^>]*>([^<]*)</(?:p|div|span|a|li)>").ok());
+static RE_PLAIN_TAGS_BLOCK: Lazy<Option<Regex>> = Lazy::new(|| {
+    Regex::new(r"(?is)<(p|div|span)\b[^>]*>\s*tags\s*:\s*(.*?)</(?:p|div|span)>").ok()
+});
+static RE_ANCHOR_TAG: Lazy<Option<Regex>> =
+    Lazy::new(|| Regex::new(r"(?is)<a\b[^>]*>.*?</a>").ok());
 
 /// Extract clean `<article>` or `<main>` HTML and optional `og:image` from raw
 /// HTML without spawning any web engine.
 pub(crate) fn extract_readable_html(
     page_html: &str,
     article_title: Option<&str>,
+    base_url: Option<&str>,
 ) -> Option<(String, Option<String>)> {
     let og_image = RE_OG_IMAGE_A
         .as_ref()
@@ -124,7 +141,7 @@ pub(crate) fn extract_readable_html(
     let raw_fragment = extract_best_container(page_html, "article")
         .or_else(|| extract_best_container(page_html, "main"))?;
 
-    let cleaned = sanitize_article_html(raw_fragment, article_title);
+    let cleaned = sanitize_article_html_with_base(raw_fragment, article_title, base_url);
     let plain_len = strip_tags_plain(&cleaned).chars().count();
     if plain_len < MIN_EXTRACTED_CHARS {
         return None;
@@ -132,15 +149,27 @@ pub(crate) fn extract_readable_html(
     Some((cleaned, og_image))
 }
 
-/// Strip boilerplate chrome, inline `<img>` / media tags, duplicate title
-/// headings, and stray UI micro-copy from article or RSS HTML.
+/// Strip boilerplate chrome, tags/likes blocks, duplicate title headings, and
+/// stray UI micro-copy from article or RSS HTML while preserving normalized
+/// editorial images and embedded videos.
 pub fn sanitize_article_html(html: &str, article_title: Option<&str>) -> String {
-    let scrubbed = scrub_html_fragment(html);
+    sanitize_article_html_with_base(html, article_title, None)
+}
+
+/// Like [`sanitize_article_html`], also resolving relative media URLs against
+/// `base_url` when available.
+pub fn sanitize_article_html_with_base(
+    html: &str,
+    article_title: Option<&str>,
+    base_url: Option<&str>,
+) -> String {
+    let scrubbed = scrub_html_fragment(html, base_url);
     let deduped = match article_title {
         Some(title) if !title.trim().is_empty() => strip_duplicate_title(&scrubbed, title),
         _ => scrubbed,
     };
-    strip_ui_micro_copy(&deduped).trim().to_string()
+    let no_tags = strip_plain_tags_blocks(&deduped);
+    strip_ui_micro_copy(&no_tags).trim().to_string()
 }
 
 /// Locate the `<target>` block (`article` or `main`) with the richest visible
@@ -192,24 +221,37 @@ fn extract_best_container<'a>(html: &'a str, target: &str) -> Option<&'a str> {
     best.map(|(frag, _)| frag)
 }
 
+#[derive(Default)]
+struct PendingVideo {
+    stream_url: Option<String>,
+    stream_is_mp4: bool,
+    poster_url: Option<String>,
+    depth: usize,
+}
+
 /// Single-pass balanced-tag scrubber removing boilerplate containers, hidden
-/// blocks, interactive elements, and inline `<img>` / media tags.
-fn scrub_html_fragment(html: &str) -> String {
+/// blocks, tags/likes chrome, and interactive elements while preserving
+/// normalized editorial images, YouTube embeds, and direct HTML5 videos.
+fn scrub_html_fragment(html: &str, base_url: Option<&str>) -> String {
+    let base = base_url.and_then(|u| Url::parse(u).ok());
     let bytes = html.as_bytes();
     let len = bytes.len();
     let mut out = String::with_capacity(len);
     let mut i = 0;
     let mut skipping: Option<(String, usize)> = None;
+    let mut in_video: Option<PendingVideo> = None;
+    let mut seen_media: HashSet<String> = HashSet::new();
+    let mut media_count: usize = 0;
 
     while i < len {
         let Some(rel) = html[i..].find('<') else {
-            if skipping.is_none() {
+            if skipping.is_none() && in_video.is_none() {
                 out.push_str(&html[i..]);
             }
             break;
         };
         let tag_start = i + rel;
-        if skipping.is_none() && tag_start > i {
+        if skipping.is_none() && in_video.is_none() && tag_start > i {
             out.push_str(&html[i..tag_start]);
         }
 
@@ -220,7 +262,7 @@ fn scrub_html_fragment(html: &str) -> String {
         }
 
         let Some(tag_end) = find_tag_end(html, tag_start) else {
-            if skipping.is_none() {
+            if skipping.is_none() && in_video.is_none() {
                 out.push_str(rest);
             }
             break;
@@ -229,7 +271,7 @@ fn scrub_html_fragment(html: &str) -> String {
         let next_i = tag_end + 1;
 
         let Some((closing, name, attrs, self_closing)) = parse_tag_head(raw_tag) else {
-            if skipping.is_none() {
+            if skipping.is_none() && in_video.is_none() {
                 out.push_str(&html[tag_start..next_i]);
             }
             i = next_i;
@@ -256,22 +298,102 @@ fn scrub_html_fragment(html: &str) -> String {
             continue;
         }
 
-        // Always strip void/media tags such as `<img>` and `<source>` so no
-        // remote Markdown image syntax reaches GPUI's NullHttpClient.
+        if let Some(ref mut pending) = in_video {
+            if name == "video" {
+                if closing {
+                    pending.depth = pending.depth.saturating_sub(1);
+                    if pending.depth == 0
+                        && let Some(done) = in_video.take()
+                    {
+                        emit_video_tag(done, &mut seen_media, &mut media_count, &mut out);
+                    }
+                } else if !self_closing {
+                    pending.depth += 1;
+                }
+            } else if !closing && name == "source" {
+                let parsed = parse_attrs(attrs);
+                consider_video_source(pending, &parsed, base.as_ref());
+            }
+            i = next_i;
+            continue;
+        }
+
+        // Transparent wrapper `<picture>`: keep its inner `<img>` and drop `<source>`.
+        if name == "picture" {
+            i = next_i;
+            continue;
+        }
+
         if is_dropped_void_tag(&name) {
             i = next_i;
             continue;
         }
 
         if closing {
-            if !is_always_skipped_container(&name) {
+            if !is_always_skipped_container(&name) && name != "video" {
                 out.push_str(&html[tag_start..next_i]);
             }
             i = next_i;
             continue;
         }
 
-        if is_always_skipped_container(&name) || should_skip_by_attrs(&name, attrs) {
+        let parsed_attrs = parse_attrs(attrs);
+
+        if should_skip_by_parsed_attrs(&name, &parsed_attrs) {
+            if !self_closing && !is_void_tag(&name) {
+                skipping = Some((name, 1));
+            }
+            i = next_i;
+            continue;
+        }
+
+        if name == "img" {
+            if let Some(clean_img) = sanitize_img_tag(
+                &parsed_attrs,
+                base.as_ref(),
+                &mut seen_media,
+                &mut media_count,
+            ) {
+                out.push_str(&clean_img);
+            }
+            i = next_i;
+            continue;
+        }
+
+        if let Some(video_id) = extract_youtube_id_from_tag(&name, &parsed_attrs) {
+            if media_count < MAX_INLINE_MEDIA && seen_media.insert(format!("yt:{video_id}")) {
+                out.push_str(&format!(
+                    r#"<iframe src="https://www.youtube.com/embed/{video_id}"></iframe>"#
+                ));
+                media_count += 1;
+            }
+            if !self_closing && !is_void_tag(&name) {
+                skipping = Some((name, 1));
+            }
+            i = next_i;
+            continue;
+        }
+
+        if name == "video" {
+            let mut pending = PendingVideo {
+                depth: 1,
+                ..PendingVideo::default()
+            };
+            pending.poster_url = attr_value(&parsed_attrs, "poster")
+                .or_else(|| attr_value(&parsed_attrs, "data-poster"))
+                .and_then(|u| resolve_media_url(u, base.as_ref()))
+                .filter(|u| is_editorial_image_url(u));
+            consider_video_source(&mut pending, &parsed_attrs, base.as_ref());
+            if self_closing {
+                emit_video_tag(pending, &mut seen_media, &mut media_count, &mut out);
+            } else {
+                in_video = Some(pending);
+            }
+            i = next_i;
+            continue;
+        }
+
+        if is_always_skipped_container(&name) {
             if !self_closing && !is_void_tag(&name) {
                 skipping = Some((name, 1));
             }
@@ -281,6 +403,10 @@ fn scrub_html_fragment(html: &str) -> String {
 
         out.push_str(&html[tag_start..next_i]);
         i = next_i;
+    }
+
+    if let Some(done) = in_video.take() {
+        emit_video_tag(done, &mut seen_media, &mut media_count, &mut out);
     }
 
     out
@@ -381,7 +507,7 @@ fn is_void_tag(name: &str) -> bool {
 fn is_dropped_void_tag(name: &str) -> bool {
     matches!(
         name,
-        "img" | "source" | "input" | "track" | "embed" | "param" | "meta" | "link"
+        "source" | "input" | "track" | "embed" | "param" | "meta" | "link"
     )
 }
 
@@ -403,8 +529,6 @@ fn is_always_skipped_container(name: &str) -> bool {
             | "textarea"
             | "dialog"
             | "template"
-            | "picture"
-            | "video"
             | "audio"
             | "canvas"
             | "object"
@@ -414,18 +538,419 @@ fn is_always_skipped_container(name: &str) -> bool {
     )
 }
 
-fn should_skip_by_attrs(tag_name: &str, raw_attrs: &str) -> bool {
-    if raw_attrs.trim().is_empty() {
+fn attr_value<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    attrs
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.trim())
+        .filter(|v| !v.is_empty())
+}
+
+fn escape_html_attr(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Resolve an absolute, protocol-relative, or path-relative media URL into a
+/// clean `http://` or `https://` URL.
+fn resolve_media_url(raw: &str, base: Option<&Url>) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("data:")
+        || lower.starts_with("blob:")
+        || lower.starts_with("javascript:")
+        || lower.starts_with("about:")
+    {
+        return None;
+    }
+    if is_http_url(trimmed) {
+        return Some(trimmed.to_string());
+    }
+    if trimmed.starts_with("//") {
+        let candidate = format!("https:{trimmed}");
+        return is_http_url(&candidate).then_some(candidate);
+    }
+    let joined = base?.join(trimmed).ok()?.to_string();
+    is_http_url(&joined).then_some(joined)
+}
+
+/// Canonical deduplication key (`host + path` lowercased, without resize query
+/// parameters) so thumbnail and full-size copies of the same image collapse.
+fn canonical_media_key(url: &str) -> String {
+    if let Ok(parsed) = Url::parse(url)
+        && let Some(host) = parsed.host_str()
+    {
+        return format!(
+            "{}{}",
+            host.to_ascii_lowercase(),
+            parsed.path().to_ascii_lowercase()
+        );
+    }
+    url.split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase()
+}
+
+/// Pick the widest candidate URL from an HTML `srcset` / `data-srcset` list.
+fn pick_largest_srcset(srcset: &str, base: Option<&Url>) -> Option<String> {
+    let mut best: Option<(u32, String)> = None;
+    for entry in srcset.split(',') {
+        let mut parts = entry.split_whitespace();
+        let Some(raw_url) = parts.next() else {
+            continue;
+        };
+        let Some(resolved) = resolve_media_url(raw_url, base) else {
+            continue;
+        };
+        let score = parts
+            .next()
+            .and_then(|desc| {
+                let d = desc.to_ascii_lowercase();
+                if let Some(w) = d.strip_suffix('w') {
+                    w.parse::<u32>().ok()
+                } else if let Some(x) = d.strip_suffix('x') {
+                    x.parse::<f32>().ok().map(|v| (v * 1000.0) as u32)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(1);
+        if best
+            .as_ref()
+            .is_none_or(|(best_score, _)| score > *best_score)
+        {
+            best = Some((score, resolved));
+        }
+    }
+    best.map(|(_, url)| url)
+}
+
+fn is_editorial_image_url(url: &str) -> bool {
+    if !is_http_url(url) {
         return false;
     }
-    let attrs = parse_attrs(raw_attrs);
+    let lower = url.to_ascii_lowercase();
+    let path = lower.split(['?', '#']).next().unwrap_or("");
+    if path.ends_with(".svg")
+        || path.ends_with(".ico")
+        || path.ends_with(".mp4")
+        || path.ends_with(".webm")
+        || path.ends_with(".gifv")
+    {
+        return false;
+    }
+    const NON_EDITORIAL_URL_PARTS: &[&str] = &[
+        "/network-icons/",
+        "/avatars/",
+        "/author_pictures/",
+        "preferred-source",
+        "preferred_source",
+        "pixel.gif",
+        "spacer.gif",
+        "1x1.",
+        "gravatar.com/avatar",
+    ];
+    !NON_EDITORIAL_URL_PARTS.iter().any(|p| lower.contains(p))
+}
+
+fn parse_px_dim(raw: &str) -> Option<u32> {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed.ends_with('%') {
+        return None;
+    }
+    trimmed
+        .strip_suffix("px")
+        .unwrap_or(&trimmed)
+        .trim()
+        .parse::<u32>()
+        .ok()
+}
+
+fn is_non_editorial_img_attrs(attrs: &[(String, String)]) -> bool {
+    let mut width_px = None;
+    let mut height_px = None;
+    for (key, value) in attrs {
+        let lower = value.to_ascii_lowercase();
+        match key.as_str() {
+            "width" => width_px = parse_px_dim(&lower),
+            "height" => height_px = parse_px_dim(&lower),
+            "class" | "id" => {
+                const IMG_NOISE_SUBSTRINGS: &[&str] = &[
+                    "u-photo",
+                    "author-image",
+                    "author-photo",
+                    "author-avatar",
+                    "profile-pic",
+                    "preferred-source",
+                    "preferred_source",
+                    "network-icon",
+                    "video-facade__image",
+                ];
+                if IMG_NOISE_SUBSTRINGS.iter().any(|p| lower.contains(p)) {
+                    return true;
+                }
+                for item in lower.split_whitespace() {
+                    if item.split(['-', '_', ':']).any(|tok| {
+                        matches!(
+                            tok,
+                            "avatar" | "emoji" | "smiley" | "icon" | "beacon" | "pixel" | "spacer"
+                        )
+                    }) {
+                        return true;
+                    }
+                }
+            }
+            "alt" => {
+                let trimmed = lower.trim();
+                if trimmed == "author picture"
+                    || trimmed == "author avatar"
+                    || trimmed.ends_with(" avatar")
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if width_px.is_some_and(|w| w > 0 && w < MIN_EDITORIAL_IMAGE_PX)
+        || height_px.is_some_and(|h| h > 0 && h < MIN_EDITORIAL_IMAGE_PX)
+    {
+        return true;
+    }
+    // Small square avatars (e.g. 96x96 author thumbnails).
+    if let (Some(w), Some(h)) = (width_px, height_px)
+        && w == h
+        && w <= 96
+    {
+        return true;
+    }
+    false
+}
+
+fn sanitize_img_tag(
+    attrs: &[(String, String)],
+    base: Option<&Url>,
+    seen_media: &mut HashSet<String>,
+    media_count: &mut usize,
+) -> Option<String> {
+    if *media_count >= MAX_INLINE_MEDIA || is_non_editorial_img_attrs(attrs) {
+        return None;
+    }
+    let resolved = [
+        "data-img-url",
+        "data-src",
+        "data-lazy-src",
+        "data-original",
+        "data-full-src",
+        "src",
+    ]
+    .into_iter()
+    .find_map(|key| attr_value(attrs, key).and_then(|v| resolve_media_url(v, base)))
+    .or_else(|| {
+        attr_value(attrs, "data-srcset")
+            .or_else(|| attr_value(attrs, "srcset"))
+            .and_then(|s| pick_largest_srcset(s, base))
+    })?;
+    if !is_editorial_image_url(&resolved) {
+        return None;
+    }
+    let key = format!("img:{}", canonical_media_key(&resolved));
+    if !seen_media.insert(key) {
+        return None;
+    }
+    *media_count += 1;
+    Some(format!(r#"<img src="{}">"#, escape_html_attr(&resolved)))
+}
+
+fn is_valid_youtube_id(id: &str, strict_len: bool) -> bool {
+    let len_ok = if strict_len {
+        id.len() == 11
+    } else {
+        (6..=20).contains(&id.len())
+    };
+    len_ok
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Extract a YouTube video ID from standard embed, watch, shorts, or `youtu.be` URLs.
+fn extract_youtube_video_id(raw_url: &str) -> Option<String> {
+    let trimmed = raw_url.trim();
+    let normalized = if trimmed.starts_with("//") {
+        format!("https:{trimmed}")
+    } else {
+        trimmed.to_string()
+    };
+    let parsed = Url::parse(&normalized).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let path = parsed.path().trim_matches('/');
+
+    let candidate = if host == "youtu.be" || host.ends_with(".youtu.be") {
+        path.split('/').next().map(str::to_string)
+    } else if host == "youtube.com"
+        || host.ends_with(".youtube.com")
+        || host == "youtube-nocookie.com"
+        || host.ends_with(".youtube-nocookie.com")
+    {
+        if let Some(rest) = path
+            .strip_prefix("embed/")
+            .or_else(|| path.strip_prefix("shorts/"))
+            .or_else(|| path.strip_prefix("v/"))
+        {
+            rest.split('/').next().map(str::to_string)
+        } else if path == "watch" {
+            parsed
+                .query_pairs()
+                .find(|(k, _)| k == "v")
+                .map(|(_, v)| v.into_owned())
+        } else {
+            None
+        }
+    } else {
+        None
+    }?;
+
+    is_valid_youtube_id(&candidate, false).then_some(candidate)
+}
+
+/// Recognize YouTube `<iframe>` embeds and common editorial facade wrappers
+/// (GamingOnLinux `data-video-id`, PCGamesN `div.youtube[data-embed]`,
+/// Eurogamer/RPS `a[data-platform=youtube]`).
+fn extract_youtube_id_from_tag(tag_name: &str, attrs: &[(String, String)]) -> Option<String> {
+    if tag_name == "iframe" {
+        return attr_value(attrs, "src")
+            .or_else(|| attr_value(attrs, "data-src"))
+            .and_then(extract_youtube_video_id);
+    }
+
+    if tag_name == "a" {
+        let is_facade = attr_value(attrs, "data-platform")
+            .is_some_and(|p| p.eq_ignore_ascii_case("youtube"))
+            || attr_value(attrs, "class")
+                .is_some_and(|c| c.to_ascii_lowercase().contains("video-facade"));
+        if is_facade {
+            return attr_value(attrs, "href").and_then(extract_youtube_video_id);
+        }
+        return None;
+    }
+
+    if !matches!(tag_name, "div" | "figure" | "section" | "lite-youtube") {
+        return None;
+    }
+
+    let mentions_youtube = tag_name == "lite-youtube"
+        || attrs
+            .iter()
+            .any(|(_, v)| v.to_ascii_lowercase().contains("youtube"));
+
+    if let Some(vid) = attr_value(attrs, "data-video-id").or_else(|| attr_value(attrs, "videoid")) {
+        if let Some(id) = extract_youtube_video_id(vid) {
+            return Some(id);
+        }
+        if mentions_youtube && is_valid_youtube_id(vid, true) {
+            return Some(vid.to_string());
+        }
+    }
+
+    if mentions_youtube && let Some(embed) = attr_value(attrs, "data-embed") {
+        if let Some(id) = extract_youtube_video_id(embed) {
+            return Some(id);
+        }
+        if is_valid_youtube_id(embed, true) {
+            return Some(embed.to_string());
+        }
+    }
+
+    None
+}
+
+fn is_direct_video_stream(url: &str, mime: Option<&str>) -> Option<bool> {
+    if !url.starts_with("https://") {
+        return None;
+    }
+    let lower_mime = mime.map(str::to_ascii_lowercase);
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if path.ends_with(".mp4") || lower_mime.as_deref() == Some("video/mp4") {
+        return Some(true);
+    }
+    if path.ends_with(".webm") || lower_mime.as_deref() == Some("video/webm") {
+        return Some(false);
+    }
+    None
+}
+
+fn consider_video_source(
+    pending: &mut PendingVideo,
+    attrs: &[(String, String)],
+    base: Option<&Url>,
+) {
+    let mime = attr_value(attrs, "type");
+    let Some(resolved) = attr_value(attrs, "src")
+        .or_else(|| attr_value(attrs, "data-src"))
+        .and_then(|u| resolve_media_url(u, base))
+    else {
+        return;
+    };
+    let Some(is_mp4) = is_direct_video_stream(&resolved, mime) else {
+        return;
+    };
+    if pending.stream_url.is_none() || (!pending.stream_is_mp4 && is_mp4) {
+        pending.stream_url = Some(resolved);
+        pending.stream_is_mp4 = is_mp4;
+    }
+}
+
+fn emit_video_tag(
+    pending: PendingVideo,
+    seen_media: &mut HashSet<String>,
+    media_count: &mut usize,
+    out: &mut String,
+) {
+    let Some(stream) = pending.stream_url else {
+        return;
+    };
+    if *media_count >= MAX_INLINE_MEDIA {
+        return;
+    }
+    let key = format!("vid:{}", canonical_media_key(&stream));
+    if !seen_media.insert(key) {
+        return;
+    }
+    *media_count += 1;
+    out.push_str(r#"<video src=""#);
+    out.push_str(&escape_html_attr(&stream));
+    out.push('"');
+    if let Some(poster) = pending.poster_url {
+        out.push_str(r#" poster=""#);
+        out.push_str(&escape_html_attr(&poster));
+        out.push('"');
+    }
+    out.push_str("></video>");
+}
+
+fn should_skip_by_parsed_attrs(tag_name: &str, attrs: &[(String, String)]) -> bool {
+    if attrs.is_empty() {
+        return false;
+    }
 
     // Never strip a container explicitly marked as the primary article body.
     let is_article_body = attrs.iter().any(|(k, v)| {
         matches!(k.as_str(), "class" | "id" | "data-testid") && is_protected_body_marker(v)
     });
 
-    for (key, value) in &attrs {
+    for (key, value) in attrs {
         let lower_val = value.to_ascii_lowercase();
         match key.as_str() {
             "hidden" => return true,
@@ -558,9 +1083,51 @@ fn matches_boilerplate_identifier(lower: &str) -> bool {
         "inline-card",
         "tag-list",
         "tags-list",
+        "tag-links",
+        "tags-links",
         "article-tags",
         "post-tags",
+        "entry-tags",
+        "story-tags",
         "topic-tags",
+        "category-tags",
+        "article-categories",
+        "post-categories",
+        "cat-links",
+        "search-tags",
+        "article-likes",
+        "article_likes",
+        "post-likes",
+        "post_likes",
+        "who-likes",
+        "like-button",
+        "like-count",
+        "like-widget",
+        "bottom-meta",
+        "reaction-bar",
+        "reactions-bar",
+        "upvote",
+        "gallery-thumbnails",
+        "gallery-thumbnail",
+        "gallery_thumbnails",
+        "carousel-fullscreen",
+        "gallery-fullscreen",
+        "lightbox",
+        "body-img-caption",
+        "img-caption",
+        "image-caption",
+        "image-credit",
+        "photo-credit",
+        "media-credit",
+        "hidden-message",
+        "hidden_message",
+        "top-articles",
+        "top_articles",
+        "top-missed",
+        "popular-articles",
+        "rules-reminder",
+        "rules_reminder",
+        "adsbygoogle",
         "table-of-contents",
         "member-gate",
         "account-gate",
@@ -618,6 +1185,9 @@ fn matches_boilerplate_identifier(lower: &str) -> bool {
                     | "conversation"
                     | "thread"
                     | "threads"
+                    | "tags"
+                    | "likes"
+                    | "reactions"
                     | "outbrain"
                     | "taboola"
                     | "ad"
@@ -743,8 +1313,49 @@ fn strip_duplicate_title(html: &str, article_title: &str) -> String {
     .into_owned()
 }
 
+/// Remove plain `<p>` / `<div>` / `<span>` blocks that contain only `Tags: ...`
+/// link lists without relying on a specific CSS class name.
+fn strip_plain_tags_blocks(html: &str) -> String {
+    let Some(re) = RE_PLAIN_TAGS_BLOCK.as_ref() else {
+        return html.to_string();
+    };
+    let Some(re_a) = RE_ANCHOR_TAG.as_ref() else {
+        return html.to_string();
+    };
+    re.replace_all(html, |caps: &regex::Captures<'_>| {
+        let full = caps.get(0).map_or("", |m| m.as_str());
+        let inner = caps.get(2).map_or("", |m| m.as_str());
+        let inner_lower = inner.to_ascii_lowercase();
+        if inner_lower.contains("<div") || inner_lower.contains("<p") {
+            return full.to_string();
+        }
+        let has_anchor = inner_lower.contains("<a");
+        if has_anchor {
+            let without_links = re_a.replace_all(inner, "");
+            let leftover = strip_tags_plain(&without_links);
+            if leftover.chars().all(|c| {
+                c.is_whitespace() || matches!(c, ',' | ';' | '|' | '/' | '·' | '•' | '-' | '#')
+            }) {
+                return String::new();
+            }
+        } else {
+            let plain = strip_tags_plain(inner);
+            if !plain.is_empty()
+                && plain.len() <= 120
+                && !plain.contains(". ")
+                && !plain.ends_with('.')
+                && plain.contains(',')
+            {
+                return String::new();
+            }
+        }
+        full.to_string()
+    })
+    .into_owned()
+}
+
 /// Remove isolated leaf tags containing only site UI micro-copy (e.g. Valnet /
-/// Polygon follow, thread, clipboard, or sign-in strings).
+/// Polygon follow, thread, clipboard, sign-in, or like counter strings).
 fn strip_ui_micro_copy(html: &str) -> String {
     let Some(re) = RE_LEAF_BLOCK.as_ref() else {
         return html.to_string();
@@ -762,6 +1373,20 @@ fn strip_ui_micro_copy(html: &str) -> String {
     .into_owned()
 }
 
+fn is_like_count_text(lower: &str) -> bool {
+    let mut parts = lower.split_whitespace();
+    let (Some(num), Some(word), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    if !matches!(word, "like" | "likes") {
+        return false;
+    }
+    num.bytes().any(|b| b.is_ascii_digit())
+        && num
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b',' | b'.' | b'k' | b'm' | b'+'))
+}
+
 fn is_ui_micro_copy(lower: &str) -> bool {
     matches!(
         lower,
@@ -771,6 +1396,8 @@ fn is_ui_micro_copy(lower: &str) -> bool {
             | "unfollow"
             | "thread"
             | "threads"
+            | "like"
+            | "likes"
             | "link copied"
             | "link copied to clipboard"
             | "copy link"
@@ -786,7 +1413,8 @@ fn is_ui_micro_copy(lower: &str) -> bool {
             | "skip to main content"
             | "follow us on google news"
             | "add as preferred source"
-    ) || lower.starts_with("sign in to ")
+    ) || is_like_count_text(lower)
+        || lower.starts_with("sign in to ")
         || lower.starts_with("add ") && lower.contains("preferred source")
 }
 
@@ -795,7 +1423,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn strips_valnet_polygon_chrome_duplicate_title_and_inline_images() {
+    fn strips_valnet_polygon_chrome_duplicate_title_and_keeps_editorial_images() {
         let title = "Hades II gets a massive new balance update on PC";
         let polygon_fixture = format!(
             r##"<!doctype html>
@@ -853,16 +1481,22 @@ mod tests {
             </html>"##
         );
 
-        let (cleaned, og) = extract_readable_html(&polygon_fixture, Some(title))
-            .expect("should extract article prose");
+        let (cleaned, og) = extract_readable_html(
+            &polygon_fixture,
+            Some(title),
+            Some("https://www.polygon.com/hades-2-patch/"),
+        )
+        .expect("should extract article prose");
         assert_eq!(og.as_deref(), Some("https://static.polygon.com/hero.jpg"));
 
-        // Real prose and subheadings survive.
+        // Real prose, subheadings, and editorial images survive.
         assert!(cleaned.contains("Supergiant Games released a comprehensive patch"));
         assert!(cleaned.contains("What changed in the underworld"));
         assert!(cleaned.contains("smoother frame pacing on Steam Deck"));
+        assert!(cleaned.contains(r#"<img src="https://static.polygon.com/inline1.jpg">"#));
+        assert!(cleaned.contains(r#"<img src="https://static.polygon.com/inline2.png">"#));
 
-        // Duplicate title, chrome, boilerplate, and inline images are gone.
+        // Duplicate title, chrome, boilerplate, `<picture>` wrapper, and captions are gone.
         assert!(!cleaned.contains("<h1>"));
         assert!(!cleaned.contains("Follow"));
         assert!(!cleaned.contains("Followed"));
@@ -874,8 +1508,8 @@ mod tests {
         assert!(!cleaned.contains("Other guide"));
         assert!(!cleaned.contains("covers indie roguelikes"));
         assert!(!cleaned.contains("Leave a comment"));
-        assert!(!cleaned.contains("<img"));
         assert!(!cleaned.contains("<picture"));
+        assert!(!cleaned.contains("<source"));
         assert!(!cleaned.contains("Image: Supergiant Games"));
     }
 
@@ -890,18 +1524,153 @@ mod tests {
             </div>
         </main></body></html>"#;
 
-        let (cleaned, _) =
-            extract_readable_html(html, Some("Vulkan update")).expect("should extract content");
+        let (cleaned, _) = extract_readable_html(html, Some("Vulkan update"), None)
+            .expect("should extract content");
         assert!(cleaned.contains("First paragraph discussing native Vulkan"));
         assert!(cleaned.contains("Second paragraph confirming"));
     }
 
     #[test]
-    fn sanitize_article_html_strips_inline_images_from_rss_fallback() {
+    fn sanitize_article_html_preserves_editorial_images_from_rss_fallback() {
         let rss_html = r#"<p><img src="https://cdn.example.com/pic.jpg" alt="pic">Check out the <a href="https://example.com/notes">full notes</a>.</p>"#;
         let clean = sanitize_article_html(rss_html, Some("Full notes"));
-        assert!(!clean.contains("<img"));
+        assert!(clean.contains(r#"<img src="https://cdn.example.com/pic.jpg">"#));
         assert!(clean.contains("Check out the"));
         assert!(clean.contains("https://example.com/notes"));
+    }
+
+    #[test]
+    fn strips_gamingonlinux_tags_likes_and_chrome_and_extracts_youtube_facade() {
+        let html = r##"
+            <div class="content">
+                <p>The first Itch.io Showcase highlighted dozens of creative indie games with native Linux builds and Proton compatibility.</p>
+                <div class="hidden_video" data-video-id="EkE3tqJoPKs" data-thumbnail-endpoint="https://www.gamingonlinux.com/includes/ajax/youtube_thumbnail.php">
+                    <img alt="YouTube video preview" src="https://www.gamingonlinux.com/cache/youtube/EkE3tqJoPKs.jpg">
+                    <button type="button" class="accept_video">Accept cookies and play this YouTube video</button>
+                </div>
+                <img src="/uploads/articles/indie-shot.webp" alt="Indie screenshot" width="800" height="450">
+                <img class="u-photo" src="https://www.gamingonlinux.com/uploads/avatars/author_pictures/liam.jpg" alt="author picture">
+                <img src="/templates/default/images/network-icons/bluesky.svg" alt="Bluesky">
+                <img src="https://www.gamingonlinux.com/templates/default/images/logos/icon_deck1.webp" width="49" height="49" alt="Logo">
+                <span class="hidden_message">Article taken from <a href="https://www.gamingonlinux.com/">GamingOnLinux.com.</a></span>
+            </div>
+            <div class="tags group">
+                Tags: <a href="https://www.gamingonlinux.com/articles/category/event/">Event</a>,
+                <a href="https://www.gamingonlinux.com/articles/category/indie-game/">Indie Game</a>
+            </div>
+            <div class="article_likes bottom-meta group">
+                <span id="article-likes"><span class="who-likes"><a href="#">6 Likes</a></span></span>
+            </div>
+            <p>Tags: <a href="https://example.com/t/indie">Indie</a>, <a href="https://example.com/t/linux">Linux</a></p>
+            <p>12 Likes</p>
+            <div class="box info_box_top_articles-container">
+                <strong>Some you may have missed</strong>
+                <img src="https://www.gamingonlinux.com/uploads/articles/tagline_images/missed.webp" width="250" height="142">
+            </div>
+            <div class="box"><div class="body group rules-reminder">All posts need to follow our rules.</div></div>
+        "##;
+
+        let clean = sanitize_article_html_with_base(
+            html,
+            Some("Itch.io Showcase"),
+            Some("https://www.gamingonlinux.com/2026/11/itch-showcase/"),
+        );
+
+        assert!(clean.contains("creative indie games"));
+        assert!(
+            clean.contains(r#"<iframe src="https://www.youtube.com/embed/EkE3tqJoPKs"></iframe>"#)
+        );
+        assert!(clean.contains(
+            r#"<img src="https://www.gamingonlinux.com/uploads/articles/indie-shot.webp">"#
+        ));
+
+        // Duplicate preview image, avatars, SVGs, tiny icons, tags, likes, and footer chrome are gone.
+        assert!(!clean.contains("cache/youtube/EkE3tqJoPKs.jpg"));
+        assert!(!clean.contains("Accept cookies"));
+        assert!(!clean.contains("author_pictures"));
+        assert!(!clean.contains("bluesky.svg"));
+        assert!(!clean.contains("icon_deck1.webp"));
+        assert!(!clean.contains("Article taken from"));
+        assert!(!clean.contains("Tags:"));
+        assert!(!clean.contains("Indie Game"));
+        assert!(!clean.contains("6 Likes"));
+        assert!(!clean.contains("12 Likes"));
+        assert!(!clean.contains("Some you may have missed"));
+        assert!(!clean.contains("missed.webp"));
+        assert!(!clean.contains("follow our rules"));
+    }
+
+    #[test]
+    fn dedups_polygon_gallery_and_strips_captions_and_fullscreen_copies() {
+        let html = r##"
+            <div class="valnet-gallery images-count-2">
+                <div class="w-gallery-carousel">
+                    <section id="main-carousel-1" class="splide splide-gallery">
+                        <ul class="splide__list">
+                            <li class="splide__slide gallery-main-img"><figure><picture><source srcset="https://static0.polygonimages.com/v1.jpg?w=705"><img data-img-url="https://static0.polygonimages.com/v1.jpg?w=750" src="https://static0.polygonimages.com/v1.jpg?w=750"></picture><small class="body-img-caption">Image: Prime Video</small></figure></li>
+                            <li class="splide__slide gallery-main-img"><figure><picture><img src="https://static0.polygonimages.com/v2.jpg?w=750"></picture><small class="body-img-caption">Image: Prime Video</small></figure></li>
+                        </ul>
+                    </section>
+                    <section id="gallery-thumbnails-1" class="splide gallery-thumbnails">
+                        <ul class="splide__list">
+                            <li class="splide__slide"><img src="https://static0.polygonimages.com/v1.jpg?w=120"></li>
+                            <li class="splide__slide"><img src="https://static0.polygonimages.com/v2.jpg?w=120"></li>
+                        </ul>
+                    </section>
+                    <div class="w-gallery-carousel-fullscreen">
+                        <ul class="splide__list">
+                            <li class="splide__slide"><figure><img src="https://static0.polygonimages.com/v1.jpg?w=1600"><small class="body-img-caption">Image: Prime Video</small></figure></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        "##;
+
+        let clean = sanitize_article_html(html, None);
+        assert_eq!(clean.matches("<img ").count(), 2);
+        assert!(clean.contains("https://static0.polygonimages.com/v1.jpg?w=750"));
+        assert!(clean.contains("https://static0.polygonimages.com/v2.jpg?w=750"));
+        assert!(!clean.contains("Image: Prime Video"));
+        assert!(!clean.contains("w=120"));
+        assert!(!clean.contains("w=1600"));
+    }
+
+    #[test]
+    fn extracts_eurogamer_pcgamesn_and_polygon_videos_without_ad_players() {
+        let html = r##"
+            <div class="video_wrapper youtube">
+                <a class="video-facade full-size" data-platform="youtube" href="https://www.youtube.com/embed/zCY0C8tTddM?autoplay=1">
+                    <img class="video-facade__image" src="https://i.ytimg.com/vi/zCY0C8tTddM/hqdefault.jpg">
+                </a>
+                <template><iframe src="https://www.youtube-nocookie.com/embed/zCY0C8tTddM?autoplay=1"></iframe></template>
+            </div>
+            <div class="youtube" data-embed="cNDX7cKgC-s" data-embed-type="standard">
+                <img src="https://img.youtube.com/vi/cNDX7cKgC-s/sddefault.jpg" alt="YouTube Thumbnail">
+            </div>
+            <div class="w-adsninja-video-player">
+                <video class="adsninja-video-player" poster="https://static0.polygonimages.com/poster.png" controls>
+                    <source src="https://video.polygonimages.com/2026/11/clip.mp4" type="video/mp4">
+                    Your browser does not support the video tag.
+                </video>
+            </div>
+            <div class="snigel_ad advertising_slot_video_player_outstream">
+                <video><source src="https://ads.example.com/ad.mp4" type="video/mp4"></video>
+            </div>
+        "##;
+
+        let clean = sanitize_article_html(html, None);
+        assert!(
+            clean.contains(r#"<iframe src="https://www.youtube.com/embed/zCY0C8tTddM"></iframe>"#)
+        );
+        assert!(
+            clean.contains(r#"<iframe src="https://www.youtube.com/embed/cNDX7cKgC-s"></iframe>"#)
+        );
+        assert!(clean.contains(
+            r#"<video src="https://video.polygonimages.com/2026/11/clip.mp4" poster="https://static0.polygonimages.com/poster.png"></video>"#
+        ));
+        assert!(!clean.contains("hqdefault.jpg"));
+        assert!(!clean.contains("sddefault.jpg"));
+        assert!(!clean.contains("Your browser does not support"));
+        assert!(!clean.contains("ads.example.com/ad.mp4"));
     }
 }

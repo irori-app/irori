@@ -12,15 +12,14 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement, ObjectFit, ParentElement as _, SharedString,
-    Styled as _, StyledImage as _, Window, div, rems,
+    AnyElement, Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _,
+    Window, div, rems,
 };
 use irori_core::GameInfo;
 use irori_services::{GameNewsResult, NewsKind, SteamNewsItem};
-use irori_ui::components::art_img;
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::rich_text::{prepare_steam_news, rich_text_keyed};
+use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};
 use irori_ui::style::panel;
 use irori_ui::{backend, models};
 
@@ -281,7 +280,7 @@ impl GamePage {
         let muted = cx.theme().muted_foreground;
         let expanded = self.news_expanded.contains(&item.gid);
         let gid = item.gid.clone();
-        let prep = prepare_steam_news(&item.contents);
+        let prep = prepare_steam_news_cached(&item.contents);
         let date = format_news_date(item.date);
         let meta = if !item.author.trim().is_empty() && !date.is_empty() {
             format!("{date} · {}", item.author.trim())
@@ -325,32 +324,20 @@ impl GamePage {
                 )
             });
 
-        let banner = expanded
-            .then_some(prep.banner_url.as_deref())
-            .flatten()
-            .and_then(|url| art_img(url, 800, false, cx))
-            .map(|img| {
-                img.w_full()
-                    .max_h(rems(13.))
-                    .rounded_md()
-                    .object_fit(ObjectFit::Cover)
-            });
-
         let content: AnyElement = if expanded {
-            v_flex()
-                .w_full()
-                .gap_3()
-                .children(banner)
-                .child(rich_text_keyed(
-                    format!("game-news:{}:{}", self.id.key(), item.gid),
-                    &prep.markdown,
-                ))
-                .into_any_element()
+            render_news_blocks(
+                &format!("game-news:{}:{}", self.id.key(), item.gid),
+                &prep.blocks,
+                rems(22.),
+                Some(&self.image_cache),
+                Some(&self.news_video),
+                cx,
+            )
         } else {
             div()
                 .text_sm()
                 .text_color(muted)
-                .child(prep.excerpt)
+                .child(prep.excerpt.clone())
                 .into_any_element()
         };
 

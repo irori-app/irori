@@ -107,7 +107,7 @@ serde_yaml_ng = "0.10"
 hex = "0.4"
 nix = { version = "0.31", features = ["signal", "process", "fs", "user"] }
 which = "8"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 flate2 = "1"
 tar = "0.4"
 xz2 = { version = "0.1", features = ["static"] }
