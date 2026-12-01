@@ -101,6 +101,7 @@ pub(crate) fn extract_freedesktop_branch(raw: &str) -> Option<String> {
 
 /// Parse `/.flatpak-info` to discover the Freedesktop runtime branch and
 /// whether Irori was installed in `--user` scope (`true`) or `--system` scope (`false`).
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn parse_flatpak_info(content: &str) -> (String, bool) {
     let mut section = "";
     let mut compat_branch: Option<String> = None;
@@ -160,6 +161,7 @@ pub(crate) fn parse_flatpak_info(content: &str) -> (String, bool) {
 }
 
 /// Whether `/etc/pacman.conf` has an uncommented `[multilib]` repository section.
+#[cfg(any(target_os = "linux", test))]
 pub(crate) fn pacman_has_multilib(pacman_conf: &str) -> bool {
     pacman_conf.lines().any(|line| {
         let trimmed = line.trim();
