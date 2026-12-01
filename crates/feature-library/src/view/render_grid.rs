@@ -645,12 +645,9 @@ impl LibraryView {
         let cards: Vec<AnyElement> = match kind {
             TopKind::ContinuePlaying => games
                 .iter()
+                .zip(card_widths.iter())
                 .enumerate()
-                .map(|(ix, g)| {
-                    let width_rem = card_widths
-                        .get(ix)
-                        .copied()
-                        .unwrap_or(grid::TOP_CARD_BASE_REM);
+                .map(|(ix, (g, &width_rem))| {
                     self.render_card(g, ix == 0, width_rem, card_height_rem, window, cx)
                 })
                 .collect(),
@@ -693,7 +690,7 @@ impl LibraryView {
                         this.on_band_key_down(super::gamepad_nav::Band::TopRow, e, window, cx);
                     }))
                     .items_start()
-                    .overflow_x_scroll()
+                    .when(kind == TopKind::Favourites, |el| el.overflow_x_scroll())
                     .pt(rems(grid::ROW_INSET_REM))
                     .px(rems(grid::EDGE_REM))
                     .gap(rems(grid::GAP_REM))
@@ -781,7 +778,7 @@ impl LibraryView {
             linear_color_stop(bg.opacity(0.92), 1.),
         );
 
-        let compact_card = !featured && width_rem < 18.0;
+        let compact_card = !featured;
         let primary = commands::primary(&state).map(|command| {
             let id = id.clone();
             let playing = command == GameCommand::Stop;
@@ -882,8 +879,10 @@ impl LibraryView {
         let view = cx.entity().downgrade();
         let menu_game = game.clone();
         let click_id = id.clone();
+        let debug_key = key.clone();
         div()
             .id(ElementId::Name(format!("card:{key}").into()))
+            .debug_selector(move || format!("top-card:{debug_key}"))
             .keyboard_focusable(cx)
             .group(group)
             .w(width)

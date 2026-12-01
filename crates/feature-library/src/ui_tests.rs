@@ -1811,6 +1811,115 @@ fn the_view_follows_the_window_width_when_asked(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn continue_playing_caps_at_five_and_scales_without_clipping(cx: &mut TestAppContext) {
+    use irori_core::LibraryTopSection;
+
+    let games: Vec<Arc<GameInfo>> = (1..=8)
+        .map(|i| {
+            Arc::new(
+                GameInfo {
+                    runner: Some(Runner::Gog),
+                    app_name: i.to_string(),
+                    title: format!("Recent Game {i}"),
+                    is_installed: true,
+                    installable: true,
+                    ..Default::default()
+                }
+                .finalize(),
+            )
+        })
+        .collect();
+    let _backend = start_with_games(cx, games);
+    cx.update(|cx| {
+        let m = models(cx).clone();
+        m.settings.update(cx, |s, cx| {
+            let app = Arc::make_mut(&mut s.app);
+            app.library_top_section = LibraryTopSection::RecentlyPlayed;
+            app.max_recent_games = 8;
+            cx.notify();
+        });
+        m.library.update(cx, |l, cx| {
+            let mut u = (*l.user).clone();
+            u.recent = (1..=8)
+                .map(|i| GameId::new(Runner::Gog, i.to_string()).key())
+                .collect();
+            l.user = Arc::new(u);
+            cx.notify();
+        });
+    });
+
+    let open_and_measure = |width_px: f32, expected_count: usize, cx: &mut TestAppContext| {
+        let (window, _view) = cx
+            .update(|cx| {
+                gpui_kit::open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                            Default::default(),
+                            size(px(width_px), px(900.)),
+                        ))),
+                        ..Default::default()
+                    },
+                    cx,
+                    |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+                )
+            })
+            .expect("window opens");
+
+        for _ in 0..2 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+
+        const SELECTORS: [&str; 8] = [
+            "top-card:gog:1",
+            "top-card:gog:2",
+            "top-card:gog:3",
+            "top-card:gog:4",
+            "top-card:gog:5",
+            "top-card:gog:6",
+            "top-card:gog:7",
+            "top-card:gog:8",
+        ];
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let mut bounds = Vec::new();
+        for (ix, &sel) in SELECTORS.iter().enumerate() {
+            let b = vcx.debug_bounds(sel);
+            if ix < expected_count {
+                bounds.push(
+                    b.unwrap_or_else(|| panic!("expected {sel} to render at width {width_px}px")),
+                );
+            } else {
+                assert!(
+                    b.is_none(),
+                    "did not expect {sel} to render at width {width_px}px (cap {expected_count})"
+                );
+            }
+        }
+        let last = bounds.last().expect("at least one card");
+        assert!(
+            last.right() <= px(width_px),
+            "last card clipped past right edge at {width_px}px: {last:?}"
+        );
+        assert!(
+            bounds[0].size.width > bounds[1].size.width,
+            "first card should stay featured at {width_px}px: {:?}",
+            bounds.iter().map(|b| b.size.width).collect::<Vec<_>>()
+        );
+    };
+
+    // Ultrawide: caps at 5 cards and fills the row cleanly without clipping.
+    open_and_measure(3200.0, 5, cx);
+    // Medium laptop width: steps down to 4 cards cleanly.
+    open_and_measure(1080.0, 4, cx);
+    // Narrow split-screen width: steps down to 3 cards cleanly.
+    open_and_measure(760.0, 3, cx);
+}
+
+#[gpui_kit::test]
 fn the_art_picker_offers_vndb_while_it_is_on(cx: &mut TestAppContext) {
     use crate::dialogs::steamgrid::{ArtKind, ArtPicker, ArtSource};
 
