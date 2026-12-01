@@ -2197,6 +2197,27 @@ fn appearance_redesign_renders_controls_and_clears_legacy_disable_animations(
     });
     assert!(!reduce_motion);
     assert!(!disable_animations);
+
+    // Turning off "Start maximized" also clears remembered `window_maximized`.
+    vcx.update_window(handle, |_, window, cx| {
+        let b = irori_ui::backend(cx);
+        b.settings.update_app(|s| {
+            s.ui.start_maximized = true;
+            s.ui.window_maximized = true;
+        });
+        let form = view.read(cx).app_form().clone();
+        form.update(cx, |f, cx| {
+            f.write_for_test("iroriUi.startMaximized", Value::Bool(false), window, cx);
+        });
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    let (start_maximized, window_maximized) = vcx.read(|cx| {
+        let app = irori_ui::backend(cx).settings.app();
+        (app.ui.start_maximized, app.ui.window_maximized)
+    });
+    assert!(!start_maximized);
+    assert!(!window_maximized);
 }
 
 #[gpui_kit::test]

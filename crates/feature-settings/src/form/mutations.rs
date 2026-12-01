@@ -70,6 +70,8 @@ impl SettingsForm {
         let result = match &self.target {
             FormTarget::App | FormTarget::Defaults => {
                 let clearing_motion = path == "iroriUi.reduceMotion" && value == Value::Bool(false);
+                let clearing_start_maximized =
+                    path == "iroriUi.startMaximized" && value == Value::Bool(false);
                 let mut result = Ok(());
                 b.settings.update_app(|s| match with_path(s, path, value) {
                     Ok(mut next) => {
@@ -77,6 +79,12 @@ impl SettingsForm {
                             // Also clear the legacy Heroic animation flag so Reduce motion
                             // cannot stay pinned on after being turned off.
                             next.disable_animations = false;
+                        }
+                        if clearing_start_maximized {
+                            // Clear the remembered maximized flag too so turning off
+                            // "Start maximized" opens windowed on the next launch even
+                            // if the user quits without unmaximizing first.
+                            next.ui.window_maximized = false;
                         }
                         *s = next;
                     }
