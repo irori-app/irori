@@ -16,6 +16,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use irori_core::settings::UiPrefs;
+use irori_core::{HostPlatform, TrayIconMode};
 use irori_ui::Route;
 use irori_ui::i18n::t;
 use serde_json::Value;
@@ -24,8 +25,8 @@ use crate::registry::{
     ActionKind, ChoiceValue, CustomKind, FieldKind, FieldSpec, PanelKind, TextKind,
 };
 use crate::widgets::{
-    PairedRow, RowState, SegmentedOption, field_row, group_header, group_panel, muted,
-    paired_field_row, panel, section_heading, segmented_choice,
+    PairedRow, RowState, SegmentedOption, capsule_choice, field_row, group_header, group_panel,
+    muted, paired_field_row, panel, section_heading, segmented_choice,
 };
 
 use super::SettingsForm;
@@ -722,6 +723,54 @@ impl SettingsForm {
                         }
                     }))
                     .into_any_element()
+            }
+            CustomKind::TrayIcon => {
+                let host = HostPlatform::current();
+                let current = TrayIconMode::from_flags(
+                    self.bool_value("noTrayIcon"),
+                    self.bool_value("darkTrayIcon"),
+                    self.bool_value("iroriGenericTrayIcon"),
+                    host,
+                );
+                row.help = match current {
+                    TrayIconMode::Off => t("settings.tray_icon.hint.off"),
+                    TrayIconMode::Show => t("settings.tray_icon.hint.show"),
+                    TrayIconMode::Generic => t("settings.tray_icon.hint.generic"),
+                    TrayIconMode::Silhouette => t("settings.tray_icon.hint.silhouette"),
+                };
+                let mut options = vec![
+                    (TrayIconMode::Off, "off", t("settings.option.tray_icon.off")),
+                    (
+                        TrayIconMode::Show,
+                        "show",
+                        t("settings.option.tray_icon.show"),
+                    ),
+                ];
+                if host == HostPlatform::Linux {
+                    options.push((
+                        TrayIconMode::Generic,
+                        "generic",
+                        t("settings.option.tray_icon.generic"),
+                    ));
+                }
+                options.push((
+                    TrayIconMode::Silhouette,
+                    "silhouette",
+                    t("settings.option.tray_icon.silhouette"),
+                ));
+                let items = options.into_iter().map(|(mode, key, label)| {
+                    let seg_id = format!("tray-icon-{key}");
+                    SegmentedOption {
+                        id: ElementId::Name(seg_id.clone().into()),
+                        debug_id: seg_id,
+                        label,
+                        selected: current == mode,
+                        on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                            this.write_tray_icon_mode(mode, window, cx);
+                        })),
+                    }
+                });
+                capsule_choice(items, row.disabled_reason.is_some(), cx)
             }
         }
     }

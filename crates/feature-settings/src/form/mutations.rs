@@ -107,6 +107,23 @@ impl SettingsForm {
         self.reload(window, cx);
     }
 
+    /// Update the unified system tray icon mode (`noTrayIcon`, `darkTrayIcon`,
+    /// `iroriGenericTrayIcon`) atomically.
+    pub(super) fn write_tray_icon_mode(
+        &mut self,
+        mode: irori_core::TrayIconMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(self.target, FormTarget::App | FormTarget::Defaults) {
+            return;
+        }
+        backend(cx)
+            .settings
+            .update_app(|s| s.set_tray_icon_mode(mode));
+        self.reload(window, cx);
+    }
+
     #[cfg(test)]
     pub(crate) fn write_for_test(
         &mut self,

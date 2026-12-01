@@ -2,7 +2,7 @@
 //! "Save clip" while the replay buffer records.
 
 use futures::channel::mpsc::UnboundedSender;
-use irori_core::GameId;
+use irori_core::{GameId, TrayIconMode};
 use irori_ui::i18n::t;
 use ksni::TrayMethods as _;
 
@@ -63,19 +63,14 @@ struct TrayIcon {
     pixmap: Vec<ksni::Icon>,
 }
 
-fn build_tray_icon(dark_icon: bool, generic_icon: bool) -> TrayIcon {
-    if generic_icon {
-        let name = if dark_icon {
-            "applications-games-symbolic"
-        } else {
-            "applications-games"
-        };
+fn build_tray_icon(mode: TrayIconMode) -> TrayIcon {
+    if mode == TrayIconMode::Generic {
         return TrayIcon {
-            name: name.into(),
+            name: "applications-games".into(),
             pixmap: Vec::new(),
         };
     }
-    let pixmap = render_tray_icons(dark_icon);
+    let pixmap = render_tray_icons(mode == TrayIconMode::Silhouette);
     let name = if pixmap.is_empty() {
         "irori".into()
     } else {
@@ -203,15 +198,11 @@ impl ksni::Tray for IroriTray {
 
 /// Start the tray on the backend runtime. Returns `None` when no tray host is
 /// available (the app then quits on window close regardless of settings).
-pub async fn start(
-    tx: UnboundedSender<ShellCommand>,
-    dark_icon: bool,
-    generic_icon: bool,
-) -> Option<TrayHandle> {
+pub async fn start(tx: UnboundedSender<ShellCommand>, mode: TrayIconMode) -> Option<TrayHandle> {
     let tray = IroriTray {
         tx,
         recent: Vec::new(),
-        icon: build_tray_icon(dark_icon, generic_icon),
+        icon: build_tray_icon(mode),
         icon_rev: 0,
         replay: false,
     };
@@ -224,11 +215,16 @@ pub async fn start(
     }
 }
 
-/// Switch the tray icon between Irori's embedded logo and the desktop theme's
-/// generic games icon (with monochrome/symbolic variants when `dark_icon` is on).
-/// Ignores stale updates with a lower `rev` so rapid toggles always converge.
-pub async fn set_icon(handle: &TrayHandle, dark_icon: bool, generic_icon: bool, rev: u64) {
-    let icon = build_tray_icon(dark_icon, generic_icon);
+/// Remove the tray icon cleanly from the desktop StatusNotifier host.
+pub async fn stop(handle: &TrayHandle) {
+    handle.shutdown().await;
+}
+
+/// Switch the tray icon between Irori's full-color logo, the desktop theme's
+/// generic games icon, and Irori's monochrome silhouette.
+/// Ignores stale updates with a lower `rev` so rapid switches always converge.
+pub async fn set_icon(handle: &TrayHandle, mode: TrayIconMode, rev: u64) {
+    let icon = build_tray_icon(mode);
     handle.update(move |t| t.apply_icon(icon, rev)).await;
 }
 
@@ -296,7 +292,7 @@ mod tests {
         let mut with_pixmap = IroriTray {
             tx: tx.clone(),
             recent: Vec::new(),
-            icon: build_tray_icon(false, false),
+            icon: build_tray_icon(TrayIconMode::Show),
             icon_rev: 0,
             replay: false,
         };
@@ -304,22 +300,16 @@ mod tests {
         assert_eq!(with_pixmap.icon_pixmap().len(), 2);
 
         // Live updates switch cleanly and ignore stale out-of-order revisions.
-        with_pixmap.apply_icon(build_tray_icon(false, true), 2);
+        with_pixmap.apply_icon(build_tray_icon(TrayIconMode::Generic), 2);
         assert_eq!(with_pixmap.icon_name(), "applications-games");
         assert!(with_pixmap.icon_pixmap().is_empty());
-        with_pixmap.apply_icon(build_tray_icon(false, false), 1);
+        with_pixmap.apply_icon(build_tray_icon(TrayIconMode::Show), 1);
         assert_eq!(with_pixmap.icon_name(), "applications-games");
         assert!(with_pixmap.icon_pixmap().is_empty());
 
-        let generic_dark = IroriTray {
-            tx: tx.clone(),
-            recent: Vec::new(),
-            icon: build_tray_icon(true, true),
-            icon_rev: 0,
-            replay: false,
-        };
-        assert_eq!(generic_dark.icon_name(), "applications-games-symbolic");
-        assert!(generic_dark.icon_pixmap().is_empty());
+        with_pixmap.apply_icon(build_tray_icon(TrayIconMode::Silhouette), 3);
+        assert_eq!(with_pixmap.icon_name(), "");
+        assert_eq!(with_pixmap.icon_pixmap().len(), 2);
 
         let fallback = IroriTray {
             tx,
