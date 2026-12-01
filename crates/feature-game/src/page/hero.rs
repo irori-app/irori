@@ -223,6 +223,7 @@ impl GamePage {
                         store_url: store_url.clone(),
                         page: Some(page.clone()),
                         in_recent: false,
+                        anchor_bottom: None,
                     },
                     window,
                     cx,
@@ -509,29 +510,48 @@ impl GamePage {
                     irori_ui::journal::open_left_off_editor(lo_id.clone(), &lo_title, w, cx);
                 }))
             })
-            .child(
-                Button::new("game-more")
-                    .outline()
-                    .rounded(PILL)
-                    .icon(IconName::Ellipsis)
-                    .accessibility_label(t("game.hero.more_actions"))
-                    .tooltip(t("game.hero.more_actions"))
-                    .dropdown_menu(move |menu, window, cx| {
-                        let menu = super::menu::build_menu(
-                            menu,
-                            &menu_id,
-                            super::menu::MenuOptions {
-                                shortcuts_exist: shortcuts,
-                                store_url: store_url.clone(),
-                                page: Some(page.clone()),
-                                in_recent: false,
-                            },
-                            window,
-                            cx,
-                        );
-                        super::menu::rating_submenu(menu, &menu_id, window, cx)
-                    }),
-            )
+            .child({
+                let anchor_bottom = self.more_anchor_bottom.clone();
+                let measure_anchor = self.more_anchor_bottom.clone();
+                let anchor_measure = canvas(
+                    move |bounds, _, _| {
+                        measure_anchor.set(Some(bounds.bottom()));
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full();
+                div()
+                    .relative()
+                    .debug_selector(|| "game-more-trigger".into())
+                    .child(anchor_measure)
+                    .child(
+                        Button::new("game-more")
+                            .outline()
+                            .rounded(PILL)
+                            .icon(IconName::Ellipsis)
+                            .accessibility_label(t("game.hero.more_actions"))
+                            .tooltip(t("game.hero.more_actions"))
+                            .dropdown_menu(move |menu, window, cx| {
+                                let menu = super::menu::build_menu(
+                                    menu,
+                                    &menu_id,
+                                    super::menu::MenuOptions {
+                                        shortcuts_exist: shortcuts,
+                                        store_url: store_url.clone(),
+                                        page: Some(page.clone()),
+                                        in_recent: false,
+                                        anchor_bottom: anchor_bottom.get(),
+                                    },
+                                    window,
+                                    cx,
+                                );
+                                super::menu::rating_submenu(menu, &menu_id, window, cx)
+                            }),
+                    )
+            })
             .into_any_element()
     }
 

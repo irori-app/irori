@@ -113,6 +113,8 @@ pub(super) fn main_column_rem(page_rem: f32) -> f32 {
 }
 
 pub use achievements::AchievementFilter;
+#[cfg(test)]
+pub(crate) use menu::{MenuOptions, build_menu, rating_submenu};
 pub use menu::{game_menu, recent_game_menu};
 use overlay::EosOverlayPanel;
 
@@ -254,6 +256,9 @@ pub struct GamePage {
     /// Width of the page, measured each frame; layouts that adapt to the
     /// window (header, screenshot grid) read it.
     page_width: Rc<Cell<Pixels>>,
+    /// Bottom edge of the "More actions" trigger button in window coordinates,
+    /// updated during trigger prepaint so the dropdown sizes to the room below.
+    more_anchor_bottom: Rc<Cell<Option<Pixels>>>,
     /// Whether the sticky bar showed at the last check.
     sticky: bool,
     /// The whole changelog is shown, not just its latest entries.
@@ -429,6 +434,7 @@ impl GamePage {
             scroll: ScrollHandle::new(),
             header_height: Rc::new(Cell::new(px(0.))),
             page_width: Rc::new(Cell::new(px(0.))),
+            more_anchor_bottom: Rc::new(Cell::new(None)),
             sticky: false,
             changelog_expanded: false,
             tags_expanded: false,
@@ -450,6 +456,12 @@ impl GamePage {
         this.was_playing = models(cx).statuses.read(cx).is_playing(&this.id);
         this.load_all(window, cx);
         this
+    }
+
+    /// Bottom edge of the "More actions" button last measured during prepaint.
+    #[cfg(test)]
+    pub(crate) fn more_anchor_bottom(&self) -> Option<Pixels> {
+        self.more_anchor_bottom.get()
     }
 
     /// Width of the page in rem, or `None` before the first layout.
