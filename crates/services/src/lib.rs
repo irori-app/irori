@@ -76,6 +76,7 @@ pub mod settings;
 mod settings_migration;
 pub mod smart_categories;
 pub mod status;
+pub mod steam_launch_compose;
 pub mod steam_link;
 pub mod steam_overlay;
 pub mod steam_reception;
@@ -88,6 +89,7 @@ pub mod sunshine;
 pub mod sync;
 pub mod trash;
 pub mod troubleshoot;
+pub mod ultrawide;
 pub mod updates;
 pub mod user_actions;
 pub mod userdata;
@@ -161,6 +163,7 @@ pub use smart_categories::{
     CategoryIndex, CategoryLook, CategoryRef, Condition, HltbTimes, Match, Rule, SmartCategory,
 };
 pub use status::StatusRegistry;
+pub use steam_launch_compose::compose_steam_launch_line;
 pub use steam_link::{STEAM_NONE, SteamLink, TitleLinkReport};
 pub use steam_overlay::SteamLaunch;
 pub use storage::{CleanupKind, StorageReport};
@@ -169,6 +172,7 @@ pub use sunshine::{
     StreamClient, StreamHost, SunshineInstall, SunshineLogin, SunshineReport, SunshineStatus,
 };
 pub use sync::{RcloneInfo, SyncConflict, SyncDevice, SyncReport, SyncStatus, WebDavLogin};
+pub use ultrawide::{UltrawideBadgeInfo, UltrawideDisplayInfo, UltrawideStatus};
 pub use updates::{
     AutoUpdateHold, COMPONENT_ROLLBACK_ARG, ComponentKind, ComponentReport, ComponentUpdate,
     PreviousBuild,

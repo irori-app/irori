@@ -67,6 +67,7 @@ mod stores;
 mod sunshine;
 mod sync;
 mod treemap;
+mod ultrawide;
 mod umu;
 mod user_actions;
 pub mod value;

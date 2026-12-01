@@ -935,7 +935,9 @@ impl SettingsForm {
             }
             if matches!(
                 spec.kind,
-                FieldKind::Panel(PanelKind::PerformanceHud | PanelKind::Optiscaler)
+                FieldKind::Panel(
+                    PanelKind::PerformanceHud | PanelKind::Optiscaler | PanelKind::Ultrawide
+                )
             ) {
                 body = body.children(rows.take());
                 body = body.child(section_heading(spec.group_text()));

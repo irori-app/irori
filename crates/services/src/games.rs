@@ -642,11 +642,14 @@ impl Backend {
         };
         // A store's update may have deleted ReShade from the game folder.
         self.restore_graphics_mods(id).await;
+        // Sync active Ultrawide fix to current display resolution if enabled.
+        self.sync_ultrawide_for_launch(id).await;
         // Wine loads its own DLL unless told to prefer the game folder's.
         if environment.wine.is_some() {
             self.reshade_launch_env(id, &mut environment.env).await;
             self.mods_launch_env(id, &game, &mut environment.env).await;
             self.optiscaler_launch_env(id, &mut environment.env).await;
+            self.ultrawide_launch_env(id, &mut environment.env).await;
         }
         check_launch(&cancel)?;
         // prepare_launch refuses rather than leaving the sandbox out, so a

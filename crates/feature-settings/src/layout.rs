@@ -148,6 +148,11 @@ pub(crate) const GAME_PERFORMANCE_TABS: &[SubTab] = &[
         icon: IconName::Scaling,
     },
     SubTab {
+        id: "ultrawide",
+        label_key: "settings.group.ultrawide",
+        icon: IconName::Monitor,
+    },
+    SubTab {
         id: "replay",
         label_key: "settings.subtab.defaults.replay",
         icon: IconName::Video,
@@ -271,6 +276,8 @@ pub(crate) fn subtab_of(spec: &FieldSpec) -> Option<&'static str> {
         FieldSection::Performance => {
             if spec.path == "panel.optiscaler" {
                 Some("optiscaler")
+            } else if spec.path == "panel.ultrawide" {
+                Some("ultrawide")
             } else if spec.path == "panel.replay" || spec.path.starts_with("iroriReplay.") {
                 Some("replay")
             } else {
@@ -819,6 +826,10 @@ mod tests {
             subtab_of(find("panel.optiscaler").unwrap()),
             Some("optiscaler")
         );
+        assert_eq!(
+            subtab_of(find("panel.ultrawide").unwrap()),
+            Some("ultrawide")
+        );
         assert_eq!(subtab_of(find("panel.replay").unwrap()), Some("replay"));
         assert_eq!(
             subtab_of(find("iroriReplay.enabled").unwrap()),
@@ -829,11 +840,11 @@ mod tests {
             .map(|t| t.id)
             .collect();
         if cfg!(target_os = "linux") {
-            assert_eq!(tabs, ["performance", "optiscaler", "replay"]);
+            assert_eq!(tabs, ["performance", "optiscaler", "ultrawide", "replay"]);
         } else if cfg!(target_os = "macos") {
-            assert_eq!(tabs, ["performance", "optiscaler"]);
+            assert_eq!(tabs, ["performance", "optiscaler", "ultrawide"]);
         } else {
-            assert_eq!(tabs, ["optiscaler"]);
+            assert_eq!(tabs, ["optiscaler", "ultrawide"]);
         }
 
         let without_opti: Vec<_> = game_performance_tabs_for(false, false)
@@ -841,11 +852,11 @@ mod tests {
             .map(|t| t.id)
             .collect();
         if cfg!(target_os = "linux") {
-            assert_eq!(without_opti, ["performance", "replay"]);
+            assert_eq!(without_opti, ["performance", "ultrawide", "replay"]);
         } else if cfg!(target_os = "macos") {
-            assert_eq!(without_opti, ["performance"]);
+            assert_eq!(without_opti, ["performance", "ultrawide"]);
         } else {
-            assert!(without_opti.is_empty());
+            assert_eq!(without_opti, ["ultrawide"]);
         }
 
         let steam_with_opti: Vec<_> = game_performance_tabs_for(true, true)
@@ -853,11 +864,14 @@ mod tests {
             .map(|t| t.id)
             .collect();
         if cfg!(target_os = "linux") {
-            assert_eq!(steam_with_opti, ["performance", "optiscaler", "replay"]);
+            assert_eq!(
+                steam_with_opti,
+                ["performance", "optiscaler", "ultrawide", "replay"]
+            );
         } else if cfg!(target_os = "macos") {
-            assert_eq!(steam_with_opti, ["performance", "optiscaler"]);
+            assert_eq!(steam_with_opti, ["performance", "optiscaler", "ultrawide"]);
         } else {
-            assert_eq!(steam_with_opti, ["optiscaler"]);
+            assert_eq!(steam_with_opti, ["optiscaler", "ultrawide"]);
         }
     }
 }

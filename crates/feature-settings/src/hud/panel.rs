@@ -112,6 +112,7 @@ pub struct HudPanel {
     game: GameHudSettings,
     env: LinuxHudEnv,
     env_loaded: bool,
+    extra_steam_args: Vec<String>,
     mangohud_install_plan: Option<MangoHudInstallPlan>,
     mangohud_install_state: MangoHudInstallState,
     mangohud_copied: bool,
@@ -541,6 +542,7 @@ impl HudPanel {
                 game: &game,
                 legacy_on,
                 env: &env,
+                extra_steam_args: &[],
                 labels: &labels,
             },
             cx,
@@ -559,6 +561,7 @@ impl HudPanel {
             game,
             env,
             env_loaded,
+            extra_steam_args: Vec::new(),
             mangohud_install_plan,
             mangohud_install_state: MangoHudInstallState::Idle,
             mangohud_copied: false,
@@ -633,6 +636,37 @@ impl HudPanel {
             }
         } else if hud_backend == HudBackend::MangoHud {
             panel.sync_live_mangohud_config(cx);
+        }
+
+        if let HudPanelScope::PerGame {
+            id, is_steam: true, ..
+        } = &panel.scope
+        {
+            let id = id.clone();
+            let extra_task = irori_ui::state::run_infallible(cx, async move {
+                tokio::task::spawn_blocking(move || {
+                    irori_reshade::ultrawide::read_record(&id)
+                        .ok()
+                        .flatten()
+                        .filter(|r| r.enabled)
+                        .map(|r| r.launch_args)
+                        .unwrap_or_default()
+                })
+                .await
+                .unwrap_or_default()
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                if let Some(args) = extra_task.await
+                    && !args.is_empty()
+                {
+                    let _ = this.update_in(cx, |this, _, cx| {
+                        this.extra_steam_args = args;
+                        this.rebuild_display(cx);
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
         }
 
         panel
@@ -1241,6 +1275,7 @@ impl HudPanel {
                 game: &self.game,
                 legacy_on: self.legacy_on,
                 env: &self.env,
+                extra_steam_args: &self.extra_steam_args,
                 labels: &self.labels,
             },
             cx,

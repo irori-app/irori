@@ -33,6 +33,7 @@ use serde_json::Value;
 use crate::i18n::LanguageStamp;
 use crate::optiscaler::OptiscalerPanel;
 use crate::registry::{self, ActionKind, CustomKind, FieldSection, FieldSpec, Scope};
+use crate::ultrawide::UltrawidePanel;
 use crate::widgets::muted;
 
 /// Whether `game` is installed as this system's own build: native Linux
@@ -204,6 +205,8 @@ pub struct SettingsForm {
     launchbox_visible: bool,
     /// Per-game OptiScaler panel when built for `FormTarget::Game`.
     optiscaler_panel: Option<Entity<OptiscalerPanel>>,
+    /// Per-game Ultrawide panel when built for `FormTarget::Game`.
+    ultrawide_panel: Option<Entity<UltrawidePanel>>,
     /// Game target: the game is installed as this system's own build.
     native: bool,
     /// Game target: Irori can install Windows graphics mods (OptiScaler) for this game.
@@ -279,6 +282,7 @@ impl SettingsForm {
             panels: HashMap::new(),
             launchbox_visible: false,
             optiscaler_panel: None,
+            ultrawide_panel: None,
             native: false,
             supports_optiscaler: false,
             epic_available: crate::stores::epic(cx).is_some(),
@@ -330,6 +334,11 @@ impl SettingsForm {
     /// Per-game OptiScaler panel embedded in this form, when bound to a game.
     pub(crate) fn optiscaler_panel(&self) -> Option<Entity<OptiscalerPanel>> {
         self.optiscaler_panel.clone()
+    }
+
+    /// Per-game Ultrawide panel embedded in this form, when bound to a game.
+    pub(crate) fn ultrawide_panel(&self) -> Option<Entity<UltrawidePanel>> {
+        self.ultrawide_panel.clone()
     }
 
     /// The edited target.

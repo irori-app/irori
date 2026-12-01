@@ -26,6 +26,8 @@ pub enum GraphicsMod {
     Renodx,
     /// OptiScaler upscaling and frame generation layer.
     Optiscaler,
+    /// Ultrawide aspect ratio, FOV, and HUD fixes (archives, INI, or HexPatch).
+    Ultrawide,
 }
 
 impl GraphicsMod {
@@ -35,6 +37,7 @@ impl GraphicsMod {
             GraphicsMod::Reshade => "ReShade",
             GraphicsMod::Renodx => "RenoDX",
             GraphicsMod::Optiscaler => "OptiScaler",
+            GraphicsMod::Ultrawide => "Ultrawide",
         }
     }
 
@@ -51,6 +54,7 @@ impl GraphicsMod {
             GraphicsMod::Reshade => base,
             GraphicsMod::Renodx => base.join("renodx"),
             GraphicsMod::Optiscaler => base.join("optiscaler"),
+            GraphicsMod::Ultrawide => base.join("ultrawide"),
         }
     }
 
@@ -67,6 +71,7 @@ impl GraphicsMod {
             GraphicsMod::Reshade => base,
             GraphicsMod::Renodx => base.join("renodx"),
             GraphicsMod::Optiscaler => base.join("optiscaler"),
+            GraphicsMod::Ultrawide => base.join("ultrawide"),
         }
     }
 }

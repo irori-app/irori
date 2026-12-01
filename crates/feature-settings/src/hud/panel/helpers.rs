@@ -656,6 +656,7 @@ pub(super) struct DisplayInputs<'a> {
     pub(super) game: &'a GameHudSettings,
     pub(super) legacy_on: bool,
     pub(super) env: &'a LinuxHudEnv,
+    pub(super) extra_steam_args: &'a [String],
     pub(super) labels: &'a HudLabels,
 }
 
@@ -667,6 +668,7 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
         game,
         legacy_on,
         env,
+        extra_steam_args,
         labels,
     } = inputs;
     let profile = effective_mangohud_profile(scope, global, game);
@@ -688,12 +690,17 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
         let conf_path = steam_conf_path(scope, game);
         let presets_path = steam_presets_path(scope, game);
         let has_mangohud_bin = env.mangohud_bin_path.is_some();
-        steam_launch_snippet(
+        let base_hud = steam_launch_snippet(
             hud_backend,
             &resolved,
             &conf_path,
             &presets_path,
             has_mangohud_bin,
+        );
+        irori_services::steam_launch_compose::compose_steam_launch_line(
+            base_hud.as_deref(),
+            &[],
+            extra_steam_args,
         )
         .map(SharedString::from)
     } else {

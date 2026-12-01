@@ -31,13 +31,15 @@ pub(crate) fn error_text(e: &anyhow::Error, kind: GraphicsMod) -> SharedString {
         ),
         Some(ReshadeError::UnsupportedArch) => t(match kind {
             GraphicsMod::Reshade | GraphicsMod::Renodx => "settings.reshade.error.arch",
-            GraphicsMod::Optiscaler => "settings.optiscaler.error.arch",
+            GraphicsMod::Optiscaler | GraphicsMod::Ultrawide => "settings.optiscaler.error.arch",
         }),
         Some(ReshadeError::DllTaken { name }) => t_args(
             match kind {
                 GraphicsMod::Reshade => "settings.reshade.error.dll_taken",
                 GraphicsMod::Renodx => "settings.renodx.error.file_taken",
-                GraphicsMod::Optiscaler => "settings.optiscaler.error.dll_taken",
+                GraphicsMod::Optiscaler | GraphicsMod::Ultrawide => {
+                    "settings.optiscaler.error.dll_taken"
+                }
             },
             &[("file", name)],
         ),

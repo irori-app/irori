@@ -252,6 +252,8 @@ pub enum PanelKind {
     PerformanceHud,
     /// Per-game OptiScaler upscaling bridge in a game's Performance section.
     Optiscaler,
+    /// 1-click Ultrawide aspect-ratio fixes and assisted HexPatch for one game.
+    Ultrawide,
     /// Sunshine: found or not, its login, syncing now, the last sync.
     Sunshine,
     /// IGDB: the user's Twitch application, saving and forgetting it.
@@ -705,6 +707,7 @@ impl FieldSpec {
                 "panel.replay"
                     | "panel.performance-hud"
                     | "panel.optiscaler"
+                    | "panel.ultrawide"
                     | "launcherArgs"
                     | "iroriInSunshine"
                     | "iroriDiscordPresence"

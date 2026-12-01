@@ -347,6 +347,27 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "proxy",
         "shortcut",
     ]),
+    game_only(
+        "panel.ultrawide",
+        "settings.field.panel_ultrawide.label",
+        Performance,
+        "settings.group.ultrawide",
+        Panel(PanelKind::Ultrawide),
+    )
+    .tooltip("settings.field.panel_ultrawide.tip")
+    .keywords(&[
+        "ultrawide",
+        "widescreen",
+        "21:9",
+        "32:9",
+        "aspect ratio",
+        "fov",
+        "black bars",
+        "pillarbox",
+        "lyall",
+        "thirteenag",
+        "hex patch",
+    ]),
     game(
         "useGameMode",
         "settings.field.use_game_mode.label",

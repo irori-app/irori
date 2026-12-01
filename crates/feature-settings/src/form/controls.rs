@@ -30,6 +30,7 @@ use crate::registry::{
 use crate::replay::ReplayPanel;
 use crate::saves::SaveSyncPanel;
 use crate::sunshine::SunshinePanel;
+use crate::ultrawide::UltrawidePanel;
 use crate::umu::UmuPanel;
 use crate::user_actions::UserActionsPanel;
 use crate::value::{bool_at, effective_overrides, get_path, value_to_text};
@@ -382,6 +383,15 @@ impl SettingsForm {
                     let id = id.clone();
                     let entity = cx.new(|cx| OptiscalerPanel::new(id, window, cx));
                     self.optiscaler_panel = Some(entity.clone());
+                    Some(entity.into())
+                }
+                FormTarget::App | FormTarget::Defaults => None,
+            },
+            PanelKind::Ultrawide => match &self.target {
+                FormTarget::Game(id) => {
+                    let id = id.clone();
+                    let entity = cx.new(|cx| UltrawidePanel::new(id, window, cx));
+                    self.ultrawide_panel = Some(entity.clone());
                     Some(entity.into())
                 }
                 FormTarget::App | FormTarget::Defaults => None,

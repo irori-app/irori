@@ -245,6 +245,13 @@ pub struct AppSettings {
     /// default RecompLauncher PC catalog). Irori-only.
     #[serde(rename = "iroriRecompsCatalogUrl", default)]
     pub recomps_catalog_url: String,
+    /// Optional override URL for the community Ultrawide fixes JSON catalog
+    /// (empty uses live official sources + built-in engine recipes). Irori-only.
+    #[serde(rename = "iroriUltrawideCatalogUrl", default)]
+    pub ultrawide_catalog_url: String,
+    /// Show the unified PC Mod Store tab on the Stores page. Irori-only.
+    #[serde(rename = "iroriModStore")]
+    pub mod_store: bool,
     /// Whether Irori probes the connection, takes it as working, or works
     /// offline and never reaches the internet. Irori-only.
     #[serde(rename = "iroriNetworkMode")]
@@ -393,6 +400,8 @@ impl Default for AppSettings {
             recomps: true,
             recomp_sources: Vec::new(),
             recomps_catalog_url: String::new(),
+            ultrawide_catalog_url: String::new(),
+            mod_store: true,
             network_mode: crate::net::NetworkMode::Auto,
             network_timeout: 0,
             save_snapshots: DEFAULT_SAVE_SNAPSHOTS,

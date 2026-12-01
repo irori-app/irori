@@ -84,7 +84,9 @@ impl GameSection {
         Some(match id {
             "changed" | "overrides" => GameSection::Changed,
             "wine" | "proton" => GameSection::Wine,
-            "performance" | "other" | "optiscaler" | "replay" => GameSection::Performance,
+            "performance" | "other" | "optiscaler" | "ultrawide" | "replay" => {
+                GameSection::Performance
+            }
             "gpu" | "graphics" | "frame-generation" => GameSection::Gpu,
             "art" | "artwork" | "metadata" => GameSection::Artwork,
             "launch" | "advanced" | "actions" => GameSection::Launch,
@@ -284,6 +286,19 @@ impl GameSettingsView {
                 },
             ));
         }
+        if let Some(uw) = form.read(cx).ultrawide_panel() {
+            mods_changed.push(cx.subscribe_in(
+                &uw,
+                window,
+                |this, _, _: &GraphicsModsChanged, window, cx| {
+                    this.reshade.update(cx, |r, cx| r.refresh(window, cx));
+                    this.renodx.update(cx, |r, cx| r.refresh(window, cx));
+                    if let Some(opti) = this.form.read(cx).optiscaler_panel() {
+                        opti.update(cx, |o, cx| o.refresh(window, cx));
+                    }
+                },
+            ));
+        }
         // Steam Play exists on Linux only.
         let steam_compat = (cfg!(target_os = "linux") && id.runner == Runner::Steam)
             .then(|| crate::stores::steam(cx))
@@ -300,6 +315,8 @@ impl GameSettingsView {
                     this.performance_tab = resolved;
                     if resolved == "optiscaler" {
                         this.activate_optiscaler(window, cx);
+                    } else if resolved == "ultrawide" {
+                        this.activate_ultrawide(window, cx);
                     }
                     this.apply_filter(window, cx);
                     return;
@@ -324,9 +341,11 @@ impl GameSettingsView {
             on_close: None,
             _subscriptions: [sub, observe].into_iter().chain(mods_changed).collect(),
         };
-        let requested_perf_tab =
-            matches!(section.as_ref(), "performance" | "optiscaler" | "replay")
-                .then_some(section.as_ref());
+        let requested_perf_tab = matches!(
+            section.as_ref(),
+            "performance" | "optiscaler" | "ultrawide" | "replay"
+        )
+        .then_some(section.as_ref());
         this.performance_tab = this.resolve_performance_tab(requested_perf_tab, cx);
         let initial = GameSection::from_id(&section).unwrap_or_else(|| this.default_section(cx));
         this.open(initial, window, cx);
@@ -359,7 +378,7 @@ impl GameSettingsView {
 
     /// Show a section (route id) without recreating the view.
     pub fn set_section(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(id, "performance" | "optiscaler" | "replay") {
+        if matches!(id, "performance" | "optiscaler" | "ultrawide" | "replay") {
             self.performance_tab = self.resolve_performance_tab(Some(id), cx);
         }
         let section = GameSection::from_id(id).unwrap_or_else(|| self.default_section(cx));
@@ -407,6 +426,8 @@ impl GameSettingsView {
         if self.section == GameSection::Performance {
             if tab == "optiscaler" {
                 self.activate_optiscaler(window, cx);
+            } else if tab == "ultrawide" {
+                self.activate_ultrawide(window, cx);
             }
             self.apply_filter(window, cx);
         }
@@ -438,6 +459,12 @@ impl GameSettingsView {
     fn activate_optiscaler(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(opti) = self.form.read(cx).optiscaler_panel() {
             opti.update(cx, |o, cx| o.activate(window, cx));
+        }
+    }
+
+    fn activate_ultrawide(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(uw) = self.form.read(cx).ultrawide_panel() {
+            uw.update(cx, |u, cx| u.activate(window, cx));
         }
     }
 
@@ -598,6 +625,8 @@ impl GameSettingsView {
             self.performance_tab = self.resolve_performance_tab(None, cx);
             if self.performance_tab == "optiscaler" {
                 self.activate_optiscaler(window, cx);
+            } else if self.performance_tab == "ultrawide" {
+                self.activate_ultrawide(window, cx);
             }
         }
         self.apply_filter(window, cx);
@@ -623,6 +652,7 @@ impl GameSettingsView {
         });
         if !q.is_empty() {
             self.activate_optiscaler(window, cx);
+            self.activate_ultrawide(window, cx);
         }
         cx.notify();
     }
