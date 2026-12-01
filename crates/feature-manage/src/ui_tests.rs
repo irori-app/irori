@@ -338,6 +338,177 @@ fn getting_started_clicking_default_grid_or_comfortable_marks_look_done(cx: &mut
     );
 }
 
+#[gpui_kit::test]
+fn getting_started_dialog_scrolls_all_sections_and_expands_at_smaller_interface_size(
+    cx: &mut TestAppContext,
+) {
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::{
+        Context, IntoElement, Render, ScrollDelta, ScrollWheelEvent, Styled as _, Window, div,
+        point,
+    };
+
+    struct EmptyHost;
+    impl Render for EmptyHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full()
+        }
+    }
+
+    setup(cx);
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1280.), px(760.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _host) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| EmptyHost)).expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    };
+
+    let ui_100 = irori_core::settings::UiPrefs {
+        font_size: 16.0,
+        ..Default::default()
+    };
+    vcx.update(|window, cx| {
+        irori_ui::theme::apply(&ui_100, None, cx);
+        crate::onboarding::hub::reset_hub_state_for_tests(cx);
+        crate::open_getting_started(window, cx);
+    });
+    draw(&mut vcx);
+
+    let viewport_100 = vcx
+        .debug_bounds("hub-steps-viewport")
+        .expect("steps viewport must render");
+    let close_100 = vcx
+        .debug_bounds("hub-close")
+        .expect("Done button must render");
+    let dialog_100 = vcx
+        .debug_bounds("dialog-0")
+        .expect("Getting started dialog must render");
+    assert!(
+        close_100.bottom() <= dialog_100.bottom(),
+        "Done button must stay inside dialog bounds: close={close_100:?}, dialog={dialog_100:?}"
+    );
+    assert!(
+        dialog_100.bottom() <= px(760.),
+        "Getting started dialog must stay inside window height: dialog={dialog_100:?}"
+    );
+
+    let play_before = vcx
+        .debug_bounds("hub-play")
+        .expect("While you play section must render");
+    let tips_before = vcx
+        .debug_bounds("hub-tips")
+        .expect("Good to know tips section must render");
+    assert!(
+        tips_before.bottom() > viewport_100.bottom(),
+        "Getting started content should overflow a 760px window before scrolling: tips={tips_before:?}, viewport={viewport_100:?}"
+    );
+
+    // Scroll down inside the steps viewport; both "While you play" and the
+    // final tips section must move into view without clipping.
+    for _ in 0..8 {
+        vcx.simulate_event(ScrollWheelEvent {
+            position: viewport_100.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-240.))),
+            ..Default::default()
+        });
+        draw(&mut vcx);
+    }
+
+    let viewport_after = vcx
+        .debug_bounds("hub-steps-viewport")
+        .expect("steps viewport must remain rendered after scrolling");
+    let play_after = vcx
+        .debug_bounds("hub-play")
+        .expect("While you play section must remain rendered");
+    let tips_after = vcx
+        .debug_bounds("hub-tips")
+        .expect("Good to know tips section must remain rendered");
+    assert!(
+        play_after.top() < play_before.top() && tips_after.top() < tips_before.top(),
+        "steps list must scroll vertically: play before={play_before:?} after={play_after:?}, tips before={tips_before:?} after={tips_after:?}"
+    );
+    assert!(
+        tips_after.bottom() <= viewport_after.bottom() + px(1.),
+        "bottom of tips must scroll completely inside the viewport: tips={tips_after:?}, viewport={viewport_after:?}"
+    );
+
+    // Reduce interface size to 88% (14 px base) and reopen the dialog:
+    // the viewport must not shrink to cut off more of "While you play",
+    // and scrolling must still reach the bottom cleanly.
+    let mut ui_88 = ui_100.clone();
+    ui_88.font_size = 14.0;
+    vcx.update(|window, cx| {
+        window.close_dialog(cx);
+        irori_ui::theme::apply(&ui_88, None, cx);
+        crate::open_getting_started(window, cx);
+    });
+    draw(&mut vcx);
+
+    let viewport_88 = vcx
+        .debug_bounds("hub-steps-viewport")
+        .expect("steps viewport must render at 88% interface size");
+    let play_88_before = vcx
+        .debug_bounds("hub-play")
+        .expect("While you play section must render at 88%");
+    let tips_88_before = vcx
+        .debug_bounds("hub-tips")
+        .expect("tips must render at 88%");
+    assert!(
+        viewport_88.size.height >= viewport_100.size.height,
+        "reducing interface size must not shrink the steps viewport: 88%={viewport_88:?}, 100%={viewport_100:?}"
+    );
+    let visible_play_100 = (viewport_100.bottom() - play_before.top())
+        .max(px(0.))
+        .min(play_before.size.height);
+    let visible_play_88 = (viewport_88.bottom() - play_88_before.top())
+        .max(px(0.))
+        .min(play_88_before.size.height);
+    let visible_ratio_100 = visible_play_100 / play_before.size.height;
+    let visible_ratio_88 = visible_play_88 / play_88_before.size.height;
+    assert!(
+        visible_ratio_88 >= visible_ratio_100,
+        "reducing interface size must not hide more of While you play: 88%={visible_ratio_88:.2} ({visible_play_88:?}/{:?}), 100%={visible_ratio_100:.2} ({visible_play_100:?}/{:?})",
+        play_88_before.size.height,
+        play_before.size.height
+    );
+
+    if tips_88_before.bottom() > viewport_88.bottom() {
+        for _ in 0..8 {
+            vcx.simulate_event(ScrollWheelEvent {
+                position: viewport_88.center(),
+                delta: ScrollDelta::Pixels(point(px(0.), px(-240.))),
+                ..Default::default()
+            });
+            draw(&mut vcx);
+        }
+    }
+    let viewport_88_after = vcx
+        .debug_bounds("hub-steps-viewport")
+        .expect("steps viewport must remain rendered at 88%");
+    let tips_88_after = vcx
+        .debug_bounds("hub-tips")
+        .expect("tips must remain rendered at 88%");
+    assert!(
+        tips_88_after.bottom() <= viewport_88_after.bottom() + px(1.),
+        "at 88% interface size, all content must be reachable without clipping: tips={tips_88_after:?}, viewport={viewport_88_after:?}"
+    );
+}
+
 fn queued(runner: Runner, app: &str, state: DownloadState) -> DownloadItem {
     DownloadItem {
         id: GameId::new(runner, app),
