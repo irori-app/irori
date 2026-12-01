@@ -148,7 +148,7 @@ pub fn setup_commands(i: &SetupInputs<'_>) -> Vec<SetupCommand> {
             .or(install_lang.clone())
             .unwrap_or_else(|| "English".into())
             .to_lowercase();
-        let wanted = install_lang.clone().unwrap_or_else(|| "English".into());
+        let wanted_code = irori_gog_api::languages::code(&lang_code).unwrap_or(&lang_code);
         for cmd in m
             .pointer("/product/support_commands")
             .and_then(Value::as_array)
@@ -162,11 +162,19 @@ pub fn setup_commands(i: &SetupInputs<'_>) -> Vec<SetupCommand> {
                 .flatten()
                 .filter_map(Value::as_str)
                 .collect();
-            if !langs.contains(&wanted.as_str()) && !langs.contains(&"Neutral") {
+            if !langs.iter().any(|lang| {
+                irori_gog_api::languages::matches(lang, wanted_code)
+                    || lang.eq_ignore_ascii_case(wanted_code)
+            }) {
                 continue;
             }
             let game_id = cmd.get("gameID").map(api::id_string).unwrap_or_default();
-            let Some(exe) = cmd.get("executable").and_then(Value::as_str) else {
+            let Some(exe) = cmd
+                .get("executable")
+                .and_then(Value::as_str)
+                .map(|s| s.trim_start_matches(['/', '\\']))
+                .and_then(|s| irori_depot::path::normalize(s).ok())
+            else {
                 continue;
             };
             let mut args = vec![
@@ -193,7 +201,7 @@ pub fn setup_commands(i: &SetupInputs<'_>) -> Vec<SetupCommand> {
             ];
             args.extend(tail.iter().cloned());
             out.push(SetupCommand {
-                exe: i.support_dir.join(&game_id).join(exe),
+                exe: irori_depot::path::join(&i.support_dir.join(&game_id), &exe),
                 args,
             });
         }
@@ -750,6 +758,8 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let v1 = serde_json::json!({"version": 1, "product": {"timestamp": 123, "support_commands": [
             {"languages": ["Neutral"], "gameID": "1423049311", "executable": "/support.exe"},
+            {"languages": ["English"], "gameID": "1423049311", "executable": "\\sub\\lang_setup.exe"},
+            {"languages": ["Neutral"], "gameID": "1423049311", "executable": "/../escape.exe"},
             {"languages": ["German"], "gameID": "1", "executable": "x.exe"}]}});
         let cmds = setup_commands(&SetupInputs {
             manifest: &v1,
@@ -757,9 +767,17 @@ mod tests {
             support_dir: d.path(),
             redist_dir: Path::new("/r"),
         });
-        assert_eq!(cmds.len(), 1);
+        assert_eq!(cmds.len(), 2);
+        assert_eq!(cmds[0].exe, d.path().join("1423049311").join("support.exe"));
         assert!(cmds[0].args.contains(&"/ProductId=1423049311".to_string()));
         assert!(cmds[0].args.contains(&"/buildId=123".to_string()));
+        assert_eq!(
+            cmds[1].exe,
+            d.path()
+                .join("1423049311")
+                .join("sub")
+                .join("lang_setup.exe")
+        );
     }
 
     #[test]
