@@ -34,6 +34,8 @@ const KEPT: usize = 4;
 const SETTLE: Duration = Duration::from_millis(140);
 /// Width of the drawer's grab handle, in pixels.
 const HANDLE_PX: f32 = 6.0;
+/// Width of the dedicated Focus divider hit target, in pixels.
+const FOCUS_HANDLE_PX: f32 = 8.0;
 /// How far the drawer slides in from the window's edge as it opens, in
 /// pixels.
 const DRAWER_SLIDE_PX: f32 = 48.0;
@@ -332,6 +334,7 @@ impl LibraryView {
     /// The Focus view's page beside the covers.
     pub(super) fn render_focus_page(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
+            .debug_selector(|| "library-focus-page".into())
             .track_focus(&self.nav_focus.side_panel)
             .flex_1()
             .min_w_0()
@@ -415,10 +418,10 @@ impl LibraryView {
         )
     }
 
-    /// Show `columns` covers to a row in the Focus view's column, and keep
-    /// the choice.
-    fn set_focus_columns(&mut self, columns: usize, cx: &mut Context<Self>) {
-        let columns = columns as u32;
+    /// Show `columns` covers to a row in the Focus view's column (`0` for
+    /// automatic), and keep the choice.
+    pub(super) fn set_focus_columns(&mut self, columns: usize, cx: &mut Context<Self>) {
+        let columns = (columns as u32).min(3);
         if self.ui_prefs.library_focus_columns == columns {
             return;
         }
@@ -427,23 +430,36 @@ impl LibraryView {
         persist_ui(cx, move |ui| ui.library_focus_columns = columns);
     }
 
-    /// The Focus view's column edge: drag it, or focus it and use the arrow
-    /// keys, to show one, two or three covers to a row.
+    /// The Focus view's column edge: a dedicated divider between the cover
+    /// column and the game page so it neither collides with the scrollbar nor
+    /// is overlapped by the details pane. Drag it, or focus it and use the
+    /// arrow keys, to show one, two or three covers to a row.
     pub(super) fn render_focus_handle(&self, cx: &mut Context<Self>) -> AnyElement {
-        let ring = cx.theme().ring;
+        let theme = cx.theme();
+        let (border, ring) = (theme.border, theme.ring);
         let tile = layouts::focus_tile_rem(self.ui_prefs.library_focus_cover_size);
         let now = layouts::focus_columns_near(self.frame.focus_rem, tile);
         div()
             .id("library-focus-handle")
+            .debug_selector(|| "library-focus-handle".into())
             .keyboard_focusable(cx)
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .right(px(-HANDLE_PX / 2.))
-            .w(px(HANDLE_PX))
+            .group("focus-divider")
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .h_full()
+            .w(px(FOCUS_HANDLE_PX))
             .cursor_col_resize()
-            .hover(move |s| s.bg(ring.opacity(0.5)))
-            .focus(move |s| s.bg(ring))
+            .hover(move |s| s.bg(ring.opacity(0.14)))
+            .focus(move |s| s.bg(ring.opacity(0.22)))
+            .child(
+                div()
+                    .w(px(1.))
+                    .h_full()
+                    .bg(border)
+                    .group_hover("focus-divider", move |s| s.w(px(2.)).bg(ring)),
+            )
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
                 let columns = match e.keystroke.key.as_str() {
                     "right" => now + 1,

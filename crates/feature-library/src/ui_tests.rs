@@ -772,6 +772,61 @@ impl Store for RemovableStore {
     }
 }
 
+#[gpui_kit::test]
+fn focus_divider_sits_between_grid_and_details_and_resizes_columns(cx: &mut TestAppContext) {
+    use irori_core::settings::LibraryLayout;
+
+    let _backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1400.), px(900.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    cx.update(|cx| view.update(cx, |v, cx| v.show_layout_for_test(LibraryLayout::Focus, cx)));
+    settle(cx);
+
+    let (grid, handle, page) = {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        (
+            vcx.debug_bounds("library-grid-column")
+                .expect("grid column bounds"),
+            vcx.debug_bounds("library-focus-handle")
+                .expect("focus handle bounds"),
+            vcx.debug_bounds("library-focus-page")
+                .expect("focus page bounds"),
+        )
+    };
+    assert!(
+        handle.size.width >= px(7.5),
+        "Focus divider should have an 8px grab target, got {:?}",
+        handle.size.width
+    );
+    assert!(
+        handle.left() >= grid.right() - px(1.) && handle.right() <= page.left() + px(1.),
+        "Focus divider {handle:?} must sit between grid {grid:?} and page {page:?} without overlapping either"
+    );
+}
+
 #[test]
 fn removing_several_games_reports_the_ones_that_failed() {
     use crate::view::remove::{plan_removal, remove_games};
@@ -2161,6 +2216,7 @@ fn slim_toolbar_look_popover_and_background_fits_unclipped(cx: &mut TestAppConte
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         assert!(vcx.debug_bounds("look-section-focus-size").is_some());
+        assert!(vcx.debug_bounds("look-section-focus-columns").is_some());
         assert!(vcx.debug_bounds("look-section-tile-size").is_none());
         assert!(vcx.debug_bounds("look-section-columns").is_none());
     }
