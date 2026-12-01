@@ -12,7 +12,7 @@
   <a href="https://github.com/irori-app/irori/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/irori-app/irori/total?color=ff6b2c&label=downloads"></a>
   <a href="https://github.com/irori-app/irori/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/irori-app/irori?color=ff6b2c"></a>
   <img alt="Linux, macOS and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-ff6b2c">
-  <img alt="19 languages" src="https://img.shields.io/badge/languages-19-ff6b2c">
+  <img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-ff6b2c">
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-ff6b2c"></a>
 </p>
 
@@ -26,118 +26,180 @@
 </p>
 
 <p align="center">
-  <img alt="Irori's library showing custom tabs, a pinned Zombies hybrid collection, connected topbar brand rail, and multi-store game covers" src="docs/screenshots/library-collections.webp" width="100%">
+  <img alt="Irori library showing installed games across multiple stores, compact capsule collection tabs, pinned sidebar collections, and the connected topbar brand rail" src="docs/screenshots/library-collections.webp" width="100%">
 </p>
 
-Irori is a native Rust game launcher rendered on your GPU with GPUI for Linux, macOS, and Windows. It gathers your Epic Games, GOG, Amazon Games, ZOOM Platform, itch.io, Steam, PC recompilations, emulated, eXo, and sideloaded games into one fast library without bundling an embedded browser.
+Irori is a native Rust game launcher rendered on your GPU with GPUI for Linux, macOS, and Windows. It gathers your Epic Games, GOG, Amazon Games, ZOOM Platform, itch.io, Steam, PC recompilations, emulated, eXo, and sideloaded games into one library without shipping an embedded web browser.
 
-Built around Click-and-Play UX, Irori picks safe defaults automatically so launching or installing a game takes minimal clicks, while keeping deep options (Wine/Proton/umu tuning, HUD presets, upscalers, mods, saves, emulators, and Big Picture) neatly organized until you want them.
+Safe defaults are picked upfront so installing or launching a game takes a few clicks. Deeper controls for Wine, Proton, umu, HUD presets, upscalers, mods, save backups, emulators, and Big Picture sit inside organized sub-tabs until you want them.
 
-Security and privacy guarantees: Irori collects zero telemetry, analytics, or remote crash reports. See [SECURITY.md](SECURITY.md) for the exact network endpoints, encrypted credential storage (`AES-256-GCM`, including SteamGridDB API keys), and how to report vulnerabilities. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for protocol ports, vendored crates, catalog credits, and behavioral references.
+Irori collects zero telemetry, analytics, or remote crash reports. Read [SECURITY.md](SECURITY.md) for the exact network endpoints, encrypted credential storage (`AES-256-GCM`, including SteamGridDB API keys), and vulnerability reporting. Read [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for protocol ports, vendored crates, catalog credits, and behavioral references.
 
 ## Highlights
 
-### Click-and-Play in practice
+### Click-and-Play setup
 
-- Starts cleanly with a rebuilt Getting Started guide and 4-step opt-in onboarding (automatic OS language detection, opt-in store connections, drive cards with free space, a guided tour, and a 2-step controller-friendly Big Picture welcome flow).
-- Auto-detects installed Proton, Wine, or umu runtimes, default prefixes, controllers, emulators, ROMs, local eXo collections, and install drives so new games launch without manual setup.
+A fresh install opens in your OS language (across 19 supported languages) with a 4-step opt-in onboarding flow and a scrollable Getting Started guide. Nothing connects without asking first: you choose which stores to link, pick install drives from cards showing free space, and optionally run a short guided tour (or a 2-step controller welcome screen in Big Picture).
+
+- Auto-detects installed Proton, Wine, and umu runtimes, default prefixes, controllers, emulators, ROM folders, local eXo collections, and secondary drives so games launch without manual path setup.
 - Imports existing libraries, accounts, installs, settings, favorites, categories, and playtime in one click from Heroic, Lutris, Bottles, Faugus Launcher, and Playnite (on Windows).
-- Indexes every game, Settings page, individual editable setting, and shell action in Global Search (`Ctrl+K`) and the Quick Launcher (`Ctrl+Alt+K`) with relevance ranking and bilingual, accent-insensitive matching.
-- Explains failed launches in plain language with one-click fixes, and centralizes app logs, recent game logs, and crash reports (with automatic home-path redaction) in a unified `Settings > Logs` hub.
+- Installs Ludusavi in one click from `Settings > Saves & backup` or any game's save backups panel on Linux x86_64, Apple Silicon macOS, and Windows, verifying checksums before turning on local save backups.
+- Indexes every game, Settings page, individual setting, and shell action in Global Search (`Ctrl+K`) and Quick Launcher (`Ctrl+Alt+K`) with relevance ranking and bilingual, accent-insensitive matching.
+- Explains failed launches in plain language with direct fix buttons, and groups current app logs, game logs, and crash reports (with home-path redaction on by default) inside `Settings > Logs`.
 
-### Redesigned Game Pages, PC Recompilations, and News
+### Desktop Game Pages and Big Picture
 
-- Explore games on redesigned two-column Desktop Game Pages featuring a hero banner, compatibility badges, a 4-card progress strip (playtime, achievements, HowLongToBeat, star rating), a unified Cinema trailer and screenshot gallery, inspector cards, and a Steam-linked `News` tab, plus a tabbed 10-foot preview pane in Big Picture.
-- Browse, install, and play over 1,700 grouped native PC ports, decompilations, and static recompilations in the dedicated `Stores > Recomp` storefront powered by the open [RecompLauncher](https://recomplauncher.com) catalog, with direct SHA-256 verified GitHub downloads, automatic Proton/Wine binding for Windows-only builds, non-destructive Bring-Your-Own-Data ROM/ISO linking, and save/mod-preserving uninstalls.
-- Follow official Steam patch notes for your games (`My games`), read PC gaming articles in a pure-Rust RSS/Atom Reader Mode (`Gaming news` with 5 presets and custom feeds), and check Steam Weekly Releases (WIP) from the built-in `Stores > News` hub without requiring a Steam login or API key.
+Desktop Game Pages scale to fit both compact laptops and ultrawide displays (`2560x1080` and `3440x1440`). The top strip puts playtime, achievements, a segmented HowLongToBeat bar, and your star rating above a Cinema trailer and screenshot rail, capsule info tabs, and a scrollable `More actions` menu that groups Wine prefix tools, multi-item Shortcuts, and multi-store Copies into submenus.
+
+Big Picture uses a 10-foot interface that activates in Steam Gaming Mode on Steam Deck and Bazzite. Home places every non-empty custom collection (with its own icon and color) on a horizontal rail beneath a translucent `LB / Home / Library / RB` top bar. When you press `Y` with a controller, a docked virtual keyboard (OSK) with Alpha and Symbols layers filters the active Home collection or the full Library live as you type, while physical keyboards keep the inline text field.
 
 <p align="center">
-  <img src="docs/screenshots/game-page.webp" width="100%" alt="Redesigned desktop Game Page with hero banner, compatibility badges, progress strip, unified trailer and screenshot gallery, HowLongToBeat, and installation details"><br>
-  <sub><b>Redesigned desktop Game Page with hero banner, progress strip, Cinema media gallery, and inspector cards</b></sub>
+  <img src="docs/screenshots/game-page.webp" width="100%" alt="Fluid desktop Game Page on an ultrawide monitor showing Dead Island 2 with hero art, compatibility badges, segmented HowLongToBeat KPI bar, multi-column trailers and screenshots, capsule info tabs, and inspector cards"><br>
+  <sub><b>Fluid desktop Game Page with integrated HowLongToBeat KPI bar, capsule tabs, and adaptive Cinema media rail</b></sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/recomp.webp" width="100%" alt="PC Recompilations storefront powered by RecompLauncher showing over 1,700 grouped native ports, console filters, and featured titles"><br>
-  <sub><b>PC Recompilations storefront (Recomp) powered by the RecompLauncher catalog with one-click install and BYOD linking</b></sub>
+  <img src="docs/screenshots/big-picture-home.webp" width="100%" alt="Big Picture Home showing Crimson Desert Cinema hero art behind the translucent top-bar capsule, horizontal collection rail with custom icons and colors, and installed game cards"><br>
+  <sub><b>Big Picture Home with translucent top-bar capsule, horizontal collection rail, and Cinema hero art</b></sub>
+</p>
+
+### News and PC Recompilations
+
+`Stores > News` brings together official Steam patch notes for your games (`My games`), PC gaming articles in a pure-Rust RSS/Atom Reader Mode (`Gaming news`, with 5 presets and custom feed URLs in any language), and a `Releases` calendar highlighting major upcoming PC launches and Early Access `1.0` graduations across a searchable 37-day window. No Steam login or API key is required. Both Steam announcements and Gaming news articles show inline images, 2-column galleries, and inline-playable videos (YouTube HLS and direct MP4/WebM) with a centered theater view over a dimmed blurred backdrop and one-click `yt-dlp` installation when missing.
+
+`Stores > Recomp` lists over 1,700 grouped native PC ports, decompilations, and static recompilations from the open [RecompLauncher](https://recomplauncher.com) catalog. Irori resolves developer releases from GitHub with SHA-256 verification (using GitHub's web release routes first to avoid hourly API limits), binds Proton or Wine for Windows-only builds, links Bring-Your-Own-Data ROMs or ISOs without modifying your originals, and keeps saves, mods, and texture packs when uninstalling.
+
+<p align="center">
+  <img src="docs/screenshots/news.webp" width="100%" alt="Stores News hub with compact capsule header playing an embedded YouTube devlog inline inside a Steam announcement"><br>
+  <sub><b>Built-in News hub with inline YouTube and MP4 playback, theater view, RSS Reader Mode, and Steam Releases</b></sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/news.webp" width="100%" alt="Built-in News hub showing unified My games patch notes, Gaming news RSS reader, and Releases tabs"><br>
-  <sub><b>Built-in News hub with My games patch notes, pure-Rust RSS Reader Mode, and Steam Weekly Releases (WIP)</b></sub>
+  <img src="docs/screenshots/recomp.webp" width="100%" alt="PC Recompilations storefront powered by RecompLauncher inside the compact Stores capsule header, showing console filters and grouped native PC ports"><br>
+  <sub><b>PC Recompilations storefront (Recomp) powered by RecompLauncher with direct SHA-256 GitHub installs and BYOD linking</b></sub>
 </p>
 
-### Windows `.exe` and `.msi` installers without hunting for binaries
+### Direct downloads and live transfer tracking
 
-- Run Windows setup programs (`.exe` and `.msi`, including Inno Setup repacks) directly inside a game's Wine or Proton prefix from the redesigned `Add game` dialog (with live cover and background preview and a full-width environment variables field).
-- When the installer finishes, Irori scans the prefix automatically, selects the installed game executable (filtering out uninstallers, redistributables, and crash handlers), and offers an inline picker if more than one candidate is found.
-- Infers clean game titles from parent folders when running `setup.exe` and auto-fills cover, wide banner, and hero art via Steam store search, on-demand Web image search, local files, or SteamGridDB.
+`Downloads` handles store installs, game and component updates, Irori update checks, and standalone links in one screen. Multi-chunk store downloads use verified mid-file checkpoints so pause and resume pick up where they left off, and large single files use parallel-range transfers.
 
-### Built-in MangoHud, OptiScaler, and visual tools
+To grab a standalone archive or portable game, click `+ Add download`, paste any HTTP/HTTPS URL, `magnet:` URI, or local `.torrent` file, and pick whether to auto-extract and add it to your library. Opt-in BitTorrent runs through local `aria2c` and stops at 100% with zero seeding. While transfers run, the Downloads screen tracks live transfer speed on a bar chart alongside disk space remaining, plus compact progress indicators in the sidebar and topbar.
 
-- Configure MangoHud on Linux globally or per game with a pinned live preview (`Dark`, `Scene`, `Bright` backdrops and `Live test`), quick presets (`Minimal (FPS)`, `Horizontal`, `Balanced`, `Full`, `Custom`, `Custom Horizontal`), FPS limit with `Late`/`Early` frame pacing, editable low/high FPS color thresholds, OpenGL support enabled by default via `mangohud --dlsym`, live in-game reload, a configurable hotkey to cycle presets in-game, a color wheel with WCAG contrast warnings, a visual monitor position grid, and a side-by-side Steam launch option paste guide (plus Metal HUD on macOS).
-- Manage OptiScaler per game (`Stable` and `Nightly` channels, `Mesa (Auto)` with `FakeNVAPI`, `OptiPatcher`, proxy DLL selector, and custom menu shortcut key), ReShade, and RenoDX HDR from official releases with SHA-256 tracking for clean removal, confirmation before overwriting proxy DLLs, Unity render API detection, and Steam Windows games running under Proton on Linux.
-- Toggle gamescope, GameMode, DXVK/VKD3D-Proton versions, DLSS/FSR/XeSS upgrades, frame generation (`lsfg-vk` or MAKO), NVIDIA Smooth Motion, Vulkan Reflex, unified FPS caps, and per-game replay clips (`gpu-screen-recorder`) from one place.
+<p align="center">
+  <img src="docs/screenshots/downloads-add.webp" width="68%" alt="Add download dialog with a direct HTTPS link pasted, disk free space bar, Auto-extract archives, Trash archive after, and Add to library toggles"><br>
+  <sub><b>Paste a direct HTTP/HTTPS URL, magnet URI, or .torrent file with auto-extract and Library import ready in one step</b></sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/downloads.webp" width="100%" alt="Active Downloads screen showing live transfer rate chart, storage free space bar, progress bar with ETA, and compact sidebar and topbar progress indicators"><br>
+  <sub><b>Live Downloads view with real-time transfer rate chart, storage indicator, and compact header controls</b></sub>
+</p>
+
+### Windows installers and in-game tools
+
+Adding a standalone Windows game does not require digging through prefix folders for the right executable. Run any `.exe` or `.msi` installer (including Inno Setup repacks) inside a prefix from `Add game`; once setup finishes, Irori scans the prefix, filters out uninstallers and crash handlers, picks the game binary (or opens an inline picker when more than one candidate exists), infers the title, and fetches cover and hero art from Steam, Web image search, local files, or SteamGridDB.
+
+- Configure MangoHud on Linux globally or per game from capsule sub-tabs (`Metrics`, `Layout & shortcuts`, `Colors & hardware`). It includes a pinned live preview, six quick presets, `Late`/`Early` frame pacing, editable FPS color thresholds, OpenGL `--dlsym` by default, preset cycling hotkeys, a WCAG-checked color wheel, and a Steam paste guide (plus Metal HUD on macOS).
+- Manage OptiScaler per game inside its own `OptiScaler` capsule sub-tab under game `Performance` (`Stable` and `Nightly` channels, `Mesa (Auto)` with `FakeNVAPI`, `OptiPatcher`, proxy DLL selector, and custom menu shortcut), alongside ReShade and RenoDX HDR from official releases with SHA-256 tracking for clean removal and Steam Proton support on Linux.
+- Toggle gamescope, GameMode, DXVK and VKD3D-Proton versions, DLSS/FSR/XeSS upgrades, frame generation (`lsfg-vk` or MAKO), NVIDIA Smooth Motion, Vulkan Reflex, unified FPS caps, and per-game replay clips (`gpu-screen-recorder`) in one place.
 
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/mangohud.webp" width="100%" alt="Irori's built-in MangoHud editor with pinned live preview, quick presets, FPS limit, and metric chips"><br>
-      <sub><b>Built-in MangoHud editor with live preview, editable FPS thresholds, and Steam paste guide</b></sub>
+      <img src="docs/screenshots/mangohud.webp" width="100%" alt="Built-in MangoHud editor with pinned live preview, quick presets, FPS limit, and Metrics, Layout and shortcuts, and Colors and hardware capsule sub-tabs"><br>
+      <sub><b>MangoHud editor with live preview, capsule sub-tabs, and editable FPS thresholds</b></sub>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="docs/screenshots/optiscaler.webp" width="100%" alt="Per-game OptiScaler configuration with Stable/Nightly channel, Mesa Auto FakeNVAPI, proxy DLL selector, and OptiPatcher toggle"><br>
-      <sub><b>OptiScaler with FakeNVAPI, OptiPatcher, and proxy DLL management</b></sub>
+      <img src="docs/screenshots/optiscaler.webp" width="100%" alt="Dedicated OptiScaler capsule sub-tab under Dead Island 2 Performance settings showing Stable channel, Mesa Auto FakeNVAPI, proxy file selector, OptiPatcher, and Open folder"><br>
+      <sub><b>Per-game OptiScaler sub-tab with FakeNVAPI, OptiPatcher, and proxy DLL management</b></sub>
     </td>
   </tr>
 </table>
 
-### Library, downloads, emulators, and controller navigation
+### Library, stores, runtimes, and emulators
 
-- Organize large libraries inside a connected topbar and sidebar shell (with an 18 px default desktop scale), customizable tabs (`All`, `Installed`, `Favorites`, `Recently added`), Steam-style hybrid collections (automatic tag/genre rules showing `By tag` matches alongside manual picks and exclusions, 14 colors + color wheel, 64 curated icons, and sidebar pinning), ProtonDB and Steam Deck badges on covers, `On hover` cover captions, a `Surprise me` shuffle card, and bidirectional playtime sync for Epic, GOG, and itch.io.
-- Manage all store accounts, external launchers, direct-only "Free to claim" games, multi-currency Deals (with historical lows, ProtonDB ratings, hide-owned filter, and optional GG.deals integration), News, and Recomp from the unified `Stores` destination.
-- Track active downloads, queued installs ("Download now" jumps any queued game to the front), verified mid-file checkpointed resume, faster parallel-range single-file transfers, game/component updates, and Irori self-updates in `Downloads`, plus `+ Add download` for direct HTTP/HTTPS links, `.torrent` files, and `magnet:` links (auto-extraction, Library import, and opt-in BitTorrent that stops at 100% with zero seeding).
-- Manage Wine and Proton builds in a redesigned two-view Wine Manager (`Builds` side-by-side and `Prefixes`) covering `GE-Proton`, `Proton-CachyOS`, `UMU-Proton`, `DW-Proton`, `Proton-EM`, `Proton-Sarek`, Game Porting Toolkit, Steam linking, `-latest` auto-updates, and one-click rollback.
-- Install managed emulators including RetroArch (with a dedicated banner and searchable core modal), DuckStation, PCSX2, PPSSPP, DOSBox Staging, Flycast, melonDS, mGBA, Azahar, Gopher64, DOOM (`IWAD` detection with UZDoom and GZDoom), and one-click Linux Flathub installs (Dolphin, ScummVM, GZDoom, MAME, M64Py, DeSmuME, Ryujinx), plus automatic detection and launching for local eXo collections (`eXoDOS`, `eXoWin3x`, `eXoScummVM`, `eXoDemoscene`).
-- Navigate desktop mode in 2D with a controller (column focus zones, 2D card grids, and `LB`/`RB` tab switching), calibrate all 17 buttons per controller with a guided spotlight wizard, and launch Big Picture mode (auto-activating in Steam Gaming Mode on Steam Deck and Bazzite) with an in-game overlay.
+The desktop shell pairs an integrated topbar and sidebar (18 px default desktop scale) with compact capsule headers across Library, Stores, Downloads, Emulators, and Settings.
+
+- Browse large libraries with capsule collection tabs (`All`, `Installed`, `Favorites`, `Recently added`), inline removable filter chips beside `Filters`, and a `Display` popover (`Continue`, `Favourites`, or `Off` at the top of the page, with `Continue playing` capped at 5 proportional cards on wide screens).
+- Build hybrid collections that combine tag or genre rules (`By tag` matches) with manual picks and exclusions (14 colors plus a color wheel, 64 icons, and sidebar pinning), alongside ProtonDB and Steam Deck badges, `Surprise me` shuffle, and bidirectional playtime sync for Epic, GOG, and itch.io.
+- Manage store accounts, external launchers, direct-only `Free to claim` games, multi-currency Deals (regional historical lows, ProtonDB ratings, hide-owned filter, and optional GG.deals integration), News, and Recomp from the unified `Stores` screen. Clicking `Open store`, `Claim`, or `Store page` opens directly in your default OS browser so you stay signed in.
+- Maintain Wine and Proton builds in a two-view Wine Manager (`Builds` side by side and `Prefixes`) covering `GE-Proton`, `Proton-CachyOS`, `UMU-Proton`, `DW-Proton`, `Proton-EM`, `Proton-Sarek`, Game Porting Toolkit, Steam linking, `-latest` auto-updates, and one-click rollback.
+- Install managed emulators including RetroArch (with a searchable core manager), DuckStation, PCSX2, PPSSPP, DOSBox Staging, Flycast, melonDS, mGBA, Azahar, Gopher64, DOOM (`IWAD` detection with UZDoom and GZDoom), and one-click user-scope Linux Flathub installs (Dolphin, ScummVM, GZDoom, MAME, M64Py, DeSmuME, Ryujinx), plus automatic detection for local eXo collections (`eXoDOS`, `eXoWin3x`, `eXoScummVM`, `eXoDemoscene`).
+- Navigate desktop mode in 2D with a controller (column focus zones, 2D card grids, and `LB`/`RB` tab switching) and calibrate all 17 buttons per controller with a guided spotlight wizard.
 
 <p align="center">
-  <img src="docs/screenshots/deals.webp" width="100%" alt="Stores and Deals page showing direct-only Free to claim games, regional historical lows, hide-owned filter, GG.deals integration, and ProtonDB ratings"><br>
+  <img src="docs/screenshots/deals.webp" width="100%" alt="Stores Deals page under the compact Stores capsule header showing direct-only Free to claim games, regional historical lows, hide-owned filter, GG.deals, and ProtonDB ratings"><br>
   <sub><b>Stores and Deals with direct Free to claim games, regional historical lows, GG.deals, and ProtonDB ratings</b></sub>
 </p>
 
-<p align="center">
-  <img src="docs/screenshots/downloads.webp" width="70%" alt="Add download dialog supporting direct HTTP/HTTPS links, magnet URIs, and local .torrent files with auto-extract and Add to library options"><br>
-  <sub><b>Direct HTTP/HTTPS, magnet, and opt-in .torrent download manager with automatic extraction and Library import</b></sub>
-</p>
-
 <details>
-<summary>More screenshots: hybrid collections, unified Stores &amp; Accounts, Wine/Proton manager, emulators, and personal stats</summary>
+<summary>More screenshots: Big Picture OSK and Details, News theater view and Releases, collections, Stores, Wine Manager, Emulators, Settings, Ludusavi, game menu, and Stats</summary>
 
 <br>
 
 <p align="center">
-  <img src="docs/screenshots/collection-creation.webp" width="75%" alt="New collection dialog showing a Souls collection with the Souls-like tag automatically matching 16 games marked By tag, 14 colors, and 64 icons"><br>
-  <sub><b>Hybrid collection builder: tag rules pull matching games automatically (By tag) alongside manual picks</b></sub>
+  <img src="docs/screenshots/big-picture-osk.webp" width="100%" alt="Big Picture controller virtual keyboard (OSK) docked at the bottom filtering games live above it"><br>
+  <sub><b>Big Picture controller virtual keyboard (OSK) filtering the library live</b></sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/stores-launchers.webp" width="100%" alt="Unified Stores and Accounts page with GOG, Steam, Epic Games, Amazon Games, ZOOM Platform, Xbox, Sync all, and Disconnect controls"><br>
-  <sub><b>Unified Stores and Accounts page with Sync all, Disconnect controls, and third-party launchers</b></sub>
+  <img src="docs/screenshots/big-picture-details.webp" width="100%" alt="Big Picture Game Details for Dead Island 2 with compatibility badges, collection pills, three KPI cards, 16:9 media preview, and left action dock"><br>
+  <sub><b>Big Picture Game Details with collection pills, KPI cards, and 16:9 media preview</b></sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/wine-manager.webp" width="100%" alt="Redesigned two-view Wine manager showing installed builds side by side with GE-Proton downloads, Steam linking, and one-click rollback"><br>
-  <sub><b>Redesigned Wine and Proton manager with side-by-side Builds, Steam linking, -latest auto-updates, and one-click rollback</b></sub>
+  <img src="docs/screenshots/news-video-theater.webp" width="100%" alt="Embedded YouTube video expanded into the centered News theater view over a dimmed blurred backdrop"><br>
+  <sub><b>News theater view playing an embedded YouTube video over a dimmed blurred backdrop</b></sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/emulators.webp" width="95%" alt="Emulators page with RetroArch banner and Cores button, managed downloads, and Linux Flathub one-click installs"><br>
-  <sub><b>Emulators page with RetroArch core manager, managed downloads, and one-click Linux Flathub installs</b></sub>
+  <img src="docs/screenshots/news-releases.webp" width="100%" alt="Stores News Releases calendar showing major upcoming PC titles and Early Access 1.0 graduation badges"><br>
+  <sub><b>Steam Releases calendar highlighting upcoming launches and Early Access 1.0 graduations</b></sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/stats.webp" width="100%" alt="Personal Stats page with playtime summary, goals, achievements, daily chart, and top games"><br>
-  <sub><b>Personal Stats with playtime breakdown, goals, achievements, daily activity, and top games</b></sub>
+  <img src="docs/screenshots/collection-creation.webp" width="70%" alt="New collection dialog for Action RPG matching 64 games automatically with By tag badges, 14 colors, and 64 icons"><br>
+  <sub><b>Hybrid collection builder: tag rules pull matching games (By tag) alongside manual picks</b></sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/stores-launchers.webp" width="100%" alt="Unified Stores page with compact capsule header, connected store summary, Sync all, Disconnect all, Open store buttons, and third-party launchers"><br>
+  <sub><b>Unified Stores page with capsule tabs, Sync all, Disconnect controls, and third-party launchers</b></sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/wine-manager.webp" width="90%" alt="Two-view Wine manager showing installed builds side by side with GE-Proton downloads, Steam linking, Folders and options shortcut, and one-click rollback"><br>
+  <sub><b>Wine and Proton manager with side-by-side Builds, Steam linking, -latest auto-updates, and one-click rollback</b></sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/emulators.webp" width="90%" alt="Emulators page with capsule tabs, RetroArch banner and Cores button, managed downloads, and Linux Flathub one-click installs"><br>
+  <sub><b>Emulators page with capsule tabs, RetroArch core manager, managed downloads, and Linux Flathub installs</b></sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/settings-general.webp" width="80%" alt="Reorganized Settings General page with five capsule sub-tabs, Open folder button on install folders, and Settings folder shortcut in the sidebar"><br>
+  <sub><b>Reorganized Settings with capsule sub-tabs and one-click Open folder shortcuts</b></sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/settings-controller.webp" width="80%" alt="Settings Controller page with Controller, Big Picture, and In-game overlay capsule sub-tabs, connected Xbox 360 Controller card, Remap with controller, and interactive button diagram"><br>
+  <sub><b>Controller settings with capsule sub-tabs, interactive diagram, and 17-button calibration wizard</b></sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/saves-ludusavi.webp" width="80%" alt="Settings Saves and backup page showing Game saves, Library backup, and Sync cards with the one-click Install Ludusavi button"><br>
+  <sub><b>Saves and backup hub with one-click Ludusavi installation</b></sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/game-more-actions.webp" width="75%" alt="Scrollable More actions dropdown on Dead Island 2 showing grouped Copies submenu, save backups, Protontricks, and Store page"><br>
+  <sub><b>Scrollable More actions menu with grouped Wine, Shortcuts, and Copies submenus</b></sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/stats.webp" width="100%" alt="Personal Stats page showing all-time playtime, monthly bar chart, achievements, and top games"><br>
+  <sub><b>Personal Stats with playtime breakdown, goals, achievements, monthly chart, and top games</b></sub>
 </p>
 
 </details>
@@ -146,7 +208,7 @@ For the full feature reference across all screens and platforms, see [docs/FEATU
 
 ## Install
 
-Ordered by package trust channel on each operating system (all files are on the [latest release](https://github.com/irori-app/irori/releases/latest) and [irori.app/#download](https://irori.app/#download)):
+Ordered by package trust channel on each operating system (all release files are on the [latest release](https://github.com/irori-app/irori/releases/latest) and [irori.app/#download](https://irori.app/#download)):
 
 ### Linux
 
@@ -160,7 +222,7 @@ Ordered by package trust channel on each operating system (all files are on the 
    curl -fsSL https://packages.irori.app/install.sh | sh -s -- --user
    ```
 2. AppImage: download `Irori-…-x86_64.AppImage` (or `-aarch64.AppImage`), `chmod +x`, and run (supports built-in in-app updates with rollback, plus Gear Lever and `.zsync` delta updates).
-3. Flatpak bundle (recommended on Steam Deck, Bazzite, and other immutable Linux desktops; Flathub submission is planned):
+3. Flatpak bundle (recommended on Steam Deck, Bazzite, and other immutable Linux desktops; Flathub submission starts with 1.4.1):
    ```bash
    flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
    flatpak install --user ./Irori-*-linux.flatpak
@@ -213,12 +275,12 @@ Ordered by package trust channel on each operating system (all files are on the 
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Epic Games, GOG, Steam, Sideload | Stable | Built-in Rust Epic/GOG protocols; local and optional Steam sync; automatic `.exe`/`.msi` installer executable detection |
-| Heroic / Lutris / Bottles / Faugus / Playnite import, Wine / Proton / umu, MangoHud / Metal HUD | Stable | One-click migration, two-view runtime manager with Steam linking and rollback, prefix setup, cloud/Ludusavi saves, and live HUD editor |
-| Amazon Games, itch.io, ZOOM Platform, Emulators, Local eXo collections | Beta | Functional store installs/updates, itch.io playtime sync, managed + Linux Flathub emulators, DOOM (`IWAD` + UZDoom/GZDoom), and `eXoDOS`/`eXoWin3x`/`eXoScummVM` support |
-| PC Recompilations (`Recomp`), News & RSS Reader, Direct link / BitTorrent downloads | Beta | RecompLauncher catalog with BYOD linking; Steam patch notes and pure-Rust RSS Reader Mode (Steam Weekly Releases is WIP); opt-in `aria2c` BitTorrent with zero seeding |
-| Xbox / PC Game Pass on Linux (`msixvc`/`msstore` + Nexus Runtime), Lutris scripts, OptiScaler, RenoDX | Experimental | Opt-in integrations; per-game OptiScaler with Steam Proton support and SHA-256 clean removal, while title and hardware coverage is still evolving |
-| Non-English translations (18 languages besides English) | Complete | Full UI coverage across all 18 non-English locales; English is maintained directly and community reviews remain welcome |
+| Epic Games, GOG, Steam, Sideload | Stable | Built-in Rust Epic and GOG protocols; local and optional Steam sync; automatic `.exe` and `.msi` installer executable detection |
+| Heroic / Lutris / Bottles / Faugus / Playnite import, Wine / Proton / umu, MangoHud / Metal HUD | Stable | One-click migration, two-view runtime manager with Steam linking and rollback, prefix setup, cloud saves and one-click Ludusavi install, and live HUD editor |
+| Amazon Games, itch.io, ZOOM Platform, Emulators, Local eXo collections | Beta | Functional store installs and updates, itch.io playtime sync, managed + Linux Flathub emulators, DOOM (`IWAD` + UZDoom/GZDoom), and `eXoDOS`/`eXoWin3x`/`eXoScummVM` support |
+| PC Recompilations (`Recomp`), News & RSS Reader, Direct link / BitTorrent downloads | Beta | RecompLauncher catalog with web-route GitHub installs and BYOD linking; Steam patch notes, inline media and theater video Reader Mode, and Steam Releases with `1.0` graduations; opt-in `aria2c` BitTorrent with zero seeding |
+| Xbox / PC Game Pass on Linux (`msixvc`/`msstore` + Nexus Runtime), Lutris scripts, OptiScaler, RenoDX | Experimental | Opt-in integrations; dedicated per-game OptiScaler sub-tab with Steam Proton support and SHA-256 clean removal, while title and hardware coverage continues to grow |
+| Non-English translations (18 languages besides English) | Complete | Full UI coverage across all 18 non-English locales; English is maintained directly and community reviews are welcome |
 
 ## Performance
 
@@ -243,7 +305,7 @@ cargo run --release -p irori
 packaging/install.sh
 ```
 
-See [docs/PLATFORMS.md](docs/PLATFORMS.md) for macOS/Windows build details and data paths, [docs/RELEASING.md](docs/RELEASING.md) for release packaging, and [docs/RELEASE_QA.md](docs/RELEASE_QA.md) for the release verification checklist.
+See [docs/PLATFORMS.md](docs/PLATFORMS.md) for macOS and Windows build details and data paths, [docs/RELEASING.md](docs/RELEASING.md) for release packaging, and [docs/RELEASE_QA.md](docs/RELEASE_QA.md) for the release verification checklist.
 
 ## Layout
 
@@ -259,7 +321,7 @@ See [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for 
 
 ## Notes
 
-- Store sign-ins use the optional `irori-sign-in` helper window (WebKitGTK on Linux, WKWebView on macOS, WebView2 on Windows) and fall back cleanly to your system browser when omitted.
+- Store sign-ins use the optional `irori-sign-in` helper window (WebKitGTK on Linux, WKWebView on macOS, WebView2 on Windows) and fall back to your system browser when omitted.
 - Opt-in integrations (IGDB, VNDB, SteamGridDB, GG.deals, Discord Rich Presence, Sunshine/Apollo sync, and LaunchBox artwork) stay disabled or idle until you turn them on or look up a game.
 - `IRORI_HOME` relocates all config, data, and cache directories under one root (on Windows, a `portable` file next to `irori.exe` does the same).
 - Compare trade-offs with Heroic, Lutris, and Playnite on [irori.app/compare](https://irori.app/compare/): mature launchers still hold advantages in battle-tested Flathub distribution (Heroic), legacy community install scripts (Lutris), or Windows plugin ecosystems (Playnite).
