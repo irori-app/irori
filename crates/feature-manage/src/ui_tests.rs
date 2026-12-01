@@ -1414,10 +1414,24 @@ fn accounts_opt_in_stores_show_turn_off_and_xbox_shows_region(cx: &mut TestAppCo
     // Toggle Xbox (not Zoom) so parallel Accounts tests that expect Zoom
     // enabled under the shared test settings directory cannot race.
     click(&mut vcx, "turn-off-xbox");
-    vcx.update(|window, cx| {
-        let _ = window.draw(cx);
-    });
-    vcx.run_until_parked();
+    // Wait for SettingsService + EventBus propagation on the Tokio backend,
+    // then redraw so debug_bounds reflects the post-update AccountsView.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while vcx.update(|_, cx| irori_ui::backend(cx).settings.app().xbox) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "clicking Turn off disables the opt-in store"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        vcx.run_until_parked();
+    }
+    for _ in 0..3 {
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+    }
     assert!(
         !vcx.update(|_, cx| irori_ui::backend(cx).settings.app().xbox),
         "clicking Turn off disables the opt-in store"

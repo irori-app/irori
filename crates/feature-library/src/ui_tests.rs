@@ -3523,7 +3523,33 @@ fn shuffle_dialog_opens_from_toolbar(cx: &mut TestAppContext) {
             .expect("Surprise me button rendered");
         vcx.simulate_click(b.center(), Default::default());
     }
-    settle(cx);
+    // Wait until the Dialog entrance animation settles so `shuffle-close` is
+    // no longer translating vertically between MouseDown and MouseUp on slower
+    // runners (macOS CI).
+    let settle_deadline = Instant::now() + Duration::from_secs(3);
+    let mut prev_close_bounds = None;
+    let mut stable_frames = 0u8;
+    let close_bounds = loop {
+        settle(cx);
+        let cur = {
+            let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+            vcx.debug_bounds("shuffle-close")
+                .expect("subtle close button rendered")
+        };
+        if prev_close_bounds == Some(cur) {
+            stable_frames += 1;
+            if stable_frames >= 2 {
+                break cur;
+            }
+        } else {
+            prev_close_bounds = Some(cur);
+            stable_frames = 0;
+        }
+        if Instant::now() >= settle_deadline {
+            break cur;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    };
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let dialog_bounds = vcx
@@ -3534,10 +3560,7 @@ fn shuffle_dialog_opens_from_toolbar(cx: &mut TestAppContext) {
             "showcase modal must be widened (~38 rem), got {dialog_bounds:?}"
         );
         assert!(vcx.debug_bounds("shuffle-again").is_some());
-        let close = vcx
-            .debug_bounds("shuffle-close")
-            .expect("subtle close button rendered");
-        vcx.simulate_click(close.center(), Default::default());
+        vcx.simulate_click(close_bounds.center(), Default::default());
     }
     settle(cx);
     {

@@ -24,8 +24,7 @@ Follow [AGENTS.md](../AGENTS.md) as the authoritative engineering contract for I
 ## Non-negotiable checks before finishing
 
 - Run `cargo fmt --all -- --check`.
-- Run `cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings`.
-- Run `cargo test --locked --workspace --no-fail-fast --profile ci` (with `xvfb-run -a` on headless Linux).
+- Run targeted checks (`cargo clippy --locked -p <crate> --all-targets --profile ci -- -D warnings` and `cargo test --locked -p <crate> --profile ci`) while iterating; run the full `--workspace` clippy and test suite (`xvfb-run -a` on headless Linux) whenever changing shared crates (`irori-core`, `irori-services`, `irori-ui`, `irori-runtime`) and before opening the pull request.
 - Run `python3 -m unittest discover -s .github/scripts -p "test_*.py"` and `python3 .github/scripts/check_agent_docs.py`.
 - Before running `gh pr create`, save the PR body to a file, validate naming, body (`## Plain-language summary` before `## Technical details`, never `## Summary`), and Rust diff size (`<= 1,500` added `*.rs` lines unless `large-pr-approved`) with `python3 .github/scripts/pr_rules.py --title "..." --head "..." --base-sha "$(git merge-base origin/main HEAD)" --head-sha HEAD --body-file <file>`, and pass that same `--body-file` to `gh pr create` only after `OK`.
 - Keep changes offline-tested, panic-free in production paths, and passing on Linux, macOS, and Windows (including `packaging/test_*.py` platform skips and isolated test state).

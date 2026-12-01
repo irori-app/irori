@@ -454,6 +454,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn missing_mangohud_banner_renders_flatpak_native_and_copy_states(cx: &mut TestAppContext) {
+        let _guard = crate::lock_test_settings();
         cx.executor().allow_parking();
         let backend = test_backend();
         cx.update(|cx| {

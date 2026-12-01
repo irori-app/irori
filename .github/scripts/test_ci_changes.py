@@ -1,8 +1,21 @@
 """Tests for ci_changes.py: python3 -m unittest discover -s .github/scripts"""
 
+import io
+import os
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
 
-from ci_changes import is_docs_only_path, needs_code_ci
+import ci_changes
+from ci_changes import (
+    ZERO_SHA,
+    is_docs_only_path,
+    is_packaging_path,
+    needs_code_ci,
+    needs_packaging_ci,
+)
 
 
 class CiChangesTests(unittest.TestCase):
@@ -19,6 +32,9 @@ class CiChangesTests(unittest.TestCase):
                 ".github/pull_request_template.md",
                 ".github/ISSUE_TEMPLATE/bug_report.yml",
                 ".github/scripts/pr_rules.py",
+                ".github/workflows/pr-rules.yml",
+                ".github/workflows/website.yml",
+                ".github/workflows/check-aria2-release.yml",
                 "website/src/data/site.ts",
             ])
         )
@@ -35,6 +51,7 @@ class CiChangesTests(unittest.TestCase):
             "packaging/package.py",
             "assets/engines/systems.json",
             ".github/workflows/ci.yml",
+            ".github/workflows/release.yml",
             ".github/actions/windows-arm64-tools/action.yml",
             "flake.nix",
         ]
@@ -42,10 +59,70 @@ class CiChangesTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(needs_code_ci(["AGENTS.md", path]))
 
+    def test_packaging_detection(self):
+        self.assertFalse(
+            needs_packaging_ci([
+                "crates/feature-library/src/view.rs",
+                "crates/services/src/lib.rs",
+                "AGENTS.md",
+            ])
+        )
+        for path in [
+            "packaging/package.py",
+            "packaging/install-linux.sh",
+            ".github/workflows/ci.yml",
+            ".github/actions/windows-arm64-tools/action.yml",
+            "crates/irori/Cargo.toml",
+            "crates/sign-in/Cargo.toml",
+        ]:
+            with self.subTest(path=path):
+                self.assertTrue(is_packaging_path(path))
+                self.assertTrue(needs_packaging_ci(["crates/core/src/lib.rs", path]))
+
     def test_empty_or_traversal_paths_fail_safe_to_code_ci(self):
         self.assertTrue(needs_code_ci([]))
+        self.assertTrue(needs_packaging_ci([]))
         self.assertFalse(is_docs_only_path("docs/../crates/core/src/lib.rs"))
         self.assertFalse(is_docs_only_path("/etc/passwd"))
+        self.assertTrue(is_packaging_path("../outside"))
+
+    def test_push_event_skips_rust_ci_on_docs_only_commits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / "github_output"
+            with (
+                mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(out_file)}),
+                mock.patch.object(
+                    ci_changes,
+                    "git_changed_paths",
+                    return_value=["README.md", "website/src/data/site.ts"],
+                ) as mocked,
+                redirect_stdout(io.StringIO()),
+            ):
+                rc = ci_changes.main(
+                    ["--event", "push", "--base-sha", "aaa", "--head-sha", "bbb"]
+                )
+            self.assertEqual(rc, 0)
+            mocked.assert_called_once_with("aaa", "bbb", event="push")
+            self.assertEqual(
+                out_file.read_text(encoding="utf-8").splitlines(),
+                ["code_changed=false", "packaging_changed=false"],
+            )
+
+    def test_push_event_zero_sha_fails_safe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / "github_output"
+            with (
+                mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(out_file)}),
+                redirect_stdout(io.StringIO()),
+            ):
+                rc = ci_changes.main(
+                    ["--event", "push", "--base-sha", ZERO_SHA, "--head-sha", "bbb"]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                out_file.read_text(encoding="utf-8").splitlines(),
+                ["code_changed=true", "packaging_changed=true"],
+            )
 
 
 if __name__ == "__main__":

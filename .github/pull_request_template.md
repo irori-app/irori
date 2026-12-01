@@ -14,9 +14,9 @@ The "PR rules" check enforces this; see AGENTS.md, "Branches, commits and pull r
 
 ## How it was checked
 
-- [ ] `cargo fmt --all --check`
-- [ ] `cargo clippy --locked --workspace --all-targets -- -D warnings`
-- [ ] `cargo test --locked --workspace` (or the crates touched: `-p ...`)
+- [ ] `cargo fmt --all -- --check`
+- [ ] `cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings`
+- [ ] `cargo test --locked --workspace --profile ci` (or the crates touched during iteration: `-p ... --profile ci`)
 - [ ] Ran Irori and exercised the change: <!-- what you did, on which OS -->
 - [ ] Packaging tests, if `packaging/` changed: `python3 -m unittest discover -s packaging -p "test_*.py"`
 
