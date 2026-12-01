@@ -2478,6 +2478,66 @@ fn advanced_subtabs_order_igdb_and_render_imports_panel(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn settings_folder_shortcuts_and_directory_open_buttons_render(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx, |window, cx| {
+        SettingsView::new("general".into(), window, cx)
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+
+    assert!(
+        vcx.debug_bounds("settings-open-config-folder").is_some(),
+        "Settings sidebar should pin the Settings folder button at the bottom"
+    );
+    assert!(
+        vcx.debug_bounds("library-folder-open-0").is_some(),
+        "Default install folder row should show a one-click Open folder button"
+    );
+
+    // Directory input in General -> Downloads should render the open-folder button.
+    vcx.update(|w, cx| {
+        view.update(cx, |v, cx| v.set_subtab_for_test("downloads", w, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("open-dir-iroriWebDownloads.defaultFolder")
+            .is_some(),
+        "Directory fields should render an open-folder suffix button"
+    );
+
+    // Advanced footer strip should include the Settings folder shortcut.
+    vcx.update(|w, cx| {
+        view.update(cx, |v, cx| v.open_section(SettingsSection::Advanced, w, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("advanced-open-config-folder").is_some(),
+        "Advanced footer strip should include a Settings folder button"
+    );
+
+    // Searching "config" in Settings search should surface the Settings folder shortcut.
+    vcx.update(|w, cx| {
+        let search = view.read(cx).search_input();
+        search.read(cx).focus_handle(cx).focus(w, cx);
+    });
+    vcx.simulate_input("config");
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("search-page-config-folder").is_some(),
+        "Searching 'config' should surface the Settings folder action"
+    );
+}
+
+#[gpui_kit::test]
 fn field_row_help_wraps_within_card_without_overlapping_control(cx: &mut TestAppContext) {
     use crate::widgets::{RowState, field_row};
     use gpui_kit::{

@@ -281,6 +281,17 @@ impl LibraryFoldersPanel {
                     menu
                 })
         });
+        let open_folder = Button::new(ElementId::Name(format!("library-folder-open-{ix}").into()))
+            .debug_selector(move || format!("library-folder-open-{ix}"))
+            .small()
+            .ghost()
+            .icon(IconName::ExternalLink)
+            .label(t("settings.action.open_folder"))
+            .disabled(folder.path.trim().is_empty())
+            .on_click({
+                let path = folder.path.clone();
+                move |_, window, cx| crate::form::open_existing_directory(&path, window, cx)
+            });
         let change_default = folder.is_default().then(|| {
             Button::new("library-folder-change-default")
                 .debug_selector(|| "library-folder-change-default".into())
@@ -322,6 +333,7 @@ impl LibraryFoldersPanel {
                             .child(meta),
                     ),
             )
+            .child(open_folder)
             .children(change_default)
             .children(move_to)
             .when(!folder.is_default(), |row| {

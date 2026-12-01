@@ -1,6 +1,7 @@
 use irori_services::gpu_hide::Adapter;
 
 use super::ChoiceItem;
+use super::actions::resolve_directory_path;
 use super::controls::hide_gpu_items;
 
 fn card(id: &str, display: bool) -> Adapter {
@@ -29,4 +30,24 @@ fn only_cards_a_game_may_hide_are_offered() {
         vec!["", r"PCI\IGPU\1", r"PCI\DGPU\1"]
     );
     assert_eq!(keys(hide_gpu_items(None, "")), vec![""]);
+}
+
+#[test]
+fn resolve_directory_path_handles_blank_literal_and_tilde() {
+    assert_eq!(resolve_directory_path(""), None);
+    assert_eq!(resolve_directory_path("   "), None);
+    assert_eq!(
+        resolve_directory_path("  /tmp/games  "),
+        Some(std::path::PathBuf::from("/tmp/games"))
+    );
+    let expanded = resolve_directory_path("~/Games/Irori").expect("tilde path");
+    assert!(
+        expanded.ends_with("Games/Irori"),
+        "expected expanded path ending with Games/Irori, got {expanded:?}"
+    );
+    let backslash_expanded = resolve_directory_path(r"~\Games").expect("backslash tilde path");
+    assert!(
+        backslash_expanded.ends_with("Games"),
+        "expected expanded path ending with Games, got {backslash_expanded:?}"
+    );
 }

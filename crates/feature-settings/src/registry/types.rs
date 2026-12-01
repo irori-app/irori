@@ -324,8 +324,10 @@ pub(super) const fn when(path: &'static str, equals: bool, reason: &'static str)
 /// says what is missing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Need {
-    /// Linux: the GPU options set Mesa's, NVIDIA's and lsfg-vk's variables.
+    /// Linux-only feature with a generic message on other operating systems.
     Linux,
+    /// Linux-only GPU picker: points macOS and Windows users to the OS graphics settings.
+    LinuxGpu,
     /// More than one graphics card.
     SeveralGpus,
     /// No graphics card chosen in `iroriGpu` (it replaces this field).
@@ -361,6 +363,10 @@ impl Need {
         let probing = "settings.needs.probing";
         match self {
             Need::Linux => match cx.host {
+                HostPlatform::Linux => None,
+                HostPlatform::Mac | HostPlatform::Windows => Some("settings.needs.linux"),
+            },
+            Need::LinuxGpu => match cx.host {
                 HostPlatform::Linux => None,
                 HostPlatform::Mac => Some("settings.needs.linux_mac"),
                 HostPlatform::Windows => Some("settings.needs.linux_windows"),

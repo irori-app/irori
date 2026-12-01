@@ -786,6 +786,41 @@ impl SettingsView {
                 ));
             }
         }
+        let config_path = irori_core::Paths::get().config.display().to_string();
+        let folder_label = t("settings.nav.settings_folder");
+        let folder_tip: SharedString =
+            format!("{} ({config_path})", t("settings.nav.settings_folder_tip")).into();
+        let muted_fg = cx.theme().muted_foreground;
+        let config_footer = div()
+            .pt_2()
+            .mt_2()
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(
+                Button::new("settings-open-config-folder")
+                    .debug_selector(|| "settings-open-config-folder".into())
+                    .ghost()
+                    .large()
+                    .h_9()
+                    .w_full()
+                    .accessibility_label(folder_label.clone())
+                    .tooltip(folder_tip)
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2()
+                            .child(Icon::new(IconName::FolderOpen))
+                            .child(div().flex_1().min_w_0().text_ellipsis().child(folder_label))
+                            .child(
+                                Icon::new(IconName::ExternalLink)
+                                    .small()
+                                    .text_color(muted_fg),
+                            ),
+                    )
+                    .on_click(|_, window, cx| crate::form::open_config_folder(window, cx)),
+            );
         v_flex()
             .track_focus(&self.nav_focus)
             .w(rems(15.))
@@ -804,6 +839,7 @@ impl SettingsView {
                     .mb_2(),
             )
             .child(list)
+            .child(config_footer)
     }
 
     fn render_subtabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -870,6 +906,8 @@ impl SettingsView {
 
     fn render_search(&self, cx: &mut Context<Self>) -> AnyElement {
         const STORES_KEYWORDS: &str = "stores accounts login sign in logout disconnect unlink auto-detect startup store epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals";
+        const CONFIG_FOLDER_KEYWORDS: &str =
+            "settings folder config directory open json state irori appdata";
         let q = irori_services::search::fold(&self.query);
         let stores_match = !q.is_empty() && {
             let hay = irori_services::search::fold(&format!(
@@ -877,6 +915,15 @@ impl SettingsView {
                 t("settings.page.stores"),
                 english("settings.page.stores"),
                 STORES_KEYWORDS
+            ));
+            q.split(' ').all(|t| hay.contains(t))
+        };
+        let config_folder_match = !q.is_empty() && {
+            let hay = irori_services::search::fold(&format!(
+                "{} {} {}",
+                t("settings.nav.settings_folder"),
+                english("settings.nav.settings_folder"),
+                CONFIG_FOLDER_KEYWORDS
             ));
             q.split(' ').all(|t| hay.contains(t))
         };
@@ -909,7 +956,7 @@ impl SettingsView {
         };
         let count =
             self.app_form.read(cx).visible_count() + self.defaults_form.read(cx).visible_count();
-        if count == 0 && pages.is_empty() && !stores_match {
+        if count == 0 && pages.is_empty() && !stores_match && !config_folder_match {
             return EmptyState::new(
                 IconName::Search,
                 t_args("settings.common.no_match", &[("query", self.query.trim())]),
@@ -919,36 +966,53 @@ impl SettingsView {
         }
         v_flex()
             .w_full()
-            .when(!pages.is_empty() || stores_match, |v| {
-                v.child(group_heading(t("settings.search.pages"), cx))
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .flex_wrap()
-                            .when(stores_match, |row| {
-                                row.child(
-                                    Button::new("search-page-stores")
-                                        .debug_selector(|| "search-page-stores".into())
-                                        .outline()
-                                        .icon(IconName::Store)
-                                        .label(t("settings.page.stores"))
-                                        .on_click(|_, _, cx| nav::navigate(nav::Route::Stores, cx)),
-                                )
-                            })
-                            .children(pages.into_iter().map(|s| {
-                                Button::new(ElementId::Name(
-                                    format!("search-page-{}", s.id()).into(),
-                                ))
-                                .debug_selector(move || format!("search-page-{}", s.id()))
-                                .outline()
-                                .icon(s.icon())
-                                .label(s.label())
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| this.open(s, true, window, cx),
-                                ))
-                            })),
-                    )
-            })
+            .when(
+                !pages.is_empty() || stores_match || config_folder_match,
+                |v| {
+                    v.child(group_heading(t("settings.search.pages"), cx))
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .flex_wrap()
+                                .when(stores_match, |row| {
+                                    row.child(
+                                        Button::new("search-page-stores")
+                                            .debug_selector(|| "search-page-stores".into())
+                                            .outline()
+                                            .icon(IconName::Store)
+                                            .label(t("settings.page.stores"))
+                                            .on_click(|_, _, cx| {
+                                                nav::navigate(nav::Route::Stores, cx)
+                                            }),
+                                    )
+                                })
+                                .when(config_folder_match, |row| {
+                                    row.child(
+                                        Button::new("search-page-config-folder")
+                                            .debug_selector(|| "search-page-config-folder".into())
+                                            .outline()
+                                            .icon(IconName::FolderOpen)
+                                            .label(t("settings.nav.settings_folder"))
+                                            .on_click(|_, window, cx| {
+                                                crate::form::open_config_folder(window, cx)
+                                            }),
+                                    )
+                                })
+                                .children(pages.into_iter().map(|s| {
+                                    Button::new(ElementId::Name(
+                                        format!("search-page-{}", s.id()).into(),
+                                    ))
+                                    .debug_selector(move || format!("search-page-{}", s.id()))
+                                    .outline()
+                                    .icon(s.icon())
+                                    .label(s.label())
+                                    .on_click(cx.listener(
+                                        move |this, _, window, cx| this.open(s, true, window, cx),
+                                    ))
+                                })),
+                        )
+                },
+            )
             .child(self.app_form.clone())
             .child(self.defaults_form.clone())
             .into_any_element()
