@@ -69,6 +69,7 @@ export const STORES = [
   { id: 'ubisoft', name: 'Ubisoft Connect', feature: 'stores' },
   { id: 'rockstar', name: 'Rockstar Games Launcher', feature: 'stores' },
   { id: 'xbox', name: 'Microsoft Store', feature: 'stores' },
+  { id: 'recomp', name: 'PC Recomps', feature: 'recomp' },
 ] as const
 
 /** Systems as Irori badges them in the library. */

@@ -26,13 +26,14 @@ channel's package manager (`irori-services::app_update` tells them apart; see
 
 ## Cutting a release
 
-1. Set `version` in the root `Cargo.toml` and the `<release>` in
+1. Audit public docs and the website using [.agents/skills/irori-release-website/SKILL.md](../.agents/skills/irori-release-website/SKILL.md): check `git log` since the previous tag and update `website/` (screenshots, copy, feature cards, comparisons, install tabs), `README.md`, and `docs/FEATURES.md` whenever user-facing features, UI screens, or packaging channels changed. Open or merge the `docs/website-release` PR before publishing the release so `https://irori.app` stays current.
+2. Set `version` in the root `Cargo.toml` and the `<release>` in
    `packaging/linux/app.irori.Irori.metainfo.xml`. Merge that change.
-2. Tag `main` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. The
+3. Tag `main` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. The
    workflow fails if the tag and the version differ.
-3. Download the draft's packages and run the checks in
+4. Download the draft's packages and run the checks in
    [PLATFORMS.md](PLATFORMS.md#verification-and-remaining-machine-tests) on real machines.
-4. Generate grouped release notes with `git-cliff` using the root `cliff.toml`
+5. Generate grouped release notes with `git-cliff` using the root `cliff.toml`
    (`git-cliff --unreleased --tag vX.Y.Z --strip header` for draft GitHub release
    notes, or `git-cliff --tag vX.Y.Z --output CHANGELOG.md` for a full changelog),
    edit the draft notes, and publish the draft. `publish.yml` takes over.

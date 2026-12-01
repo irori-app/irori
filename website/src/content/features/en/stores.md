@@ -1,5 +1,5 @@
 ---
-title: Eleven stores, deals, news and Recomp in one hub
+title: Twelve stores, deals, news and Recomp in one hub
 seoTitle: 'Epic Games, GOG, Amazon, ZOOM, itch.io, Steam and Deals in one launcher'
 description: 'Irori speaks Epic, GOG and Amazon protocols in Rust, connects Steam, ZOOM, itch.io and Game Pass, and adds Deals, News and Recomp under one Stores bar.'
 tag: Stores

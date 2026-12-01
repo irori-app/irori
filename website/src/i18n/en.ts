@@ -107,7 +107,7 @@ export const en = {
     },
     stores: {
       tag: 'Gathers',
-      title: 'Eleven stores and launchers, built in',
+      title: 'Twelve stores and launchers, built in',
       body: 'Irori speaks the Epic Games, GOG and Amazon Games protocols itself, in Rust. There is no legendary, gogdl or nile to download, update or break.',
       more: 'How each store works',
       notes: {
@@ -122,6 +122,7 @@ export const en = {
         ubisoft: 'Own Wine prefix',
         rockstar: 'Own Wine prefix',
         xbox: 'Game Pass on Linux',
+        recomp: '1,700+ native ports',
       },
     },
     tour: {
@@ -195,6 +196,14 @@ export const en = {
         shot: '{theme} theme, {layout} layout',
         pause: 'Stop changing themes',
         play: 'Change themes by themselves',
+        hint: 'Click the buttons or touch the screen: L / R or swipe for themes, A for game details, Y for virtual keyboard, B to go back.',
+        modes: {
+          home: 'Home',
+          details: 'Game details',
+          osk: 'Virtual keyboard',
+          quickAccess: 'Quick access',
+          back: 'Back to theme',
+        },
         themes: {
           irori: 'Irori',
           hearth: 'Hearth',
@@ -331,7 +340,7 @@ export const en = {
     description:
       'Irori’s features: unified library, native store protocols, PC recompilations, news and deals, MangoHud and OptiScaler, Wine and Proton, emulators, Big Picture, stats and downloads.',
     h1: 'Everything Irori does',
-    lede: 'A native Rust launcher that brings eleven stores, emulators, PC recompilations, news, deals, MangoHud, OptiScaler and Big Picture into one calm window.',
+    lede: 'A native Rust launcher that brings twelve stores, emulators, PC recompilations, news, deals, MangoHud, OptiScaler and Big Picture into one calm window.',
     read: 'Read more',
     gallery: {
       tag: 'Screenshots',
@@ -359,7 +368,7 @@ export const en = {
     yes: 'Yes',
     no: 'No',
     partial: 'Partly',
-    checked: 'Checked against each project’s documentation in November 2026. Spotted something out of date?',
+    checked: 'Checked against each project’s documentation in December 2026. Spotted something out of date?',
     report: 'Tell us on GitHub',
     whenOthersFit: {
       title: 'When Heroic, Lutris, or Playnite might still fit better today',

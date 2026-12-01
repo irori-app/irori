@@ -100,6 +100,66 @@ export const ROWS: Row[] = [
     },
   },
   {
+    feature: 'Built-in MangoHud editor',
+    home: true,
+    cells: {
+      irori: { v: 'yes', note: 'Live preview, presets, FPS limits and Steam paste guide' },
+      heroic: { v: 'partial', note: 'Toggle on/off; uses external config or GOverlay' },
+      playnite: { v: 'no', note: 'Windows only' },
+      lutris: { v: 'partial', note: 'Toggle on/off; uses external config or GOverlay' },
+    },
+  },
+  {
+    feature: 'OptiScaler, ReShade and RenoDX HDR',
+    home: true,
+    cells: {
+      irori: { v: 'yes', note: 'Per-game setup with FakeNVAPI, OptiPatcher and hash-tracked removal' },
+      heroic: { v: 'no' },
+      playnite: { v: 'no' },
+      lutris: { v: 'no' },
+    },
+  },
+  {
+    feature: 'PC Recompilations (Recomp)',
+    home: true,
+    cells: {
+      irori: { v: 'yes', note: '1,700+ RecompLauncher ports with SHA-256 GitHub installs and BYOD' },
+      heroic: { v: 'no' },
+      playnite: { v: 'no' },
+      lutris: { v: 'partial', note: 'Selected community scripts' },
+    },
+  },
+  {
+    feature: 'Deals and Free to claim',
+    home: true,
+    cells: {
+      irori: { v: 'yes', note: 'Direct free claims, historical lows, GG.deals and ProtonDB' },
+      heroic: { v: 'yes', note: 'Built-in discounts page' },
+      playnite: { v: 'partial', note: 'Through community extensions' },
+      lutris: { v: 'no' },
+    },
+  },
+  {
+    feature: 'Built-in News and RSS reader',
+    home: true,
+    cells: {
+      irori: { v: 'yes', note: 'Patch notes, RSS/Atom, Releases calendar and inline YouTube' },
+      heroic: { v: 'no' },
+      playnite: { v: 'partial', note: 'Through community extensions' },
+      lutris: { v: 'no' },
+    },
+  },
+  {
+    feature: 'Direct HTTPS and BitTorrent downloads',
+    home: true,
+    cells: {
+      irori: { v: 'yes', note: 'HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract' },
+      heroic: { v: 'no' },
+      playnite: { v: 'no' },
+      lutris: { v: 'no' },
+    },
+  },
+  {
     feature: 'Controller interface',
     cells: {
       irori: { v: 'yes', note: 'Big Picture' },

@@ -19,6 +19,7 @@ Follow [AGENTS.md](../AGENTS.md) as the authoritative engineering contract for I
    - [irori-store-protocol](../.agents/skills/irori-store-protocol/SKILL.md) for `crates/store-*`, protocol crates, `irori-secrets`, and `TestServer` suites.
    - [irori-runtime-launch](../.agents/skills/irori-runtime-launch/SKILL.md) for Wine/Proton/umu launch env, bubblewrap sandboxing, emulators, and Lutris scripts.
    - [irori-pr-checks](../.agents/skills/irori-pr-checks/SKILL.md) for pre-PR checks, Issues, and plain-language-first PR summaries.
+   - [irori-release-website](../.agents/skills/irori-release-website/SKILL.md) for auditing and updating `website/`, `README.md`, and `docs/FEATURES.md` on every release.
 
 ## Non-negotiable checks before finishing
 
