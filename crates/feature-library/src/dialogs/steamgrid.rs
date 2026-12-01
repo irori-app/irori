@@ -2219,6 +2219,7 @@ mod tests {
     #[test]
     fn launchbox_boxes_are_captioned_by_region() {
         use irori_emulation::launchbox::BoxArt;
+        crate::i18n::register();
         let art = |file: &str, region: Option<&str>, reconstructed| BoxArt {
             file: file.into(),
             region: region.map(str::to_string),

@@ -77,7 +77,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             platform: linux
-          - os: macos-15
+          - os: macos-26
             platform: macos
           - os: windows-2022
             platform: windows
