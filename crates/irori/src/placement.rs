@@ -19,6 +19,14 @@ use irori_core::settings::UiPrefs;
 
 /// The smallest window Irori opens (its content's minimum is smaller).
 const MIN: (f32, f32) = (960.0, 600.0);
+/// Hard window minimum matching `WindowOptions::window_min_size`.
+const WINDOW_MIN: (f32, f32) = (800.0, 540.0);
+/// Maximum fraction of a Wayland display's area an unmaximized launch may
+/// request. GNOME Mutter auto-maximizes newly mapped windows whose area is at
+/// least 80% of the monitor work area, and Wayland reports the full output
+/// size including panels and docks, so capping at 68% keeps windowed launches
+/// safely below that threshold.
+const WAYLAND_MAX_WINDOWED_AREA: f32 = 0.68;
 
 /// Saved placement, as `UiPrefs` keeps it.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,13 +98,25 @@ pub fn place(
     let screen = screens
         .iter()
         .position(|s| !saved.display.is_empty() && s.uuid == saved.display)
-        .or(primary);
+        .or(primary)
+        .or_else(|| (!screens.is_empty()).then_some(0));
     let area = screen.and_then(|i| screens.get(i)).map(|s| s.visible);
     let (mut w, mut h) = (saved.size.0.max(MIN.0), saved.size.1.max(MIN.1));
     if let Some(area) = area {
         // A display smaller than the window: fit it, below the minimum too.
         w = w.min(area.w);
         h = h.min(area.h);
+        if !positions && !saved.maximized && area.w > 0.0 && area.h > 0.0 {
+            let max_area = area.w * area.h * WAYLAND_MAX_WINDOWED_AREA;
+            let cur_area = w * h;
+            if cur_area > max_area {
+                let scale = (max_area / cur_area).sqrt();
+                let min_w = WINDOW_MIN.0.min(area.w);
+                let min_h = WINDOW_MIN.1.min(area.h);
+                w = (w * scale).round().clamp(min_w, area.w);
+                h = (h * scale).round().clamp(min_h, area.h);
+            }
+        }
     }
     let rect = match (area, saved.origin.filter(|_| positions)) {
         (Some(area), Some((x, y))) if area.contains(&Rect { x, y, w, h }) => Rect { x, y, w, h },
@@ -344,5 +364,40 @@ mod tests {
         let mut prefs = UiPrefs::default();
         store(&s, &mut prefs);
         assert_eq!(Saved::from_prefs(&prefs), s);
+    }
+
+    #[test]
+    fn wayland_windowed_launch_scales_below_compositor_auto_maximize_threshold() {
+        // 3072x1920 at 200% scaling (logical 1536x960) with no primary display
+        // reported by Wayland and default 1440x900 window size.
+        let screens = [screen("dp1", 0.0, 1536.0, 960.0)];
+        let default = Saved::from_prefs(&UiPrefs::default());
+        let p = place(&default, &screens, None, false);
+        assert_eq!(p.screen, Some(0));
+        assert!(!p.maximized);
+        let ratio = (p.rect.w * p.rect.h) / (1536.0 * 960.0);
+        assert!(
+            ratio <= WAYLAND_MAX_WINDOWED_AREA + 0.01,
+            "windowed ratio {ratio:.3} should stay below Mutter auto-maximize threshold"
+        );
+        assert!(p.rect.w >= WINDOW_MIN.0 && p.rect.h >= WINDOW_MIN.1);
+
+        // Smaller 1280x800 display (2560x1600 at 200% or handheld) also scales down.
+        let small = [screen("edp1", 0.0, 1280.0, 800.0)];
+        let p_small = place(&default, &small, None, false);
+        let small_ratio = (p_small.rect.w * p_small.rect.h) / (1280.0 * 800.0);
+        assert!(small_ratio <= WAYLAND_MAX_WINDOWED_AREA + 0.01);
+
+        // 1920x1080 at 100% keeps default 1440x900 untouched (62.5% <= 68%).
+        let fhd = [screen("hdmi1", 0.0, 1920.0, 1080.0)];
+        let p_fhd = place(&default, &fhd, None, false);
+        assert_eq!((p_fhd.rect.w, p_fhd.rect.h), (1440.0, 900.0));
+
+        // Maximized launches are not shrunk.
+        let mut max = default;
+        max.maximized = true;
+        let p_max = place(&max, &screens, None, false);
+        assert!(p_max.maximized);
+        assert_eq!((p_max.rect.w, p_max.rect.h), (1440.0, 900.0));
     }
 }

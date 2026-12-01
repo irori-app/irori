@@ -27,27 +27,48 @@ use crate::sidebar;
 /// How far a newly shown page rises into place, in pixels.
 const PAGE_RISE_PX: f32 = 8.0;
 
+/// Debounced window placement waiting to be written to settings.
+type PendingPlacement = std::sync::Arc<parking_lot::Mutex<Option<crate::placement::Saved>>>;
+
+/// Persist any pending debounced window placement synchronously before close.
+fn flush_pending_placement(pending: &PendingPlacement, cx: &App) {
+    let Some(saved) = pending.lock().take() else {
+        return;
+    };
+    let backend = irori_ui::backend(cx);
+    let current = crate::placement::Saved::from_prefs(&backend.settings.app().ui);
+    if current != saved {
+        backend
+            .settings
+            .update_app(|s| crate::placement::store(&saved, &mut s.ui));
+    }
+}
+
 /// Guard window close when closing would quit the app (not hiding to the tray)
 /// and transfers are active, offering Keep open, Minimize (when tray is
 /// available), and Pause & quit.
-fn install_close_guard(window: &mut Window, cx: &App) {
+fn install_close_guard(window: &mut Window, pending: PendingPlacement, cx: &App) {
     let allow_close = std::rc::Rc::new(std::cell::Cell::new(false));
     window.on_window_should_close(cx, move |window, cx| {
         if allow_close.get() {
+            flush_pending_placement(&pending, cx);
             return true;
         }
         let b = irori_ui::backend(cx);
         if crate::tray_hide::available(cx) || !b.has_active_transfers() {
+            flush_pending_placement(&pending, cx);
             return true;
         }
         if window.has_active_dialog(cx) {
             return false;
         }
         let allow_quit = allow_close.clone();
+        let pending_quit = pending.clone();
         let show_minimize = crate::tray_hide::tray_running(cx);
         let width = window.rem_size() * 30.;
         window.open_dialog(cx, move |dialog, _, cx| {
             let allow_quit = allow_quit.clone();
+            let pending_quit = pending_quit.clone();
             dialog
                 .title(t("shell.quit_downloads.title"))
                 .w(width)
@@ -85,6 +106,7 @@ fn install_close_guard(window: &mut Window, cx: &App) {
                                 .danger()
                                 .label(t("shell.quit_downloads.pause_and_quit"))
                                 .on_click(move |_, window, cx| {
+                                    flush_pending_placement(&pending_quit, cx);
                                     let b = irori_ui::backend(cx);
                                     b.pause_all_downloads();
                                     allow_quit.set(true);
@@ -149,6 +171,11 @@ pub struct AppShell {
     start_settled: bool,
     /// Saves the window's place once it has stopped moving.
     placement_save: Option<Task<()>>,
+    /// Latest placement waiting for the debounce timer or window close.
+    pending_placement: PendingPlacement,
+    /// Last observed `start_maximized` preference, so turning it off cancels
+    /// any pending debounced maximized placement save.
+    start_maximized: bool,
     /// Scrolling with the middle button held, when turned on.
     middle_scroll: irori_ui::middle_scroll::MiddleScroll,
     _subscriptions: Vec<Subscription>,
@@ -201,6 +228,11 @@ impl AppShell {
                     window.refresh();
                 }
                 let prefs = settings.read(cx).app.ui.clone();
+                if this.start_maximized && !prefs.start_maximized {
+                    this.placement_save = None;
+                    this.pending_placement.lock().take();
+                }
+                this.start_maximized = prefs.start_maximized;
                 // GPUI holds every animation still while this is set.
                 let reduce = irori_ui::style::reduce_motion(cx);
                 cx.set_reduce_motion(reduce);
@@ -235,10 +267,11 @@ impl AppShell {
                 irori_ui::theme::apply(&prefs, Some(window), cx);
             }),
         ];
+        let pending_placement: PendingPlacement = Default::default();
         // The root view exists once this effect cycle ends, before the first
         // frame is drawn.
         cx.defer_in(window, |this, window, cx| this.sync_glass(window, cx));
-        install_close_guard(window, cx);
+        install_close_guard(window, pending_placement.clone(), cx);
         // Notices and sessions that ended while no window was open (started
         // in the tray, or closed to it).
         cx.defer_in(window, |this, window, cx| {
@@ -253,7 +286,9 @@ impl AppShell {
                     .detach();
             }
         });
-        let collapsed = m.settings.read(cx).app.ui.sidebar_collapsed;
+        let initial_ui = m.settings.read(cx).app.ui.clone();
+        let collapsed = initial_ui.sidebar_collapsed;
+        let start_maximized = initial_ui.start_maximized;
         cx.on_release_in(window, |_, window, cx| {
             irori_ui::focus_zones::unregister_window(window, cx);
         })
@@ -278,11 +313,13 @@ impl AppShell {
             minimized_for: None,
             log_shown_for: None,
             playing_ticker: None,
-            applied_ui: Some(m.settings.read(cx).app.ui.clone()),
+            applied_ui: Some(initial_ui),
             glass: None,
             app_update: Default::default(),
             start_settled: false,
             placement_save: None,
+            pending_placement,
+            start_maximized,
             middle_scroll: Default::default(),
             _subscriptions: subs,
         }
@@ -536,17 +573,29 @@ impl AppShell {
         let Some(saved) = crate::placement::current(window, &previous, cx) else {
             return;
         };
+        *self.pending_placement.lock() = Some(saved.clone());
+        let pending = self.pending_placement.clone();
         let backend = irori_ui::backend(cx);
         let timer = cx
             .background_executor()
             .timer(std::time::Duration::from_secs(1));
         self.placement_save = Some(cx.background_spawn(async move {
             timer.await;
-            let current = crate::placement::Saved::from_prefs(&backend.settings.app().ui);
-            if current != saved {
-                backend
-                    .settings
-                    .update_app(|s| crate::placement::store(&saved, &mut s.ui));
+            let to_save = {
+                let mut guard = pending.lock();
+                if guard.as_ref() == Some(&saved) {
+                    guard.take()
+                } else {
+                    None
+                }
+            };
+            if let Some(saved) = to_save {
+                let current = crate::placement::Saved::from_prefs(&backend.settings.app().ui);
+                if current != saved {
+                    backend
+                        .settings
+                        .update_app(|s| crate::placement::store(&saved, &mut s.ui));
+                }
             }
         }));
     }
@@ -554,6 +603,7 @@ impl AppShell {
     /// Save the window's place at once, for a window about to close.
     fn save_placement_now(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.placement_save = None;
+        self.pending_placement.lock().take();
         let previous = crate::placement::Saved::from_prefs(&models(cx).settings.read(cx).app.ui);
         let Some(saved) = crate::placement::current(window, &previous, cx) else {
             return;
