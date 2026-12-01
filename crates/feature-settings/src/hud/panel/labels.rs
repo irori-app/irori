@@ -21,6 +21,18 @@ pub(super) struct HudLabels {
 
     pub(super) missing_title: SharedString,
     pub(super) missing_description: SharedString,
+    pub(super) missing_install_flatpak: SharedString,
+    pub(super) missing_installing: SharedString,
+    pub(super) missing_installed_restart_title: SharedString,
+    pub(super) missing_installed_restart_description: SharedString,
+    pub(super) missing_install_terminal: SharedString,
+    pub(super) missing_terminal_launched: SharedString,
+    pub(super) missing_recheck: SharedString,
+    pub(super) missing_recheck_found: SharedString,
+    pub(super) missing_recheck_not_found: SharedString,
+    pub(super) missing_copy_command: SharedString,
+    pub(super) missing_copied: SharedString,
+    pub(super) missing_command_copied: SharedString,
 
     pub(super) launcher_restart_notice: SharedString,
 
@@ -227,6 +239,20 @@ impl HudLabels {
 
             missing_title: t("settings.hud.missing.title"),
             missing_description: t("settings.hud.missing.description"),
+            missing_install_flatpak: t("settings.hud.missing.install_flatpak"),
+            missing_installing: t("settings.hud.missing.installing"),
+            missing_installed_restart_title: t("settings.hud.missing.installed_restart_title"),
+            missing_installed_restart_description: t(
+                "settings.hud.missing.installed_restart_description",
+            ),
+            missing_install_terminal: t("settings.hud.missing.install_terminal"),
+            missing_terminal_launched: t("settings.hud.missing.terminal_launched"),
+            missing_recheck: t("settings.hud.missing.recheck"),
+            missing_recheck_found: t("settings.hud.missing.recheck_found"),
+            missing_recheck_not_found: t("settings.hud.missing.recheck_not_found"),
+            missing_copy_command: t("settings.hud.missing.copy_command"),
+            missing_copied: t("settings.common.copied"),
+            missing_command_copied: t("settings.hud.missing.command_copied"),
 
             launcher_restart_notice: t("settings.hud.launcher_restart_notice"),
 

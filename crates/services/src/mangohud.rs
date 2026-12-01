@@ -5,6 +5,9 @@
 //! it at once via `inotify`, and the file goes when the session ends
 //! ([`Backend::finish_session`](crate::Backend)).
 
+pub mod install;
+
+pub use self::install::{MangoHudInstallMethod, MangoHudInstallPlan};
 use anyhow::{Context as _, Result};
 use irori_core::GameId;
 pub use irori_runtime::mangohud::MangoState;

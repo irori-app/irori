@@ -391,10 +391,11 @@ pub async fn prepare_hud_plan_for_paths(
         && !deck_game_mode
         && matches!(resolved, irori_core::ResolvedHud::MangoHudProfile(_))
     {
-        let linux_env = tokio::task::spawn_blocking(hud::hardware_linux::detect_linux_hud_env)
-            .await
-            .unwrap_or_else(|_| hud::hardware_linux::detect_linux_hud_env());
-        mangohud_bin_path = linux_env.mangohud_bin_path.clone();
+        let linux_env =
+            tokio::task::spawn_blocking(hud::hardware_linux::detect_linux_hud_env_effective)
+                .await
+                .unwrap_or_else(|_| hud::hardware_linux::detect_linux_hud_env_effective());
+        mangohud_bin_path = linux_env.mangohud_bin_path;
 
         if let irori_core::ResolvedHud::MangoHudProfile(ref profile) = resolved {
             let dir = paths.mangohud_dir();

@@ -31,7 +31,7 @@ pub(crate) fn mangohud_installed() -> Option<bool> {
     if !cfg!(target_os = "linux") {
         return None;
     }
-    irori_runtime::hud::hardware_linux::cached_linux_hud_env()
+    irori_runtime::hud::hardware_linux::cached_linux_hud_env_effective()
         .map(|env| env.has_vulkan_layer || env.mangohud_bin_path.is_some())
 }
 

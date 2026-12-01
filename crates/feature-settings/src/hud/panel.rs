@@ -8,6 +8,7 @@
 
 mod helpers;
 mod labels;
+mod missing_banner;
 mod position_grid;
 mod sections;
 mod sections_layout;
@@ -38,12 +39,16 @@ use irori_core::{
     ThemeHudColors,
 };
 use irori_runtime::hud::hardware_linux::{
-    LinuxHudEnv, cached_linux_hud_env, default_gpu_short_label, default_gpu_vendor, resolve_pci_dev,
+    LinuxHudEnv, cached_linux_hud_env_effective, default_gpu_short_label, default_gpu_vendor,
+    detect_linux_hud_env_effective, resolve_pci_dev,
 };
 use irori_runtime::hud::mangohud_conf::{
     ConfRenderContext, render_mangohud_conf, render_mangohud_presets,
 };
 use irori_services::mangohud::LiveMangoHudSync;
+use irori_services::mangohud::install::{
+    MangoHudInstallPlan, cached_install_plan, detect_install_plan,
+};
 use irori_ui::theme::theme_hud_colors;
 use irori_ui::{backend, models};
 
@@ -61,6 +66,7 @@ use self::helpers::{
     read_hud_settings, resolve_hud_for_scope, slider_event_value,
 };
 use self::labels::HudLabels;
+use self::missing_banner::MangoHudInstallState;
 
 fn color_pair_hex(slot: ColorSlot, colors: &ThemeHudColors) -> Option<String> {
     match slot {
@@ -106,6 +112,10 @@ pub struct HudPanel {
     game: GameHudSettings,
     env: LinuxHudEnv,
     env_loaded: bool,
+    mangohud_install_plan: Option<MangoHudInstallPlan>,
+    mangohud_install_state: MangoHudInstallState,
+    mangohud_copied: bool,
+    mangohud_copy_reset: Option<Task<()>>,
     /// Legacy `showMangohud` (Linux) or `showFps` (macOS) toggle, which
     /// counts as "On" while the global mode is Off.
     legacy_on: bool,
@@ -147,12 +157,22 @@ impl HudPanel {
         let active_metal = effective_metal_settings(&scope, &global, &game);
         let labels = HudLabels::load();
         let cached_env = if hud_backend == HudBackend::MangoHud {
-            cached_linux_hud_env().cloned()
+            cached_linux_hud_env_effective()
         } else {
             None
         };
         let env_loaded = hud_backend != HudBackend::MangoHud || cached_env.is_some();
         let env = cached_env.unwrap_or_default();
+        let mangohud_missing_now =
+            env_loaded && !env.has_vulkan_layer && env.mangohud_bin_path.is_none();
+        let cached_plan = if hud_backend == HudBackend::MangoHud && mangohud_missing_now {
+            cached_install_plan().cloned()
+        } else {
+            None
+        };
+        let plan_needed = hud_backend == HudBackend::MangoHud
+            && (!env_loaded || (mangohud_missing_now && cached_plan.is_none()));
+        let mangohud_install_plan = cached_plan.flatten();
 
         let preview = cx.new(|cx| {
             HudPreview::new(
@@ -539,6 +559,10 @@ impl HudPanel {
             game,
             env,
             env_loaded,
+            mangohud_install_plan,
+            mangohud_install_state: MangoHudInstallState::Idle,
+            mangohud_copied: false,
+            mangohud_copy_reset: None,
             legacy_on,
             labels,
             display,
@@ -564,31 +588,49 @@ impl HudPanel {
             _subscriptions: subscriptions,
         };
 
-        if hud_backend == HudBackend::MangoHud && !env_loaded {
+        if plan_needed {
             let detect_task = irori_ui::state::run_infallible(cx, async {
-                tokio::task::spawn_blocking(
-                    irori_runtime::hud::hardware_linux::detect_linux_hud_env,
-                )
+                tokio::task::spawn_blocking(|| {
+                    let env = detect_linux_hud_env_effective();
+                    let plan = if !env.has_vulkan_layer && env.mangohud_bin_path.is_none() {
+                        detect_install_plan().clone()
+                    } else {
+                        None
+                    };
+                    (env, plan)
+                })
                 .await
-                .cloned()
                 .unwrap_or_else(|_| {
-                    irori_runtime::hud::hardware_linux::detect_linux_hud_env().clone()
+                    let env = detect_linux_hud_env_effective();
+                    let plan = if !env.has_vulkan_layer && env.mangohud_bin_path.is_none() {
+                        detect_install_plan().clone()
+                    } else {
+                        None
+                    };
+                    (env, plan)
                 })
             });
             cx.spawn_in(window, async move |this, cx| {
-                if let Some(env) = detect_task.await {
+                if let Some((env, plan)) = detect_task.await {
                     let _ = this.update_in(cx, |this, window, cx| {
+                        let first_load = !this.env_loaded;
                         this.env = env;
                         this.env_loaded = true;
-                        this.rebuild_gpu_options(window, cx);
-                        this.sync_placeholders(window, cx);
-                        this.sync_preview_and_display(cx);
-                        this.sync_live_mangohud_config(cx);
+                        this.mangohud_install_plan = plan;
+                        if first_load {
+                            this.rebuild_gpu_options(window, cx);
+                            this.sync_placeholders(window, cx);
+                            this.sync_preview_and_display(cx);
+                            this.sync_live_mangohud_config(cx);
+                        }
                         cx.notify();
                     });
                 }
             })
             .detach();
+            if env_loaded {
+                panel.sync_live_mangohud_config(cx);
+            }
         } else if hud_backend == HudBackend::MangoHud {
             panel.sync_live_mangohud_config(cx);
         }
@@ -1275,7 +1317,7 @@ impl Render for HudPanel {
                                 .w_full()
                                 .flex_shrink_0()
                                 .gap_2()
-                                .children(self.render_missing_mangohud())
+                                .children(self.render_missing_mangohud(cx))
                                 .child(self.preview.clone()),
                         )
                         .child(
@@ -1309,7 +1351,7 @@ impl Render for HudPanel {
                             .w_full()
                             .pb_8()
                             .gap_2()
-                            .children(self.render_missing_mangohud())
+                            .children(self.render_missing_mangohud(cx))
                             .children(self.render_scope_notice(cx))
                             .children(self.render_steam_empty_notice(cx))
                             .when(steam_preview, |v| v.child(self.preview.clone()))
@@ -1344,7 +1386,7 @@ impl Render for HudPanel {
             HudBackend::MangoHud => v_flex()
                 .w_full()
                 .gap_2()
-                .children(self.render_missing_mangohud())
+                .children(self.render_missing_mangohud(cx))
                 .children(self.render_scope_notice(cx))
                 .children(self.render_steam_empty_notice(cx))
                 .when(!editing, |v| {
