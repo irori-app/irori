@@ -14,7 +14,7 @@ use gpui_kit::{
     AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use irori_core::{FpsLimitMethod, GameHudMode, GlobalHudMode, HudBackend, HudPreset};
+use irori_core::{FpsLimitMethod, GameHudMode, GlobalHudMode, HudPreset};
 use irori_ui::backend;
 use irori_ui::components::{CapsuleTab, CapsuleTabs, StoreLogo};
 
@@ -28,28 +28,6 @@ use super::position_grid::render_metal_position_grid;
 use super::{HudPanel, HudPanelScope, HudTab};
 
 impl HudPanel {
-    pub(super) fn render_missing_mangohud(&self) -> Option<AnyElement> {
-        if self.backend != HudBackend::MangoHud
-            || !self.env_loaded
-            || self.env.has_vulkan_layer
-            || self.env.mangohud_bin_path.is_some()
-        {
-            return None;
-        }
-        Some(
-            div()
-                .pb_2()
-                .child(
-                    Alert::warning(
-                        "hud-missing-mangohud",
-                        self.labels.missing_description.clone(),
-                    )
-                    .title(self.labels.missing_title.clone()),
-                )
-                .into_any_element(),
-        )
-    }
-
     pub(super) fn copy_steam_button(
         &self,
         id: &'static str,

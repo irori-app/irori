@@ -9,7 +9,7 @@ use std::io::BufReader;
 #[cfg(target_os = "linux")]
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 use irori_core::{GpuSelection, HardwareVendor};
 
@@ -48,6 +48,7 @@ pub struct PciLookupTarget {
 }
 
 static LINUX_HUD_ENV: OnceLock<LinuxHudEnv> = OnceLock::new();
+static MANGOHUD_OVERRIDE: RwLock<Option<(bool, Option<PathBuf>)>> = RwLock::new(None);
 
 /// Candidate locations for the system PCI ID database.
 #[cfg(target_os = "linux")]
@@ -75,8 +76,43 @@ pub fn cached_linux_hud_env() -> Option<&'static LinuxHudEnv> {
     LINUX_HUD_ENV.get()
 }
 
+/// Return the cached Linux HUD environment with any refreshed MangoHud probe
+/// applied, without performing I/O.
+pub fn cached_linux_hud_env_effective() -> Option<LinuxHudEnv> {
+    let mut env = LINUX_HUD_ENV.get()?.clone();
+    apply_mangohud_override(&mut env);
+    Some(env)
+}
+
+/// Detect (or return cached) Linux HUD environment with any refreshed MangoHud
+/// probe applied.
+pub fn detect_linux_hud_env_effective() -> LinuxHudEnv {
+    let mut env = detect_linux_hud_env().clone();
+    apply_mangohud_override(&mut env);
+    env
+}
+
+/// Re-probe MangoHud binary and Vulkan layer availability on disk (without
+/// rescanning CPUs, GPUs, or `pci.ids`) and cache the refreshed result.
+pub fn refresh_mangohud_availability() -> (bool, Option<PathBuf>) {
+    let probed = probe_mangohud_availability();
+    if let Ok(mut guard) = MANGOHUD_OVERRIDE.write() {
+        *guard = Some(probed.clone());
+    }
+    probed
+}
+
+fn apply_mangohud_override(env: &mut LinuxHudEnv) {
+    if let Ok(guard) = MANGOHUD_OVERRIDE.read()
+        && let Some((has_layer, bin_path)) = guard.as_ref()
+    {
+        env.has_vulkan_layer = *has_layer;
+        env.mangohud_bin_path = bin_path.clone();
+    }
+}
+
 #[cfg(target_os = "linux")]
-fn detect_linux_hud_env_uncached() -> LinuxHudEnv {
+fn probe_mangohud_availability() -> (bool, Option<PathBuf>) {
     let mangohud_bin_path = find_executable_in_path("mangohud").or_else(|| {
         let p = PathBuf::from(FLATPAK_MANGOHUD_BIN);
         is_executable_file(&p).then_some(p)
@@ -87,6 +123,17 @@ fn detect_linux_hud_env_uncached() -> LinuxHudEnv {
         || user_vulkan_layer_dirs()
             .iter()
             .any(|dir| has_mangohud_layer_manifest(dir));
+    (has_vulkan_layer, mangohud_bin_path)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn probe_mangohud_availability() -> (bool, Option<PathBuf>) {
+    (false, None)
+}
+
+#[cfg(target_os = "linux")]
+fn detect_linux_hud_env_uncached() -> LinuxHudEnv {
+    let (has_vulkan_layer, mangohud_bin_path) = probe_mangohud_availability();
     let vkcube_bin_path =
         find_executable_in_path("vkcube").or_else(|| find_executable_in_path("vkcube-wayland"));
     let (raw_cpu_model, cpu_vendor) = detect_cpu_info_linux();

@@ -13,7 +13,7 @@
 //! themselves turn the check off by setting `IRORI_UPDATE_EXPLANATION` when
 //! building (or in the environment); its text is shown instead of checking.
 
-mod terminal;
+pub(crate) mod terminal;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -167,7 +167,7 @@ impl InstallKind {
 
 /// Detect the Linux distribution's package manager from `/etc/os-release`
 /// (with a fallback to checking package manager binaries under `/usr/bin`).
-fn detect_system_package_manager(
+pub(crate) fn detect_system_package_manager(
     os_release: Option<&str>,
     has_bin: impl Fn(&str) -> bool,
 ) -> Option<SystemPackageManager> {

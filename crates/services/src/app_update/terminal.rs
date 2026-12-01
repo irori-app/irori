@@ -30,24 +30,44 @@ const LINUX_TERMINALS: &[&str] = &[
     "xterm",
 ];
 
-/// Build the POSIX `sh -c` script that displays `update_command`, runs it
-/// interactively, reports the outcome, and waits for Enter before closing.
+/// Build a POSIX `sh -c` script that displays `command`, runs it interactively,
+/// reports the outcome, and waits for Enter before closing.
 #[cfg(any(target_os = "linux", test))]
-pub(crate) fn update_shell_script(update_command: &str) -> String {
-    let escaped_label = update_command.replace('\'', "'\\''");
+pub(crate) fn shell_script(
+    heading: &str,
+    command: &str,
+    success_message: &str,
+    failure_label: &str,
+) -> String {
+    let escaped_heading = heading.replace('\'', "'\\''");
+    let escaped_label = command.replace('\'', "'\\''");
+    let escaped_success = success_message.replace('\'', "'\\''");
+    let escaped_failure = failure_label.replace('\'', "'\\''");
     format!(
-        "printf '\\n  Irori update\\n  > %s\\n\\n' '{escaped_label}'\n\
-         {update_command}\n\
+        "printf '\\n  %s\\n  > %s\\n\\n' '{escaped_heading}' '{escaped_label}'\n\
+         {command}\n\
          status=$?\n\
          printf '\\n'\n\
          if [ \"$status\" -eq 0 ]; then\n\
-           printf 'Update finished. Restart Irori to use the new version.\\n'\n\
+           printf '%s\\n' '{escaped_success}'\n\
          else\n\
-           printf 'Update exited with code %s.\\n' \"$status\"\n\
+           printf '%s exited with code %s.\\n' '{escaped_failure}' \"$status\"\n\
          fi\n\
          printf 'Press Enter to close...'\n\
          IFS= read -r _\n\
          exit \"$status\"\n"
+    )
+}
+
+/// Build the POSIX `sh -c` script that displays `update_command`, runs it
+/// interactively, reports the outcome, and waits for Enter before closing.
+#[cfg(test)]
+pub(crate) fn update_shell_script(update_command: &str) -> String {
+    shell_script(
+        "Irori update",
+        update_command,
+        "Update finished. Restart Irori to use the new version.",
+        "Update",
     )
 }
 
@@ -104,15 +124,20 @@ pub(crate) fn has_terminal() -> bool {
     }
 }
 
-/// Launch `update_command` in a detached system terminal window.
-pub(crate) fn launch_update(update_command: &'static str) -> Result<()> {
+/// Launch `command` in a detached system terminal window.
+pub(crate) fn launch_command(
+    heading: &str,
+    command: &str,
+    success_message: &str,
+    failure_label: &str,
+) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
         use anyhow::Context as _;
         let terminal = detect_linux_terminal().context(
-            "No supported terminal emulator was found. Copy the update command and run it in your terminal.",
+            "No supported terminal emulator was found. Copy the command and run it in your terminal.",
         )?;
-        let script = update_shell_script(update_command);
+        let script = shell_script(heading, command, success_message, failure_label);
         let args = terminal_args(&terminal, &script);
         let spec =
             irori_core::host::command(irori_core::process::CommandSpec::new(&terminal).args(args));
@@ -121,9 +146,19 @@ pub(crate) fn launch_update(update_command: &'static str) -> Result<()> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = update_command;
-        anyhow::bail!("Running updates in a terminal is only supported on Linux");
+        let _ = (heading, command, success_message, failure_label);
+        anyhow::bail!("Running commands in a terminal is only supported on Linux");
     }
+}
+
+/// Launch `update_command` in a detached system terminal window.
+pub(crate) fn launch_update(update_command: &'static str) -> Result<()> {
+    launch_command(
+        "Irori update",
+        update_command,
+        "Update finished. Restart Irori to use the new version.",
+        "Update",
+    )
 }
 
 #[cfg(target_os = "linux")]
