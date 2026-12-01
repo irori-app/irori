@@ -331,7 +331,7 @@ install_pacman() {
         else
             say "[dry-run] [irori] section already present in $PACMAN_CONF (skipping append)"
         fi
-        as_root pacman -Syu --needed irori irori-sign-in
+        as_root pacman -Syu --noconfirm --needed irori irori-sign-in
         return 0
     fi
     need_tmp
@@ -344,7 +344,7 @@ install_pacman() {
         printf '\n[irori]\nServer = %s/arch/$arch\n' "$PACKAGES_URL" > "$TMP_DIR/pacman-snippet"
         as_root sh -c 'cat "$1" >> "$2"' sh "$TMP_DIR/pacman-snippet" "$PACMAN_CONF"
     fi
-    as_root pacman -Syu --needed irori irori-sign-in
+    as_root pacman -Syu --noconfirm --needed irori irori-sign-in
     say "Installed Irori and irori-sign-in via pacman. Updates arrive with 'sudo pacman -Syu irori'."
 }
 
