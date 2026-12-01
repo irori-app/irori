@@ -739,15 +739,16 @@ impl LibraryView {
 
     // ---- rendering --------------------------------------------------------------
 
-    /// Whether a separate top band above the tabs/toolbar is rendered (Steam
-    /// library hint, or standalone Refresh / Add game bar when tabs are hidden
-    /// or rendered inside the list).
-    pub(super) fn has_separate_header_band(&self, cx: &App) -> bool {
-        let tabs_in_header = !self.frame.toolbar_in_list && self.ui_prefs.library_quick_controls;
-        !tabs_in_header || irori_ui::hooks::steam_library_hint_shown(cx)
+    /// Whether a separate Refresh / Add game header band exists above the
+    /// toolbar: either merged into the top section heading (`toolbar_in_list`)
+    /// or rendered standalone above the toolbar when view tabs are hidden.
+    pub(super) fn has_separate_header_band(&self) -> bool {
+        self.frame.toolbar_in_list || !self.ui_prefs.library_quick_controls
     }
 
-    fn render_header(&mut self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Right-aligned library utilities: optional narrowed count when search or
+    /// extra filters narrow the active tab, Refresh, and `+ Add game`.
+    pub(super) fn render_header_actions(&self, cx: &mut Context<Self>) -> AnyElement {
         let (total, refreshing, user) = {
             let lib = models(cx).library.read(cx);
             (lib.snapshot.len(), lib.refreshing, lib.user.clone())
@@ -761,7 +762,6 @@ impl LibraryView {
             .users
             .get(&Runner::Gog)
             .is_some_and(Option::is_some);
-        let tabs_in_header = !self.frame.toolbar_in_list && self.ui_prefs.library_quick_controls;
         let smart_ids = crate::views::smart_collection_ids(&user);
         let active_tab =
             crate::chips::active_tab_for(&filter, self.active_tab.as_ref(), &smart_ids);
@@ -802,7 +802,8 @@ impl LibraryView {
         let muted = theme.muted_foreground;
         let border = theme.border;
 
-        let actions = h_flex()
+        h_flex()
+            .debug_selector(|| "library-header-actions".into())
             .gap_1p5()
             .items_center()
             .flex_shrink_0()
@@ -877,49 +878,69 @@ impl LibraryView {
                     })
                     .into_any_element()
             })
-            .into_any_element();
+            .into_any_element()
+    }
 
-        let (top_actions, tab_actions) = if tabs_in_header {
+    fn render_header(&mut self, _window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let steam_hint = self.render_steam_hint(cx);
+        let steam_band = steam_hint.map(|hint| {
+            v_flex()
+                .track_focus(self.nav_focus.band(gamepad_nav::Band::SteamHint))
+                .on_key_down(cx.listener(|this, e, window, cx| {
+                    this.on_band_key_down(gamepad_nav::Band::SteamHint, e, window, cx);
+                }))
+                .child(hint)
+                .into_any_element()
+        });
+
+        // With a top section ("Continue playing" / "Favorites"), the actions
+        // align with the top section's heading (and move into the pinned tabs
+        // bar once scrolled), so the header only renders if the Steam hint is
+        // visible.
+        if self.frame.toolbar_in_list {
+            return steam_band.map(|band| {
+                v_flex()
+                    .px(rems(grid::EDGE_REM))
+                    .pt_3()
+                    .child(band)
+                    .into_any_element()
+            });
+        }
+
+        let filter = self.filters.read(cx).filter().clone();
+        let actions = self.render_header_actions(cx);
+        let (top_actions, tab_actions) = if self.ui_prefs.library_quick_controls {
             (None, Some(actions))
         } else {
             (Some(actions), None)
         };
-
-        let steam_hint = self.render_steam_hint(cx);
         let top_row = top_actions.map(|actions| {
             h_flex()
                 .w_full()
                 .items_center()
                 .justify_end()
+                .track_focus(self.nav_focus.band(gamepad_nav::Band::Header))
+                .on_key_down(cx.listener(|this, e, window, cx| {
+                    this.on_band_key_down(gamepad_nav::Band::Header, e, window, cx);
+                }))
                 .child(actions)
                 .into_any_element()
         });
 
-        let has_top_band = top_row.is_some() || steam_hint.is_some();
-
-        v_flex()
-            .gap_2p5()
-            .px(rems(grid::EDGE_REM))
-            .pt_3()
-            .pb_2()
-            .when(has_top_band, |el| {
-                el.child(
-                    v_flex()
-                        .gap_2p5()
-                        .track_focus(self.nav_focus.band(gamepad_nav::Band::Header))
-                        .on_key_down(cx.listener(|this, e, window, cx| {
-                            this.on_band_key_down(gamepad_nav::Band::Header, e, window, cx);
-                        }))
-                        .children(top_row)
-                        .children(steam_hint),
-                )
-            })
-            .when(!self.frame.toolbar_in_list, |el| {
-                el.child(self.render_toolbar_block(&filter, tab_actions, cx))
-            })
-            .child(irori_ui::tour::mark(
-                irori_ui::tour::anchors::LIBRARY_HEADER,
-            ))
+        Some(
+            v_flex()
+                .gap_2p5()
+                .px(rems(grid::EDGE_REM))
+                .pt_3()
+                .pb_2()
+                .children(steam_band)
+                .children(top_row)
+                .child(self.render_toolbar_block(&filter, tab_actions, cx))
+                .child(irori_ui::tour::mark(
+                    irori_ui::tour::anchors::LIBRARY_HEADER,
+                ))
+                .into_any_element(),
+        )
     }
 
     /// A quiet suggestion, while it would help, to read the whole Steam
@@ -1294,7 +1315,7 @@ impl Render for LibraryView {
             .min_h_0()
             .text_color(cx.theme().foreground)
             .children(focus_backdrop)
-            .child(self.render_header(window, cx))
+            .children(self.render_header(window, cx))
             .child(self.render_body(window, cx))
             .children(bulk_bar)
             .child(

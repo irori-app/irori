@@ -355,6 +355,9 @@ impl LibraryView {
         self.frame.top_card_height_rem = top_card_height_rem;
         self.frame.installed_count = installed_count;
         self.frame.toolbar_in_list = toolbar_in_list;
+        if !toolbar_in_list {
+            self.toolbar.sticky_actions = false;
+        }
         self.frame.stores = stores;
         self.frame.one_store = matches!(filter.store, StoreFilter::Store(_));
         self.frame.heading = if filter.has_categories() {

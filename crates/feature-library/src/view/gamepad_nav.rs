@@ -19,17 +19,18 @@ use crate::views::{self, TabKey};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
 pub(super) enum Band {
-    Header = 0,
-    TopRow = 1,
-    Tabs = 2,
-    Toolbar = 3,
-    Grid = 4,
-    Bulk = 5,
+    SteamHint = 0,
+    Header = 1,
+    TopRow = 2,
+    Tabs = 3,
+    Toolbar = 4,
+    Grid = 5,
+    Bulk = 6,
 }
 
 /// Container focus handles for Library's horizontal bands and side panels.
 pub(super) struct LibraryNavFocus {
-    bands: [FocusHandle; 6],
+    bands: [FocusHandle; 7],
     pub side_panel: FocusHandle,
 }
 
@@ -104,7 +105,10 @@ impl LibraryView {
 
     fn vertical_bands(&self, cx: &Context<Self>) -> Vec<Band> {
         let mut bands = Vec::new();
-        if self.has_separate_header_band(cx) {
+        if irori_ui::hooks::steam_library_hint_shown(cx) {
+            bands.push(Band::SteamHint);
+        }
+        if self.has_separate_header_band() {
             bands.push(Band::Header);
         }
         if self.frame.toolbar_in_list && self.frame.top.is_some() {
@@ -123,6 +127,18 @@ impl LibraryView {
     fn focus_band(&mut self, band: Band, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let handle = self.nav_focus.band(band).clone();
         match band {
+            Band::Header if self.frame.toolbar_in_list => {
+                if focus_zones::focus_first_in_container(&handle, window, cx) {
+                    self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                    return true;
+                }
+                self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                window.defer(cx, move |w, cx| {
+                    focus_zones::focus_first_in_container(&handle, w, cx);
+                });
+                cx.notify();
+                true
+            }
             Band::TopRow => {
                 if focus_zones::focus_first_in_container(&handle, window, cx) {
                     self.scroll.scroll_to_item(0, ScrollStrategy::Top);
