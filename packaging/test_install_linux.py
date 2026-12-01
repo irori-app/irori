@@ -118,7 +118,7 @@ class InstallLinuxTests(unittest.TestCase):
             ("ID=ubuntu\nID_LIKE=debian\n", "x86_64", "apt-get install -y irori"),
             ("ID=fedora\n", "x86_64", "dnf install -y irori"),
             ("ID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n", "x86_64", "zypper --non-interactive install irori"),
-            ("ID=arch\n", "x86_64", "pacman -Syu --needed irori irori-sign-in"),
+            ("ID=arch\n", "x86_64", "pacman -Syu --noconfirm --needed irori irori-sign-in"),
             ("ID=arch\n", "aarch64", "install user-space Irori"),
             ("ID=bazzite\nID_LIKE=fedora\n", "x86_64", "install user-space Irori"),
             ("ID=steamos\nID_LIKE=arch\n", "x86_64", "install user-space Irori"),
@@ -162,6 +162,55 @@ class InstallLinuxTests(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("already present", res.stdout)
+
+    @needs_linux
+    def test_pacman_piped_install_uses_noconfirm(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_bin = root / "bin"
+            fake_bin.mkdir()
+            pacman_log = root / "pacman-args.txt"
+            os_rel = root / "os-release"
+            os_rel.write_text("ID=cachyos\nID_LIKE=arch\n", encoding="utf-8")
+            pacman_conf = root / "pacman.conf"
+            pacman_conf.write_text("[options]\n", encoding="utf-8")
+
+            for name, content in (
+                ("sudo", "#!/bin/sh\nexec \"$@\"\n"),
+                ("pacman-key", "#!/bin/sh\nexit 0\n"),
+                (
+                    "pacman",
+                    f"#!/bin/sh\nprintf '%s\\n' \"$*\" > \"{pacman_log}\"\nexit 0\n",
+                ),
+            ):
+                stub = fake_bin / name
+                stub.write_text(content, encoding="utf-8")
+                stub.chmod(0o755)
+
+            env = os.environ.copy()
+            env.update(
+                {
+                    "PATH": f"{fake_bin}:{env.get('PATH', '')}",
+                    "IRORI_OS_RELEASE": str(os_rel),
+                    "IRORI_OSTREE_MARKER": str(root / "no-ostree"),
+                    "IRORI_PACMAN_CONF": str(pacman_conf),
+                    "IRORI_ARCH": "x86_64",
+                }
+            )
+            res = subprocess.run(
+                ["sh"],
+                input=SCRIPT.read_text(encoding="utf-8"),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertEqual(
+                pacman_log.read_text(encoding="utf-8").strip(),
+                "-Syu --noconfirm --needed irori irori-sign-in",
+            )
+            self.assertIn("[irori]", pacman_conf.read_text(encoding="utf-8"))
 
     @needs_linux
     def test_user_install_appimage_verifies_sha256_and_uninstalls(self) -> None:
