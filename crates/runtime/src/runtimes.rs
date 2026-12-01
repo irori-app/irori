@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result};
 use irori_core::{GameSettings, OpContext, WineKind};
 use parking_lot::Mutex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::download;
 use crate::locations;
@@ -268,24 +268,79 @@ pub async fn ensure(name: RuntimeName, ctx: &OpContext) -> Result<()> {
     download(name, ctx).await
 }
 
+/// Which installation manages the resolved `umu-launcher` executable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UmuManager {
+    /// Found as `umu-run` on `PATH` (system package, Nix, etc.).
+    System,
+    /// Downloaded and managed by Irori under `<data>/tools/runtimes/umu`.
+    Irori,
+    /// Reused read-only from Heroic's `tools/runtimes/umu`.
+    Heroic,
+}
+
+impl UmuManager {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Irori => "Irori",
+            Self::Heroic => "Heroic",
+        }
+    }
+}
+
+/// An installed `umu-launcher` executable and which launcher manages it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedUmu {
+    pub path: PathBuf,
+    pub manager: UmuManager,
+}
+
+fn resolve_umu_from(
+    system: Option<PathBuf>,
+    own: &Path,
+    heroic_tools: Option<&Path>,
+) -> Option<ResolvedUmu> {
+    if let Some(path) = system {
+        return Some(ResolvedUmu {
+            path,
+            manager: UmuManager::System,
+        });
+    }
+    if own.is_file() {
+        return Some(ResolvedUmu {
+            path: own.to_path_buf(),
+            manager: UmuManager::Irori,
+        });
+    }
+    if let Some(heroic) = heroic_tools {
+        let theirs = heroic.join("runtimes/umu/umu_run.py");
+        if theirs.is_file() {
+            return Some(ResolvedUmu {
+                path: theirs,
+                manager: UmuManager::Heroic,
+            });
+        }
+    }
+    None
+}
+
+/// The installed `umu-launcher` Irori will use, if any, along with its manager.
+pub fn resolve_umu() -> Option<ResolvedUmu> {
+    let system = which::which("umu-run").ok();
+    let own = locations::default_umu_path();
+    let heroic = locations::heroic_tools_dir();
+    resolve_umu_from(system, &own, heroic.as_deref())
+}
+
 /// The umu-run to use: `umu-run` on `PATH`, else Irori's download, else
 /// Heroic's download. Returns Irori's default path (possibly missing) when
 /// none exists.
 pub fn umu_path() -> PathBuf {
-    if let Ok(p) = which::which("umu-run") {
-        return p;
-    }
-    let own = locations::default_umu_path();
-    if own.is_file() {
-        return own;
-    }
-    if let Some(heroic) = locations::heroic_tools_dir() {
-        let theirs = heroic.join("runtimes/umu/umu_run.py");
-        if theirs.is_file() {
-            return theirs;
-        }
-    }
-    own
+    resolve_umu()
+        .map(|u| u.path)
+        .unwrap_or_else(locations::default_umu_path)
 }
 
 /// Heroic's `isUmuSupported`: Proton, umu not disabled, and (when
@@ -471,6 +526,49 @@ mod tests {
                 "2025-01-01T00:00:00Z".to_string(),
                 "2026-02-01T00:00:00Z".to_string(),
             )]
+        );
+    }
+
+    #[test]
+    fn resolve_umu_prefers_system_then_irori_then_heroic() {
+        let tmp = tempfile::tempdir().unwrap();
+        let own = tmp.path().join("irori/tools/runtimes/umu/umu_run.py");
+        let heroic_tools = tmp.path().join("heroic/tools");
+        let heroic_umu = heroic_tools.join("runtimes/umu/umu_run.py");
+        let system = PathBuf::from("/usr/bin/umu-run");
+
+        // Nothing installed yet.
+        assert_eq!(resolve_umu_from(None, &own, Some(&heroic_tools)), None);
+
+        // Heroic-managed copy is picked when neither system nor Irori exists.
+        std::fs::create_dir_all(heroic_umu.parent().unwrap()).unwrap();
+        std::fs::write(&heroic_umu, b"").unwrap();
+        assert_eq!(
+            resolve_umu_from(None, &own, Some(&heroic_tools)),
+            Some(ResolvedUmu {
+                path: heroic_umu.clone(),
+                manager: UmuManager::Heroic,
+            })
+        );
+
+        // Irori-managed copy wins over Heroic.
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(&own, b"").unwrap();
+        assert_eq!(
+            resolve_umu_from(None, &own, Some(&heroic_tools)),
+            Some(ResolvedUmu {
+                path: own.clone(),
+                manager: UmuManager::Irori,
+            })
+        );
+
+        // System PATH wins over both launcher-managed copies.
+        assert_eq!(
+            resolve_umu_from(Some(system.clone()), &own, Some(&heroic_tools)),
+            Some(ResolvedUmu {
+                path: system,
+                manager: UmuManager::System,
+            })
         );
     }
 }
