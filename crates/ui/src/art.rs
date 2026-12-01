@@ -41,7 +41,7 @@ use crate::state::backend;
 /// small window resizes reuse files.
 const BUCKETS: [u32; 7] = [160, 240, 320, 480, 720, 1280, 1920];
 /// Concurrent art downloads.
-const MAX_DOWNLOADS: usize = 6;
+const MAX_DOWNLOADS: usize = 12;
 /// Width of blurred backdrops in physical pixels. Blurred art has no detail
 /// to lose, so a small image scaled up looks the same as a large one.
 const AMBIENT_WIDTH: u32 = 640;
@@ -49,6 +49,11 @@ const AMBIENT_WIDTH: u32 = 640;
 const AMBIENT_BLUR: f32 = 18.0;
 /// How long art counts as just arrived, for views that fade it in.
 const FRESH_FOR: Duration = Duration::from_millis(500);
+/// Minimum spacing between burst arrival notifications so dozens of
+/// simultaneous thumbnails do not trigger dozens of full view redraws.
+const NOTIFY_BATCH_WINDOW: Duration = Duration::from_millis(24);
+/// Maximum file size eligible for zero-decode thumbnail passthrough.
+const MAX_PASSTHROUGH_BYTES: u64 = 512 * 1024;
 /// Concurrent decodes. A full-size store image decodes to tens of MiB, so this
 /// bounds peak memory (results are cached on disk; this only paces first loads).
 const MAX_DECODES: usize = 2;
@@ -107,6 +112,9 @@ pub struct ArtStore {
     shown: HashMap<SharedString, Arc<Path>>,
     ambient_pending: HashSet<SharedString>,
     downloads: Arc<Semaphore>,
+    last_notify: Option<Instant>,
+    notify_scheduled: bool,
+    notify_dirty: bool,
 }
 
 #[derive(Clone)]
@@ -144,6 +152,9 @@ pub(crate) fn install(cx: &mut App) {
         shown: HashMap::new(),
         ambient_pending: HashSet::new(),
         downloads: Arc::new(Semaphore::new(MAX_DOWNLOADS)),
+        last_notify: None,
+        notify_scheduled: false,
+        notify_dirty: false,
     });
     cx.set_global(ArtStoreHandle(store));
 }
@@ -237,15 +248,13 @@ impl ArtStore {
         let permits = self.downloads.clone();
         let url = key.url.to_string();
         let width = key.width;
-        let job = b.spawn(async move {
-            let _permit = permits.acquire_owned().await.ok();
-            produce(&url, width, keep_alpha, thumb).await
-        });
+        let job = b.spawn(async move { produce(&url, width, keep_alpha, thumb, permits).await });
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
                 store.pending.remove(&key);
-                if store.pending.is_empty() {
+                let flush_now = store.pending.is_empty();
+                if flush_now {
                     release_freed_memory(cx);
                 }
                 let stood_in = store.stood_in.remove(&key);
@@ -263,7 +272,7 @@ impl ArtStore {
                         store.failed.insert(key);
                     }
                 }
-                cx.notify();
+                store.notify_batched(flush_now, cx);
             });
         })
         .detach();
@@ -315,7 +324,7 @@ impl ArtStore {
                 store
                     .aspects
                     .insert(url, size.and_then(|(w, h)| aspect_of(w, h)));
-                cx.notify();
+                store.notify_batched(store.aspect_pending.is_empty(), cx);
             });
         })
         .detach();
@@ -390,10 +399,8 @@ impl ArtStore {
         self.ambient_pending.insert(key.clone());
         let permits = self.downloads.clone();
         let source = key.to_string();
-        let job = backend(cx).spawn(async move {
-            let _permit = permits.acquire_owned().await.ok();
-            produce_ambient(&source, image, rgb).await
-        });
+        let job =
+            backend(cx).spawn(async move { produce_ambient(&source, image, rgb, permits).await });
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
@@ -402,7 +409,7 @@ impl ArtStore {
                     .inspect_err(|e| tracing::debug!("ambient art {key}: {e:#}"))
                     .ok();
                 store.ambient.insert(key, ambient);
-                cx.notify();
+                store.notify_batched(store.ambient_pending.is_empty(), cx);
             });
         })
         .detach();
@@ -461,6 +468,43 @@ impl ArtStore {
         self.shown.clear();
         cx.notify();
     }
+
+    /// Notify observers immediately when idle or at the end of a batch, and
+    /// coalesce rapid intermediate arrivals within [`NOTIFY_BATCH_WINDOW`].
+    fn notify_batched(&mut self, flush_now: bool, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let due_now = flush_now
+            || self
+                .last_notify
+                .is_none_or(|last| now.duration_since(last) >= NOTIFY_BATCH_WINDOW);
+        if due_now {
+            self.notify_dirty = false;
+            self.last_notify = Some(now);
+            cx.notify();
+            return;
+        }
+        self.notify_dirty = true;
+        if self.notify_scheduled {
+            return;
+        }
+        self.notify_scheduled = true;
+        let delay = self
+            .last_notify
+            .map(|last| NOTIFY_BATCH_WINDOW.saturating_sub(now.duration_since(last)))
+            .unwrap_or(NOTIFY_BATCH_WINDOW);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(delay).await;
+            let _ = this.update(cx, |store, cx| {
+                store.notify_scheduled = false;
+                if store.notify_dirty {
+                    store.notify_dirty = false;
+                    store.last_notify = Some(Instant::now());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
 }
 
 /// Height over width of a `width` × `height` picture; `None` for an empty
@@ -484,7 +528,9 @@ fn release_freed_memory(cx: &App) {
 /// The original of `url` on disk, downloading it on first use. A local
 /// clip's original is its poster frame, so clips show like pictures
 /// wherever a screenshot would (missing while the computer has no ffmpeg).
-async fn original(url: &str) -> Result<PathBuf> {
+/// Acquires a download permit only for network fetches and drops it as soon as
+/// the response is written, before any decode or resize begins.
+async fn original(url: &str, downloads: &Arc<Semaphore>) -> Result<PathBuf> {
     if let Some(p) = local_path(url) {
         if irori_services::screenshots::is_video(&p) {
             return irori_services::media::posters::poster(&p).await;
@@ -492,6 +538,10 @@ async fn original(url: &str) -> Result<PathBuf> {
         return Ok(p);
     }
     let orig = original_path(url);
+    if orig.is_file() {
+        return Ok(orig);
+    }
+    let _permit = downloads.clone().acquire_owned().await.ok();
     if !orig.is_file() {
         let bytes = irori_core::http::client()
             .get(url)
@@ -505,19 +555,80 @@ async fn original(url: &str) -> Result<PathBuf> {
     Ok(orig)
 }
 
-/// Download (or read) the original and write a resized thumbnail.
-async fn produce(url: &str, width: u32, keep_alpha: bool, thumb: PathBuf) -> Result<PathBuf> {
-    let source = original(url).await?;
+/// Download (or read) the original and write a resized thumbnail, bypassing
+/// full pixel decode/re-encode when the source already matches the target
+/// format and fits within `width`.
+async fn produce(
+    url: &str,
+    width: u32,
+    keep_alpha: bool,
+    thumb: PathBuf,
+    downloads: Arc<Semaphore>,
+) -> Result<PathBuf> {
+    let source = original(url, &downloads).await?;
+    let passthrough_src = source.clone();
+    let passthrough_out = thumb.clone();
+    let reused = tokio::task::spawn_blocking(move || {
+        try_passthrough(&passthrough_src, width, keep_alpha, &passthrough_out)
+    })
+    .await??;
+    if reused {
+        return Ok(thumb);
+    }
     let _decode = DECODES.clone().acquire_owned().await?;
     tokio::task::spawn_blocking(move || resize(&source, width, keep_alpha, &thumb).map(|_| thumb))
         .await?
 }
 
 /// Download (or read) the original and write its blurred backdrop and colour.
-async fn produce_ambient(url: &str, image: PathBuf, rgb: PathBuf) -> Result<Ambient> {
-    let source = original(url).await?;
+async fn produce_ambient(
+    url: &str,
+    image: PathBuf,
+    rgb: PathBuf,
+    downloads: Arc<Semaphore>,
+) -> Result<Ambient> {
+    let source = original(url, &downloads).await?;
     let _decode = DECODES.clone().acquire_owned().await?;
     tokio::task::spawn_blocking(move || write_ambient(&source, &image, &rgb)).await?
+}
+
+/// Fast path for thumbnails that already match the target format and width:
+/// checks only the file size and image header (no pixel decode), then
+/// atomically copies `source` to `out`.
+fn try_passthrough(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result<bool> {
+    let Ok(meta) = std::fs::metadata(source) else {
+        return Ok(false);
+    };
+    if meta.len() == 0 || meta.len() > MAX_PASSTHROUGH_BYTES {
+        return Ok(false);
+    }
+    let Ok(reader) = image::ImageReader::open(source) else {
+        return Ok(false);
+    };
+    let Ok(reader) = reader.with_guessed_format() else {
+        return Ok(false);
+    };
+    let expected = if keep_alpha {
+        image::ImageFormat::Png
+    } else {
+        image::ImageFormat::Jpeg
+    };
+    if reader.format() != Some(expected) {
+        return Ok(false);
+    }
+    let Ok((src_w, src_h)) = reader.into_dimensions() else {
+        return Ok(false);
+    };
+    if src_w == 0 || src_h == 0 || src_w > width {
+        return Ok(false);
+    }
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = out.with_extension("tmp");
+    std::fs::copy(source, &tmp)?;
+    std::fs::rename(&tmp, out)?;
+    Ok(true)
 }
 
 fn write_ambient(source: &Path, image: &Path, rgb_path: &Path) -> Result<Ambient> {
@@ -851,6 +962,58 @@ mod tests {
         resize(&src, 160, false, &out).unwrap();
         let img = image::open(&out).unwrap();
         assert_eq!((img.width(), img.height()), (160, 80));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn passthrough_copies_matching_small_jpeg_and_rejects_oversized_or_other_formats() {
+        let dir = std::env::temp_dir().join(format!("irori-art-pass-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let src_jpg = dir.join("header.jpg");
+        image::RgbImage::from_pixel(460, 215, image::Rgb([40, 120, 210]))
+            .save_with_format(&src_jpg, image::ImageFormat::Jpeg)
+            .unwrap();
+
+        // Already JPEG and 460 <= 480: copied verbatim without decode/re-encode.
+        let out_480 = dir.join("out-480.jpg");
+        assert!(try_passthrough(&src_jpg, 480, false, &out_480).unwrap());
+        assert_eq!(
+            std::fs::read(&src_jpg).unwrap(),
+            std::fs::read(&out_480).unwrap()
+        );
+
+        // Wider than target bucket: must fall through to resize.
+        let out_320 = dir.join("out-320.jpg");
+        assert!(!try_passthrough(&src_jpg, 320, false, &out_320).unwrap());
+        assert!(!out_320.exists());
+
+        // Format mismatch (JPEG requested as keep_alpha PNG): must fall through.
+        let out_png = dir.join("out-480.png");
+        assert!(!try_passthrough(&src_jpg, 480, true, &out_png).unwrap());
+        assert!(!out_png.exists());
+
+        // PNG requested as JPEG (!keep_alpha): must fall through.
+        let src_png = dir.join("logo.png");
+        image::RgbaImage::from_pixel(200, 100, image::Rgba([255, 255, 255, 128]))
+            .save_with_format(&src_png, image::ImageFormat::Png)
+            .unwrap();
+        let out_from_png = dir.join("from-png.jpg");
+        assert!(!try_passthrough(&src_png, 480, false, &out_from_png).unwrap());
+        // Same PNG with keep_alpha=true passes through cleanly.
+        let out_keep_alpha = dir.join("keep-alpha.png");
+        assert!(try_passthrough(&src_png, 480, true, &out_keep_alpha).unwrap());
+        assert_eq!(
+            std::fs::read(&src_png).unwrap(),
+            std::fs::read(&out_keep_alpha).unwrap()
+        );
+
+        // Non-image / corrupt bytes fall through so resize reports a decode error.
+        let bad = dir.join("error.html");
+        std::fs::write(&bad, b"<html>502 Bad Gateway</html>").unwrap();
+        let out_bad = dir.join("bad.jpg");
+        assert!(!try_passthrough(&bad, 480, false, &out_bad).unwrap());
+
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

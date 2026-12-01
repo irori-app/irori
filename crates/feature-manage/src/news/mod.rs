@@ -112,6 +112,9 @@ impl NewsSection {
             cx.observe(&news_video, |_, _, cx| cx.notify()),
             cx.observe_in(&m.library, window, |this, _, window, cx| {
                 this.reload_cached_my_games(window, cx);
+                if this.releases.loaded || this.subtab == NewsSubTab::Releases {
+                    this.refresh_owned_steam_map(window, cx);
+                }
             }),
             cx.observe_in(&m.news, window, |this, _, window, cx| {
                 this.reload_cached_my_games(window, cx);
@@ -119,11 +122,14 @@ impl NewsSection {
             cx.observe(&m.statuses, |_, _, cx| cx.notify()),
             cx.observe(&m.accounts, |_, _, cx| cx.notify()),
             cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
-            cx.observe(&m.settings, |this, settings, cx| {
+            cx.observe_in(&m.settings, window, |this, settings, window, cx| {
                 let hide_promos = settings.read(cx).app.news_hide_promos;
                 if this.my_games.hide_promos != hide_promos {
                     this.my_games.hide_promos = hide_promos;
                     this.my_games.sync_selection();
+                }
+                if this.releases.loaded || this.subtab == NewsSubTab::Releases {
+                    this.refresh_owned_steam_map(window, cx);
                 }
                 cx.notify();
             }),

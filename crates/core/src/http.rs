@@ -64,7 +64,7 @@ pub fn client() -> &'static reqwest::Client {
             .connect_timeout(t.connect)
             .timeout(t.total)
             .pool_idle_timeout(Duration::from_secs(30))
-            .pool_max_idle_per_host(2)
+            .pool_max_idle_per_host(12)
             .build()
             .expect("http client")
     })

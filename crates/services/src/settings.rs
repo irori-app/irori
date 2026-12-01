@@ -134,6 +134,23 @@ impl SettingsService {
         self.overrides.read().get(id).cloned()
     }
 
+    /// Read one string override for `id` without cloning or JSON-merging the
+    /// full `GameSettings` struct. Reads the per-game file once on cache miss.
+    pub fn game_string_override(&self, id: &GameId, key: &str) -> Option<String> {
+        if let Some(o) = self.overrides.read().get(id) {
+            return o.0.get(key).and_then(|v| v.as_str()).map(ToOwned::to_owned);
+        }
+        let loaded: GameSettingsOverrides =
+            json_store::read_or_default(&Paths::get().game_settings_file(id));
+        let mut cache = self.overrides.write();
+        let entry = cache.entry(id.clone()).or_insert(loaded);
+        entry
+            .0
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned)
+    }
+
     /// Effective settings of a game: global defaults plus its overrides.
     pub fn game(&self, id: &GameId) -> GameSettings {
         self.overrides(id).apply(&self.app().game)
