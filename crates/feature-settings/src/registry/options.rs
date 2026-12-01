@@ -37,25 +37,6 @@ pub(super) const WINDOWS_GPU: &[ChoiceOption] = &[
     ),
 ];
 
-pub(super) const TOP_SECTION: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("recently_played"),
-        Key("settings.option.top_section.recently_played"),
-    ),
-    opt(
-        ChoiceValue::Str("recently_played_installed"),
-        Key("settings.option.top_section.recently_played_installed"),
-    ),
-    opt(
-        ChoiceValue::Str("favourites"),
-        Key("settings.option.top_section.favourites"),
-    ),
-    opt(
-        ChoiceValue::Str("disabled"),
-        Key("settings.option.top_section.nothing"),
-    ),
-];
-
 pub(crate) const NETWORK_MODE: &[ChoiceOption] = &[
     opt(
         ChoiceValue::Str("auto"),
@@ -169,17 +150,6 @@ pub(super) const AGE_RATING_BOARDS: &[ChoiceOption] = &[
     opt(ChoiceValue::Str("GRAC"), Verbatim("GRAC")),
     opt(ChoiceValue::Str("CSRR"), Verbatim("CSRR")),
     opt(ChoiceValue::Str("GOG"), Verbatim("GOG")),
-];
-
-pub(super) const COVER_FIT: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("crop"),
-        Key("settings.option.cover_fit.crop"),
-    ),
-    opt(
-        ChoiceValue::Str("whole"),
-        Key("settings.option.cover_fit.whole"),
-    ),
 ];
 
 pub(super) const COVER_HOVER: &[ChoiceOption] = &[
@@ -558,11 +528,6 @@ pub(super) const REPLAY_CAPTURE: &[ChoiceOption] = &[
     ),
 ];
 
-pub(super) const NEEDS_STORE_BADGES: &[Condition] = &[when(
-    "iroriUi.showStoreBadges",
-    true,
-    "settings.requires.store_badges",
-)];
 pub(super) const NEEDS_AGE_RATINGS: &[Condition] = &[when(
     "iroriUi.showAgeRatings",
     true,

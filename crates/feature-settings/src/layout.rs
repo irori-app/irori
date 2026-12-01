@@ -66,6 +66,11 @@ pub(crate) const GENERAL_TABS: &[SubTab] = &[
         icon: IconName::SlidersHorizontal,
     },
     SubTab {
+        id: "library",
+        label_key: "settings.subtab.general.library",
+        icon: IconName::LibraryBig,
+    },
+    SubTab {
         id: "window",
         label_key: "settings.subtab.general.window",
         icon: IconName::AppWindow,
@@ -79,6 +84,25 @@ pub(crate) const GENERAL_TABS: &[SubTab] = &[
         id: "integrations",
         label_key: "settings.subtab.general.integrations",
         icon: IconName::Puzzle,
+    },
+];
+
+/// Sub-tabs of Settings -> Controller.
+pub(crate) const CONTROLLER_TABS: &[SubTab] = &[
+    SubTab {
+        id: "controller",
+        label_key: "settings.subtab.controller.controller",
+        icon: IconName::Gamepad2,
+    },
+    SubTab {
+        id: "big-picture",
+        label_key: "settings.subtab.controller.big_picture",
+        icon: IconName::Tv,
+    },
+    SubTab {
+        id: "overlay",
+        label_key: "settings.subtab.controller.overlay",
+        icon: IconName::Layers,
     },
 ];
 
@@ -238,6 +262,7 @@ pub(crate) fn subtab_of(spec: &FieldSpec) -> Option<&'static str> {
         FieldSection::Gpu => Some("gpu"),
         FieldSection::Launch => Some("launch"),
         FieldSection::General => general_subtab(spec.path),
+        FieldSection::Controller => controller_subtab(spec.path),
         FieldSection::Saves => {
             if spec.path == "action.reset-settings" {
                 Some("library")
@@ -246,11 +271,41 @@ pub(crate) fn subtab_of(spec: &FieldSpec) -> Option<&'static str> {
             }
         }
         FieldSection::Advanced => advanced_subtab(spec.path),
-        // CloudSaves defaults live on Settings -> Saves & backup; the remaining pages stay flat.
-        FieldSection::CloudSaves
-        | FieldSection::Appearance
-        | FieldSection::Artwork
-        | FieldSection::Controller => None,
+        // CloudSaves defaults live on Settings -> Saves & backup; Appearance and Artwork stay flat.
+        FieldSection::CloudSaves | FieldSection::Appearance | FieldSection::Artwork => None,
+    }
+}
+
+fn controller_subtab(path: &str) -> Option<&'static str> {
+    match path {
+        "panel.controllers"
+        | "disableController"
+        | "panel.button-map"
+        | "iroriController.hidePointer"
+        | "gamepadInitialRepeatDelay"
+        | "gamepadRepeatDelay"
+        | "iroriUi.bigPictureHoldButton"
+        | "iroriUi.bigPictureHoldMs" => Some("controller"),
+        "iroriUi.bigPictureScale"
+        | "startInConsoleMode"
+        | "iroriUi.bigPictureInGameMode"
+        | "iroriUi.bigPictureOnController"
+        | "iroriUi.bigPictureFullscreen"
+        | "iroriBigPicture.sounds"
+        | "iroriBigPicture.soundVolume"
+        | "iroriBigPicture.idleMinutes"
+        | "iroriBigPicture.idleScreen" => Some("big-picture"),
+        "iroriOverlay.enabled"
+        | "panel.overlay"
+        | "iroriOverlay.side"
+        | "iroriOverlay.screenshotChord"
+        | "iroriOverlay.screenshotKey"
+        | "iroriOverlay.volumeChords"
+        | "iroriOverlay.momentChord"
+        | "iroriOverlay.volumeStep"
+        | "iroriOverlay.levelNotice"
+        | "iroriOverlay.backStart" => Some("overlay"),
+        _ => None,
     }
 }
 
@@ -264,15 +319,14 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
         | "iroriVndb"
         | "iroriLaunchBox"
         | "panel.launchbox"
-        | "iroriArtCacheLimit"
-        | "action.manage-caches" => Some("artwork"),
+        | "iroriUi.programIconArt"
+        | "iroriArtCacheLimit" => Some("artwork"),
         "panel.eos-overlay"
         | "panel.egl-sync"
         | "iroriCompatToolsPath"
         | "defaultWinePrefixDir"
         | "iroriCrossoverBottlesPath"
         | "defaultSteamPath"
-        | "downloadProtonToSteam"
         | "iroriProtonCpuLevel"
         | "showValveProton"
         | "action.open-windows-files"
@@ -298,7 +352,6 @@ pub(crate) fn is_segmented_choice(path: &str) -> bool {
             | "iroriUi.translucency"
             | "iroriUi.density"
             | "iroriUi.libraryBackground"
-            | "iroriUi.coverFit"
             | "iroriUi.coverHover"
             | "iroriUi.libraryFocusColumns"
     )
@@ -313,6 +366,21 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "addStartMenuShortcuts"
         | "iroriShortcutIconFromExe"
         | "addSteamShortcuts" => Some("basics"),
+        "iroriUi.groupCopies"
+        | "iroriUi.showAgeRatings"
+        | "iroriUi.ageRatingBoard"
+        | "iroriUi.trailerAutoplay"
+        | "iroriUi.libraryOpenDetailsOnSelect"
+        | "maxRecentGames"
+        | "iroriLaunchersRescan"
+        | "iroriAchievementNotices"
+        | "iroriAchievementToast.overGame"
+        | "panel.achievement-details"
+        | "iroriFileAchievements"
+        | "iroriNews"
+        | "iroriDeals"
+        | "iroriRecomps"
+        | "iroriRecompsCatalogUrl" => Some("library"),
         "iroriStartWithSystem"
         | "iroriStartWithSystemMinimized"
         | "startInTray"
@@ -342,26 +410,10 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriAutoUpdateFrom"
         | "iroriAutoUpdateUntil"
         | "iroriAutoUpdateUnmetered"
-        | "iroriCheckForAppUpdates"
         | "checkUpdatesInterval"
-        | "iroriLaunchersRescan"
         | "iroriNetworkMode"
         | "iroriNetworkTimeout" => Some("downloads"),
-        "iroriUi.groupCopies"
-        | "iroriUi.showAgeRatings"
-        | "iroriUi.ageRatingBoard"
-        | "iroriUi.trailerAutoplay"
-        | "iroriUi.libraryOpenDetailsOnSelect"
-        | "iroriAchievementNotices"
-        | "iroriAchievementToast.overGame"
-        | "panel.achievement-details"
-        | "iroriFileAchievements"
-        | "iroriNews"
-        | "iroriDeals"
-        | "iroriRecomps"
-        | "iroriRecompsCatalogUrl"
-        | "maxRecentGames"
-        | "discordRPC"
+        "discordRPC"
         | "discordClientId"
         | "iroriSunshine.enabled"
         | "iroriSunshine.games"
@@ -404,10 +456,6 @@ pub(crate) fn is_hidden_by_parent(spec: &FieldSpec, snapshot: &Value) -> bool {
         "iroriUi.libraryBackgroundStrength" | "iroriUi.libraryBackgroundDim" => matches!(
             get_path(snapshot, "iroriUi.libraryBackground").and_then(Value::as_str),
             None | Some("" | "none")
-        ),
-        "iroriUi.coverFit" => !matches!(
-            get_path(snapshot, "iroriUi.coverShape").and_then(Value::as_str),
-            None | Some("" | "portrait")
         ),
         _ => false,
     }
@@ -522,9 +570,10 @@ mod tests {
     fn every_app_and_shared_field_on_subtabbed_pages_has_a_subtab() {
         for f in FIELDS {
             let needs_tab = match f.section {
-                FieldSection::General | FieldSection::Saves | FieldSection::Advanced => {
-                    f.scope == Scope::App
-                }
+                FieldSection::General
+                | FieldSection::Controller
+                | FieldSection::Saves
+                | FieldSection::Advanced => f.scope == Scope::App,
                 FieldSection::Wine
                 | FieldSection::Performance
                 | FieldSection::Gpu
@@ -545,6 +594,7 @@ mod tests {
             let tab = subtab_of(f).unwrap_or_else(|| panic!("{} lacks a sub-tab", f.path));
             let valid = match f.section {
                 FieldSection::General => GENERAL_TABS.iter().any(|t| t.id == tab),
+                FieldSection::Controller => CONTROLLER_TABS.iter().any(|t| t.id == tab),
                 FieldSection::Saves => BACKUP_TABS.iter().any(|t| t.id == tab),
                 FieldSection::Advanced => ADVANCED_TABS.iter().any(|t| t.id == tab),
                 _ => DEFAULTS_TABS
@@ -678,21 +728,6 @@ mod tests {
             find("gamescope.gameWidth").unwrap(),
             &picture
         ));
-
-        let square_covers = serde_json::json!({
-            "iroriUi": { "coverShape": "square" }
-        });
-        let portrait_covers = serde_json::json!({
-            "iroriUi": { "coverShape": "portrait" }
-        });
-        assert!(is_hidden_by_parent(
-            find("iroriUi.coverFit").unwrap(),
-            &square_covers
-        ));
-        assert!(!is_hidden_by_parent(
-            find("iroriUi.coverFit").unwrap(),
-            &portrait_covers
-        ));
     }
 
     #[test]
@@ -707,6 +742,7 @@ mod tests {
         }
         for t in GENERAL_TABS
             .iter()
+            .chain(CONTROLLER_TABS)
             .chain(DEFAULTS_TABS)
             .chain(GAME_PERFORMANCE_TABS)
             .chain(BACKUP_TABS)

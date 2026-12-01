@@ -9,7 +9,7 @@ use irori_ui::models;
 use serde_json::Value;
 
 use crate::i18n::english;
-use crate::layout::{BACKUP_TABS, GENERAL_TABS, SubTab, subtab_of};
+use crate::layout::{ADVANCED_TABS, BACKUP_TABS, CONTROLLER_TABS, GENERAL_TABS, SubTab, subtab_of};
 use crate::registry::{
     ActionKind, CustomKind, FIELDS, FieldKind, FieldSpec, PanelKind, Scope, TextKind, find,
 };
@@ -47,11 +47,19 @@ pub struct SubtabSearchEntry {
 fn subtab_label_key(section: SettingsSection, tab_id: &str) -> Option<&'static str> {
     let tabs: &[SubTab] = match section {
         SettingsSection::General => GENERAL_TABS,
+        SettingsSection::Controller => CONTROLLER_TABS,
         SettingsSection::Backup => BACKUP_TABS,
         SettingsSection::GameDefaults => crate::layout::DEFAULTS_TABS,
+        SettingsSection::Advanced => ADVANCED_TABS,
         _ => return None,
     };
-    tabs.iter().find(|t| t.id == tab_id).map(|t| t.label_key)
+    tabs.iter().find(|t| t.id == tab_id).map(|t| {
+        if section == SettingsSection::Advanced && t.id == "compat" && cfg!(windows) {
+            "settings.subtab.advanced.compat_windows"
+        } else {
+            t.label_key
+        }
+    })
 }
 
 fn breadcrumb_for(section: SettingsSection, tab_id: Option<&str>) -> SharedString {
@@ -162,6 +170,18 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
     };
 
     push(
+        "general/basics",
+        SettingsSection::General,
+        "settings.subtab.general.basics",
+        "language folder install shortcuts desktop steam start menu",
+    );
+    push(
+        "general/library",
+        SettingsSection::General,
+        "settings.subtab.general.library",
+        "library copies age ratings trailer details recent games achievements news deals recomp rescan launchers",
+    );
+    push(
         "general/window",
         SettingsSection::General,
         "settings.subtab.general.window",
@@ -177,29 +197,61 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "general/integrations",
         SettingsSection::General,
         "settings.subtab.general.integrations",
-        "integrations library achievements deals recomp discord sunshine gog comet playtime",
+        "integrations discord sunshine moonlight gog comet playtime presence",
+    );
+    push(
+        "controller/controller",
+        SettingsSection::Controller,
+        "settings.subtab.controller.controller",
+        "controller gamepad buttons remap calibration pointer repeat timing",
+    );
+    push(
+        "controller/big-picture",
+        SettingsSection::Controller,
+        "settings.subtab.controller.big_picture",
+        "big picture console tv couch fullscreen scale sounds idle screensaver",
+    );
+    push(
+        "controller/overlay",
+        SettingsSection::Controller,
+        "settings.subtab.controller.overlay",
+        "overlay in-game guide chord screenshot volume moment",
+    );
+    push(
+        "backup/saves",
+        SettingsSection::Backup,
+        "settings.subtab.backup.saves",
+        "game saves ludusavi cloud snapshots backup interval",
+    );
+    push(
+        "backup/library",
+        SettingsSection::Backup,
+        "settings.subtab.backup.library",
+        "library backup restore export csv json game list spreadsheet schedule reset defaults factory",
     );
     push(
         "backup/sync",
         SettingsSection::Backup,
         "settings.subtab.backup.sync",
-        "sync synchronize computers devices deck cloud folder",
-    );
-    push(
-        "backup/export",
-        SettingsSection::Backup,
-        "settings.subtab.backup.export",
-        "export csv json game list spreadsheet",
+        "sync synchronize computers devices deck cloud folder webdav rclone",
     );
 
     let supported_defaults = crate::layout::supported_defaults_tabs();
     let has_default_tab = |id: &str| supported_defaults.iter().any(|t| t.id == id);
-    if has_default_tab("replay") {
+    if has_default_tab("wine") {
         push(
-            "game-defaults/replay",
+            "game-defaults/wine",
             SettingsSection::GameDefaults,
-            "settings.subtab.defaults.replay",
-            "replay buffer clip record video capture screenshot gpu-screen-recorder",
+            "settings.subtab.defaults.wine",
+            "wine proton prefix umu esync fsync ntsync dxvk vkd3d anti-cheat eac battleye",
+        );
+    }
+    if has_default_tab("performance") {
+        push(
+            "game-defaults/performance",
+            SettingsSection::GameDefaults,
+            "settings.subtab.defaults.performance",
+            "performance gamemode gamescope fps limit limiter",
         );
     }
     if has_default_tab("gpu") {
@@ -209,6 +261,40 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
             "settings.subtab.defaults.gpu",
             "graphics gpu card dlss fsr xess reflex frame generation smooth motion shader cache",
         );
+    }
+    if has_default_tab("launch") {
+        push(
+            "game-defaults/launch",
+            SettingsSection::GameDefaults,
+            "settings.subtab.defaults.launch",
+            "launch presets arguments wrappers environment variables scripts sandbox",
+        );
+    }
+    if has_default_tab("replay") {
+        push(
+            "game-defaults/replay",
+            SettingsSection::GameDefaults,
+            "settings.subtab.defaults.replay",
+            "replay buffer clip record video capture screenshot gpu-screen-recorder",
+        );
+    }
+    for tab in crate::layout::supported_advanced_tabs() {
+        let (route_id, keywords) = match tab.id {
+            "artwork" => (
+                "advanced/artwork",
+                "artwork metadata steamgriddb igdb vndb launchbox steam tags art cache",
+            ),
+            "compat" => (
+                "advanced/compat",
+                "epic eos overlay egl sync wine prefix folder proton cpu steam folder windows files anti-cheat",
+            ),
+            "imports" => (
+                "advanced/imports",
+                "import migrate heroic lutris bottles faugus playnite",
+            ),
+            _ => continue,
+        };
+        push(route_id, SettingsSection::Advanced, tab.label_key, keywords);
     }
     out
 }

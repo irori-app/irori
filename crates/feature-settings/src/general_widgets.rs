@@ -101,27 +101,28 @@ impl Render for AchievementDetailsPanel {
 #[derive(Clone, Copy)]
 enum FooterTarget {
     Section(SettingsSection),
+    SettingsRoute(&'static str, SettingsSection),
     Stores,
 }
 
 impl FooterTarget {
     fn supported_on_host(self) -> bool {
         match self {
-            FooterTarget::Section(s) => s.supported_on_host(),
+            FooterTarget::Section(s) | FooterTarget::SettingsRoute(_, s) => s.supported_on_host(),
             FooterTarget::Stores => true,
         }
     }
 
     fn icon(self) -> IconName {
         match self {
-            FooterTarget::Section(s) => s.icon(),
+            FooterTarget::Section(s) | FooterTarget::SettingsRoute(_, s) => s.icon(),
             FooterTarget::Stores => IconName::Store,
         }
     }
 
     fn label(self) -> SharedString {
         match self {
-            FooterTarget::Section(s) => s.label(),
+            FooterTarget::Section(s) | FooterTarget::SettingsRoute(_, s) => s.label(),
             FooterTarget::Stores => t("settings.page.stores"),
         }
     }
@@ -136,7 +137,7 @@ fn footer_links(tab: &str) -> Vec<FooterLink> {
     match tab {
         "basics" => vec![
             FooterLink {
-                target: FooterTarget::Section(SettingsSection::Advanced),
+                target: FooterTarget::SettingsRoute("advanced/compat", SettingsSection::Advanced),
                 hint_key: "settings.general_footer.advanced_paths",
             },
             FooterLink {
@@ -144,9 +145,22 @@ fn footer_links(tab: &str) -> Vec<FooterLink> {
                 hint_key: "settings.general_footer.storage",
             },
         ],
+        "library" => vec![
+            FooterLink {
+                target: FooterTarget::Stores,
+                hint_key: "settings.general_footer.accounts",
+            },
+            FooterLink {
+                target: FooterTarget::Section(SettingsSection::Appearance),
+                hint_key: "settings.general_footer.appearance",
+            },
+        ],
         "window" => vec![
             FooterLink {
-                target: FooterTarget::Section(SettingsSection::Controller),
+                target: FooterTarget::SettingsRoute(
+                    "controller/big-picture",
+                    SettingsSection::Controller,
+                ),
                 hint_key: "settings.general_footer.controller_big_picture",
             },
             FooterLink {
@@ -155,19 +169,16 @@ fn footer_links(tab: &str) -> Vec<FooterLink> {
             },
         ],
         "integrations" => {
-            let mut links = vec![
-                FooterLink {
-                    target: FooterTarget::Stores,
-                    hint_key: "settings.general_footer.accounts",
-                },
-                FooterLink {
-                    target: FooterTarget::Section(SettingsSection::Appearance),
-                    hint_key: "settings.general_footer.appearance",
-                },
-            ];
+            let mut links = vec![FooterLink {
+                target: FooterTarget::Stores,
+                hint_key: "settings.general_footer.accounts",
+            }];
             if cfg!(target_os = "linux") {
                 links.push(FooterLink {
-                    target: FooterTarget::Section(SettingsSection::Advanced),
+                    target: FooterTarget::SettingsRoute(
+                        "advanced/compat",
+                        SettingsSection::Advanced,
+                    ),
                     hint_key: "settings.general_footer.advanced_windows_files",
                 });
             }
@@ -223,6 +234,9 @@ pub(crate) fn render_general_footer(
                 .on_click(cx.listener(move |this, _, window, cx| match target {
                     FooterTarget::Section(section) => {
                         this.open_section_from_footer(section, window, cx)
+                    }
+                    FooterTarget::SettingsRoute(route_id, _) => {
+                        this.set_section(route_id, window, cx)
                     }
                     FooterTarget::Stores => {
                         irori_ui::nav::navigate(irori_ui::nav::Route::Stores, cx)

@@ -3,7 +3,6 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{Context, Task, Window};
-use irori_core::Paths;
 use irori_core::settings::AppSettings;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
@@ -22,20 +21,6 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) {
         match action {
-            ActionKind::OpenLogsFolder => {
-                let dir = Paths::get().logs_dir();
-                if let Err(e) = std::fs::create_dir_all(&dir) {
-                    window.push_notification(
-                        Notification::error(format!("{e}")).title(t("settings.error.logs_folder")),
-                        cx,
-                    );
-                    return;
-                }
-                cx.open_with_system(&dir);
-            }
-            ActionKind::ManageCaches => {
-                irori_ui::navigate(irori_ui::Route::Settings("storage-caches".into()), cx);
-            }
             ActionKind::ResetSettings => {
                 let weak = cx.entity().downgrade();
                 window.open_alert_dialog(cx, move |alert, _, _| {

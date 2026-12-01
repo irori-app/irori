@@ -406,6 +406,7 @@
   "manage.wine.description_running_one": "Download Proton and Wine builds for Windows games. 1 install running.",
   "manage.wine.description_running_other": "Download Proton and Wine builds for Windows games. {count} installs running.",
   "manage.wine.refresh": "Refresh",
+  "manage.wine.folders_options": "Folders & options",
   "manage.wine.tab.prefixes": "Prefixes",
   "manage.wine.prefixes.loading": "Looking for Wine prefixes…",
   "manage.wine.prefixes.empty.title": "No Wine prefixes yet",

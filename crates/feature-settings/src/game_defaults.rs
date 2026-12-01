@@ -376,7 +376,7 @@ impl SettingsView {
                                     .small()
                                     .label(t("settings.game_defaults.wine.change_folder"))
                                     .on_click(cx.listener(|this, _, window, cx| {
-                                        this.open_general_basics(window, cx)
+                                        this.set_section("field:defaultWinePrefixDir", window, cx)
                                     })),
                             )
                             .when(SettingsSection::WineManager.supported_on_host(), |row| {

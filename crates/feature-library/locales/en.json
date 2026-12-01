@@ -1288,6 +1288,7 @@
   "library.tabs.move_up": "Move up",
   "library.tabs.show": "Show tab",
   "library.look.badges_always_short": "Always show",
+  "library.look.badges_one_store_short": "In one-store filter",
   "library.look.per_tab_hint": "Saved for this tab",
   "library.bulk.collections": "Collections",
   "library.collection.icon": "Icon",
