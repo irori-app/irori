@@ -5,10 +5,11 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, ClipboardItem, Context, Window};
 use irori_core::crash::redact_home_paths;
 use irori_extras::logs as log_uploads;
+use irori_services::troubleshoot::{Fix, map_count_commands, ptrace_scope_commands};
 
 use super::LogViewer;
 use crate::backend;
-use crate::game_log::LevelFilter;
+use crate::game_log::{LevelFilter, LogViewMode, build_issue_bundle};
 use crate::i18n::{t, t_args};
 
 impl LogViewer {
@@ -292,5 +293,229 @@ impl LogViewer {
         self.match_cursor = 0;
         self.query.update(cx, |s, cx| s.set_value("", window, cx));
         self.refilter(cx);
+    }
+
+    /// Copy a concise, redacted diagnostic report ready to paste in an issue.
+    pub fn copy_bug_report(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = self
+            .options
+            .game_id
+            .as_ref()
+            .and_then(|id| backend(cx).game(id))
+            .map(|g| g.title.clone());
+        let findings: Vec<String> = self
+            .diagnosis
+            .as_ref()
+            .map(|d| {
+                d.findings
+                    .iter()
+                    .map(|f| {
+                        f.line()
+                            .map(|l| format!("{:?}: {l}", f.hint))
+                            .unwrap_or_else(|| format!("{:?}", f.hint))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let report = build_issue_bundle(
+            title.as_deref(),
+            self.launch_summary.runtime.as_deref(),
+            &findings,
+            &self.lines,
+            &self.rows,
+            self.home_dir.as_deref(),
+            self.redact_home,
+        );
+        cx.write_to_clipboard(ClipboardItem::new_string(report));
+        window.push_notification(Notification::success(t("ui.logs.report_copied")), cx);
+    }
+
+    pub(super) fn set_view_mode(&mut self, mode: LogViewMode, cx: &mut Context<Self>) {
+        if self.view_mode != mode || self.show_launch_header {
+            self.view_mode = mode;
+            self.show_launch_header = false;
+            self.selected_row = None;
+            self.error_cursor = None;
+            self.refilter(cx);
+        }
+    }
+
+    pub(super) fn jump_to_line(&mut self, target_idx: usize, cx: &mut Context<Self>) {
+        if let Some(pos) = self
+            .rows
+            .iter()
+            .position(|r| target_idx >= r.entry_idx && target_idx <= r.last_idx)
+        {
+            self.scroll_to_row(pos, cx);
+            return;
+        }
+        // Line was hidden by Easy mode or active level filter; reveal it cleanly.
+        self.view_mode = LogViewMode::Raw;
+        self.level = LevelFilter::All;
+        self.selected_modules.clear();
+        self.refilter(cx);
+        if let Some(pos) = self
+            .rows
+            .iter()
+            .position(|r| target_idx >= r.entry_idx && target_idx <= r.last_idx)
+        {
+            self.scroll_to_row(pos, cx);
+        }
+    }
+
+    pub(super) fn cancel_fix(&mut self, cx: &mut Context<Self>) {
+        self.fix_task = None;
+        self.applying_fix = None;
+        cx.notify();
+    }
+
+    /// Execute a 1-click diagnostic fix directly inside the log viewer.
+    pub(super) fn apply_fix(
+        &mut self,
+        fix: Fix,
+        and_retry: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self.options.game_id.clone() else {
+            return;
+        };
+        if self.applying_fix.is_some() {
+            return;
+        }
+        let b = backend(cx);
+        b.mark_fix_tried(&id, &fix);
+        match &fix {
+            Fix::ClearTargetExe => {
+                b.settings.set_game_value(&id, "targetExe", None);
+                self.finish_sync_fix(&id, and_retry, window, cx);
+            }
+            Fix::AntiCheatRuntimes => {
+                for key in ["eacRuntime", "battlEyeRuntime"] {
+                    b.settings
+                        .set_game_value(&id, key, Some(serde_json::Value::Bool(true)));
+                }
+                self.finish_sync_fix(&id, and_retry, window, cx);
+            }
+            Fix::SteamRuntime => {
+                b.settings.set_game_value(
+                    &id,
+                    "steamRuntime",
+                    Some(serde_json::Value::String("umu-scout".into())),
+                );
+                self.finish_sync_fix(&id, and_retry, window, cx);
+            }
+            Fix::EnableDxvk | Fix::EnableVkd3d | Fix::UseFsync => {
+                let values: &[(&str, bool)] = match &fix {
+                    Fix::EnableDxvk => &[("autoInstallDxvk", true)],
+                    Fix::EnableVkd3d => &[("autoInstallVkd3d", true)],
+                    _ => &[("enableEsync", false), ("enableFsync", true)],
+                };
+                for (key, value) in values {
+                    b.settings
+                        .set_game_value(&id, key, Some(serde_json::Value::Bool(*value)));
+                }
+                self.finish_sync_fix(&id, and_retry, window, cx);
+            }
+            Fix::OpenRedistUrl { url, .. } => {
+                if let Some(valid) = crate::web_url(url) {
+                    cx.open_url(&valid);
+                }
+            }
+            Fix::InstallProtontricks(cmd)
+            | Fix::NativeLibraryCommand(cmd)
+            | Fix::VulkanDriver(cmd) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(cmd.clone()));
+                window.push_notification(Notification::success(t("ui.logs.command_copied")), cx);
+            }
+            Fix::MapCount => {
+                cx.write_to_clipboard(ClipboardItem::new_string(map_count_commands().join("\n")));
+                window.push_notification(Notification::success(t("ui.logs.command_copied")), cx);
+            }
+            Fix::PtraceScope(current) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(
+                    ptrace_scope_commands(*current).join("\n"),
+                ));
+                window.push_notification(Notification::success(t("ui.logs.command_copied")), cx);
+            }
+            Fix::ProgramSettings => {
+                crate::navigate(crate::Route::GameSettings(id, "launch".into()), cx);
+            }
+            Fix::VerifyFiles => {
+                crate::hooks::open_troubleshooter(id, window, cx);
+            }
+            Fix::StopWineserver => {
+                self.applying_fix = Some(fix);
+                self.fix_succeeded = false;
+                cx.notify();
+                let gid = id.clone();
+                let task = crate::run(cx, async move { b.stop_prefix_wineserver(&gid).await });
+                self.fix_task = Some(cx.spawn_in(window, async move |this, cx| {
+                    let res = task.await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.applying_fix = None;
+                        this.fix_task = None;
+                        match res {
+                            Ok(()) => this.finish_sync_fix(&id, and_retry, window, cx),
+                            Err(e) => {
+                                window.push_notification(
+                                    Notification::error(format!("{e:#}"))
+                                        .title(t("ui.logs.fix_failed")),
+                                    cx,
+                                );
+                                cx.notify();
+                            }
+                        }
+                    });
+                }));
+            }
+            Fix::Winetricks(verbs) => {
+                let verb_list: Vec<String> = verbs.iter().map(|v| (*v).to_string()).collect();
+                self.applying_fix = Some(fix);
+                self.fix_succeeded = false;
+                cx.notify();
+                let gid = id.clone();
+                let task = crate::run(
+                    cx,
+                    async move { b.install_prefix_verbs(&gid, verb_list).await },
+                );
+                self.fix_task = Some(cx.spawn_in(window, async move |this, cx| {
+                    let res = task.await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.applying_fix = None;
+                        this.fix_task = None;
+                        match res {
+                            Ok(()) => this.finish_sync_fix(&id, and_retry, window, cx),
+                            Err(e) => {
+                                window.push_notification(
+                                    Notification::error(format!("{e:#}"))
+                                        .title(t("ui.logs.fix_failed")),
+                                    cx,
+                                );
+                                cx.notify();
+                            }
+                        }
+                    });
+                }));
+            }
+        }
+    }
+
+    fn finish_sync_fix(
+        &mut self,
+        id: &irori_core::GameId,
+        and_retry: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        backend(cx).clear_crash_diagnosis(id);
+        self.fix_succeeded = true;
+        if and_retry {
+            window.push_notification(Notification::success(t("ui.logs.fix_relaunching")), cx);
+            crate::hooks::play_game(id.clone(), window, cx);
+        } else {
+            window.push_notification(Notification::success(t("ui.logs.fix_done")), cx);
+        }
+        cx.notify();
     }
 }

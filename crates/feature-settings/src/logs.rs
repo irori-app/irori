@@ -237,6 +237,7 @@ impl LogsHubView {
             .map(|s| format!("{} · {}", s.title, s.subtitle))
             .unwrap_or_else(|| t("settings.page.logs_description").to_string());
         let viewer_copy = self.viewer.clone();
+        let viewer_report = self.viewer.clone();
         let viewer_upload = self.viewer.clone();
         let viewer_editor = self.viewer.clone();
         let viewer_reveal = self.viewer.clone();
@@ -345,6 +346,18 @@ impl LogsHubView {
                             .disabled(!can_copy)
                             .on_click(move |_, window, cx| {
                                 viewer_copy.update(cx, |v, cx| v.copy(window, cx));
+                            }),
+                    )
+                    .child(
+                        Button::new("hub-copy-report")
+                            .small()
+                            .outline()
+                            .icon(IconName::FileText)
+                            .label(t("settings.logs.copy_report"))
+                            .tooltip(t("settings.logs.copy_report_tip"))
+                            .disabled(!can_copy)
+                            .on_click(move |_, window, cx| {
+                                viewer_report.update(cx, |v, cx| v.copy_bug_report(window, cx));
                             }),
                     )
                     .child(

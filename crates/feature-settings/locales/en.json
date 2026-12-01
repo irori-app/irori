@@ -1254,6 +1254,8 @@
   "settings.logs.read_failed": "Couldn’t read the log: {error}",
   "settings.logs.search": "Search the log",
   "settings.logs.hide_matching": "Hide matching lines",
+  "settings.logs.copy_report": "Copy report",
+  "settings.logs.copy_report_tip": "Copy a sanitized diagnostic report with system info and detected issues",
   "settings.logs.show_file": "Show file",
   "settings.logs.truncated": "Showing the end of the file. The full log is at {path}",
   "settings.logs.upload.action": "Upload…",

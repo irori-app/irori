@@ -9,6 +9,11 @@ use std::collections::HashSet;
 
 use irori_extras::anticheat::{AntiCheatInfo, AntiCheatStatus};
 
+pub use super::deps::verb_for_dll;
+use super::deps::{
+    self, MissingDep, RUNTIME_VERBS, VCRUN_140, missing_native_libs, native_lib_command,
+    protontricks_command, verb_display_name, windows_redist_for_dll,
+};
 use super::pe::PeInfo;
 
 /// Log lines kept as the evidence of one finding.
@@ -93,9 +98,23 @@ impl LaunchHint {
             }
             LaunchHint::WineserverMismatch => is_server_clash(lower),
             LaunchHint::AntiCheat => any(&["easyanticheat", "battleye", "eac_launcher"]),
-            LaunchHint::MissingLibrary => is_missing_dll_line(lower) && !lower.contains("mscoree"),
+            LaunchHint::MissingLibrary => {
+                (is_missing_dll_line(lower)
+                    && !lower.contains("mscoree")
+                    && !lower.contains("hostfxr")
+                    && !lower.contains("coreclr"))
+                    || (lower.contains("err:font:") && lower.contains("not found"))
+            }
             LaunchHint::MissingNativeLibrary => any(&["error while loading shared libraries"]),
-            LaunchHint::DotNet => any(&["err:mscoree", "mscoree.dll", ".net framework"]),
+            LaunchHint::DotNet => any(&[
+                "err:mscoree",
+                "mscoree.dll",
+                ".net framework",
+                "hostfxr.dll",
+                "coreclr.dll",
+                ".net desktop runtime",
+                "you must install .net",
+            ]),
             LaunchHint::Vulkan => any(&[
                 "vk_error_incompatible_driver",
                 "vk_error_initialization_failed",
@@ -154,44 +173,6 @@ fn is_missing_dll_line(lower: &str) -> bool {
     lower.contains("err:module:import_dll")
         || lower.contains("err:module:load_dll")
         || (lower.contains("unimplemented function") && lower.contains(".dll"))
-}
-
-/// Windows libraries games often lack, with the winetricks verb that
-/// installs them. Names are matched as prefixes of the DLL's file name.
-const RUNTIME_VERBS: &[(&str, &str)] = &[
-    ("vcruntime140", "vcrun2022"),
-    ("msvcp140", "vcrun2022"),
-    ("concrt140", "vcrun2022"),
-    ("vcomp140", "vcrun2022"),
-    ("msvcp120", "vcrun2013"),
-    ("msvcr120", "vcrun2013"),
-    ("msvcp110", "vcrun2012"),
-    ("msvcr110", "vcrun2012"),
-    ("msvcp100", "vcrun2010"),
-    ("msvcr100", "vcrun2010"),
-    ("d3dx9_", "d3dx9"),
-    ("d3dx10_", "d3dx10"),
-    ("d3dx11_", "d3dx11_43"),
-    ("d3dcompiler_43", "d3dcompiler_43"),
-    ("d3dcompiler_47", "d3dcompiler_47"),
-    ("xinput1_3", "xinput"),
-    ("xaudio2_7", "xact"),
-    ("x3daudio1_7", "xact"),
-    ("physxloader", "physx"),
-    ("mscoree", "dotnet48"),
-];
-
-/// Verbs that also put the Visual C++ 2015–2022 runtime (`*140.dll`) in a
-/// prefix.
-const VCRUN_140: &[&str] = &["vcrun2015", "vcrun2017", "vcrun2019", "vcrun2022"];
-
-/// The winetricks verb that installs `dll` (a file name, any case).
-pub fn verb_for_dll(dll: &str) -> Option<&'static str> {
-    let lower = dll.to_ascii_lowercase();
-    RUNTIME_VERBS
-        .iter()
-        .find(|(name, _)| lower.starts_with(name))
-        .map(|(_, verb)| *verb)
 }
 
 /// The DLL a loader error names: `Library MSVCP140.dll (which is needed by
@@ -358,6 +339,11 @@ pub enum Detail {
     VulkanDriver { command: Option<String> },
     /// Fsync is already on, so the kernel lacks what it needs.
     EsyncWithFsync,
+    /// Native Linux `.so` libraries missing, with optional distro install command.
+    NativeLibraries {
+        libs: Vec<String>,
+        command: Option<String>,
+    },
 }
 
 /// A one-click fix.
@@ -365,6 +351,16 @@ pub enum Detail {
 pub enum Fix {
     /// Install these winetricks verbs in the game's prefix, then try again.
     Winetricks(Vec<&'static str>),
+    /// Copy the command that installs `protontricks` on this distro when a
+    /// Steam game needs prefix verbs and `protontricks` is missing.
+    InstallProtontricks(String),
+    /// Open the official Microsoft redistributable download page (native Windows).
+    OpenRedistUrl {
+        label: &'static str,
+        url: &'static str,
+    },
+    /// Copy the distro command that installs missing native Linux `.so` libraries.
+    NativeLibraryCommand(String),
     /// Turn on the Easy Anti-Cheat and BattlEye runtimes, then try again.
     AntiCheatRuntimes,
     /// Verify the game's files and download broken ones.
@@ -399,6 +395,9 @@ impl Fix {
     pub fn key(&self) -> String {
         match self {
             Fix::Winetricks(verbs) => format!("winetricks:{}", verbs.join(",")),
+            Fix::InstallProtontricks(_) => "install-protontricks".into(),
+            Fix::OpenRedistUrl { url, .. } => format!("redist:{url}"),
+            Fix::NativeLibraryCommand(_) => "native-lib-cmd".into(),
             Fix::AntiCheatRuntimes => "anticheat-runtimes".into(),
             Fix::VerifyFiles => "verify".into(),
             Fix::ClearTargetExe => "target-exe".into(),
@@ -412,6 +411,24 @@ impl Fix {
             Fix::StopWineserver => "wineserver".into(),
             Fix::VulkanDriver(_) => "vulkan-driver".into(),
         }
+    }
+
+    /// Whether Irori can apply this fix directly in 1 click without asking the
+    /// user to run an external terminal command.
+    pub fn is_auto_applicable(&self) -> bool {
+        matches!(
+            self,
+            Fix::Winetricks(_)
+                | Fix::AntiCheatRuntimes
+                | Fix::VerifyFiles
+                | Fix::ClearTargetExe
+                | Fix::SteamRuntime
+                | Fix::EnableDxvk
+                | Fix::EnableVkd3d
+                | Fix::UseFsync
+                | Fix::StopWineserver
+                | Fix::OpenRedistUrl { .. }
+        )
     }
 }
 
@@ -432,6 +449,9 @@ pub struct Finding {
     /// The log lines that show it, trimmed; empty when the cause wasn't
     /// read from the log.
     pub evidence: Vec<String>,
+    /// Zero-based index of the first matching line in `facts.lines` (add
+    /// [`Diagnosis::output_offset`] to map into the full log file).
+    pub evidence_line: Option<usize>,
     pub detail: Option<Detail>,
     /// Shown by the log, the exit code or a check; `false` when it is only
     /// worth checking (the program needs a runtime the prefix may lack).
@@ -444,6 +464,7 @@ impl Finding {
         Self {
             hint,
             evidence: Vec::new(),
+            evidence_line: None,
             detail: None,
             confirmed: true,
             fixes: Vec::new(),
@@ -482,6 +503,10 @@ pub struct FixContext {
     pub sync_switchable: bool,
     pub esync_on: bool,
     pub fsync_on: bool,
+    /// True when running natively on Windows (allows official redist URL fixes).
+    pub windows_host: bool,
+    /// True for a Steam game on Linux when `protontricks` is not installed.
+    pub steam_protontricks_missing: bool,
 }
 
 /// Everything the diagnosis reads.
@@ -489,6 +514,8 @@ pub struct FixContext {
 pub struct Facts {
     /// What the game wrote (the log without Irori's header).
     pub lines: Vec<String>,
+    /// Line index in the full log tail where `lines` begins.
+    pub output_offset: usize,
     pub exit_code: Option<i32>,
     /// The headers of the program the launch starts.
     pub program: Option<PeInfo>,
@@ -508,6 +535,8 @@ pub struct Facts {
     /// The command that installs the Vulkan driver for this distribution and
     /// GPU ([`vulkan_driver_command`]).
     pub vulkan_command: Option<String>,
+    /// Distribution IDs from `os-release` (Linux) for package command hints.
+    pub distro_ids: Vec<String>,
     pub context: FixContext,
 }
 
@@ -524,8 +553,31 @@ pub struct OfferedFix {
 pub struct Diagnosis {
     /// The code the game exited with, when known.
     pub exit_code: Option<i32>,
+    /// Line index in the full log tail where game output starts.
+    pub output_offset: usize,
     pub findings: Vec<Finding>,
     pub fixes: Vec<OfferedFix>,
+    /// Deduplicated Windows runtime dependencies referenced by the log or PE.
+    pub missing_deps: Vec<MissingDep>,
+}
+
+impl Diagnosis {
+    /// First untried fix Irori can execute directly in 1 click.
+    pub fn primary_auto_fix(&self) -> Option<&Fix> {
+        self.fixes
+            .iter()
+            .find(|o| !o.tried && o.fix.is_auto_applicable())
+            .or_else(|| self.fixes.iter().find(|o| o.fix.is_auto_applicable()))
+            .map(|o| &o.fix)
+    }
+
+    /// Absolute line index in the full log tail for the first finding that has
+    /// log evidence.
+    pub fn first_evidence_line(&self) -> Option<usize> {
+        self.findings
+            .iter()
+            .find_map(|f| f.evidence_line.map(|idx| self.output_offset + idx))
+    }
 }
 
 /// Lines that suggest the game ran out of memory maps.
@@ -561,7 +613,7 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
     let has_verb = |verb: &str| installed.contains(verb);
 
     let mut findings: Vec<Finding> = Vec::new();
-    for line in &facts.lines {
+    for (line_idx, line) in facts.lines.iter().enumerate() {
         let lower = line.to_ascii_lowercase();
         for hint in LaunchHint::FROM_LOG {
             if !hint.matches(&lower) {
@@ -571,6 +623,7 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
                 Some(f) => push_evidence(f, line),
                 None => {
                     let mut f = Finding::new(hint);
+                    f.evidence_line = Some(line_idx);
                     push_evidence(&mut f, line);
                     findings.push(f);
                 }
@@ -602,6 +655,31 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
     let lines = || facts.lines.iter().map(String::as_str);
     let verbs = runtime_verbs(lines());
     let dlls = missing_dlls(lines());
+    let native_libs = missing_native_libs(lines());
+    let distro_family = family(&facts.distro_ids);
+    let mut missing_deps: Vec<MissingDep> = Vec::new();
+    let mut push_dep = |trigger: String, verb: &'static str, already_installed: bool| {
+        if !missing_deps.iter().any(|d| d.verb == verb) {
+            missing_deps.push(MissingDep {
+                label: verb_display_name(verb),
+                trigger,
+                verb,
+                already_installed,
+            });
+        }
+    };
+    let push_verbs_fix = |fixes: &mut Vec<Fix>, wanted: Vec<&'static str>| {
+        if wanted.is_empty() {
+            return;
+        }
+        if ctx.steam_protontricks_missing
+            && let Some(fam) = distro_family
+        {
+            fixes.push(Fix::InstallProtontricks(protontricks_command(fam)));
+        } else {
+            fixes.push(Fix::Winetricks(wanted));
+        }
+    };
     // The runtimes Irori can turn on are Easy Anti-Cheat's and BattlEye's.
     let uses_runtime_anticheat = facts.anticheat.as_ref().is_some_and(|ac| {
         ac.anticheats.iter().any(|n| {
@@ -621,29 +699,94 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
                 }
             }
             LaunchHint::MissingLibrary => {
-                let (wanted, present): (Vec<&'static str>, Vec<&'static str>) = verbs
+                let mut non_dotnet_verbs: Vec<&'static str> = verbs
                     .iter()
                     .copied()
-                    .filter(|v| *v != "dotnet48")
-                    .partition(|v| !has_verb(v));
+                    .filter(|v| !v.starts_with("dotnet"))
+                    .collect();
+                if f.evidence
+                    .iter()
+                    .any(|l| l.to_ascii_lowercase().contains("err:font:"))
+                    && !non_dotnet_verbs.contains(&"corefonts")
+                {
+                    non_dotnet_verbs.push("corefonts");
+                }
+                let (wanted, present): (Vec<&'static str>, Vec<&'static str>) =
+                    non_dotnet_verbs.iter().copied().partition(|v| !has_verb(v));
+                let filtered_dlls: Vec<String> = dlls
+                    .iter()
+                    .filter(|d| {
+                        !d.starts_with("mscoree")
+                            && !d.starts_with("hostfxr")
+                            && !d.starts_with("coreclr")
+                    })
+                    .cloned()
+                    .collect();
+                for dll in &filtered_dlls {
+                    if let Some(verb) = deps::verb_for_dll(dll)
+                        && !verb.starts_with("dotnet")
+                    {
+                        push_dep(dll.clone(), verb, has_verb(verb));
+                    }
+                }
+                for &v in &non_dotnet_verbs {
+                    push_dep(v.to_string(), v, has_verb(v));
+                }
                 f.detail = Some(Detail::Libraries {
-                    dlls: dlls
-                        .iter()
-                        .filter(|d| !d.starts_with("mscoree"))
-                        .cloned()
-                        .collect(),
+                    dlls: filtered_dlls.clone(),
                     installed: present,
                 });
-                if ctx.needs_wine && !wanted.is_empty() {
-                    f.fixes.push(Fix::Winetricks(wanted));
+                if ctx.needs_wine {
+                    push_verbs_fix(&mut f.fixes, wanted);
+                } else if ctx.windows_host {
+                    for dll in &filtered_dlls {
+                        if let Some((label, url)) = windows_redist_for_dll(dll) {
+                            let fix = Fix::OpenRedistUrl { label, url };
+                            if !f.fixes.contains(&fix) {
+                                f.fixes.push(fix);
+                            }
+                        }
+                    }
                 }
             }
-            LaunchHint::DotNet
-                if ctx.needs_wine && !has_verb("dotnet48") && !has_verb("dotnet481") =>
-            {
-                f.fixes.push(Fix::Winetricks(vec!["dotnet48"]));
+            LaunchHint::DotNet => {
+                let is_modern_dotnet = f.evidence.iter().any(|l| {
+                    let lower = l.to_ascii_lowercase();
+                    lower.contains("hostfxr")
+                        || lower.contains("coreclr")
+                        || lower.contains(".net desktop runtime")
+                        || lower.contains("you must install .net")
+                });
+                let verb = if is_modern_dotnet {
+                    if f.evidence
+                        .iter()
+                        .any(|l| l.to_ascii_lowercase().contains(".net 6") || l.contains("6.0"))
+                    {
+                        "dotnetdesktop6"
+                    } else {
+                        "dotnetdesktop8"
+                    }
+                } else {
+                    "dotnet48"
+                };
+                let installed_already = if verb == "dotnet48" {
+                    has_verb("dotnet48") || has_verb("dotnet481")
+                } else {
+                    has_verb(verb)
+                };
+                push_dep(
+                    if is_modern_dotnet {
+                        "hostfxr.dll".into()
+                    } else {
+                        "mscoree.dll".into()
+                    },
+                    verb,
+                    installed_already,
+                );
+                if ctx.needs_wine && !installed_already {
+                    push_verbs_fix(&mut f.fixes, vec![verb]);
+                }
             }
-            LaunchHint::DotNet => {}
             LaunchHint::AntiCheat => {
                 if let Some(ac) = &facts.anticheat
                     && matches!(ac.status, AntiCheatStatus::Broken | AntiCheatStatus::Denied)
@@ -662,8 +805,20 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
                     f.fixes.push(Fix::AntiCheatRuntimes);
                 }
             }
-            LaunchHint::MissingNativeLibrary if ctx.native_without_runtime => {
-                f.fixes.push(Fix::SteamRuntime);
+            LaunchHint::MissingNativeLibrary => {
+                let cmd = distro_family.and_then(|fam| native_lib_command(fam, &native_libs));
+                if !native_libs.is_empty() {
+                    f.detail = Some(Detail::NativeLibraries {
+                        libs: native_libs.clone(),
+                        command: cmd.clone(),
+                    });
+                }
+                if ctx.native_without_runtime {
+                    f.fixes.push(Fix::SteamRuntime);
+                }
+                if let Some(command) = cmd {
+                    f.fixes.push(Fix::NativeLibraryCommand(command));
+                }
             }
             LaunchHint::ProgramFailed => f.fixes.push(Fix::ProgramSettings),
             LaunchHint::Direct3D12 => f.fixes.push(Fix::EnableVkd3d),
@@ -744,10 +899,15 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
             }
         }
         if !wanted.is_empty() {
+            for dll in &needs {
+                if let Some(verb) = deps::verb_for_dll(dll) {
+                    push_dep(dll.clone(), verb, false);
+                }
+            }
             let mut f = Finding::new(LaunchHint::MissingLibrary);
             f.confirmed = false;
             f.detail = Some(Detail::ProgramLibraries { dlls: needs });
-            f.fixes.push(Fix::Winetricks(wanted));
+            push_verbs_fix(&mut f.fixes, wanted);
             findings.push(f);
         }
         // The graphics API the program imports, when the layer that runs it
@@ -835,8 +995,10 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
     fixes.sort_by_key(|o| o.tried);
     Diagnosis {
         exit_code: facts.exit_code,
+        output_offset: facts.output_offset,
         findings,
         fixes,
+        missing_deps,
     }
 }
 
@@ -867,7 +1029,7 @@ impl GpuVendor {
 
 /// The distribution families whose package names are known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Family {
+pub(super) enum Family {
     Arch,
     Debian,
     Ubuntu,

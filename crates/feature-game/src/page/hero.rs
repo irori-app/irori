@@ -387,6 +387,35 @@ impl GamePage {
             }
             out.push(el.into_any_element());
         }
+        if backend(cx).last_crash_diagnosis(&self.id).is_some() {
+            let fg = legible(bad, &[ink.panel], TEXT_CONTRAST, cx);
+            let lbl = t("game.hero.last_crash_fix");
+            let ic = Icon::new(IconName::Wrench)
+                .xsmall()
+                .text_color(fg)
+                .into_any_element();
+            let crash_id = self.id.clone();
+            let mut el = h_flex()
+                .id("hero-badge-last-crash")
+                .items_center()
+                .gap_1p5();
+            el = el.debug_selector(|| "hero-badge-last-crash".into());
+            el = el.px_2p5().py_0p5().rounded(rad).bg(ink.panel);
+            el = el
+                .border_1()
+                .border_color(bad.opacity(0.5))
+                .text_xs()
+                .font_semibold();
+            el = el.text_color(fg).child(ic).child(lbl.clone());
+            el = el.role(Role::Button).aria_label(lbl).keyboard_focusable(cx);
+            el = el
+                .cursor_pointer()
+                .hover(move |s| s.bg(hov))
+                .on_click(move |_, w, cx| {
+                    crate::logs::open_log_sheet(crash_id.clone(), w, cx);
+                });
+            out.push(el.into_any_element());
+        }
         for tag in &game.tags {
             let t = Tag::secondary().xsmall().child(tag.clone());
             out.push(t.into_any_element());

@@ -498,7 +498,7 @@ impl AppShell {
                     .detach();
             }
             if exit.crashed {
-                irori_game::open_launch_problem_sheet(exit.id, exit.exit_code, window, cx);
+                crate::crash_toast::notify_crash(exit.id, exit.exit_code, window, cx);
             } else if let Some(note) = crate::playing::session_note(&exit.id, exit.seconds, cx) {
                 window.push_notification(note, cx);
             }

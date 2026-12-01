@@ -155,6 +155,10 @@ pub struct Hooks {
     pub install: Option<GameFn>,
     /// Open the launch troubleshooter for one game (the game feature).
     pub troubleshoot: Option<GameFn>,
+    /// Open the game log sheet for one game (the game feature).
+    pub open_log_sheet: Option<GameFn>,
+    /// Open the unified PC Mod Store pre-focused on one game (the manage feature).
+    pub open_mod_store: Option<GameFn>,
     /// Open the "Add game" dialog pre-filled for a local file or folder
     /// (lives in the library feature, which the manage feature doesn't depend on).
     pub add_to_library: Option<PathFn>,
@@ -446,6 +450,28 @@ pub fn open_troubleshooter(id: GameId, window: &mut Window, cx: &mut App) {
         .and_then(|h| h.troubleshoot.clone())
     {
         open(id, window, cx);
+    }
+}
+
+/// Open the game log sheet for `id`, when the game feature hook is installed.
+pub fn open_log_sheet(id: GameId, window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_log_sheet.clone())
+    {
+        open(id, window, cx);
+    }
+}
+
+/// Open the PC Mod Store pre-focused on `id`, when the manage feature hook is installed.
+pub fn open_mod_store(id: GameId, window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_mod_store.clone())
+    {
+        open(id, window, cx);
+    } else {
+        crate::navigate(crate::Route::Stores, cx);
     }
 }
 
