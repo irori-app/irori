@@ -9,7 +9,7 @@
 
 pub mod accounts;
 pub mod achievements;
-pub mod app_update;
+pub use irori_app_update::app_update;
 pub mod art_cache;
 pub mod audio;
 pub mod backup;
@@ -70,7 +70,7 @@ pub mod screen;
 pub mod screenshots;
 pub mod scripts;
 pub mod search;
-pub mod self_update;
+pub use irori_app_update::self_update;
 pub mod sessions;
 pub mod settings;
 mod settings_migration;

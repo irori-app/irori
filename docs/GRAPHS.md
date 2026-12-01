@@ -41,6 +41,7 @@ flowchart TD
         Scripts["irori-scripts (crates/scripts)"]
         Mods["irori-mods (crates/mods)"]
         Reshade["irori-reshade (crates/reshade)"]
+        AppUpdate["irori-app-update (crates/app-update)"]
         Extras["irori-extras (crates/extras)"]
     end
 
@@ -88,6 +89,7 @@ flowchart TD
     Runtime --> Engines
     Runtime --> Scripts
     Runtime --> Reshade
+    Runtime --> AppUpdate
 
     Core --> Stores
     Secrets --> Stores

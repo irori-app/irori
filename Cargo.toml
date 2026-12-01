@@ -56,6 +56,7 @@ irori-bigpicture = { path = "crates/feature-bigpicture" }
 irori-scripts = { path = "crates/scripts" }
 irori-mods = { path = "crates/mods" }
 irori-reshade = { path = "crates/reshade" }
+irori-app-update = { path = "crates/app-update" }
 irori-msstore-api = { path = "crates/msstore" }
 irori-msixvc = { path = "crates/msixvc" }
 irori-xbox = { path = "crates/store-xbox" }
