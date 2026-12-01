@@ -77,6 +77,15 @@ pub(crate) fn website_url_and_blurb(runner: Runner) -> Option<(&'static str, Sha
     store_site(runner).map(|s| (s.url, s.blurb))
 }
 
+/// Open `runner`'s storefront home page in the user's default browser.
+pub fn open_store_in_browser(runner: Runner, cx: &mut gpui_kit::App) {
+    if let Some((url, _)) = website_url_and_blurb(runner)
+        && let Some(valid) = irori_ui::web_url(url)
+    {
+        cx.open_url(&valid);
+    }
+}
+
 /// Whether the user wants deals on the Stores page (`iroriDeals`).
 fn deals_shown(cx: &gpui_kit::App) -> bool {
     models(cx).settings.read(cx).app.deals

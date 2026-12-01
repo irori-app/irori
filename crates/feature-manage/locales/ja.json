@@ -925,7 +925,6 @@
   "manage.updates.ignore_tooltip": "このゲームのアップデートを提案しない",
   "manage.stores.tab.deals": "セール",
   "manage.stores.tab.stores": "ストア",
-  "manage.stores.open_browser": "ブラウザーで開く",
   "manage.stores.blurb.steam": "PC ゲームストアと Steam ライブラリ。",
   "manage.launchers.ea.installed_only_tooltip": "EA app が未インストールの所有リストをローカルで暗号化しているため、インストール済みのゲームのみ表示されます。",
   "manage.deals.search_empty": "一致するゲームが見つかりませんでした。",

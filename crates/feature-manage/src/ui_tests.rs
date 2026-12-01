@@ -2808,3 +2808,140 @@ fn stores_capsule_tabs_share_compact_header_row_with_actions(cx: &mut TestAppCon
     assert!(vcx.debug_bounds("accounts-summary").is_some());
     assert!(vcx.debug_bounds("accounts-sync-all").is_some());
 }
+
+#[gpui_kit::test]
+fn stores_open_store_opens_default_browser_without_duplicate_button(cx: &mut TestAppContext) {
+    setup_with(cx, || {
+        vec![
+            TestStore::signed_in(Runner::Legendary, "EpicUser"),
+            TestStore::signed_in(Runner::Gog, "GogUser"),
+            TestStore::local_found(Runner::Steam),
+        ]
+    });
+    let _settings_guard = write_settings_lock();
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1400.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    click(&mut vcx, "store-open-legendary");
+    assert_eq!(
+        vcx.opened_url().as_deref(),
+        Some("https://store.epicgames.com/"),
+        "clicking Open store on Epic opens the default browser"
+    );
+
+    click(&mut vcx, "store-open-gog");
+    assert_eq!(
+        vcx.opened_url().as_deref(),
+        Some("https://www.gog.com/"),
+        "clicking Open store on GOG opens the default browser"
+    );
+
+    vcx.update(|_, cx| {
+        let stores = crate::store_window_stores(cx);
+        assert!(stores.contains(&Runner::Legendary));
+        assert!(stores.contains(&Runner::Gog));
+        assert!(stores.contains(&Runner::Steam));
+        crate::open_store_in_browser(Runner::Steam, cx);
+    });
+    assert_eq!(
+        vcx.opened_url().as_deref(),
+        Some("https://store.steampowered.com/"),
+        "palette open_store_in_browser opens Steam in the default browser"
+    );
+}
+
+#[gpui_kit::test]
+fn deals_free_claim_and_store_deals_open_default_browser(cx: &mut TestAppContext) {
+    use irori_extras::discounts::{CatalogPrice, CatalogProduct, DealStore, FreeGame, FreeStore};
+
+    setup_with(cx, || {
+        vec![
+            TestStore::signed_in(Runner::Legendary, "EpicUser"),
+            TestStore::signed_in(Runner::Gog, "GogUser"),
+        ]
+    });
+    let _settings_guard = write_settings_lock();
+    cx.update(|cx| {
+        crate::deals::seed_deals_cache_for_test(
+            vec![FreeGame {
+                id: "epic-free".into(),
+                title: "Bread and Fred".into(),
+                store: FreeStore::Epic,
+                image_url: None,
+                claim_url: "https://store.epicgames.com/en-US/p/bread-and-fred".into(),
+                original_price: Some("$14.99".into()),
+                ends_at: None,
+                upcoming: false,
+                steam_app_id: None,
+                from_gamerpower: false,
+            }],
+            vec![CatalogProduct {
+                id: "gog-deal".into(),
+                title: "Hades".into(),
+                store: DealStore::Gog,
+                store_link: "https://www.gog.com/en/game/hades".into(),
+                price: CatalogPrice {
+                    r#final: "$9.99".into(),
+                    base: "$24.99".into(),
+                    discount: "-60%".into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }],
+            cx,
+        );
+    });
+
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1400.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| crate::deals::DealsSection::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    click(&mut vcx, "free-claim-epic-free");
+    assert_eq!(
+        vcx.opened_url().as_deref(),
+        Some("https://store.epicgames.com/en-US/p/bread-and-fred"),
+        "clicking Claim on a connected Epic free game opens the default browser"
+    );
+
+    click(&mut vcx, "deal-grid-art-gog-deal");
+    assert_eq!(
+        vcx.opened_url().as_deref(),
+        Some("https://www.gog.com/en/game/hades"),
+        "clicking a connected GOG deal opens the default browser"
+    );
+}

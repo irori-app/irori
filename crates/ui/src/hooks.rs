@@ -120,8 +120,7 @@ pub struct Hooks {
     /// (Big Picture, which the settings feature doesn't depend on): its
     /// Back calls the given function instead of leaving the screen.
     pub game_settings: Option<GameSettingsFn>,
-    /// Show a page of a store's website in the store window (it lives in
-    /// the management screens).
+    /// Show a page of a store's website (opens in the default browser).
     pub open_store_page: Option<StorePageFn>,
     pub steam_library_hint: Option<SteamLibraryHint>,
     /// Show what a running game just unlocked over it (the notice window
@@ -396,8 +395,8 @@ pub fn uninstall(id: GameId, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Show `url`, a page of `runner`'s website, in the store window; without
-/// the hook, in the browser.
+/// Open `url`, a page of `runner`'s website, via the registered hook or
+/// directly in the default browser.
 pub fn open_store_page(runner: Runner, url: String, window: &mut Window, cx: &mut App) {
     match cx
         .try_global::<Hooks>()

@@ -925,7 +925,6 @@
   "manage.updates.ignore_tooltip": "不再为此游戏提示更新",
   "manage.stores.tab.deals": "特惠",
   "manage.stores.tab.stores": "商店",
-  "manage.stores.open_browser": "在浏览器中打开",
   "manage.stores.blurb.steam": "PC 商店与 Steam 游戏库。",
   "manage.launchers.ea.installed_only_tooltip": "由于 EA 对本地未安装游戏列表进行了加密，因此仅列出 EA app 中已安装的游戏。",
   "manage.deals.search_empty": "未找到匹配的搜索结果。",

@@ -32,7 +32,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task, Window,
     div, px, rems,
 };
-use irori_core::{DealsLayout, Runner, sort_key};
+use irori_core::{DealsLayout, sort_key};
 use irori_extras::anticheat;
 use irori_extras::discounts::{
     self, CatalogLocale, CatalogProduct, DEALS_REGIONS, DealStore, DealsRegion, FreeGame,
@@ -44,11 +44,9 @@ use irori_ui::components::{SectionTitle, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
-use crate::accounts::store_cards;
 use crate::common::{
     backend_op, card, card_grid, card_grid_capped, notify_error, notify_success, wrapped_tooltip,
 };
-use crate::store_window::open_store_window;
 
 /// Deals rendered per "Show more" step.
 const PAGE: usize = 40;
@@ -192,6 +190,33 @@ fn cache(cx: &mut App) -> Entity<DealsCache> {
     let entity = cx.new(|_| DealsCache::default());
     cx.set_global(DealsCacheHandle(entity.clone()));
     entity
+}
+
+#[cfg(test)]
+pub(crate) fn seed_deals_cache_for_test(
+    free_games: Vec<FreeGame>,
+    products: Vec<CatalogProduct>,
+    cx: &mut App,
+) {
+    let region_code = active_region(cx).code.to_string();
+    let entity = cache(cx);
+    entity.update(cx, |c, cx| {
+        c.region_code = region_code;
+        c.enrichment_requested.clear();
+        for g in &free_games {
+            c.enrichment_requested.insert(format!("free:{}", g.id));
+        }
+        for p in &products {
+            c.enrichment_requested.insert(p.id.clone());
+        }
+        c.anticheat_warmed = true;
+        c.state = DealsState::Loaded {
+            free_games: Arc::new(free_games),
+            products: Arc::new(products),
+            failed: Vec::new(),
+        };
+        cx.notify();
+    });
 }
 
 fn active_region(cx: &App) -> &'static DealsRegion {
@@ -643,64 +668,13 @@ fn store_short_label(store: DealStore, custom_name: Option<&str>) -> String {
     }
 }
 
-fn free_store_runner(store: FreeStore) -> Option<Runner> {
-    match store {
-        FreeStore::Epic => Some(Runner::Legendary),
-        FreeStore::Gog => Some(Runner::Gog),
-        FreeStore::Itch => Some(Runner::Itch),
-        FreeStore::Steam => None,
-    }
-}
-
-fn deal_store_runner(store: DealStore) -> Option<Runner> {
-    match store {
-        DealStore::Gog => Some(Runner::Gog),
-        DealStore::Steam | DealStore::Gmg | DealStore::Humble | DealStore::Other => None,
-    }
-}
-
-fn is_store_connected(runner: Runner, cx: &App) -> bool {
-    store_cards(cx)
-        .into_iter()
-        .any(|c| c.runner == runner && c.user.is_some())
-}
-
-fn can_open_in_store_window(runner: Option<Runner>, cx: &App) -> bool {
-    runner.is_some_and(|r| is_store_connected(r, cx))
-}
-
-fn open_in_store_or_browser(
-    runner: Option<Runner>,
-    url: String,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    if let Some(r) = runner.filter(|&r| is_store_connected(r, cx)) {
-        open_store_window(r, Some(url), window, cx);
-    } else if let Some(valid) = irori_ui::web_url(&url) {
+fn open_external_url(url: &str, cx: &mut App) {
+    if let Some(valid) = irori_ui::web_url(url) {
         cx.open_url(&valid);
     }
 }
 
-fn open_deal_page(store: DealStore, url: &str, window: &mut Window, cx: &mut App) {
-    open_in_store_or_browser(deal_store_runner(store), url.to_string(), window, cx);
-}
-
-fn deal_title_link(id_prefix: &str, p: &CatalogProduct, label: AnyElement, cx: &App) -> AnyElement {
-    let store_runner = deal_store_runner(p.store);
-    if can_open_in_store_window(store_runner, cx) {
-        let store = p.store;
-        let store_link = p.store_link.clone();
-        return div()
-            .id(ElementId::Name(format!("{id_prefix}-open-{}", p.id).into()))
-            .cursor_pointer()
-            .hover(|s| s.underline())
-            .on_click(move |_, window, cx| {
-                open_deal_page(store, &store_link, window, cx);
-            })
-            .child(label)
-            .into_any_element();
-    }
+fn deal_title_link(p: &CatalogProduct, label: AnyElement) -> AnyElement {
     Link::new("open")
         .when_some(irori_ui::web_url(&p.store_link), |link, url| link.href(url))
         .child(label)
@@ -1421,8 +1395,7 @@ impl DealsSection {
             }
         });
         let claim_url = g.claim_url.clone();
-        let claim_runner = free_store_runner(g.store);
-        let in_store_window = can_open_in_store_window(claim_runner, cx);
+        let claim_selector = format!("free-claim-{}", g.id);
         card(cx)
             .id(ElementId::Name(format!("free-{}", g.id).into()))
             .p_3()
@@ -1497,25 +1470,17 @@ impl DealsSection {
                     )
                     .child(
                         Button::new(ElementId::Name(format!("free-claim-{}", g.id).into()))
+                            .debug_selector(move || claim_selector.clone())
                             .small()
                             .outline()
-                            .icon(if in_store_window {
-                                IconName::Store
-                            } else {
-                                IconName::ExternalLink
-                            })
+                            .icon(IconName::ExternalLink)
                             .label(if g.upcoming {
                                 t("manage.deals.free.view")
                             } else {
                                 t("manage.deals.free.claim")
                             })
-                            .on_click(move |_, window, cx| {
-                                open_in_store_or_browser(
-                                    claim_runner,
-                                    claim_url.clone(),
-                                    window,
-                                    cx,
-                                );
+                            .on_click(move |_, _, cx| {
+                                open_external_url(&claim_url, cx);
                             }),
                     ),
             )
@@ -1697,10 +1662,9 @@ impl DealsSection {
         };
         let divergent_cur = has_divergent_currency(p, region);
         let in_library = is_owned_base_game(&p.title, &self.owned);
-        let cover_store = p.store;
         let cover_link = p.store_link.clone();
+        let art_selector = format!("deal-grid-art-{}", p.id);
         let title_el = deal_title_link(
-            "grid",
             p,
             div()
                 .text_sm()
@@ -1708,7 +1672,6 @@ impl DealsSection {
                 .line_clamp(2)
                 .child(p.title.clone())
                 .into_any_element(),
-            cx,
         );
 
         card(cx)
@@ -1728,14 +1691,15 @@ impl DealsSection {
                     .child(
                         div()
                             .id(ElementId::Name(format!("grid-art-{}", p.id).into()))
+                            .debug_selector(move || art_selector.clone())
                             .absolute()
                             .inset_0()
                             .cursor_pointer()
                             .when_some(art, |this, img| {
                                 this.child(img.size_full().object_fit(ObjectFit::Cover))
                             })
-                            .on_click(move |_, window, cx| {
-                                open_deal_page(cover_store, &cover_link, window, cx);
+                            .on_click(move |_, _, cx| {
+                                open_external_url(&cover_link, cx);
                             }),
                     )
                     .child(
@@ -1872,10 +1836,8 @@ impl DealsSection {
         };
         let divergent_cur = has_divergent_currency(p, region);
         let in_library = is_owned_base_game(&p.title, &self.owned);
-        let cover_store = p.store;
         let cover_link = p.store_link.clone();
         let title_el = deal_title_link(
-            "list",
             p,
             div()
                 .text_base()
@@ -1883,7 +1845,6 @@ impl DealsSection {
                 .truncate()
                 .child(p.title.clone())
                 .into_any_element(),
-            cx,
         );
 
         h_flex()
@@ -1911,8 +1872,8 @@ impl DealsSection {
                     .when_some(art, |this, img| {
                         this.child(img.size_full().rounded(radius).object_fit(ObjectFit::Cover))
                     })
-                    .on_click(move |_, window, cx| {
-                        open_deal_page(cover_store, &cover_link, window, cx);
+                    .on_click(move |_, _, cx| {
+                        open_external_url(&cover_link, cx);
                     }),
             )
             .child(

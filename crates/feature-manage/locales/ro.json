@@ -925,7 +925,6 @@
   "manage.updates.ignore_tooltip": "Nu mai oferi actualizări pentru acest joc",
   "manage.stores.tab.deals": "Oferte",
   "manage.stores.tab.stores": "Magazine",
-  "manage.stores.open_browser": "Deschide în browser",
   "manage.stores.blurb.steam": "Magazinul și biblioteca Steam pe PC.",
   "manage.launchers.ea.installed_only_tooltip": "Sunt listate doar jocurile instalate în EA app deoarece EA criptează local jocurile neinstalate.",
   "manage.deals.search_empty": "Nu s-au găsit rezultate.",

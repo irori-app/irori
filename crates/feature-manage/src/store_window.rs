@@ -23,7 +23,7 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 use crate::accounts::{ACCOUNT_STORES, store_cards};
 use crate::login::window::{Helper, helper};
-use crate::stores::store_site;
+use crate::stores::{store_site, website_url_and_blurb};
 
 /// The first argument of the helper's store mode (`irori_sign_in::store::STORE_FLAG`).
 const STORE_FLAG: &str = "--store";
@@ -34,13 +34,13 @@ struct StoreWindows(HashMap<Runner, mpsc::UnboundedSender<String>>);
 
 impl Global for StoreWindows {}
 
-/// The stores the Stores page offers a store window for, in its order.
+/// The stores the Stores page offers a storefront link for, in its order.
 pub fn store_window_stores(cx: &App) -> Vec<Runner> {
     store_cards(cx)
         .into_iter()
         .filter(|c| ACCOUNT_STORES.contains(&c.runner))
         .map(|c| c.runner)
-        .filter(|&runner| store_site(runner).is_some())
+        .filter(|&runner| website_url_and_blurb(runner).is_some())
         .collect()
 }
 
