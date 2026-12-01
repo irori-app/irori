@@ -14,6 +14,9 @@ The rules are documented in AGENTS.md ("Branches, commits and pull requests"):
   ``large-pr-approved`` label.
 - Added or modified ``*.rs`` files over 800 lines emit a non-blocking warning
   pointing to ``.agents/skills/irori-submodule-refactor/SKILL.md``.
+- Non-draft pull requests touching UI source paths without a screenshot or
+  recording in the PR body emit a non-blocking warning unless labeled
+  ``no-visual-change``.
 
 Bot branches (Dependabot, Renovate) are exempt from the branch, body,
 diff-size, and large-file rules.
@@ -57,6 +60,7 @@ BOT_PREFIXES = ("dependabot/", "renovate/")
 RS_ADDED_MAX = 1500
 LARGE_PR_LABEL = "large-pr-approved"
 LARGE_RS_WARN_LINES = 800
+NO_VISUAL_CHANGE_LABEL = "no-visual-change"
 
 BODY_SUMMARY_HEADING = "Plain-language summary"
 BODY_TECHNICAL_HEADING = "Technical details"
@@ -72,6 +76,10 @@ TITLE_RE = re.compile(
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})([^\n]*)$")
 H2_HEADING_RE = re.compile(r"^ {0,3}##[ \t]+(.+?)(?:[ \t]+#+[ \t]*)?$")
+UI_FEATURE_SRC_RE = re.compile(r"^crates/feature-[^/]+/src/")
+MARKDOWN_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)\s]+")
+HTML_IMG_RE = re.compile(r"<img\b[^>]*\bsrc\s*=", re.IGNORECASE)
+GITHUB_ATTACHMENT_RE = re.compile(r"https://github\.com/user-attachments/assets/[a-zA-Z0-9-]+")
 
 
 def branch_type(branch: str) -> str | None:
@@ -153,6 +161,100 @@ def git_large_rs_warnings(
             except OSError:
                 continue
     return check_large_rs_files(counts, limit=limit)
+
+
+def is_ui_path(path: str) -> bool:
+    """Return True when ``path`` is a UI source file in the app or website."""
+    normalized = path.replace("\\", "/").lstrip("./")
+    return (
+        normalized.startswith("crates/ui/src/")
+        or bool(UI_FEATURE_SRC_RE.match(normalized))
+        or normalized.startswith("crates/irori/src/shell")
+        or normalized.startswith("website/src/")
+    )
+
+
+def _strip_fenced_blocks(text: str) -> str:
+    """Return ``text`` with fenced code blocks removed."""
+    kept: list[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    for line in text.splitlines():
+        if not in_fence:
+            fence_match = FENCE_OPEN_RE.match(line)
+            if fence_match and not (
+                fence_match.group(1)[0] == "`" and "`" in fence_match.group(2)
+            ):
+                in_fence = True
+                fence_char = fence_match.group(1)[0]
+                fence_len = len(fence_match.group(1))
+                continue
+            kept.append(line)
+        else:
+            stripped = line.lstrip(" ")
+            leading_spaces = len(line) - len(stripped)
+            if (
+                leading_spaces <= 3
+                and stripped.startswith(fence_char * fence_len)
+                and stripped.rstrip(" \t") == fence_char * len(stripped.rstrip(" \t"))
+            ):
+                in_fence = False
+    return "\n".join(kept)
+
+
+def body_has_visual_attachment(body: str) -> bool:
+    """Return True when the PR body embeds an image or GitHub media attachment outside comments and code fences."""
+    cleaned = _strip_fenced_blocks(HTML_COMMENT_RE.sub("", body))
+    return bool(
+        MARKDOWN_IMAGE_RE.search(cleaned)
+        or HTML_IMG_RE.search(cleaned)
+        or GITHUB_ATTACHMENT_RE.search(cleaned)
+    )
+
+
+def check_ui_screenshots(
+    changed_files: Iterable[str],
+    body: str | None,
+    *,
+    draft: bool = False,
+    labels: Iterable[str] = (),
+) -> list[str]:
+    """Return a non-blocking advisory warning when a non-draft UI PR has no screenshot."""
+    if draft or body is None:
+        return []
+    label_set = {label.strip() for label in labels if label.strip()}
+    if NO_VISUAL_CHANGE_LABEL in label_set:
+        return []
+    ui_files = sorted(f for f in changed_files if is_ui_path(f))
+    if not ui_files or body_has_visual_attachment(body):
+        return []
+    sample = ", ".join(ui_files[:3])
+    if len(ui_files) > 3:
+        sample += f", and {len(ui_files) - 3} more"
+    return [
+        f"This PR touches UI files ({sample}) without a screenshot or recording in the PR body. "
+        "Attach dark and light screenshots under '## Screenshots' (for example via "
+        "website/scripts/screenshots/pr_shot.sh; see .agents/skills/irori-pr-checks/SKILL.md) "
+        f"or add the '{NO_VISUAL_CHANGE_LABEL}' label if there is no visual change."
+    ]
+
+
+def git_changed_files(
+    base_sha: str,
+    head_sha: str,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Return all file paths changed between two commits."""
+    root = (repo_root or Path.cwd()).resolve()
+    proc = subprocess.run(
+        ["git", "diff", "--name-only", f"{base_sha}...{head_sha}"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
 
 
 def _extract_h2_sections(
@@ -377,6 +479,12 @@ def _parse_labels(raw: str | None) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
 
 
+def _parse_bool(raw: str | None) -> bool:
+    if not raw:
+        return False
+    return raw.strip().lower() in {"1", "true", "yes"}
+
+
 def main(argv: list[str]) -> int:
     env_rs_added = os.environ.get("PR_RS_ADDED")
     default_rs_added = int(env_rs_added) if env_rs_added and env_rs_added.strip() else None
@@ -391,6 +499,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--head-sha", default=os.environ.get("PR_HEAD_SHA"))
     parser.add_argument("--body", default=os.environ.get("PR_BODY"))
     parser.add_argument("--body-file", type=Path, default=None)
+    parser.add_argument("--draft", action="store_true", default=_parse_bool(os.environ.get("PR_DRAFT")))
     args = parser.parse_args(argv)
     if args.title is None or args.head is None:
         parser.error("give --title and --head, or set PR_TITLE and PR_HEAD")
@@ -403,12 +512,13 @@ def main(argv: list[str]) -> int:
     if rs_added is None and args.base_sha and args.head_sha:
         rs_added = git_rs_added(args.base_sha, args.head_sha)
 
+    parsed_labels = _parse_labels(args.labels)
     problems = check(
         args.title,
         args.head,
         args.base,
         rs_added=rs_added,
-        labels=_parse_labels(args.labels),
+        labels=parsed_labels,
         body=body,
     )
 
@@ -417,6 +527,13 @@ def main(argv: list[str]) -> int:
     if not bot and args.base_sha and args.head_sha:
         warn_prefix = "::warning::" if is_gha else "warning: "
         for warning in git_large_rs_warnings(args.base_sha, args.head_sha):
+            print(f"{warn_prefix}{warning}")
+        for warning in check_ui_screenshots(
+            git_changed_files(args.base_sha, args.head_sha),
+            body,
+            draft=args.draft,
+            labels=parsed_labels,
+        ):
             print(f"{warn_prefix}{warning}")
 
     err_prefix = "::error::" if is_gha else "error: "
