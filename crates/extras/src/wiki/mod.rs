@@ -496,18 +496,57 @@ pub async fn steam_app_id(game: &GameInfo) -> Option<String> {
 
 /// Public Steam CDN base for official app artwork (no API key required).
 const STEAM_CDN: &str = "https://cdn.cloudflare.steamstatic.com/steam/apps";
-/// Upper bound on Steam storesearch response bodies.
+/// Base URL for Steam's public store endpoints.
+const STEAM_STORE_BASE: &str = "https://store.steampowered.com";
+/// Base URL for Steam's public Web API endpoints.
+const STEAM_API_BASE: &str = "https://api.steampowered.com";
+/// Upper bound on Steam storesearch and GetItems response bodies.
 const MAX_STEAM_SEARCH_BYTES: usize = 1024 * 1024;
 /// Explicit timeout for keyless Steam artwork search requests.
 const STEAM_SEARCH_TIMEOUT: Duration = Duration::from_secs(6);
 /// Maximum matches returned by [`search_steam_artwork`].
 const MAX_STEAM_ART_MATCHES: usize = 20;
 
+/// Map an Irori UI language code (e.g. `zh_Hans`, `pt_BR`, `ja`) to Steam's
+/// `(language, country_code)` pair for store search and localized asset calls.
+pub fn steam_locale(ui_language: &str) -> (&'static str, &'static str) {
+    match ui_language.trim() {
+        "cs" => ("czech", "CZ"),
+        "de" => ("german", "DE"),
+        "es" => ("spanish", "ES"),
+        "fr" => ("french", "FR"),
+        "it" => ("italian", "IT"),
+        "nl" => ("dutch", "NL"),
+        "pl" => ("polish", "PL"),
+        "pt" => ("portuguese", "PT"),
+        "pt_BR" | "pt-BR" => ("brazilian", "BR"),
+        "ro" => ("romanian", "RO"),
+        "sv" => ("swedish", "SE"),
+        "tr" => ("turkish", "TR"),
+        "ru" => ("russian", "RU"),
+        "uk" => ("ukrainian", "UA"),
+        "ja" => ("japanese", "JP"),
+        "ko" => ("koreana", "KR"),
+        "zh_Hans" | "zh-Hans" | "zh_CN" | "zh-CN" => ("schinese", "CN"),
+        "zh_Hant" | "zh-Hant" | "zh_TW" | "zh-TW" | "zh_HK" | "zh-HK" => ("tchinese", "TW"),
+        _ => ("english", "US"),
+    }
+}
+
 /// One Steam Store search match with official public CDN artwork URLs (no API key).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SteamArtMatch {
     pub app_id: u64,
     pub name: String,
+    pub cover_url: String,
+    pub hero_url: String,
+    pub header_url: String,
+}
+
+/// Localized artwork URLs (and optional localized title) resolved for a Steam app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedSteamArt {
+    pub name: Option<String>,
     pub cover_url: String,
     pub hero_url: String,
     pub header_url: String,
@@ -558,17 +597,34 @@ pub fn parse_steam_storesearch(json: &serde_json::Value) -> Vec<SteamArtMatch> {
 /// Search Steam's public `/api/storesearch` endpoint (no API key) for matching
 /// games and their official Steam CDN cover/hero/header artwork URLs.
 pub async fn search_steam_artwork(query: &str) -> Result<Vec<SteamArtMatch>> {
+    search_steam_artwork_in(query, "en").await
+}
+
+/// Search Steam's public `/api/storesearch` endpoint using `ui_language` (and
+/// its matching store country code), falling back to English/US if empty.
+pub async fn search_steam_artwork_in(query: &str, ui_language: &str) -> Result<Vec<SteamArtMatch>> {
+    search_steam_artwork_at(STEAM_STORE_BASE, query, ui_language).await
+}
+
+async fn search_steam_artwork_at(
+    store_base: &str,
+    query: &str,
+    ui_language: &str,
+) -> Result<Vec<SteamArtMatch>> {
     let cleaned = steam_search_query(query);
     if cleaned.is_empty() {
         return Ok(Vec::new());
     }
-    let mut items = steam_storesearch_items(&cleaned).await?;
+    let mut items = steam_storesearch_items_in(store_base, &cleaned, ui_language).await?;
     if items.is_empty()
-        && let Some((prefix, _)) = query.split_once(" - ").or_else(|| query.split_once(": "))
+        && let Some((prefix, _)) = query
+            .split_once(" - ")
+            .or_else(|| query.split_once(": "))
+            .or_else(|| query.split_once('：'))
     {
         let prefix_query = steam_search_query(prefix);
         if !prefix_query.is_empty() && prefix_query != cleaned {
-            items = steam_storesearch_items(&prefix_query).await?;
+            items = steam_storesearch_items_in(store_base, &prefix_query, ui_language).await?;
         }
     }
     Ok(parse_steam_storesearch(
@@ -580,12 +636,33 @@ pub async fn search_steam_artwork(query: &str) -> Result<Vec<SteamArtMatch>> {
 /// hashed `IStoreBrowseService` asset URLs for newer games and falling back to
 /// the standard public Steam CDN paths.
 pub async fn resolve_steam_artwork(app_id: u64) -> (String, String) {
+    let art = resolve_steam_artwork_in(app_id, "en").await;
+    (art.cover_url, art.hero_url)
+}
+
+/// Resolve localized cover, hero, header, and title for a Steam `app_id` using
+/// `IStoreBrowseService/GetItems/v1/` in `ui_language`, falling back cleanly to
+/// English and standard public Steam CDN paths.
+pub async fn resolve_steam_artwork_in(app_id: u64, ui_language: &str) -> ResolvedSteamArt {
+    resolve_steam_artwork_at(STEAM_API_BASE, app_id, ui_language).await
+}
+
+async fn resolve_steam_artwork_at(
+    api_base: &str,
+    app_id: u64,
+    ui_language: &str,
+) -> ResolvedSteamArt {
     let id = app_id.to_string();
-    if let Some(hashed) = steam_store_hashed_art(&id).await {
+    if let Some(hashed) = steam_store_hashed_art_in(api_base, &id, ui_language).await {
         return hashed;
     }
     let m = SteamArtMatch::from_app(app_id, String::new());
-    (m.cover_url, m.hero_url)
+    ResolvedSteamArt {
+        name: None,
+        cover_url: m.cover_url,
+        hero_url: m.hero_url,
+        header_url: m.header_url,
+    }
 }
 
 /// Steam's cover and hero art for a game known only by its title (one
@@ -593,6 +670,12 @@ pub async fn resolve_steam_artwork(app_id: u64) -> (String, String) {
 /// search and `IStoreBrowseService/GetItems/v1/` (so newer games with
 /// hashed asset URLs also resolve).
 pub async fn steam_art_for_title(title: &str) -> Option<(String, String)> {
+    steam_art_for_title_in(title, "en").await
+}
+
+/// Locale-aware variant of [`steam_art_for_title`] using `ui_language` for both
+/// Steam title search and localized store artwork resolution.
+pub async fn steam_art_for_title_in(title: &str, ui_language: &str) -> Option<(String, String)> {
     let game = GameInfo {
         title: title.to_string(),
         runner: Some(Runner::Sideload),
@@ -600,10 +683,13 @@ pub async fn steam_art_for_title(title: &str) -> Option<(String, String)> {
     };
     let id = match steam_app_id(&game).await {
         Some(id) => id,
-        None => steam_search_app_id(title).await.ok().flatten()?,
+        None => steam_search_app_id_in(title, ui_language)
+            .await
+            .ok()
+            .flatten()?,
     };
-    if let Some(hashed) = steam_store_hashed_art(&id).await {
-        return Some(hashed);
+    if let Some(hashed) = steam_store_hashed_art_in(STEAM_API_BASE, &id, ui_language).await {
+        return Some((hashed.cover_url, hashed.hero_url));
     }
     Some((
         format!("{STEAM_CDN}/{id}/library_600x900_2x.jpg"),
@@ -629,16 +715,22 @@ fn steam_search_query(title: &str) -> String {
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-async fn steam_storesearch_items(query: &str) -> Result<Vec<serde_json::Value>> {
+async fn steam_storesearch_items_at(
+    store_base: &str,
+    query: &str,
+    language: &str,
+    country: &str,
+) -> Result<Vec<serde_json::Value>> {
     if query.is_empty() {
         return Ok(Vec::new());
     }
     let _permit = STEAM_SEARCH_SEM.acquire().await;
-    let mut url = url::Url::parse("https://store.steampowered.com/api/storesearch/")?;
+    let base = store_base.trim_end_matches('/');
+    let mut url = url::Url::parse(&format!("{base}/api/storesearch/"))?;
     url.query_pairs_mut()
         .append_pair("term", query)
-        .append_pair("l", "english")
-        .append_pair("cc", "US");
+        .append_pair("l", language)
+        .append_pair("cc", country);
     let json: serde_json::Value =
         util::get_json_bounded(url.as_str(), STEAM_SEARCH_TIMEOUT, MAX_STEAM_SEARCH_BYTES).await?;
     Ok(json
@@ -646,6 +738,19 @@ async fn steam_storesearch_items(query: &str) -> Result<Vec<serde_json::Value>> 
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default())
+}
+
+async fn steam_storesearch_items_in(
+    store_base: &str,
+    query: &str,
+    ui_language: &str,
+) -> Result<Vec<serde_json::Value>> {
+    let (language, country) = steam_locale(ui_language);
+    let items = steam_storesearch_items_at(store_base, query, language, country).await?;
+    if !items.is_empty() || (language == "english" && country == "US") {
+        return Ok(items);
+    }
+    steam_storesearch_items_at(store_base, query, "english", "US").await
 }
 
 /// Lowercased alphanumeric words of `s`, preserving word boundaries so
@@ -749,42 +854,54 @@ fn pick_steam_search_match(items: &[serde_json::Value], title: &str) -> Option<S
 
 /// Find a game's Steam app ID via Steam's public `storesearch` endpoint.
 async fn steam_search_app_id(title: &str) -> Result<Option<String>> {
+    steam_search_app_id_in(title, "en").await
+}
+
+async fn steam_search_app_id_in(title: &str, ui_language: &str) -> Result<Option<String>> {
     let query = steam_search_query(title);
     if query.is_empty() {
         return Ok(None);
     }
-    let items = steam_storesearch_items(&query).await?;
+    let items = steam_storesearch_items_in(STEAM_STORE_BASE, &query, ui_language).await?;
     if let Some(found) = pick_steam_search_match(&items, title) {
         return Ok(Some(found));
     }
     if let Some(prefix) = subtitle_prefix(title) {
         let prefix_query = steam_search_query(&prefix);
         if !prefix_query.is_empty() && prefix_query != query {
-            let prefix_items = steam_storesearch_items(&prefix_query).await?;
+            let prefix_items =
+                steam_storesearch_items_in(STEAM_STORE_BASE, &prefix_query, ui_language).await?;
             return Ok(pick_steam_search_match(&prefix_items, &prefix));
         }
     }
     Ok(None)
 }
 
-/// Resolve the hashed library capsule and hero URLs of a Steam app from
-/// `IStoreBrowseService/GetItems/v1/`.
-async fn steam_store_hashed_art(app_id: &str) -> Option<(String, String)> {
+/// Resolve the hashed library capsule, hero, and header URLs of a Steam app
+/// from `IStoreBrowseService/GetItems/v1/` in a specific `(language, country)`.
+async fn steam_store_hashed_art_at(
+    api_base: &str,
+    app_id: &str,
+    language: &str,
+    country: &str,
+) -> Option<ResolvedSteamArt> {
     const ASSETS_BASE: &str = "https://shared.akamai.steamstatic.com/store_item_assets";
     let id: u64 = app_id.parse().ok()?;
     let input = serde_json::json!({
         "ids": [{"appid": id}],
-        "context": {"language": "english", "country_code": "US"},
+        "context": {"language": language, "country_code": country},
         "data_request": {"include_assets": true}
     });
-    let mut url =
-        url::Url::parse("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/").ok()?;
+    let base = api_base.trim_end_matches('/');
+    let mut url = url::Url::parse(&format!("{base}/IStoreBrowseService/GetItems/v1/")).ok()?;
     url.query_pairs_mut()
         .append_pair("input_json", &input.to_string());
-    let json: serde_json::Value = util::get_json(url.as_str(), std::time::Duration::from_secs(6))
-        .await
-        .ok()?;
-    let assets = json.pointer("/response/store_items/0/assets")?;
+    let json: serde_json::Value =
+        util::get_json_bounded(url.as_str(), STEAM_SEARCH_TIMEOUT, MAX_STEAM_SEARCH_BYTES)
+            .await
+            .ok()?;
+    let item = json.pointer("/response/store_items/0")?;
+    let assets = item.get("assets")?;
     let fmt = assets.get("asset_url_format")?.as_str()?;
     let build = |key_2x: &str, key_1x: &str| -> Option<String> {
         let file = assets
@@ -800,11 +917,47 @@ async fn steam_store_hashed_art(app_id: &str) -> Option<(String, String)> {
         let rel = fmt.replace("${FILENAME}", file);
         Some(format!("{ASSETS_BASE}/{}", rel.trim_start_matches('/')))
     };
-    let cover = build("library_capsule_2x", "library_capsule")?;
-    let hero = build("library_hero_2x", "library_hero")
+    let cover_url = build("library_capsule_2x", "library_capsule")?;
+    let header_url =
+        build("header_2x", "header").unwrap_or_else(|| format!("{STEAM_CDN}/{id}/header.jpg"));
+    let hero_url = build("library_hero_2x", "library_hero")
         .or_else(|| build("header_2x", "header"))
-        .unwrap_or_else(|| cover.clone());
-    Some((cover, hero))
+        .unwrap_or_else(|| cover_url.clone());
+    let name = item
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    Some(ResolvedSteamArt {
+        name,
+        cover_url,
+        hero_url,
+        header_url,
+    })
+}
+
+/// Resolve localized hashed Steam artwork with country and English fallbacks.
+async fn steam_store_hashed_art_in(
+    api_base: &str,
+    app_id: &str,
+    ui_language: &str,
+) -> Option<ResolvedSteamArt> {
+    let (language, country) = steam_locale(ui_language);
+    if let Some(art) = steam_store_hashed_art_at(api_base, app_id, language, country).await {
+        return Some(art);
+    }
+    // Some games are hidden in a regional storefront while still carrying
+    // localized assets under the global US country code.
+    if country != "US"
+        && let Some(art) = steam_store_hashed_art_at(api_base, app_id, language, "US").await
+    {
+        return Some(art);
+    }
+    if language != "english" {
+        return steam_store_hashed_art_at(api_base, app_id, "english", "US").await;
+    }
+    None
 }
 
 /// umu ID of a store game, for `GAMEID`. Found IDs are cached forever;
@@ -1389,5 +1542,139 @@ mod tests {
         util::cache_write(&cache_file(&plain), &wiki).await.unwrap();
         assert_eq!(cached_compat(&plain).await, Some(Some(compat)));
         forget(&plain).await;
+    }
+
+    #[test]
+    fn steam_locale_maps_ui_languages_to_store_language_and_country() {
+        assert_eq!(steam_locale("zh_Hans"), ("schinese", "CN"));
+        assert_eq!(steam_locale("zh-CN"), ("schinese", "CN"));
+        assert_eq!(steam_locale("zh_Hant"), ("tchinese", "TW"));
+        assert_eq!(steam_locale("ja"), ("japanese", "JP"));
+        assert_eq!(steam_locale("ko"), ("koreana", "KR"));
+        assert_eq!(steam_locale("pt_BR"), ("brazilian", "BR"));
+        assert_eq!(steam_locale("en"), ("english", "US"));
+        assert_eq!(steam_locale(""), ("english", "US"));
+    }
+
+    #[tokio::test]
+    async fn steam_artwork_search_uses_ui_locale_and_falls_back_to_english() {
+        use irori_depot::test_server::{Resp, TestServer};
+
+        let server = TestServer::start(|req| {
+            if !req.path.starts_with("/api/storesearch/?") {
+                return Resp::status(404);
+            }
+            let query = req.path.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let params: std::collections::HashMap<_, _> =
+                url::form_urlencoded::parse(query.as_bytes()).collect();
+            let term = params.get("term").map(|s| s.as_ref()).unwrap_or("");
+            let lang = params.get("l").map(|s| s.as_ref()).unwrap_or("");
+            let cc = params.get("cc").map(|s| s.as_ref()).unwrap_or("");
+            if term == "无限暖暖" && lang == "schinese" && cc == "CN" {
+                Resp::json(serde_json::json!({
+                    "total": 1,
+                    "items": [{"id": 3164330, "name": "无限暖暖"}]
+                }))
+            } else if term == "Region Locked Game" && lang == "english" && cc == "US" {
+                Resp::json(serde_json::json!({
+                    "total": 1,
+                    "items": [{"id": 424242, "name": "Region Locked Game"}]
+                }))
+            } else {
+                Resp::json(serde_json::json!({"total": 0, "items": []}))
+            }
+        });
+
+        let cn_matches = search_steam_artwork_at(&server.base(), "无限暖暖", "zh_Hans")
+            .await
+            .unwrap();
+        assert_eq!(cn_matches.len(), 1);
+        assert_eq!(cn_matches[0].app_id, 3164330);
+        assert_eq!(cn_matches[0].name, "无限暖暖");
+
+        // When localized storesearch returns empty, falls back to English/US.
+        let fallback_matches =
+            search_steam_artwork_at(&server.base(), "Region Locked Game", "zh_Hans")
+                .await
+                .unwrap();
+        assert_eq!(fallback_matches.len(), 1);
+        assert_eq!(fallback_matches[0].app_id, 424242);
+    }
+
+    #[tokio::test]
+    async fn resolve_steam_artwork_in_returns_localized_assets_and_handles_country_fallback() {
+        use irori_depot::test_server::{Resp, TestServer};
+
+        let server = TestServer::start(|req| {
+            if !req.path.starts_with("/IStoreBrowseService/GetItems/v1/?") {
+                return Resp::status(404);
+            }
+            let query = req.path.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let input_str = url::form_urlencoded::parse(query.as_bytes())
+                .find(|(k, _)| k == "input_json")
+                .map(|(_, v)| v.into_owned())
+                .unwrap_or_default();
+            let input: serde_json::Value = serde_json::from_str(&input_str).unwrap();
+            let appid = input["ids"][0]["appid"].as_u64().unwrap_or(0);
+            let lang = input["context"]["language"].as_str().unwrap_or("");
+            let cc = input["context"]["country_code"].as_str().unwrap_or("");
+
+            if appid == 3164330 && lang == "schinese" && cc == "CN" {
+                Resp::json(serde_json::json!({
+                    "response": {
+                        "store_items": [{
+                            "appid": 3164330,
+                            "name": "无限暖暖",
+                            "assets": {
+                                "asset_url_format": "steam/apps/3164330/${FILENAME}?t=1",
+                                "library_capsule_2x": "abc/library_capsule_schinese_2x.jpg",
+                                "library_hero_2x": "def/library_hero_schinese_2x.jpg",
+                                "header_2x": "ghi/header_schinese_2x.jpg"
+                            }
+                        }]
+                    }
+                }))
+            } else if appid == 777777 && lang == "schinese" && cc == "US" {
+                // Hidden under CN, but localized assets still resolve under US.
+                Resp::json(serde_json::json!({
+                    "response": {
+                        "store_items": [{
+                            "appid": 777777,
+                            "name": "中文测试",
+                            "assets": {
+                                "asset_url_format": "steam/apps/777777/${FILENAME}",
+                                "library_capsule": "c/library_capsule_schinese.jpg",
+                                "library_hero": "h/library_hero_schinese.jpg",
+                                "header": "e/header_schinese.jpg"
+                            }
+                        }]
+                    }
+                }))
+            } else {
+                Resp::json(serde_json::json!({"response": {"store_items": []}}))
+            }
+        });
+
+        let art = resolve_steam_artwork_at(&server.base(), 3164330, "zh_Hans").await;
+        assert_eq!(art.name.as_deref(), Some("无限暖暖"));
+        assert!(
+            art.cover_url
+                .ends_with("abc/library_capsule_schinese_2x.jpg?t=1")
+        );
+        assert!(
+            art.hero_url
+                .ends_with("def/library_hero_schinese_2x.jpg?t=1")
+        );
+        assert!(art.header_url.ends_with("ghi/header_schinese_2x.jpg?t=1"));
+
+        let fallback = resolve_steam_artwork_at(&server.base(), 777777, "zh_Hans").await;
+        assert_eq!(fallback.name.as_deref(), Some("中文测试"));
+        assert!(
+            fallback
+                .cover_url
+                .ends_with("c/library_capsule_schinese.jpg")
+        );
+        assert!(fallback.hero_url.ends_with("h/library_hero_schinese.jpg"));
+        assert!(fallback.header_url.ends_with("e/header_schinese.jpg"));
     }
 }

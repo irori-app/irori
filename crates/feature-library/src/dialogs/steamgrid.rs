@@ -453,6 +453,9 @@ pub struct ArtPicker {
     games: Vec<SgdbGame>,
     /// Steam's matches of `games`, holding CDN artwork URLs.
     steam_found: Vec<SteamArtMatch>,
+    /// Explicitly linked (or native) Steam app id for the game being edited,
+    /// used directly when searching its original title.
+    linked_steam_app: Option<u64>,
     /// IGDB's records of `games`, which already hold their images.
     igdb_found: Vec<IgdbGame>,
     /// VNDB's novels of `games`, which already hold their images.
@@ -491,6 +494,7 @@ impl EventEmitter<ArtPickerEvent> for ArtPicker {}
 struct Sources {
     key: Option<ApiKey>,
     steam_on: bool,
+    linked_steam_app: Option<u64>,
     igdb_on: bool,
     vndb_on: bool,
     rom: Option<String>,
@@ -533,9 +537,22 @@ impl ArtPicker {
                     && crate::emulation_store(cx).is_some()
             })
             .map(|id| id.app_name.to_string());
+        let linked_steam_app = game.and_then(|id| {
+            if id.runner == Runner::Steam {
+                return id.app_name.parse::<u64>().ok().filter(|&app| app != 0);
+            }
+            let b = backend(cx);
+            let library = b.library();
+            let info = library.get(id)?;
+            match b.steam_link(info) {
+                irori_services::SteamLink::Chosen(app) => Some(u64::from(app)),
+                _ => None,
+            }
+        });
         let sources = Sources {
             key,
             steam_on: matches!(kind, ArtKind::Cover | ArtKind::Wide | ArtKind::Background),
+            linked_steam_app,
             igdb_on,
             vndb_on,
             rom,
@@ -579,6 +596,7 @@ impl ArtPicker {
         let sources = Sources {
             key,
             steam_on: matches!(kind, ArtKind::Cover | ArtKind::Wide | ArtKind::Background),
+            linked_steam_app: None,
             igdb_on,
             vndb_on,
             rom: None,
@@ -597,6 +615,7 @@ impl ArtPicker {
         let Sources {
             key,
             steam_on,
+            linked_steam_app,
             igdb_on,
             vndb_on,
             rom,
@@ -650,6 +669,7 @@ impl ArtPicker {
             query,
             games: Vec::new(),
             steam_found: Vec::new(),
+            linked_steam_app,
             igdb_found: Vec::new(),
             vndb_found: Vec::new(),
             rom,
@@ -887,7 +907,19 @@ impl ArtPicker {
         self.cursor = None;
         self.phase = Phase::Searching;
         cx.notify();
-        let task = irori_ui::run(cx, async move { wiki::search_steam_artwork(&query).await });
+        let language = irori_ui::i18n::language();
+        let linked = self.linked_steam_app.filter(|_| query == self.first_title);
+        let task = irori_ui::run(cx, async move {
+            if let Some(app_id) = linked {
+                let art = wiki::resolve_steam_artwork_in(app_id, &language).await;
+                let mut record = SteamArtMatch::from_app(app_id, art.name.unwrap_or(query));
+                record.cover_url = art.cover_url;
+                record.hero_url = art.hero_url;
+                record.header_url = art.header_url;
+                return Ok(vec![record]);
+            }
+            wiki::search_steam_artwork_in(&query, &language).await
+        });
         self._task = Some(cx.spawn(async move |this, cx| {
             let result = task.await;
             this.update(cx, |this, cx| {
@@ -1065,28 +1097,39 @@ impl ArtPicker {
             .iter()
             .filter(|s| **s != ArtSource::LaunchBox || launchbox.is_some())
             .count();
+        let language = irori_ui::i18n::language();
+        let linked = self.linked_steam_app.filter(|_| query == self.first_title);
         let task = irori_ui::run(cx, async move {
             let steam = async {
                 if !steam_on {
                     return anyhow::Ok(None);
                 }
-                let matches = wiki::search_steam_artwork(&query).await?;
-                let games: Vec<SgdbGame> = matches
-                    .iter()
-                    .map(|m| SgdbGame {
-                        id: m.app_id,
-                        name: m.name.clone(),
-                    })
-                    .collect();
-                let Some(picked) = pick_game(&games, &query) else {
-                    return anyhow::Ok(None);
+                let mut record = if let Some(app_id) = linked {
+                    SteamArtMatch::from_app(app_id, query.clone())
+                } else {
+                    let matches = wiki::search_steam_artwork_in(&query, &language).await?;
+                    let games: Vec<SgdbGame> = matches
+                        .iter()
+                        .map(|m| SgdbGame {
+                            id: m.app_id,
+                            name: m.name.clone(),
+                        })
+                        .collect();
+                    let Some(picked) = pick_game(&games, &query) else {
+                        return anyhow::Ok(None);
+                    };
+                    let Some(record) = matches.into_iter().find(|m| m.app_id == picked.id) else {
+                        return anyhow::Ok(None);
+                    };
+                    record
                 };
-                let Some(mut record) = matches.into_iter().find(|m| m.app_id == picked.id) else {
-                    return anyhow::Ok(None);
-                };
-                let (cover, hero) = wiki::resolve_steam_artwork(record.app_id).await;
-                record.cover_url = cover;
-                record.hero_url = hero;
+                let art = wiki::resolve_steam_artwork_in(record.app_id, &language).await;
+                if let Some(name) = art.name {
+                    record.name = name;
+                }
+                record.cover_url = art.cover_url;
+                record.hero_url = art.hero_url;
+                record.header_url = art.header_url;
                 let found = steam_images(kind, &record)
                     .into_iter()
                     .map(|image| Found {
@@ -1390,12 +1433,14 @@ impl ArtPicker {
                 .cloned()
                 .unwrap_or_else(|| SteamArtMatch::from_app(game.id, game.name.clone()));
             let kind = self.kind;
+            let language = irori_ui::i18n::language();
             self.phase = Phase::Loading(name.clone());
             cx.notify();
             let task = irori_ui::run(cx, async move {
-                let (cover, hero) = wiki::resolve_steam_artwork(record.app_id).await;
-                record.cover_url = cover;
-                record.hero_url = hero;
+                let art = wiki::resolve_steam_artwork_in(record.app_id, &language).await;
+                record.cover_url = art.cover_url;
+                record.hero_url = art.hero_url;
+                record.header_url = art.header_url;
                 Ok(steam_images(kind, &record))
             });
             self._task = Some(cx.spawn(async move |this, cx| {

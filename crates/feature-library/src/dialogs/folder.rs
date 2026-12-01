@@ -159,6 +159,7 @@ impl AddFolderDialog {
         self.adding = true;
         cx.notify();
         let find_art = self.find_art;
+        let ui_language = irori_ui::i18n::language();
         let task = irori_ui::run(cx, async move {
             let mut added = 0usize;
             let mut failed = Vec::new();
@@ -168,7 +169,9 @@ impl AddFolderDialog {
                 let (cover, background) = match picture.map(|p| p.display().to_string()) {
                     Some(c) => (Some(c), None),
                     None if find_art => {
-                        match irori_extras::wiki::steam_art_for_title(&game.title).await {
+                        match irori_extras::wiki::steam_art_for_title_in(&game.title, &ui_language)
+                            .await
+                        {
                             Some((c, h)) => (Some(c), Some(h)),
                             None => (None, None),
                         }

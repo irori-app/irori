@@ -565,10 +565,12 @@ pub(crate) async fn register_candidate(
     if let Some(existing) = find_existing_sideload(backend, &candidate) {
         return PostAction::Play(existing);
     }
+    let ui_language = backend.settings.app().ui_language.clone();
     if candidate.cover_art.is_none()
         && backend.is_online()
         && !backend.isolated
-        && let Some((cover, hero)) = irori_extras::wiki::steam_art_for_title(clean_title).await
+        && let Some((cover, hero)) =
+            irori_extras::wiki::steam_art_for_title_in(clean_title, &ui_language).await
     {
         candidate.cover_art = Some(cover);
         candidate.background_art = Some(hero);
