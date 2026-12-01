@@ -3,11 +3,11 @@ title: Fast, light and quiet
 seoTitle: 'A lightweight game launcher: 122 MiB empty, 148 MiB with 1,000 games, no Electron'
 description: 'Irori is a native Rust GPU launcher: 122.4 MiB empty, 147.7 MiB with 1,000 seeded games, and 385.1 MiB on a 1,440-game real library.'
 tag: Performance
-summary: 'One native process drawn on your GPU: 122.4 MiB empty, 147.7 MiB with 1,000 seeded games, and 0.02 % idle CPU.'
+summary: 'One native Rust process drawn on your GPU: 122.4 MiB empty, 147.7 MiB with 1,000 seeded games, and 0.02 % idle CPU.'
 icon: gauge
 screen: library-list
-order: 9
-updated: 2026-11-25
+order: 12
+updated: 2026-12-01
 related: [library, bigpicture, downloads]
 highlights:
   - title: One process
@@ -52,4 +52,4 @@ Cover art is downloaded once, cut into thumbnails per size and stored on disk, t
 
 ## Calm on your system
 
-When you play, Irori keeps your computer awake and otherwise stays out of the way. Downloads use a dedicated engine with parallel chunks, and update checks for tools happen once a session and daily, from lists cached for a day.
+When you play, Irori keeps your computer awake and otherwise stays out of the way. Downloads use a dedicated engine with parallel range streams and mid-file checkpoints, and update checks for tools happen once a session and daily from cached lists. On Linux, optional per-game `bubblewrap` sandboxing isolates network or home-folder access cleanly, including inside NixOS `buildFHSEnv` environments.

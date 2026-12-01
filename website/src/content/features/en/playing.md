@@ -1,33 +1,27 @@
 ---
 title: One click to play, tuned per game
-seoTitle: 'Per-game settings, gamescope, ReShade, mods and cloud saves'
-description: 'Play from the library, palette, tray, shortcuts or links, with per-game settings, gamescope, ReShade and RenoDX HDR, mods, replay clips and Moonlight streaming.'
+seoTitle: 'Per-game settings, HowLongToBeat, gamescope, OptiScaler, ReShade and mods'
+description: 'Fluid game pages with HowLongToBeat times, Cinema galleries, per-game overrides, gamescope, OptiScaler, ReShade, mods, replay clips and Moonlight streaming.'
 tag: Play
-summary: One click to play from anywhere, with per-game settings that inherit your defaults and show what you changed.
+summary: Fluid game pages with HowLongToBeat, multi-column trailers and per-game settings that inherit your defaults.
 icon: gamepad
 screen: game
 order: 3
-updated: 2026-11-12
-related: [wine, stores, stats]
+updated: 2026-12-01
+related: [tools, wine, stats]
 highlights:
-  - title: Play from anywhere
-    body: Library tiles, the game page, Ctrl K, the tray menu, desktop and Steam shortcuts, and irori:// links.
+  - title: Fluid game page
+    body: Full hero art, ProtonDB and Steam Deck badges, integrated HowLongToBeat bars and multi-column trailers on ultrawide displays.
   - title: Settings that inherit
-    body: Every game starts from your defaults and shows exactly what you overrode.
-  - title: gamescope with one switch
-    body: Run any game in gamescope, with upscaling if you want it.
-  - title: When a game won’t start
-    body: Irori reads the last run, names the likely cause and offers a fix you can apply in one click.
-  - title: ReShade, RenoDX HDR and mods
-    body: ReShade or a RenoDX HDR mod per game, and a mod manager for Thunderstore, Nexus Mods and FOMOD installers.
-  - title: Saves that follow you
-    body: Cloud saves sync before and after you play, and Ludusavi backs up any game, even while it runs.
-  - title: Stream to Moonlight
-    body: Your installed games appear in Sunshine or Apollo, with their covers, and stop when the stream does.
-  - title: A sandbox for games you don’t trust
-    body: On Linux, block the network or hide your home folder from a game.
-  - title: Discord Rich Presence
-    body: Show what you play on Discord, with the game’s art, or keep a game to yourself.
+    body: Every game starts from your defaults and shows exactly what you overrode, with quick jumps to OptiScaler and Performance.
+  - title: Organized More actions
+    body: Scrollable game menu with grouped Wine, Shortcuts and Copies submenus, plus direct access to saves and store pages.
+  - title: Plain-language troubleshooting
+    body: When a game fails to start, Irori reads the log, names the likely cause and offers a one-click fix alongside Settings › Logs.
+  - title: gamescope and frame generation
+    body: Toggle gamescope upscaling, NVIDIA Smooth Motion, Vulkan Reflex, lsfg-vk and GPU selection without digging through flags.
+  - title: Saves, clips and Moonlight
+    body: Cloud saves, one-click Ludusavi backups, gpu-screen-recorder replay clips, Sunshine or Apollo streaming and bubblewrap sandboxing.
 ---
 
 ## One click, from anywhere
@@ -43,6 +37,12 @@ won’t go to sleep, and when it ends the session is added to your playtime. Whe
 through a small launcher that exits once the game is up, Irori follows the game instead, so the
 session and the Stop button still reach it.
 
+## A fluid page for every game
+
+Each game opens to a full-bleed hero banner with ProtonDB and Steam Deck badges, store copy switching when you own the game in multiple places, and a compact KPI row combining playtime, achievements, a segmented **HowLongToBeat** bar (Main, Main + extras, Completionist) and your rating.
+
+Below the hero, trailers and screenshots scale cleanly across standard and ultrawide displays beside installation details and game modes. The scrollable **More actions** menu groups **Wine**, **Shortcuts** and **Copies** into tidy submenus so long game menus stay easy to reach, and **Settings › Logs** keeps recent launch logs ready when you want to inspect them.
+
 ## Settings that inherit
 
 Each game’s settings start from your global defaults. Change one, and the game page shows that
@@ -52,7 +52,7 @@ you don’t have to remember where an option lives.
 ## Tune without the wiki
 
 - Run any game in **gamescope** with one switch, upscaling optional.
-- Pick the **DXVK** and **VKD3D-Proton** versions a Wine build uses.
+- Pick the **DXVK** and **VKD3D-Proton** versions a Wine build uses, or open the dedicated **OptiScaler** sub-tab under Performance.
 - Turn on **descriptor heap** and Proton’s **DLSS, FSR and XeSS** upgrades without looking up
   environment variables.
 - **MangoHud**, **GameMode**, umu and the Steam runtime on Linux; **Msync**, the **Metal HUD**,
@@ -62,7 +62,7 @@ you don’t have to remember where an option lives.
   preference for the game, and Irori puts back what was there when you clear it.
 - System info lists each **display**, its modes and whether **HDR** is on, and the HDR and
   gamescope settings say which display has it.
-- The game’s log can open by itself when it starts.
+- The game’s log can open by itself when it starts, and recent runs stay browsable in **Settings › Logs**.
 
 ## When a game won’t start
 

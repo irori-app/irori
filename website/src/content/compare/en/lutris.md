@@ -5,7 +5,7 @@ description: 'Irori and Lutris compared: both run Windows games, emulators and l
 rival: Lutris
 summary: Both run Wine games, emulators and lutris.net scripts; Irori adds macOS, Windows and cloud saves.
 order: 3
-updated: 2026-11-03
+updated: 2026-12-01
 related: [heroic, playnite]
 rows:
   - feature: Systems
@@ -32,6 +32,21 @@ rows:
   - feature: Emulators
     irori: Installed and updated by Irori, BIOS checked
     rival: Yes, as runners
+  - feature: Built-in MangoHud editor
+    irori: Live preview, presets, FPS limits and Steam paste guide
+    rival: Toggle on/off; uses external config or GOverlay
+  - feature: OptiScaler, ReShade and RenoDX HDR
+    irori: Per-game install with FakeNVAPI, OptiPatcher and clean removal
+    rival: No
+  - feature: PC Recompilations (Recomp)
+    irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
+    rival: Selected community scripts
+  - feature: Deals, News and RSS reader
+    irori: Built in (free claims, GG.deals, patch notes, RSS and inline YouTube)
+    rival: No
+  - feature: Direct HTTPS and BitTorrent downloads
+    irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
+    rival: No
   - feature: Controller interface
     irori: Big Picture
     rival: No

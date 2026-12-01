@@ -25,13 +25,19 @@ export const SCREENS = {
   game: { light: true },
   'game-kiln': { light: false },
   downloads: { light: true },
+  recomp: { light: true },
+  news: { light: true },
+  deals: { light: true },
+  mangohud: { light: true },
+  optiscaler: { light: false },
   emulators: { light: true },
   stats: { light: true },
   'library-list': { light: false },
   wine: { light: true },
   bigpicture: { light: false },
-  accounts: { light: false },
-  'settings-appearance': { light: false },
+  'bigpicture-osk': { light: false },
+  accounts: { light: true },
+  'settings-appearance': { light: true },
 } as const satisfies Record<string, { light: boolean }>
 
 export type ScreenId = keyof typeof SCREENS
@@ -44,7 +50,7 @@ export type ScreenId = keyof typeof SCREENS
 export const BIG_PICTURE_SHOTS = [
   { stem: 'irori-carousel', theme: 'irori', layout: 'carousel', accent: '#ff7a3d' },
   { stem: 'hearth-spotlight', theme: 'hearth', layout: 'spotlight', accent: '#5a9be0' },
-  { stem: 'noir-cinema', theme: 'noir', layout: 'cinema', accent: '#8fb3dc' },
+  { stem: 'noir-cinema', theme: 'noir', layout: 'cinema', accent: '#d4b87a' },
   { stem: 'moss-wall', theme: 'moss', layout: 'wall', accent: '#8fb86a' },
   { stem: 'handheld-compact', theme: 'handheld', layout: 'compact', accent: '#e8b23c' },
   { stem: 'glacier-shelves', theme: 'glacier', layout: 'shelves', accent: '#a7c8ff' },
@@ -63,10 +69,11 @@ export const STORES = [
   { id: 'ubisoft', name: 'Ubisoft Connect', feature: 'stores' },
   { id: 'rockstar', name: 'Rockstar Games Launcher', feature: 'stores' },
   { id: 'xbox', name: 'Microsoft Store', feature: 'stores' },
+  { id: 'recomp', name: 'PC Recomps', feature: 'recomp' },
 ] as const
 
 /** Systems as Irori badges them in the library. */
-export const SYSTEMS = ['NES', 'SNES', 'N64', 'GB', 'GBC', 'GBA', 'NDS', '3DS', 'GC', 'Wii', 'PS1', 'PS2', 'PSP', 'Genesis', 'PCE', 'DOS', 'Arcade']
+export const SYSTEMS = ['NES', 'SNES', 'N64', 'GB', 'GBC', 'GBA', 'NDS', '3DS', 'GC', 'Wii', 'PS1', 'PS2', 'PSP', 'Genesis', 'PCE', 'DOS', 'Win3x', 'DOOM', 'Arcade']
 
 export type Platform = 'linux' | 'macos' | 'windows'
 

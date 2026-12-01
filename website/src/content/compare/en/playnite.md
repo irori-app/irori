@@ -5,7 +5,7 @@ description: 'Irori and Playnite compared: Playnite is a Windows library manager
 rival: Playnite
 summary: Playnite organizes store clients on Windows; Irori installs and plays games itself, everywhere.
 order: 2
-updated: 2026-11-12
+updated: 2026-12-01
 related: [heroic, lutris]
 rows:
   - feature: Systems
@@ -29,6 +29,21 @@ rows:
   - feature: Emulators
     irori: Installed and updated by Irori
     rival: Yes, set up by the user
+  - feature: Built-in MangoHud editor
+    irori: Live preview, presets, FPS limits and Steam paste guide (Linux)
+    rival: No (Windows only)
+  - feature: OptiScaler, ReShade and RenoDX HDR
+    irori: Per-game install with FakeNVAPI, OptiPatcher and clean removal
+    rival: No
+  - feature: PC Recompilations (Recomp)
+    irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
+    rival: No
+  - feature: Deals, News and RSS reader
+    irori: Built in (free claims, GG.deals, patch notes, RSS and inline YouTube)
+    rival: Through community extensions
+  - feature: Direct HTTPS and BitTorrent downloads
+    irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
+    rival: No
   - feature: Controller interface
     irori: Big Picture
     rival: Fullscreen mode

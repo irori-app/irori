@@ -5,7 +5,7 @@ description: 'Irori and Heroic Games Launcher compared: the same stores, built-i
 rival: Heroic
 summary: The same stores and features, without Electron or helper tools, plus Steam, itch.io and emulators.
 order: 1
-updated: 2026-11-12
+updated: 2026-12-01
 related: [playnite, lutris]
 rows:
   - feature: Systems
@@ -43,6 +43,24 @@ rows:
     rival: Linux builds, plus GPTK, Wine-Crossover and Wine-Staging on macOS
   - feature: Emulators and ROM library
     irori: Yes, installed and updated by Irori
+    rival: No
+  - feature: Built-in MangoHud editor
+    irori: Live preview, presets, FPS limits and Steam paste guide
+    rival: Toggle on/off; uses external config or GOverlay
+  - feature: OptiScaler, ReShade and RenoDX HDR
+    irori: Per-game install with FakeNVAPI, OptiPatcher and clean removal
+    rival: No
+  - feature: PC Recompilations (Recomp)
+    irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
+    rival: No
+  - feature: Deals and Free to claim
+    irori: Direct free claims, historical lows, GG.deals and ProtonDB
+    rival: Built-in discounts page
+  - feature: Built-in News and RSS reader
+    irori: Patch notes, RSS/Atom feeds, Releases calendar and inline YouTube
+    rival: No
+  - feature: Direct HTTPS and BitTorrent downloads
+    irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
     rival: No
   - feature: Big Picture for controllers
     irori: Yes

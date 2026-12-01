@@ -1,27 +1,27 @@
 ---
-title: Eleven stores and launchers, built in
-seoTitle: 'Epic Games, GOG, Amazon, ZOOM, itch.io and Steam in one launcher'
-description: 'Irori speaks the Epic Games, GOG and Amazon protocols itself, adds ZOOM, itch.io and Steam, plays PC Game Pass on Linux and lists Battle.net, EA and Ubisoft games.'
+title: Twelve stores, deals, news and Recomp in one hub
+seoTitle: 'Epic Games, GOG, Amazon, ZOOM, itch.io, Steam and Deals in one launcher'
+description: 'Irori speaks Epic, GOG and Amazon protocols in Rust, connects Steam, ZOOM, itch.io and Game Pass, and adds Deals, News and Recomp under one Stores bar.'
 tag: Stores
-summary: Store protocols written in Rust inside Irori, with several accounts per store and nothing extra to download.
+summary: Native Rust store protocols, multi-account cards, Deals with free claims, News and PC Recompilations in one hub.
 icon: store
 screen: accounts
 order: 2
-updated: 2026-11-12
-related: [library, playing, downloads]
+updated: 2026-12-01
+related: [library, news, recomp]
 highlights:
   - title: No helper tools
     body: Epic, GOG and Amazon protocols are Rust ports of legendary, gogdl and nile, built into Irori.
   - title: Several accounts per store
-    body: Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io each take more than one account.
+    body: Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io each take more than one account, with Disconnect all when needed.
+  - title: Built-in Deals and free claims
+    body: Track direct free claims, regional historical lows, hide-owned filters, GG.deals pricing and ProtonDB badges.
   - title: Cloud saves
     body: Epic Games and GOG saves sync before and after you play, and Irori asks when both copies changed.
   - title: Steam, with or without a sign-in
     body: Installed games from Steam’s own files, the whole library from the running client or an account.
   - title: PC Game Pass on Linux
     body: Your Microsoft Store games and every PC Game Pass game, installed and played by Irori itself.
-  - title: Signed in by itself
-    body: The sign-in window finishes on its own, so you never copy a code.
 ---
 
 ## Built in, not bolted on
@@ -49,17 +49,20 @@ one library. A game installed with one account belongs to it: updates, repairs, 
 launches use that account. When several of your accounts own a game, the install sheet asks
 which one installs it.
 
-## Signing in and browsing
+## Signing in, Deals and browsing stores
+
+The unified **Stores** header groups four capsule tabs: **Stores** (your connected accounts, **Sync all** and **Disconnect all**), **Deals**, **News** and **Recomp**.
 
 Store logins open in Irori’s sign-in window, a small helper program, and finish on their own:
 Irori never needs anything copied. On Linux the window uses WebKitGTK; without it, the page
 opens in your browser and Irori watches the clipboard for the code. Logins are stored encrypted,
 with the key in your system keyring.
 
-The same helper shows a store’s website in a window of its own, from the Stores page’s Open
-store button or a game’s Store page. Each store keeps its own cookies there, apart from Irori’s
-login, and a signed-in store’s library refreshes when you close the window, so a game you just
-bought appears. Without the helper, the store opens in your browser.
+Clicking **Open store** on any store card, a game’s **Store page** link, or **Claim** in Deals opens directly in your system’s default browser so your normal logins, payment methods and extensions work as expected.
+
+## Deals and Free to claim
+
+The **Deals** tab surfaces direct **Free to claim** giveaways (filtering out lottery or raffle links) alongside regional discounts and historical lows. Filter by official stores or keyshops, hide games you already own, switch currencies, connect GG.deals prices and check ProtonDB ratings before you buy. Deals asks before enabling network lookups on first open.
 
 ## Steam
 

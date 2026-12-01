@@ -1,33 +1,33 @@
 ---
 title: One library for every game you own
 seoTitle: 'Unified game library for Epic, GOG, Steam and more'
-description: 'Irori puts Epic Games, GOG, Amazon, ZOOM, itch.io and Steam games, your ROMs and your own games in one fast library, with one entry per game across stores.'
+description: 'Irori puts Epic Games, GOG, Amazon, ZOOM, itch.io, Steam, ROMs and PC recompilations in one fast library, with hybrid collections and grouped copies.'
 tag: Library
-summary: Every store, your ROMs and your own games in one grid that stays smooth at thousands of covers.
+summary: Every store, your ROMs, PC recompilations and added games in one grid that stays smooth at thousands of covers.
 icon: library
 screen: library
 order: 1
-updated: 2026-11-12
-related: [stores, emulators, performance]
+updated: 2026-12-01
+related: [stores, emulators, recomp]
 highlights:
-  - title: Type to search
-    body: Start typing anywhere in the grid or list. Ctrl K finds games and commands alike.
+  - title: Capsule collection tabs
+    body: Switch between All, Installed and custom collections with 64 icons, 14 colors and sidebar pinning.
+  - title: Hybrid By tag collections
+    body: Mix automatic rules (store, tags, play status, mode, HLTB length) with manual picks in one collection.
   - title: One entry per game
-    body: A game you own on several stores is one entry that plays the installed copy.
-  - title: Filters that answer questions
-    body: By store, genre, game mode or age rating, grouped by play status, game mode or genre.
-  - title: Smart categories
-    body: Categories that fill themselves from rules, beside the ones you sort by hand.
+    body: A game you own on several stores stays grouped as one card that launches the installed copy.
+  - title: Removable filter chips
+    body: Narrow by store, genre, game mode or age rating, clear any chip in one click, or let Surprise me pick.
+  - title: Display popover
+    body: Switch between Grid, List and Focus views, adjust cover size, badges and captions from one compact popover.
   - title: Many games at once
     body: Pick several games to install, uninstall, hide, categorize or add to Steam in one go.
-  - title: Grid, list or Focus
-    body: Covers at the size you like, a sortable list, or the selected game’s whole page beside its cover.
 ---
 
 ## Everything in one place
 
 Irori gathers your **Epic Games**, **GOG**, **Amazon Games**, **ZOOM Platform** and **itch.io**
-libraries, your **Steam** games, your emulated games and anything you add yourself into one
+libraries, your **Steam** games, your emulated ROMs, installed **PC recompilations** and anything you add yourself into one
 library. Games from Battle.net, the EA app, Ubisoft Connect and the Rockstar Games Launcher join
 it too, once you set those launchers up. On Linux your Microsoft Store and PC Game Pass games join
 it once you sign in, and on Windows so do the games the Xbox app installed.
@@ -37,32 +37,29 @@ it came from.
 
 ## One entry per game
 
-A game you own on more than one store shows up once. It plays the installed copy, its page
+A game you own on more than one store shows up once with a grouped copy badge. It plays the installed copy, its page
 switches between the Steam, Epic Games or GOG copies, and each copy keeps its own playtime and
 achievements. Irori matches copies by title only across different stores, and you can combine or
 separate copies yourself, or turn the grouping off.
 
-## Find any game in a second
+## Compact header, filters and Surprise me
 
-Search is fuzzy, so “moth carto” finds *The Moth Cartographer*, and you can start typing anywhere
-in the grid or the list. Filters narrow the library to one store, to emulated games, to what is
-installed, to a genre, a game mode or an age, and the library can group by play status, game mode
-or genre. On a wide window the header holds one-click sort, installed, favourites and grouping
-controls, as many as fit. Categories can show as chips on the covers, and
-<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> picks a random game when you can’t choose.
+Search is fuzzy, so "moth carto" finds *The Moth Cartographer*, and you can start typing anywhere
+in the grid or the list. The compact capsule bar holds your top collection tabs (**All**, **Installed** and your custom tabs), while **Sort**, **Filters**, **Surprise me**, view switching (**Grid**, **List**, **Focus**) and the **Display** popover sit in one clean row underneath. Active filters appear as removable chips so you can clear any constraint in one click, and
+<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> or **Surprise me** picks a random game when you can’t choose.
+
+If you enable **Continue playing** at the top of the library, up to five recently played games sit in proportional horizontal cards with one-click Play buttons.
 
 The command palette (<kbd>Ctrl</kbd> <kbd>K</kbd>, <kbd>Cmd</kbd> <kbd>K</kbd> on a Mac) goes
-further: it finds games and actions, so you can play, install or open a setting without touching
+further: it finds games and actions, so you can play, install, jump to OptiScaler or MangoHud, or open any setting without touching
 the mouse.
 
-## Categories that fill themselves
+## Collections that fill themselves
 
-Categories are manual, holding the games you put in them, or smart, filled from rules: store,
-tags, game mode, play status, age rating, installed, playtime, last played, HowLongToBeat length,
-system, another category or a search, matching all or any of them, with rows that leave games
-out. A saved view can become a smart category. Either kind can be coloured and pinned, and a
-pinned one gets its own shelf in Big Picture. The Views menu shows how many games each holds, and
-categories travel with backups and sync.
+Collections can hold manual picks, automatic rules or both through hybrid **By tag** collections. Rules match store,
+tags, game mode, play status, age rating, installed state, playtime, last played, HowLongToBeat length,
+system, another collection or a search, with exclusion rows when you want to leave games
+out. Pick from 64 icons and 14 colors (plus a full color wheel), pin collections to the sidebar or header tabs, and every pinned collection gets its own shelf on Big Picture’s horizontal collection rail. Collections travel with backups and sync.
 
 ## Many games at once
 
