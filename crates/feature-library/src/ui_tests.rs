@@ -4499,3 +4499,161 @@ fn inline_filter_chips_and_narrowed_count_appear_only_when_narrowed(cx: &mut Tes
         assert!(vcx.debug_bounds("library-narrowed-count").is_none());
     }
 }
+
+#[gpui_kit::test]
+fn scrolling_up_at_top_in_list_view_keeps_toolbar_above_column_headers(cx: &mut TestAppContext) {
+    use gpui_kit::{ScrollDelta, ScrollWheelEvent, TouchPhase, point};
+    use irori_core::LibraryTopSection;
+    use irori_core::settings::LibraryLayout;
+
+    let _backend = start(cx);
+    cx.update(|cx| {
+        let m = models(cx).clone();
+        m.settings.update(cx, |s, cx| {
+            Arc::make_mut(&mut s.app).library_top_section = LibraryTopSection::RecentlyPlayed;
+            cx.notify();
+        });
+        m.library.update(cx, |l, cx| {
+            let mut u = (*l.user).clone();
+            let key = GameId::new(Runner::Gog, "2").key();
+            if !u.recent.contains(&key) {
+                u.recent.insert(0, key);
+            }
+            l.user = Arc::new(u);
+            cx.notify();
+        });
+    });
+
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(700.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+
+    cx.update(|cx| view.update(cx, |v, cx| v.show_layout_for_test(LibraryLayout::List, cx)));
+
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    draw(cx);
+    draw(cx);
+
+    let bounds_of = |cx: &mut TestAppContext, selector: &'static str| {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("expected {selector} to be rendered"))
+    };
+
+    let baseline_toolbar = bounds_of(cx, "library-list-toolbar");
+    let baseline_header = bounds_of(cx, "library-list-header");
+    assert!(
+        baseline_toolbar.bottom() <= baseline_header.top() + px(0.5),
+        "baseline toolbar overlapped list header: toolbar={baseline_toolbar:?} header={baseline_header:?}"
+    );
+
+    let (_, _, items_h, viewport_h) = cx.read(|cx| view.read(cx).scroll_state());
+    assert!(
+        items_h > viewport_h + px(100.),
+        "test fixture must overflow vertically to exercise scrolling: items={items_h:?} viewport={viewport_h:?}"
+    );
+
+    // 1. Scroll up while already at the top of the list without moving the
+    //    mouse cursor (issue #391).
+    let wheel_pos = baseline_header.center();
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: wheel_pos,
+            delta: ScrollDelta::Pixels(point(px(0.), px(120.))),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    let after_top_scroll_up = bounds_of(cx, "library-list-toolbar");
+    let header_after_up = bounds_of(cx, "library-list-header");
+    assert!(
+        (after_top_scroll_up.top() - baseline_toolbar.top()).abs() <= px(0.5),
+        "toolbar shifted when scrolling up at top: baseline={baseline_toolbar:?} after={after_top_scroll_up:?}"
+    );
+    assert!(
+        after_top_scroll_up.bottom() <= header_after_up.top() + px(0.5),
+        "toolbar overlapped list column headers after scrolling up: toolbar={after_top_scroll_up:?} header={header_after_up:?}"
+    );
+
+    // 2. Scroll down, then scroll back up past the top without moving the
+    //    mouse cursor.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: wheel_pos,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-100.))),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    let scrolled_toolbar = bounds_of(cx, "library-list-toolbar");
+    assert!(
+        scrolled_toolbar.top() < baseline_toolbar.top() - px(20.),
+        "expected downward scroll to move toolbar up: baseline={baseline_toolbar:?} scrolled={scrolled_toolbar:?}"
+    );
+
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: wheel_pos,
+            delta: ScrollDelta::Pixels(point(px(0.), px(240.))),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    let returned_toolbar = bounds_of(cx, "library-list-toolbar");
+    let returned_header = bounds_of(cx, "library-list-header");
+    assert!(
+        (returned_toolbar.top() - baseline_toolbar.top()).abs() <= px(0.5),
+        "toolbar overshot below resting position when scrolling back up: baseline={baseline_toolbar:?} returned={returned_toolbar:?}"
+    );
+    assert!(
+        returned_toolbar.bottom() <= returned_header.top() + px(0.5),
+        "toolbar overlapped column headers after scrolling back up: toolbar={returned_toolbar:?} header={returned_header:?}"
+    );
+
+    // 3. Scroll down far past the bottom of a short list: the toolbar must
+    //    stop at the list's clamped maximum scroll offset instead of jumping
+    //    higher over the top row.
+    let max_scroll = (items_h - viewport_h).max(px(0.));
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: wheel_pos,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-2000.))),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    let bottom_toolbar = bounds_of(cx, "library-list-toolbar");
+    let bottom_header = bounds_of(cx, "library-list-header");
+    let expected_shift = max_scroll.min(baseline_toolbar.top());
+    assert!(
+        (baseline_toolbar.top() - bottom_toolbar.top() - expected_shift).abs() <= px(1.5),
+        "toolbar overshot on downward overscroll: baseline={baseline_toolbar:?} bottom={bottom_toolbar:?} max_scroll={max_scroll:?}"
+    );
+    assert!(
+        bottom_toolbar.bottom() <= bottom_header.top() + px(0.5),
+        "toolbar overlapped column headers after downward overscroll: toolbar={bottom_toolbar:?} header={bottom_header:?}"
+    );
+}

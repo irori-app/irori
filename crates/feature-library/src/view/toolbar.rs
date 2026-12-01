@@ -286,7 +286,15 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let rem = window.rem_size();
-        let offset = -self.scroll.offset().y;
+        // GPUI's scroll-wheel listener adds the raw delta before `VirtualList`
+        // prepaint clamps `scroll.offset().y` back to `[-max_scroll, 0]`.
+        // Clamping here keeps the overlay aligned on the same frame when the
+        // user scrolls past either end of the list.
+        let offset = clamped_scroll_offset(
+            self.scroll.offset().y,
+            self.frame.content_height,
+            self.scroll.bounds().size.height,
+        );
         let top_kind = self.frame.top.as_ref().map(|(kind, _)| *kind);
         let row = rem
             * item_rem(
@@ -295,26 +303,42 @@ impl LibraryView {
                 self.frame.top_card_height_rem,
                 &self.frame.metrics,
             );
-        let y = (row - offset).max(px(0.));
-        let stuck = offset > row;
+        let (y, stuck) = toolbar_placement(row, offset);
         self.toolbar.offset = offset;
         let toolbar = self.render_toolbar_block(filter, None, cx);
         let view = cx.entity().downgrade();
         // Its height sizes the list's empty item, and a scroll the list
         // applied while laying out (a key moving the selection) moves it.
         let follow = canvas(
-            move |bounds, _, cx| {
-                view.update(cx, |this, cx| {
-                    let height = bounds.size.height;
-                    let offset = -this.scroll.offset().y;
-                    if (this.toolbar.height - height).abs() > px(0.5)
-                        || (this.toolbar.offset - offset).abs() > px(0.5)
-                    {
-                        this.toolbar.height = height;
-                        cx.notify();
-                    }
-                })
-                .ok();
+            move |bounds, window, cx| {
+                let needs_redraw = view
+                    .update(cx, |this, _| {
+                        let height = bounds.size.height;
+                        let offset = clamped_scroll_offset(
+                            this.scroll.offset().y,
+                            this.frame.content_height,
+                            this.scroll.bounds().size.height,
+                        );
+                        if (this.toolbar.height - height).abs() > px(0.5)
+                            || (this.toolbar.offset - offset).abs() > px(0.5)
+                        {
+                            this.toolbar.height = height;
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if needs_redraw {
+                    // `canvas` prepaint runs during `DrawPhase::Prepaint`, where
+                    // `cx.notify()` marks the view dirty without waking the
+                    // platform frame loop. Deferring notifies after `draw()`
+                    // finishes so the corrective frame runs without waiting for
+                    // another input event.
+                    window.defer(cx, move |_, cx| {
+                        view.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
             },
             |_, _, _, _| {},
         )
@@ -326,6 +350,7 @@ impl LibraryView {
         let border = cx.theme().border;
         div()
             .id("library-list-toolbar")
+            .debug_selector(|| "library-list-toolbar".into())
             .absolute()
             .left_0()
             .right_0()
@@ -367,8 +392,9 @@ impl LibraryView {
         } else {
             px(0.)
         };
-        let offset = -self.scroll.offset().y;
         let viewport = self.scroll.bounds().size.height;
+        let offset =
+            clamped_scroll_offset(self.scroll.offset().y, self.frame.content_height, viewport);
         let next = nearest_offset(item_top, item_height, offset, viewport, inset);
         if (next - offset).abs() > px(0.5) {
             self.scroll.set_offset(point(px(0.), -next));
@@ -383,6 +409,30 @@ pub(super) struct ListToolbar {
     pub height: Pixels,
     /// The list's scroll offset it was placed for.
     pub offset: Pixels,
+}
+
+/// Downward scroll distance from the list's top, clamped to the same bounds
+/// `VirtualList` enforces during prepaint.
+pub(super) fn clamped_scroll_offset(
+    raw_scroll_y: Pixels,
+    content_height: Pixels,
+    viewport_height: Pixels,
+) -> Pixels {
+    let offset = (-raw_scroll_y).max(px(0.));
+    if viewport_height > px(0.) {
+        let max_offset = (content_height - viewport_height).max(px(0.));
+        offset.min(max_offset)
+    } else {
+        offset
+    }
+}
+
+/// Top coordinate and stuck state of the floating list toolbar for a top row
+/// of height `row` at clamped downward scroll `offset`.
+pub(super) fn toolbar_placement(row: Pixels, offset: Pixels) -> (Pixels, bool) {
+    let clamped_offset = offset.max(px(0.));
+    let y = (row - clamped_offset).clamp(px(0.), row.max(px(0.)));
+    (y, clamped_offset > row)
 }
 
 /// The scroll offset that shows an item at `top` of `height`, moving
@@ -453,5 +503,41 @@ mod tests {
             nearest_offset(px(220.), px(100.), px(300.), viewport, px(0.)),
             px(220.)
         );
+    }
+
+    #[test]
+    fn toolbar_clamps_upward_and_downward_overscroll() {
+        let row = px(240.);
+        // Scrolling up past the top leaves GPUI's raw scroll_y positive until
+        // VirtualList prepaint clamps it; the toolbar must stay at `row`.
+        let offset = clamped_scroll_offset(px(120.), px(2000.), px(800.));
+        assert_eq!(offset, px(0.));
+        assert_eq!(toolbar_placement(row, offset), (row, false));
+
+        // Normal scroll between 0 and `row` shifts the toolbar up smoothly.
+        let offset = clamped_scroll_offset(px(-90.), px(2000.), px(800.));
+        assert_eq!(offset, px(90.));
+        assert_eq!(toolbar_placement(row, offset), (px(150.), false));
+
+        // Scrolling past `row` pins the toolbar to the top edge.
+        let offset = clamped_scroll_offset(px(-300.), px(2000.), px(800.));
+        assert_eq!(offset, px(300.));
+        assert_eq!(toolbar_placement(row, offset), (px(0.), true));
+
+        // On a short list that cannot scroll as far as `row`, downward
+        // overscroll clamps to the real maximum scroll distance.
+        let offset = clamped_scroll_offset(px(-300.), px(860.), px(800.));
+        assert_eq!(offset, px(60.));
+        assert_eq!(toolbar_placement(row, offset), (px(180.), false));
+
+        // When the entire list fits inside the viewport, downward overscroll
+        // stays pinned at 0.
+        let offset = clamped_scroll_offset(px(-150.), px(500.), px(800.));
+        assert_eq!(offset, px(0.));
+        assert_eq!(toolbar_placement(row, offset), (row, false));
+
+        // Before the viewport has been measured, only the top bound clamps.
+        assert_eq!(clamped_scroll_offset(px(80.), px(500.), px(0.)), px(0.));
+        assert_eq!(clamped_scroll_offset(px(-80.), px(500.), px(0.)), px(80.));
     }
 }

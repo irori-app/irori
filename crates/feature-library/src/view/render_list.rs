@@ -221,6 +221,7 @@ impl LibraryView {
                 .child(t(key))
         };
         h_flex()
+            .debug_selector(|| "library-list-header".into())
             .w_full()
             .h(rems(2.25))
             .px(rems(grid::EDGE_REM))
