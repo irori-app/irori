@@ -176,6 +176,32 @@ jobs:
           echo "deb [signed-by=/usr/share/keyrings/irori.gpg] $base/apt stable main" > site/irori.list
           sed "s/6DD7B72703FE3BD5C719F4CE6FE681AB798DF656/$FINGERPRINT/g" manifests/install.sh > site/install.sh
           chmod 644 site/install.sh
+
+          version="${TAG#v}"
+          rel="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          mkdir -p site/download
+          make_redirect() {
+            slug="$1"
+            asset="$2"
+            [ -f "dist/$asset" ] || { echo "::error::Missing dist/$asset for download redirect $slug"; exit 1; }
+            mkdir -p "site/download/$slug"
+            cat > "site/download/$slug/index.html" <<HTML
+          <!doctype html>
+          <meta charset="utf-8">
+          <meta http-equiv="refresh" content="0;url=${rel}/${asset}">
+          <link rel="canonical" href="${rel}/${asset}">
+          <title>Downloading Irori ${version}</title>
+          <script>location.replace("${rel}/${asset}");</script>
+          <p>Downloading <a href="${rel}/${asset}">${asset}</a>...</p>
+          HTML
+          }
+          make_redirect windows-setup    "Irori-${version}-windows-setup.exe"
+          make_redirect windows-portable "Irori-${version}-windows-portable.zip"
+          make_redirect linux-appimage   "Irori-${version}-x86_64.AppImage"
+          make_redirect linux-flatpak    "Irori-${version}-linux.flatpak"
+          make_redirect macos-arm64      "Irori-${version}-macos-arm64.dmg"
+          make_redirect macos-x86_64     "Irori-${version}-macos-x86_64.dmg"
+
           cat > site/index.html <<EOF
           <!doctype html><meta charset="utf-8"><title>Irori packages</title>
           <h1>Irori packages</h1>

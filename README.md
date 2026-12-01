@@ -18,8 +18,8 @@
 
 <p align="center">
   <a href="https://irori.app"><b>Website</b></a> ·
+  <a href="#download"><b>Download</b></a> ·
   <a href="#highlights"><b>Highlights</b></a> ·
-  <a href="#install"><b>Install</b></a> ·
   <a href="SECURITY.md"><b>Security & Privacy</b></a> ·
   <a href="THIRD-PARTY-NOTICES.md"><b>Third-Party Notices</b></a> ·
   <a href="docs/FEATURES.md"><b>Full Features</b></a>
@@ -34,6 +34,123 @@ Irori is a native Rust game launcher rendered on your GPU with GPUI for Linux, m
 Safe defaults are picked upfront so installing or launching a game takes a few clicks. Deeper controls for Wine, Proton, umu, HUD presets, upscalers, mods, save backups, emulators, and Big Picture sit inside organized sub-tabs until you want them.
 
 Irori collects zero telemetry, analytics, or remote crash reports. Read [SECURITY.md](SECURITY.md) for the exact network endpoints, encrypted credential storage (`AES-256-GCM`, including SteamGridDB API keys), and vulnerability reporting. Read [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for protocol ports, vendored crates, catalog credits, and behavioral references.
+
+## Download
+
+Quick install on any Linux distribution (auto-detects `apt`, `dnf`, `zypper`, and `pacman`, or installs to `~/.local` on SteamOS, Bazzite, Fedora Atomic, and NixOS):
+
+```bash
+curl -fsSL https://packages.irori.app/install.sh | sh
+```
+
+For a no-sudo user install on any distribution (with built-in in-app updates), run `curl -fsSL https://packages.irori.app/install.sh | sh -s -- --user`.
+
+| Platform | Package | Download |
+| --- | --- | --- |
+| Linux | AppImage (any distro, updates itself) | [Irori-x86_64.AppImage](https://packages.irori.app/download/linux-appimage/) |
+| Linux | Flatpak bundle (Steam Deck, Bazzite; Flathub starts with 1.4.1) | [Irori-linux.flatpak](https://packages.irori.app/download/linux-flatpak/) |
+| Linux | `.deb`, `.rpm`, `.pkg.tar.zst`, ARM64 | [Latest release](https://github.com/irori-app/irori/releases/latest) |
+| Windows | Installer (per-user, no admin rights) | [Irori-windows-setup.exe](https://packages.irori.app/download/windows-setup/) |
+| Windows | Portable archive | [Irori-windows-portable.zip](https://packages.irori.app/download/windows-portable/) |
+| macOS | Signed and notarized disk image (Apple silicon) | [Irori-macos-arm64.dmg](https://packages.irori.app/download/macos-arm64/) |
+| macOS | Signed and notarized disk image (Intel) | [Irori-macos-x86_64.dmg](https://packages.irori.app/download/macos-x86_64/) |
+
+All release files and `SHA256SUMS` are also listed on the [latest release](https://github.com/irori-app/irori/releases/latest) and [irori.app/download](https://irori.app/download/).
+
+<details>
+<summary><b>How to install</b></summary>
+
+<br>
+
+| System | File | Install |
+| --- | --- | --- |
+| Any Linux distribution (recommended) | `Irori-*-x86_64.AppImage` | `chmod +x Irori-*-x86_64.AppImage && ./Irori-*-x86_64.AppImage` (supports built-in in-app updates with rollback, Gear Lever, and `.zsync` delta updates) |
+| Steam Deck, Bazzite, immutable Linux | `Irori-*-linux.flatpak` | `flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo && flatpak install --user ./Irori-*-linux.flatpak` |
+| Debian, Ubuntu, Mint, Pop!_OS | `irori_*-1_amd64.deb` | `sudo apt install ./irori_*_amd64.deb` |
+| Fedora, openSUSE | `irori-*-1.x86_64.rpm` | `sudo dnf install ./irori-*.x86_64.rpm` |
+| Arch, Manjaro, EndeavourOS, CachyOS | `irori-*-1-x86_64.pkg.tar.zst` | `sudo pacman -U irori-*-x86_64.pkg.tar.zst` |
+| Windows 10 and 11 (recommended) | `Irori-*-windows-setup.exe` | Run it: installs for your user with no administrator rights required |
+| Windows 10 and 11, portable | `Irori-*-windows-portable.zip` | Extract anywhere and run `irori.exe`; config, data, and cache stay in that folder |
+| macOS 12+ (Apple silicon / Intel) | `Irori-*-macos-*.dmg` | Open the `.dmg` and drag Irori to `Applications` |
+
+Windows builds are not Authenticode-signed yet, so SmartScreen may warn on first launch: choose **More info**, then **Run anyway**.
+
+</details>
+
+<details>
+<summary><b>Linux repositories (apt, dnf, zypper, pacman)</b></summary>
+
+<br>
+
+Signed repositories hosted at `packages.irori.app` for mutable distributions (Fedora COPR and AUR publishing are planned; on immutable desktops such as SteamOS or Bazzite, use `--user`, the Flatpak bundle, or the AppImage above).
+
+Debian, Ubuntu, Linux Mint, Pop!_OS:
+
+```bash
+sudo apt install -y curl
+curl -fsSL https://packages.irori.app/irori.gpg | sudo tee /usr/share/keyrings/irori.gpg > /dev/null
+curl -fsSL https://packages.irori.app/irori.list | sudo tee /etc/apt/sources.list.d/irori.list
+sudo apt update && sudo apt install irori
+```
+
+Fedora, Nobara, Ultramarine:
+
+```bash
+sudo curl -fsSLo /etc/yum.repos.d/irori.repo https://packages.irori.app/irori.repo
+sudo dnf install irori
+```
+
+openSUSE (Tumbleweed, Leap):
+
+```bash
+sudo rpm --import https://packages.irori.app/irori.asc
+sudo curl -fsSLo /etc/zypp/repos.d/irori.repo https://packages.irori.app/irori.repo
+sudo zypper refresh && sudo zypper install irori
+```
+
+Arch Linux, Manjaro, EndeavourOS, CachyOS:
+
+```bash
+curl -fsSLo /tmp/irori.asc https://packages.irori.app/irori.asc
+sudo pacman-key --add /tmp/irori.asc && sudo pacman-key --lsign-key 6DD7B72703FE3BD5C719F4CE6FE681AB798DF656
+grep -Eq '^[[:space:]]*\[irori\][[:space:]]*$' /etc/pacman.conf || printf '\n[irori]\nServer = https://packages.irori.app/arch/$arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu --needed irori irori-sign-in
+```
+
+</details>
+
+<details>
+<summary><b>Windows (Scoop)</b></summary>
+
+<br>
+
+With [Scoop](https://scoop.sh) (`winget` publishing is planned):
+
+```powershell
+scoop bucket add irori https://github.com/irori-app/scoop-bucket
+scoop install irori
+```
+
+Run `scoop update irori` to install new versions.
+
+</details>
+
+<details>
+<summary><b>macOS (Homebrew)</b></summary>
+
+<br>
+
+With [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask irori-app/tap/irori
+```
+
+Run `brew upgrade --cask irori` to install new versions.
+
+</details>
+
+To build from source, see [Building](#building).
 
 ## Highlights
 
@@ -205,71 +322,6 @@ The desktop shell pairs an integrated topbar and sidebar (18 px default desktop 
 </details>
 
 For the full feature reference across all screens and platforms, see [docs/FEATURES.md](docs/FEATURES.md).
-
-## Install
-
-Ordered by package trust channel on each operating system (all release files are on the [latest release](https://github.com/irori-app/irori/releases/latest) and [irori.app/#download](https://irori.app/#download)):
-
-### Linux
-
-1. Quick install (any distribution):
-   ```bash
-   # Auto-detects apt, dnf, zypper or pacman (with irori-sign-in on Arch),
-   # or installs to ~/.local on SteamOS, Bazzite, Fedora Atomic and NixOS:
-   curl -fsSL https://packages.irori.app/install.sh | sh
-
-   # No-sudo user install on any distribution (AppImage/tarball with built-in in-app updates):
-   curl -fsSL https://packages.irori.app/install.sh | sh -s -- --user
-   ```
-2. AppImage: download `Irori-…-x86_64.AppImage` (or `-aarch64.AppImage`), `chmod +x`, and run (supports built-in in-app updates with rollback, plus Gear Lever and `.zsync` delta updates).
-3. Flatpak bundle (recommended on Steam Deck, Bazzite, and other immutable Linux desktops; Flathub submission starts with 1.4.1):
-   ```bash
-   flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-   flatpak install --user ./Irori-*-linux.flatpak
-   ```
-4. Manual GPG-verified `packages.irori.app` repositories for mutable distributions (Fedora COPR and AUR publishing are planned; on immutable Fedora Atomic desktops such as Bazzite, use `--user`, the Flatpak, or the AppImage above):
-   <details>
-   <summary>Debian, Ubuntu, Mint, Pop!_OS / Fedora / openSUSE / Arch, CachyOS</summary>
-
-   ```bash
-   # Debian / Ubuntu / Mint / Pop!_OS
-   sudo apt install -y curl
-   curl -fsSL https://packages.irori.app/irori.gpg | sudo tee /usr/share/keyrings/irori.gpg > /dev/null
-   curl -fsSL https://packages.irori.app/irori.list | sudo tee /etc/apt/sources.list.d/irori.list
-   sudo apt update && sudo apt install irori
-
-   # Fedora
-   sudo curl -fsSLo /etc/yum.repos.d/irori.repo https://packages.irori.app/irori.repo
-   sudo dnf install irori
-
-   # openSUSE (Tumbleweed / Leap)
-   sudo rpm --import https://packages.irori.app/irori.asc
-   sudo curl -fsSLo /etc/zypp/repos.d/irori.repo https://packages.irori.app/irori.repo
-   sudo zypper refresh && sudo zypper install irori
-
-   # Arch / Manjaro / EndeavourOS / CachyOS
-   curl -fsSLo /tmp/irori.asc https://packages.irori.app/irori.asc
-   sudo pacman-key --add /tmp/irori.asc && sudo pacman-key --lsign-key 6DD7B72703FE3BD5C719F4CE6FE681AB798DF656
-   grep -Eq '^[[:space:]]*\[irori\][[:space:]]*$' /etc/pacman.conf || printf '\n[irori]\nServer = https://packages.irori.app/arch/$arch\n' | sudo tee -a /etc/pacman.conf
-   sudo pacman -Syu --needed irori irori-sign-in
-   ```
-
-   </details>
-5. Build from source (see [Building](#building)).
-
-### Windows
-
-1. Scoop (winget publishing is planned):
-   ```powershell
-   scoop bucket add irori https://github.com/irori-app/scoop-bucket
-   scoop install irori
-   ```
-2. Per-user setup or portable zip: download `Irori-…-windows-setup.exe` (no admin rights required) or `Irori-…-windows-portable.zip` from the latest release. Builds are not yet Authenticode-signed, so SmartScreen may prompt on first launch.
-
-### macOS
-
-1. Homebrew cask: `brew install --cask irori-app/tap/irori`
-2. Signed and notarized `.dmg` for Apple silicon and Intel from the latest release.
 
 ## Feature Maturity
 
