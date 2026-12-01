@@ -289,14 +289,20 @@ impl irori_services::SideloadBridge for SideloadBridgeImpl {
         }) {
             return Ok(existing.id());
         }
-        let allow_network = self
-            .settings
-            .as_ref()
-            .is_none_or(|f| f().network_mode != irori_core::net::NetworkMode::Offline);
+        let (allow_network, ui_language) = match self.settings.as_ref() {
+            Some(f) => {
+                let app = f();
+                (
+                    app.network_mode != irori_core::net::NetworkMode::Offline,
+                    app.ui_language.clone(),
+                )
+            }
+            None => (true, "en".to_string()),
+        };
         if candidate.cover_art.is_none()
             && allow_network
             && let Some((cover, hero)) =
-                irori_extras::wiki::steam_art_for_title(&candidate.title).await
+                irori_extras::wiki::steam_art_for_title_in(&candidate.title, &ui_language).await
         {
             candidate.cover_art = Some(cover);
             candidate.background_art = Some(hero);

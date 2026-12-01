@@ -619,8 +619,24 @@ impl SideloadDialog {
         self.fetching_art = true;
         cx.notify();
         let query = title.clone();
+        let language = irori_ui::i18n::language();
+        let linked_app_id = self.editing.as_deref().and_then(|app_name| {
+            let b = backend(cx);
+            let id = GameId::new(Runner::Sideload, app_name);
+            let library = b.library();
+            let game = library.get(&id)?;
+            match b.steam_link(game) {
+                irori_services::SteamLink::Chosen(app_id) => Some(u64::from(app_id)),
+                _ => None,
+            }
+        });
         let task = irori_ui::run(cx, async move {
-            let matches = irori_extras::wiki::search_steam_artwork(&query).await?;
+            if let Some(app_id) = linked_app_id {
+                let art = irori_extras::wiki::resolve_steam_artwork_in(app_id, &language).await;
+                let name = art.name.unwrap_or_else(|| query.clone());
+                return Ok(Some((name, art.cover_url, art.hero_url)));
+            }
+            let matches = irori_extras::wiki::search_steam_artwork_in(&query, &language).await?;
             let wanted = irori_services::search::fold(&query);
             let picked = matches
                 .iter()
@@ -635,8 +651,9 @@ impl SideloadDialog {
             let Some(picked) = picked else {
                 return Ok(None);
             };
-            let (cover, hero) = irori_extras::wiki::resolve_steam_artwork(picked.app_id).await;
-            Ok(Some((picked.name.clone(), cover, hero)))
+            let art = irori_extras::wiki::resolve_steam_artwork_in(picked.app_id, &language).await;
+            let name = art.name.unwrap_or_else(|| picked.name.clone());
+            Ok(Some((name, art.cover_url, art.hero_url)))
         });
         self._fetch_art_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -1114,13 +1131,14 @@ impl SideloadDialog {
         self.error = None;
         cx.notify();
 
+        let ui_language = settings.ui_language.clone();
         let task = irori_ui::run(cx, async move {
             let mut app = app;
             if matches!(mode, SaveMode::Add | SaveMode::Finish(_))
                 && app.cover_art.is_none()
                 && !cfg!(test)
                 && let Some((cover, hero)) =
-                    irori_extras::wiki::steam_art_for_title(&app.title).await
+                    irori_extras::wiki::steam_art_for_title_in(&app.title, &ui_language).await
             {
                 app.cover_art = Some(cover);
                 if app.background_art.is_none() {

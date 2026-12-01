@@ -21,11 +21,11 @@ pub struct StoreHit {
 #[serde(default)]
 struct RawHit {
     #[serde(rename = "type")]
-    kind: String,
-    name: String,
+    kind: Option<String>,
+    name: Option<String>,
     #[serde(deserialize_with = "lenient_u64")]
     id: u64,
-    tiny_image: String,
+    tiny_image: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -34,19 +34,48 @@ struct Answer {
     items: Vec<RawHit>,
 }
 
+/// Store country code paired with a Steam language name so localized title
+/// searches match regional storefronts (e.g. `schinese` requires `cc=CN`).
+pub fn steam_country_code(language: &str) -> &'static str {
+    match language.trim() {
+        "czech" => "CZ",
+        "german" => "DE",
+        "spanish" => "ES",
+        "french" => "FR",
+        "italian" => "IT",
+        "dutch" => "NL",
+        "polish" => "PL",
+        "portuguese" => "PT",
+        "brazilian" => "BR",
+        "romanian" => "RO",
+        "swedish" => "SE",
+        "turkish" => "TR",
+        "russian" => "RU",
+        "ukrainian" => "UA",
+        "japanese" => "JP",
+        "koreana" => "KR",
+        "schinese" => "CN",
+        "tchinese" => "TW",
+        _ => "US",
+    }
+}
+
 fn hits(answer: Answer) -> Vec<StoreHit> {
     answer
         .items
         .into_iter()
         // Bundles and packages share the list; only apps are games.
-        .filter(|h| h.kind.is_empty() || h.kind == "app")
+        .filter(|h| {
+            let kind = h.kind.as_deref().unwrap_or("");
+            kind.is_empty() || kind == "app"
+        })
         .filter_map(|h| {
             let id = u32::try_from(h.id).ok().filter(|&id| id != 0)?;
-            let name = h.name.trim().to_owned();
+            let name = h.name.as_deref().unwrap_or("").trim().to_owned();
             (!name.is_empty()).then(|| StoreHit {
                 id,
                 name,
-                image: Some(h.tiny_image).filter(|i| i.starts_with("https://")),
+                image: h.tiny_image.filter(|i| i.starts_with("https://")),
             })
         })
         .collect()
@@ -61,18 +90,34 @@ impl Client {
             return Ok(Vec::new());
         }
         let url = format!("{}/api/storesearch/", self.endpoints().store);
+        let country = steam_country_code(language);
         let answer: Answer = self
             .get_json(
-                url,
+                url.clone(),
                 &[
                     ("term", term.to_owned()),
                     ("l", language.to_owned()),
-                    ("cc", "US".to_owned()),
+                    ("cc", country.to_owned()),
                 ],
                 "the store search",
             )
             .await?;
-        Ok(hits(answer))
+        let found = hits(answer);
+        if found.is_empty() && (language != "english" || country != "US") {
+            let fallback: Answer = self
+                .get_json(
+                    url,
+                    &[
+                        ("term", term.to_owned()),
+                        ("l", "english".to_owned()),
+                        ("cc", "US".to_owned()),
+                    ],
+                    "the store search",
+                )
+                .await?;
+            return Ok(hits(fallback));
+        }
+        Ok(found)
     }
 }
 
@@ -180,5 +225,57 @@ mod tests {
             ]
         );
         assert!(api.store_search("  ", "english").await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn localized_store_search_uses_matching_country_and_tolerates_null_fields() {
+        let server = TestServer::start(|req| {
+            if !req.path.starts_with("/api/storesearch/?") {
+                return Resp::status(404);
+            }
+            if req.path.contains("l=schinese") && req.path.contains("cc=CN") {
+                if req.path.contains("fallback") {
+                    Resp::json(json!({"total": 0, "items": []}))
+                } else {
+                    Resp::json(json!({"total": 2, "items": [
+                        {"type": "app", "name": "无限暖暖", "id": 3164330, "tiny_image": null},
+                        {"type": null, "name": null, "id": 999, "tiny_image": null}
+                    ]}))
+                }
+            } else if req.path.contains("l=english") && req.path.contains("cc=US") {
+                Resp::json(json!({"total": 1, "items": [
+                    {"type": "app", "name": "Fallback Game", "id": 12345, "tiny_image": null}
+                ]}))
+            } else {
+                Resp::json(json!({"total": 0, "items": []}))
+            }
+        });
+        let api = Client::with_endpoints(Endpoints {
+            api: server.base(),
+            store: server.base(),
+            login: server.base(),
+            assets: server.base(),
+        })
+        .unwrap();
+
+        let cn = api.store_search("无限暖暖", "schinese").await.unwrap();
+        assert_eq!(
+            cn,
+            [StoreHit {
+                id: 3164330,
+                name: "无限暖暖".into(),
+                image: None,
+            }]
+        );
+
+        let fb = api.store_search("fallback", "schinese").await.unwrap();
+        assert_eq!(
+            fb,
+            [StoreHit {
+                id: 12345,
+                name: "Fallback Game".into(),
+                image: None,
+            }]
+        );
     }
 }
