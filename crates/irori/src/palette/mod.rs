@@ -1283,7 +1283,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             irori_manage::open_friends_dialog(irori_manage::FriendsSource::Xbox, window, cx)
         }
         PaletteTarget::OpenStore(runner) => {
-            irori_manage::open_store_window(runner, None, window, cx)
+            irori_manage::open_store_in_browser(runner, cx);
         }
         PaletteTarget::LutrisScript => irori_library::open_lutris_installer(None, window, cx),
         PaletteTarget::SteamClientLibrary => irori_manage::open_steam_library_dialog(window, cx),

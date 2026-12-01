@@ -925,7 +925,6 @@
   "manage.updates.ignore_tooltip": "Geen updates meer aanbieden voor deze game",
   "manage.stores.tab.deals": "Aanbiedingen",
   "manage.stores.tab.stores": "Winkels",
-  "manage.stores.open_browser": "Open in browser",
   "manage.stores.blurb.steam": "Pc-winkel en Steam-bibliotheek.",
   "manage.launchers.ea.installed_only_tooltip": "Alleen in de EA app geïnstalleerde games worden getoond omdat EA niet-geïnstalleerde titels lokaal versleutelt.",
   "manage.deals.search_empty": "Geen resultaten gevonden.",

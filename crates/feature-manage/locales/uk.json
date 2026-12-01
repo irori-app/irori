@@ -925,7 +925,6 @@
   "manage.updates.ignore_tooltip": "Не пропонувати оновлення для цієї гри",
   "manage.stores.tab.deals": "Знижки",
   "manage.stores.tab.stores": "Крамниці",
-  "manage.stores.open_browser": "Відкрити в браузері",
   "manage.stores.blurb.steam": "Крамниця й бібліотека Steam для ПК.",
   "manage.launchers.ea.installed_only_tooltip": "Показуються лише встановлені в EA app ігри, оскільки EA шифрує локальний список невстановлених ігор.",
   "manage.deals.search_empty": "За цим запитом нічого не знайдено.",

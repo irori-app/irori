@@ -34,7 +34,6 @@ use crate::common::{
     backend_op, card, card_grid_capped, info_tip, notify_error, notify_success, plain_tooltip,
 };
 use crate::login::{open_account_login_dialog, open_login_dialog};
-use crate::store_window::open_store_window;
 use crate::stores::website_url_and_blurb;
 
 /// Stores with a card on the accounts page, in display order. Steam is
@@ -96,7 +95,7 @@ pub(crate) fn classify_card(card: &StoreCard) -> AccountSection {
 
 #[derive(Clone, Copy)]
 enum StorefrontStyle {
-    /// Connected card: "Open store" outline button plus browser link icon (non-Steam).
+    /// Connected card: "Open store" outline button opening the store in the default browser.
     Full,
     /// Compact available tile: quiet icon-only "Open store" button with tooltip.
     IconOnly,
@@ -107,45 +106,25 @@ enum StorefrontStyle {
 fn render_storefront_buttons(
     runner: Runner,
     style: StorefrontStyle,
-    cx: &App,
+    _cx: &App,
 ) -> Option<AnyElement> {
     let (url, _) = website_url_and_blurb(runner)?;
-    let is_steam = runner == Runner::Steam;
     let open_id = ElementId::Name(format!("open-store-{}", runner.id()).into());
     let selector = format!("store-open-{}", runner.id());
-    let open_store = move |window: &mut Window, cx: &mut App| {
-        if is_steam {
-            cx.open_url(url);
-        } else {
-            open_store_window(runner, None, window, cx);
+    let open_store = move |cx: &mut App| {
+        if let Some(valid) = irori_ui::web_url(url) {
+            cx.open_url(&valid);
         }
     };
     let el = match style {
-        StorefrontStyle::Full => {
-            let mut row = h_flex().gap_1().items_center().child(
-                Button::new(open_id)
-                    .debug_selector(move || selector.clone())
-                    .small()
-                    .outline()
-                    .icon(IconName::Store)
-                    .label(t("manage.stores.open_store"))
-                    .on_click(move |_, window, cx| open_store(window, cx)),
-            );
-            if !is_steam {
-                let browser_id = ElementId::Name(format!("open-browser-{}", runner.id()).into());
-                row = row.child(
-                    Button::new(browser_id)
-                        .small()
-                        .ghost()
-                        .icon(IconName::ExternalLink)
-                        .accessibility_label(t("manage.stores.open_browser"))
-                        .tooltip(t("manage.stores.open_browser"))
-                        .on_click(move |_, _, cx| cx.open_url(url)),
-                );
-            }
-            let _ = cx;
-            row.into_any_element()
-        }
+        StorefrontStyle::Full => Button::new(open_id)
+            .debug_selector(move || selector.clone())
+            .small()
+            .outline()
+            .icon(IconName::Store)
+            .label(t("manage.stores.open_store"))
+            .on_click(move |_, _, cx| open_store(cx))
+            .into_any_element(),
         StorefrontStyle::IconOnly => Button::new(open_id)
             .debug_selector(move || selector.clone())
             .small()
@@ -153,7 +132,7 @@ fn render_storefront_buttons(
             .icon(IconName::Store)
             .accessibility_label(t("manage.stores.open_store"))
             .tooltip(t("manage.stores.open_store"))
-            .on_click(move |_, window, cx| open_store(window, cx))
+            .on_click(move |_, _, cx| open_store(cx))
             .into_any_element(),
         StorefrontStyle::GhostLabel => Button::new(open_id)
             .debug_selector(move || selector.clone())
@@ -161,7 +140,7 @@ fn render_storefront_buttons(
             .ghost()
             .icon(IconName::Store)
             .label(t("manage.stores.open_store"))
-            .on_click(move |_, window, cx| open_store(window, cx))
+            .on_click(move |_, _, cx| open_store(cx))
             .into_any_element(),
     };
     Some(el)

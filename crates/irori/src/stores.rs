@@ -192,8 +192,10 @@ pub fn hooks() -> Hooks {
         })),
         game_panel: Some(Arc::new(crate::routing::game_panel)),
         game_settings: Some(Arc::new(crate::routing::game_settings)),
-        open_store_page: Some(Arc::new(|runner, url, window, cx| {
-            irori_manage::open_store_window(runner, Some(url), window, cx)
+        open_store_page: Some(Arc::new(|_runner, url, _window, cx| {
+            if let Some(valid) = irori_ui::web_url(&url) {
+                cx.open_url(&valid);
+            }
         })),
         steam_library_hint: Some(irori_ui::hooks::SteamLibraryHint {
             shown: Arc::new(irori_manage::suggest_steam_client_library),

@@ -925,7 +925,6 @@
   "manage.updates.ignore_tooltip": "Keine Updates für dieses Spiel anbieten",
   "manage.stores.tab.deals": "Angebote",
   "manage.stores.tab.stores": "Stores",
-  "manage.stores.open_browser": "Im Browser öffnen",
   "manage.stores.blurb.steam": "PC-Store und Steam-Bibliothek.",
   "manage.launchers.ea.installed_only_tooltip": "Es werden nur in der EA App installierte Spiele angezeigt, da EA nicht installierte Titel lokal verschlüsselt.",
   "manage.deals.search_empty": "Keine Treffer für diese Suche.",

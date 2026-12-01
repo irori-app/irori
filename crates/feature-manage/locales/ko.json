@@ -925,7 +925,6 @@
   "manage.updates.ignore_tooltip": "이 게임의 업데이트를 제안하지 않음",
   "manage.stores.tab.deals": "할인",
   "manage.stores.tab.stores": "스토어",
-  "manage.stores.open_browser": "브라우저에서 열기",
   "manage.stores.blurb.steam": "PC 스토어 및 Steam 라이브러리.",
   "manage.launchers.ea.installed_only_tooltip": "EA가 미설치 보유 게임 목록을 로컬에 암호화해 두기 때문에 EA app에 설치된 게임만 표시됩니다.",
   "manage.deals.search_empty": "검색 결과가 없습니다.",

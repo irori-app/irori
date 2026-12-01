@@ -925,7 +925,6 @@
   "manage.updates.ignore_tooltip": "Ne plus proposer de mises à jour pour ce jeu",
   "manage.stores.tab.deals": "Offres",
   "manage.stores.tab.stores": "Boutiques",
-  "manage.stores.open_browser": "Ouvrir dans le navigateur",
   "manage.stores.blurb.steam": "Boutique et bibliothèque Steam pour PC.",
   "manage.launchers.ea.installed_only_tooltip": "Seuls les jeux installés via EA app sont listés car EA chiffre sa base de titres non installés.",
   "manage.deals.search_empty": "Aucun résultat trouvé pour cette recherche.",

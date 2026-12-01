@@ -925,7 +925,6 @@
   "manage.updates.ignore_tooltip": "Не предлагать обновления для этой игры",
   "manage.stores.tab.deals": "Скидки",
   "manage.stores.tab.stores": "Магазины",
-  "manage.stores.open_browser": "Открыть в браузере",
   "manage.stores.blurb.steam": "Магазин и библиотека Steam для ПК.",
   "manage.launchers.ea.installed_only_tooltip": "Показываются только установленные в EA app игры, так как EA шифрует локальный список библиотеки.",
   "manage.deals.search_empty": "По этому запросу ничего не найдено.",

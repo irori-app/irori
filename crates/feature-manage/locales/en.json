@@ -928,7 +928,6 @@
   "manage.updates.ignore_tooltip": "Don’t offer updates for this game",
   "manage.stores.tab.deals": "Deals",
   "manage.stores.tab.stores": "Stores",
-  "manage.stores.open_browser": "Open in browser",
   "manage.stores.blurb.steam": "PC storefront and Steam library.",
   "manage.launchers.ea.installed_only_tooltip": "Only games installed in the EA app are listed, because EA encrypts its unowned/uninstalled library database locally.",
   "manage.deals.search_empty": "No results found for that search.",
