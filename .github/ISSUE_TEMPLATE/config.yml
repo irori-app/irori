@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Chat with the community on Discord
+    url: https://discord.gg/SxqY7ExZxY
+    about: Get quick setup help, share your library, test nightlies, and talk with other Irori players and maintainers.
   - name: Questions, ideas, and general help
     url: https://github.com/irori-app/irori/discussions
     about: Ask questions, share setup tips, or discuss larger ideas before opening an issue.

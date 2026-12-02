@@ -4,8 +4,9 @@ import { Menu, X } from '@lucide/vue'
 import BrandLockup from './BrandLockup.vue'
 import GithubMark from './GithubMark.astro'
 import XMark from './XMark.astro'
+import DiscordMark from './DiscordMark.astro'
 import ThemeSwitch from './ThemeSwitch.astro'
-import { REPO, X_ACCOUNT } from '../data/site'
+import { DISCORD, REPO, X_ACCOUNT } from '../data/site'
 import { dictionary, format, localePath, type Locale } from '../i18n/config'
 import { getStars } from '../lib/github'
 
@@ -60,6 +61,14 @@ const current = (link: string) => path.startsWith(link)
       </span>
     </a>
     <a
+      href={DISCORD}
+      class="hidden size-9 shrink-0 place-items-center rounded-full border border-grain text-smoke transition-colors hover:border-wood hover:text-paper sm:grid"
+      aria-label={t.nav.discord}
+      title={t.nav.discord}
+    >
+      <DiscordMark class="size-4" />
+    </a>
+    <a
       href={X_ACCOUNT}
       class="hidden size-9 shrink-0 place-items-center rounded-full border border-grain text-smoke transition-colors hover:border-wood hover:text-paper sm:grid"
       aria-label={t.nav.x}
@@ -99,6 +108,7 @@ const current = (link: string) => path.startsWith(link)
       <div class="mt-2 flex flex-wrap gap-2 border-t border-grain px-1 pt-3">
         <a href={localePath(locale, '/download/')} class="btn btn-primary flex-1">{t.nav.download}</a>
         <a href={REPO} class="btn btn-ghost"><GithubMark class="size-4" /> {t.nav.github}</a>
+        <a href={DISCORD} class="btn btn-ghost px-4" aria-label={t.nav.discord} title={t.nav.discord}><DiscordMark class="size-4" /></a>
         <a href={X_ACCOUNT} class="btn btn-ghost px-4" aria-label={t.nav.x} title={t.nav.x}><XMark class="size-4" /></a>
       </div>
     </nav>
