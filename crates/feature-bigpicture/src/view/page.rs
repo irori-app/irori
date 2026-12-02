@@ -187,7 +187,14 @@ impl BigPictureView {
         };
         let state = Self::game_state(&game, cx);
         let platforms = install_platforms(&game);
-        let rows = page_rows(state, platforms.len(), self.show_log, self.page_has_mods());
+        let (mods_count, mods_expanded) = self.page_mods_state();
+        let rows = page_rows(
+            state,
+            platforms.len(),
+            self.show_log,
+            mods_count,
+            mods_expanded,
+        );
         let show_log = self.show_log && rows.contains(&PageRow::Log);
         self.sync_log(show_log.then(|| game.id()).as_ref(), cx);
         let focused = self
@@ -478,6 +485,15 @@ impl BigPictureView {
             PageRow::Action(action) => (action.icon(), action.label()),
             PageRow::Platform => (IconName::Monitor, t("bigpicture.page.platform")),
             PageRow::Mods => (IconName::Layers, t("bigpicture.page.mods")),
+            PageRow::ModItem(mod_ix) => {
+                let name = self
+                    .page
+                    .as_ref()
+                    .and_then(|p| p.extras.mods.items.get(mod_ix))
+                    .map(|m| SharedString::from(m.name.clone()))
+                    .unwrap_or_default();
+                (IconName::Check, name)
+            }
             PageRow::Favourite => (
                 if state.favourite {
                     IconName::StarFill
@@ -586,13 +602,14 @@ impl BigPictureView {
                 )
             }
             PageRow::Mods => {
-                let (vanilla, mods) = self
+                let (vanilla, expanded, mods) = self
                     .page
                     .as_ref()
-                    .map(|p| (p.mods_vanilla, &p.extras.mods))
-                    .unzip();
-                let vanilla = vanilla.unwrap_or(false);
-                if mods.is_some_and(|m| m.profiles.len() > 1) {
+                    .map(|p| (p.mods_vanilla, p.mods_expanded, &p.extras.mods))
+                    .map_or((false, false, None), |(v, e, m)| (v, e, Some(m)));
+                let can_expand = mods.is_some_and(|m| m.items.len() > 1);
+                let active = !vanilla && mods.is_some_and(|m| m.enabled_mods > 0);
+                let control: AnyElement = if mods.is_some_and(|m| m.profiles.len() > 1) {
                     let value: SharedString = if vanilla {
                         t("bigpicture.page.mods_vanilla")
                     } else {
@@ -600,20 +617,71 @@ impl BigPictureView {
                             .unwrap_or_else(|| "Default".into())
                             .into()
                     };
+                    h_flex()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .items_center()
+                        .text_sm()
+                        .child(Icon::new(IconName::ChevronLeft).small())
+                        .child(div().max_w(rems(8.0)).truncate().font_bold().child(value))
+                        .child(Icon::new(IconName::ChevronRight).small())
+                        .into_any_element()
+                } else {
+                    toggle(active)
+                };
+                if can_expand {
+                    let game_toggle = game.clone();
                     Some(
                         h_flex()
                             .flex_shrink_0()
                             .gap_2()
                             .items_center()
-                            .text_sm()
-                            .child(Icon::new(IconName::ChevronLeft).small())
-                            .child(div().max_w(rems(8.0)).truncate().font_bold().child(value))
-                            .child(Icon::new(IconName::ChevronRight).small())
+                            .child(
+                                div()
+                                    .id("bp-row-mods-toggle")
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(
+                                        move |this, event: &ClickEvent, window, cx| {
+                                            cx.stop_propagation();
+                                            if !click_acts(event.click_count()) {
+                                                return;
+                                            }
+                                            if let Some(page) = &mut this.page {
+                                                page.ix = ix;
+                                            }
+                                            this.change_value(
+                                                PageRow::Mods,
+                                                &game_toggle,
+                                                true,
+                                                cx,
+                                            );
+                                            this.focus.focus(window, cx);
+                                        },
+                                    ))
+                                    .child(control),
+                            )
+                            .child(
+                                Icon::new(if expanded {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                })
+                                .small()
+                                .text_color(ink.opacity(0.65)),
+                            )
                             .into_any_element(),
                     )
                 } else {
-                    Some(toggle(!vanilla))
+                    Some(control)
                 }
+            }
+            PageRow::ModItem(mod_ix) => {
+                let enabled = self
+                    .page
+                    .as_ref()
+                    .and_then(|p| p.extras.mods.items.get(mod_ix))
+                    .is_some_and(|m| m.enabled);
+                Some(toggle(enabled))
             }
             PageRow::Favourite => Some(toggle(state.favourite)),
             PageRow::Hidden => Some(toggle(state.hidden)),
@@ -678,6 +746,15 @@ impl BigPictureView {
             _ => None,
         };
 
+        let is_mod_subrow = matches!(row, PageRow::ModItem(_));
+        let mod_subrow_enabled = match row {
+            PageRow::ModItem(mod_ix) => self
+                .page
+                .as_ref()
+                .and_then(|p| p.extras.mods.items.get(mod_ix))
+                .is_some_and(|m| m.enabled),
+            _ => false,
+        };
         let element = h_flex()
             .id(row.id())
             .role(Role::MenuItem)
@@ -686,14 +763,13 @@ impl BigPictureView {
             .when(focused, |d| d.aria_active_descendant())
             .w_full()
             .h_full()
-            .px_3p5()
+            .when(is_mod_subrow, |d| d.pl_7().pr_3p5().text_sm().font_medium())
+            .when(!is_mod_subrow, |d| d.px_3p5().text_base().font_semibold())
             .gap_3()
             .items_center()
             .rounded(c.radius)
             .border_1()
             .cursor_pointer()
-            .text_base()
-            .font_semibold()
             .text_color(fg)
             .map(|d| {
                 if is_primary_cta && !focused {
@@ -706,7 +782,26 @@ impl BigPictureView {
                 }
             })
             .when(disabled, |d| d.opacity(0.5))
-            .child(Icon::new(icon))
+            .when(is_mod_subrow && mods_vanilla && !focused, |d| {
+                d.opacity(0.55)
+            })
+            .map(|d| {
+                if is_mod_subrow {
+                    d.child(
+                        div()
+                            .flex_shrink_0()
+                            .size_2()
+                            .rounded_full()
+                            .bg(if mod_subrow_enabled && !mods_vanilla {
+                                c.primary
+                            } else {
+                                ink.opacity(0.3)
+                            }),
+                    )
+                } else {
+                    d.child(Icon::new(icon))
+                }
+            })
             .child(
                 v_flex()
                     .flex_1()

@@ -110,6 +110,8 @@ struct GamePage {
     platform: Option<InstallPlatform>,
     /// Launch without mods (Play Vanilla) for this game page.
     mods_vanilla: bool,
+    /// Whether individual installed mods are expanded inline under `Mods`.
+    mods_expanded: bool,
     /// Active info tab in the right preview pane (when the game log is off).
     pane_tab: PagePaneTab,
     /// Locally cached compat, achievements, HLTB, override count, and mods
@@ -1165,11 +1167,13 @@ impl BigPictureView {
             return;
         }
         let state = Self::game_state(&game, cx);
+        let (mods_count, mods_expanded) = self.page_mods_state();
         let rows = page_rows(
             state,
             install_platforms(&game).len(),
             self.show_log,
-            self.page_has_mods(),
+            mods_count,
+            mods_expanded,
         );
         let Some(page) = &mut self.page else {
             return;
@@ -1225,6 +1229,7 @@ impl BigPictureView {
             ix: 0,
             platform: None,
             mods_vanilla: false,
+            mods_expanded: false,
             pane_tab: PagePaneTab::Overview,
             extras: initial_extras,
             _load_task: Some(load_task),
@@ -1326,10 +1331,14 @@ impl BigPictureView {
         }
     }
 
-    pub(super) fn page_has_mods(&self) -> bool {
+    pub(super) fn page_mods_state(&self) -> (usize, bool) {
         self.page
             .as_ref()
-            .is_some_and(|p| p.extras.mods.has_controls())
+            .map(|p| {
+                let count = p.extras.mods.items.len();
+                (count, p.mods_expanded && count > 1)
+            })
+            .unwrap_or((0, false))
     }
 
     /// Play, or install with defaults, as [`cover_action`] allows; anything
@@ -1451,8 +1460,22 @@ impl BigPictureView {
     ) {
         match row {
             PageRow::Action(action) => self.activate_action(action, game, window, cx),
+            PageRow::Mods => {
+                let expandable = self
+                    .page
+                    .as_ref()
+                    .is_some_and(|p| p.extras.mods.items.len() > 1);
+                if expandable {
+                    if let Some(page) = &mut self.page {
+                        page.mods_expanded = !page.mods_expanded;
+                    }
+                    cx.notify();
+                } else {
+                    self.change_value(PageRow::Mods, &game, true, cx);
+                }
+            }
             PageRow::Platform
-            | PageRow::Mods
+            | PageRow::ModItem(_)
             | PageRow::Favourite
             | PageRow::Log
             | PageRow::LogErrors
@@ -1491,7 +1514,7 @@ impl BigPictureView {
     }
 
     /// Left/Right (or Enter) on a row with a value.
-    fn change_value(
+    pub(super) fn change_value(
         &mut self,
         row: PageRow,
         game: &Arc<GameInfo>,
@@ -1504,6 +1527,53 @@ impl BigPictureView {
             PageRow::Hidden => self.set_hidden(game.id(), !state.hidden, cx),
             PageRow::Log => self.show_log = !self.show_log,
             PageRow::LogErrors => self.log_filter.errors_only = !self.log_filter.errors_only,
+            PageRow::ModItem(mod_ix) => {
+                let toggle_req: Option<(GameId, String, bool)> = {
+                    let Some(page) = &mut self.page else {
+                        return;
+                    };
+                    let Some(item) = page.extras.mods.items.get_mut(mod_ix) else {
+                        return;
+                    };
+                    item.enabled = !item.enabled;
+                    let next_enabled = item.enabled;
+                    let mod_id = item.id.clone();
+                    page.extras.mods.enabled_mods =
+                        page.extras.mods.items.iter().filter(|m| m.enabled).count();
+                    if next_enabled {
+                        page.mods_vanilla = false;
+                    }
+                    Some((page.id.clone(), mod_id, next_enabled))
+                };
+                if let Some((id, mod_id, next_enabled)) = toggle_req {
+                    let b = irori_ui::backend(cx);
+                    let target_id = id.clone();
+                    let task = irori_ui::run(cx, async move {
+                        let res = b.set_mod_enabled(&target_id, &mod_id, next_enabled).await;
+                        let b_mods = b.clone();
+                        let summary_id = target_id.clone();
+                        let summary = b
+                            .spawn_blocking(move || b_mods.game_mods_summary(&summary_id))
+                            .await
+                            .unwrap_or_default();
+                        res.map(|()| summary)
+                    });
+                    cx.spawn(async move |this, cx| {
+                        let res = task.await;
+                        if let Ok(summary) = res {
+                            let _ = this.update(cx, |this, cx| {
+                                if let Some(page) = &mut this.page
+                                    && page.id == id
+                                {
+                                    page.extras.mods = summary;
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    })
+                    .detach();
+                }
+            }
             PageRow::Mods => {
                 let switch_to: Option<(GameId, String)> = {
                     let Some(page) = &mut self.page else {

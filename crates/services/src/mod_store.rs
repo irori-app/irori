@@ -58,6 +58,14 @@ pub struct RemovedModUndo {
     pub trash_dir: PathBuf,
 }
 
+/// One installed mod entry inside [`GameModsSummary`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameModSummaryItem {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+}
+
 /// Lightweight summary of a game's installed mods and profiles, read directly
 /// from `mods.json` without scanning mod directories on disk.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,13 +76,14 @@ pub struct GameModsSummary {
     /// `(profile_id, profile_name)` pairs; always has at least `"default"` when
     /// `total_mods > 0`.
     pub profiles: Vec<(String, String)>,
+    /// Installed mods in load order for 1-click per-mod toggling.
+    pub items: Vec<GameModSummaryItem>,
 }
 
 impl GameModsSummary {
-    /// Whether the game has anything for a 1-click Big Picture Mods control to
-    /// toggle (at least one enabled mod, or multiple profiles to switch among).
+    /// Whether the game has installed mods to control from Big Picture.
     pub fn has_controls(&self) -> bool {
-        self.total_mods > 0 && (self.enabled_mods > 0 || self.profiles.len() > 1)
+        self.total_mods > 0
     }
 
     /// Display name of the currently active profile.
@@ -128,6 +137,15 @@ impl Backend {
         }
         let total_mods = list.mods.len();
         let enabled_mods = list.mods.iter().filter(|m| m.enabled).count();
+        let items: Vec<GameModSummaryItem> = list
+            .mods
+            .iter()
+            .map(|m| GameModSummaryItem {
+                id: m.id.clone(),
+                name: m.name.clone(),
+                enabled: m.enabled,
+            })
+            .collect();
         let profiles: Vec<(String, String)> = if list.profiles.is_empty() {
             vec![(profiles::DEFAULT_PROFILE_ID.to_string(), "Default".into())]
         } else {
@@ -145,6 +163,7 @@ impl Backend {
             enabled_mods,
             active_profile_id,
             profiles,
+            items,
         }
     }
 

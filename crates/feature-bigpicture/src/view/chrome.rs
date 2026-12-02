@@ -446,11 +446,13 @@ impl BigPictureView {
             out.push(one(Confirm, "bigpicture.hint.select"));
             if let Some(game) = self.page_game(cx) {
                 let state = Self::game_state(&game, cx);
+                let (mods_count, mods_expanded) = self.page_mods_state();
                 let rows = page_rows(
                     state,
                     crate::model::install_platforms(&game).len(),
                     self.show_log,
-                    self.page_has_mods(),
+                    mods_count,
+                    mods_expanded,
                 );
                 let row = rows.get(page.ix.min(rows.len().saturating_sub(1)));
                 if row.is_some_and(|r| r.has_value()) {
