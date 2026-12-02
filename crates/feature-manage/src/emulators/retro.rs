@@ -9,12 +9,15 @@ use std::collections::HashMap;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -45,6 +48,48 @@ struct SupportedEngine {
     downloadable: bool,
     can_open: bool,
     manual_login: bool,
+}
+
+/// Open the RetroAchievements configuration modal.
+pub(crate) fn open_retro_dialog(retro: Entity<RetroView>, window: &mut Window, cx: &mut App) {
+    crate::i18n::register();
+    let width =
+        (window.rem_size() * 54.).min(window.viewport_size().width - window.rem_size() * 4.);
+    let account = retro.read(cx).account().map(str::to_string);
+    window.open_dialog(cx, move |d, _, _| {
+        let retro = retro.clone();
+        let account = account.clone();
+        d.title(t("manage.emulators.tab.achievements"))
+            .width(width)
+            .child(
+                v_flex()
+                    .id("retro-achievements-dialog")
+                    .debug_selector(|| "retro-achievements-dialog".into())
+                    .gap_3()
+                    .max_h(rems(38.))
+                    .overflow_y_scrollbar()
+                    .child(retro),
+            )
+            .footer(
+                DialogFooter::new()
+                    .when_some(account, |f, name| {
+                        let url = format!("https://retroachievements.org/user/{name}");
+                        f.child(
+                            Button::new("retro-profile")
+                                .outline()
+                                .icon(IconName::ExternalLink)
+                                .label(t("manage.retro.view_profile"))
+                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                        )
+                    })
+                    .child(
+                        Button::new("retro-dialog-close")
+                            .outline()
+                            .label(t("manage.emulators.close"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
+            )
+    });
 }
 
 /// The RetroAchievements account and emulator sign-in.
