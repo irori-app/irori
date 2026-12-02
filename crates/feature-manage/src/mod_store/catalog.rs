@@ -17,31 +17,11 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, div, rems,
 };
-use irori_services::{
-    ModStoreAction, ModStoreCard, StoreModProviderKind, StoreModSort, format_compact_count,
-};
+use irori_services::{ModStoreAction, ModStoreCard, StoreModProviderKind, format_compact_count};
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 
 use super::{CatalogLoad, ModStoreSection};
-
-const QUICK_TOPICS: &[(&str, &str)] = &[
-    ("all", ""),
-    ("ultrawide", "ultrawide"),
-    ("fps", "fps"),
-    ("hud", "hud"),
-    ("coop", "coop"),
-];
-
-fn quick_topic_label(slug: &str) -> SharedString {
-    match slug {
-        "ultrawide" => t("manage.mod_store.chip.ultrawide"),
-        "fps" => t("manage.mod_store.chip.performance"),
-        "hud" => t("manage.mod_store.chip.ui"),
-        "coop" => t("manage.mod_store.chip.coop"),
-        _ => t("manage.mod_store.chip.all"),
-    }
-}
 
 impl ModStoreSection {
     pub(super) fn render_catalog(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -92,28 +72,17 @@ impl ModStoreSection {
                     }))
             }));
 
-        let sort_group = h_flex()
-            .items_center()
-            .p_0p5()
-            .gap_0p5()
-            .rounded(theme.radius)
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(theme.border)
-            .children(StoreModSort::ALL.iter().copied().map(|s| {
-                let active = self.sort == s;
-                Button::new(ElementId::Name(format!("mod-sort-{s:?}").into()))
-                    .xsmall()
-                    .when(active, |b| b.outline())
-                    .when(!active, |b| b.ghost())
-                    .label(sort_label(s))
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        if this.sort != s {
-                            this.sort = s;
-                            this.load_catalog(1, false, w, cx);
-                        }
-                    }))
-            }));
+        let results_summary = match &self.catalog {
+            CatalogLoad::Ready(page) if !page.cards.is_empty() => {
+                let shown = page.cards.len().to_string();
+                let total = format_compact_count(page.total.max(page.cards.len()) as u64);
+                Some(t_args(
+                    "manage.mod_store.results_summary",
+                    &[("shown", shown.as_str()), ("total", total.as_str())],
+                ))
+            }
+            _ => None,
+        };
 
         let controls_row = h_flex()
             .w_full()
@@ -129,59 +98,16 @@ impl ModStoreSection {
                     .child(search_box)
                     .child(provider_group),
             )
-            .child(sort_group);
+            .when_some(results_summary, |row, summary| {
+                row.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(summary),
+                )
+            });
 
-        let active_q = self.query.trim().to_ascii_lowercase();
-        let results_summary = match &self.catalog {
-            CatalogLoad::Ready(page) if !page.cards.is_empty() => {
-                let shown = page.cards.len().to_string();
-                let total = format_compact_count(page.total.max(page.cards.len()) as u64);
-                Some(t_args(
-                    "manage.mod_store.results_summary",
-                    &[("shown", shown.as_str()), ("total", total.as_str())],
-                ))
-            }
-            _ => None,
-        };
-
-        let chips_row =
-            h_flex()
-                .w_full()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(h_flex().flex_wrap().items_center().gap_1p5().children(
-                    QUICK_TOPICS.iter().map(|&(slug, term)| {
-                        let active = if term.is_empty() {
-                            active_q.is_empty()
-                        } else {
-                            active_q == term
-                        };
-                        Button::new(ElementId::Name(format!("mod-chip-{slug}").into()))
-                            .xsmall()
-                            .when(active, |b| b.primary())
-                            .when(!active, |b| b.outline())
-                            .label(quick_topic_label(slug))
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.apply_quick_query(term, w, cx);
-                            }))
-                    }),
-                ))
-                .when_some(results_summary, |row, summary| {
-                    row.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(summary),
-                    )
-                });
-
-        let mut col = v_flex()
-            .w_full()
-            .gap_3()
-            .child(controls_row)
-            .child(chips_row);
+        let mut col = v_flex().w_full().gap_3().child(controls_row);
 
         match &self.catalog {
             CatalogLoad::Idle | CatalogLoad::Loading => {
@@ -688,13 +614,4 @@ impl ModStoreSection {
 fn is_loader_card(card: &ModStoreCard) -> bool {
     let lower = card.name.to_ascii_lowercase();
     lower.contains("bepinexpack") || lower == "melonloader"
-}
-
-fn sort_label(sort: StoreModSort) -> SharedString {
-    match sort {
-        StoreModSort::Popular => t("manage.mod_store.sort.popular"),
-        StoreModSort::Updated => t("manage.mod_store.sort.updated"),
-        StoreModSort::Downloads => t("manage.mod_store.sort.downloads"),
-        StoreModSort::Endorsements => t("manage.mod_store.sort.endorsements"),
-    }
 }
