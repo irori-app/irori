@@ -1,0 +1,22 @@
+[package]
+name = "irori-file-achievements"
+description = "Steam API emulator achievement file discovery, parsing, and schema merging"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-steam-api.workspace = true
+anyhow.workspace = true
+dirs.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

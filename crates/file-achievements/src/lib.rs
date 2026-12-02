@@ -1,55 +1,22 @@
+#![forbid(unsafe_code)]
 //! Achievements that games keep in their own files: the unlocks Steam API
 //! emulators (Goldberg, gbe_fork, CODEX and RUNE) record for DRM-free and
-//! offline copies, read only and only with `iroriFileAchievements` on.
-//!
-//! It applies to games Irori starts from their own program ([`applies_to`]:
-//! never Steam's, the ROM library's or third-party launchers'). Their
-//! Steam app id and files are found by [`discover`]; names, icons and
-//! rarity come from Steam's public schema (cached a day, a stale copy
-//! standing in offline), else from the game's `steam_settings`, else the
-//! unlocks name themselves. [`Backend::achievements`] asks this source
-//! before the store, so the answer reaches `state/achievements.json`, the
-//! stats page and unlock notices like any other.
+//! offline copies.
 
 pub mod discover;
 pub mod formats;
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use irori_core::achievement_cache::AchievementCache;
 use irori_core::util::rfc3339_from_unix;
-use irori_core::{
-    Achievement, AchievementGroup, GameId, HostPlatform, InstallPlatform, Paths, Runner,
-};
-use irori_steam_api::achievements::{icon_url, steam_language};
-use irori_steam_api::{AchievementSchema, Client};
-use once_cell::sync::Lazy;
+use irori_core::{Achievement, AchievementGroup, Runner};
+use irori_steam_api::AchievementSchema;
+use irori_steam_api::achievements::icon_url;
 
-use crate::Backend;
-use discover::{GameFiles, HostDirs};
 use formats::Unlocks;
 
 /// The per-game setting holding the app id the user chose.
 pub const APP_ID_KEY: &str = "iroriSteamAppId";
-
-/// How long Steam's schema of a game is used without asking again.
-const SCHEMA_MAX_AGE_SECS: u64 = 24 * 60 * 60;
-
-static CLIENT: Lazy<Option<Client>> = Lazy::new(|| match Client::new() {
-    Ok(c) => Some(c),
-    Err(e) => {
-        tracing::warn!("Steam client for achievements: {e:#}");
-        None
-    }
-});
-
-static SCHEMAS: Lazy<AchievementCache> = Lazy::new(|| {
-    AchievementCache::new(
-        Paths::get().cache.join("file-achievements.json"),
-        SCHEMA_MAX_AGE_SECS,
-    )
-});
 
 /// Whether games of `runner` can have achievements in their files: those
 /// Irori starts from their own program.
@@ -114,7 +81,7 @@ pub fn apply_unlocks(mut definitions: Vec<Achievement>, unlocks: &Unlocks) -> Ve
 
 /// The executable Irori starts for a game: the chosen one, else the
 /// store's, relative to the install folder unless absolute.
-fn executable(install_dir: &Path, chosen: &str, store: &str) -> Option<PathBuf> {
+pub fn executable(install_dir: &Path, chosen: &str, store: &str) -> Option<PathBuf> {
     let exe = if chosen.trim().is_empty() {
         store
     } else {
@@ -130,113 +97,6 @@ fn executable(install_dir: &Path, chosen: &str, store: &str) -> Option<PathBuf> 
     } else {
         install_dir.join(path)
     })
-}
-
-impl Backend {
-    /// A game's achievements from its files, when the setting is on, the
-    /// game is one Irori starts itself and its files name a Steam app id
-    /// along with an emulator's saves or definitions (or the user chose
-    /// the app id). `None` leaves the answer to the store.
-    pub(crate) async fn file_achievements(
-        &self,
-        id: &GameId,
-        language: &str,
-    ) -> Option<Result<Vec<Achievement>>> {
-        if !self.settings.app().file_achievements || !applies_to(id.runner) {
-            return None;
-        }
-        let game = self.game(id)?;
-        if !game.is_installed
-            || game.is_dlc
-            || game.browser_url.is_some()
-            || game.third_party_managed_app.is_some()
-        {
-            return None;
-        }
-        let install_dir = game.install_path()?;
-        let settings = self.settings.game(id);
-        let store_exe = game
-            .install
-            .as_ref()
-            .map(|i| i.executable.clone())
-            .unwrap_or_default();
-        let platform = game
-            .installed_platform()
-            .unwrap_or(InstallPlatform::Windows);
-        let host = HostPlatform::current();
-        let prefix = (host.needs_wine(platform))
-            .then(|| irori_runtime::prefix_path(&self.settings.app(), &settings, &game));
-        let files = GameFiles {
-            exe: executable(&install_dir, &settings.target_exe, &store_exe),
-            install_dir,
-            variables: settings
-                .environment_options
-                .iter()
-                .map(|v| (v.key.clone(), v.value.clone()))
-                .collect(),
-            chosen_app_id: formats::app_id(&settings.steam_app_id),
-            prefix: None,
-            windows: platform == InstallPlatform::Windows,
-        };
-        let steam_lang = steam_language(language);
-        let found = tokio::task::spawn_blocking(move || {
-            let files = GameFiles {
-                prefix: prefix
-                    .as_deref()
-                    .and_then(crate::ludusavi::wine_prefix_root),
-                ..files
-            };
-            discover::discover(&files, &HostDirs::current(), steam_lang)
-        })
-        .await
-        .ok()??;
-        let chosen = found.source == Some(discover::AppIdSource::Chosen);
-        if !chosen && !found.emulator_files {
-            return None;
-        }
-        Some(self.file_answer(found, steam_lang).await)
-    }
-
-    /// The definitions of `found`'s game (see the module docs) with its
-    /// unlocks.
-    async fn file_answer(
-        &self,
-        found: discover::Found,
-        steam_lang: &str,
-    ) -> Result<Vec<Achievement>> {
-        let app = found.app_id.to_string();
-        let cached = SCHEMAS.get(&app, steam_lang).await;
-        let schema = match cached.as_ref().filter(|c| c.fresh) {
-            Some(c) => Some(c.list.clone()),
-            None => match self.fetch_schema(found.app_id, steam_lang).await {
-                Ok(list) => {
-                    SCHEMAS.put(&app, steam_lang, &list).await;
-                    Some(list)
-                }
-                Err(e) => {
-                    tracing::debug!("Steam achievements of app {app}: {e:#}");
-                    cached.map(|c| c.list)
-                }
-            },
-        };
-        let definitions = match schema {
-            Some(list) if !list.is_empty() => list,
-            _ if !found.definitions.is_empty() => found.definitions,
-            _ => discover::bare_definitions(&found.unlocks),
-        };
-        Ok(apply_unlocks(definitions, &found.unlocks))
-    }
-
-    async fn fetch_schema(&self, app_id: u32, steam_lang: &str) -> Result<Vec<Achievement>> {
-        let client = CLIENT
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Irori couldn't set up its connection to Steam"))?;
-        if !self.is_online() {
-            anyhow::bail!("offline");
-        }
-        let defs = client.game_achievements(None, app_id, steam_lang).await?;
-        Ok(from_schema(app_id, &defs))
-    }
 }
 
 #[cfg(test)]
@@ -326,8 +186,6 @@ mod tests {
         assert_eq!(list[1].progress, Some(0.3));
         assert!(!list[2].is_unlocked());
 
-        // Without a schema the unlocks name themselves; an unknown time is
-        // an unlock without a date.
         let bare = apply_unlocks(discover::bare_definitions(&unlocks), &unlocks);
         assert_eq!(bare.len(), 3);
         let unknown = bare.iter().find(|a| a.id == "ACH_UNKNOWN").unwrap();

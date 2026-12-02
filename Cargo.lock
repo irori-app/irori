@@ -5351,6 +5351,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-file-achievements"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "irori-core",
+ "irori-steam-api",
+ "serde_json",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "irori-game"
 version = "1.4.1"
 dependencies = [
@@ -5885,6 +5898,7 @@ dependencies = [
  "irori-depot",
  "irori-engines",
  "irori-extras",
+ "irori-file-achievements",
  "irori-ludusavi",
  "irori-mods",
  "irori-reshade",
