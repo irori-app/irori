@@ -2091,6 +2091,13 @@ fn emulators_page_fills_width_and_opens_platform_launcher_dialog(cx: &mut TestAp
 
     // Clicking a platform card opens the focused launcher-picker dialog.
     click(&mut vcx, "platform-card-psx");
+    for _ in 0..500 {
+        vcx.run_until_parked();
+        if vcx.debug_bounds("platform-dialog").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert!(
         vcx.debug_bounds("platform-dialog").is_some(),
         "clicking a platform card opens the focused platform launcher dialog"
