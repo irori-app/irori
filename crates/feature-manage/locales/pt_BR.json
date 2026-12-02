@@ -1041,6 +1041,7 @@
   "manage.wine.action.set_default": "Definir como padrão",
   "manage.wine.action.more": "Mais ações",
   "manage.wine.latest_hint": "Acompanha sempre a versão mais recente de {source}. Atualiza no local e salva a build anterior para rollback.",
+  "manage.wine.rollback_saved": "Versão anterior salva para reversão",
   "manage.wine.prefixes.view_unused": "Ver sem uso ({count})",
   "manage.onboarding.welcome.description_linux": "Uma biblioteca rápida para suas lojas, jogos do Steam, emuladores e jogos locais, com Proton e Wine configurados automaticamente. Poucas etapas deixam tudo pronto.",
   "manage.onboarding.welcome.description_macos": "Uma biblioteca rápida para suas lojas, jogos do Steam, emuladores e jogos locais, com suporte a Wine e CrossOver. Poucas etapas deixam tudo pronto.",

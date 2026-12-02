@@ -1040,6 +1040,7 @@
   "manage.wine.action.set_default": "Nastavit jako výchozí",
   "manage.wine.action.more": "Další akce",
   "manage.wine.latest_hint": "Zůstává na nejnovější verzi {source}. Aktualizuje se na místě a předchozí sestavení ukládá pro případný návrat.",
+  "manage.wine.rollback_saved": "Předchozí sestavení uloženo pro návrat",
   "manage.wine.prefixes.view_unused": "Zobrazit nepoužívané ({count})",
   "manage.onboarding.welcome.description_linux": "Jedna rychlá knihovna pro vaše obchody, hry ze Steamu, emulátory a samostatné PC hry s automatickým nastavením Proton a Wine. Stačí pár rychlých kroků.",
   "manage.onboarding.welcome.description_macos": "Jedna rychlá knihovna pro vaše obchody, hry ze Steamu, emulátory a místní PC hry s podporou Wine a CrossOver. Stačí pár rychlých kroků.",

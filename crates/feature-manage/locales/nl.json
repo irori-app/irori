@@ -1040,6 +1040,7 @@
   "manage.wine.action.set_default": "Als standaard instellen",
   "manage.wine.action.more": "Meer acties",
   "manage.wine.latest_hint": "Blijft op de nieuwste {source}-release. Werkt ter plaatse bij en bewaart de vorige build voor herstel.",
+  "manage.wine.rollback_saved": "Vorige build opgeslagen voor terugdraaien",
   "manage.wine.prefixes.view_unused": "Ongebruikte bekijken ({count})",
   "manage.onboarding.welcome.description_linux": "Eén snelle bibliotheek voor je winkels, Steam-games, emulators en losse pc-games, met automatische installatie van Proton en Wine. In een paar korte stappen ben je klaar.",
   "manage.onboarding.welcome.description_macos": "Eén snelle bibliotheek voor je winkels, Steam-games, emulators en lokale pc-games, met ondersteuning voor Wine en CrossOver. In een paar korte stappen ben je klaar.",

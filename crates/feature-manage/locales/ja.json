@@ -1040,6 +1040,7 @@
   "manage.wine.action.set_default": "デフォルトに設定",
   "manage.wine.action.more": "その他の操作",
   "manage.wine.latest_hint": "最新の {source} リリースを維持します。その場で更新し、ロールバック用に前のビルドを保存します。",
+  "manage.wine.rollback_saved": "ロールバック用に以前のビルドを保存済み",
   "manage.wine.prefixes.view_unused": "未使用を表示 ({count})",
   "manage.onboarding.welcome.description_linux": "各ストア、Steamゲーム、エミュレータ、スタンドアロンPCゲームを1つの高速なライブラリにまとめ、ProtonとWineを自動設定します。数ステップですぐに始められます。",
   "manage.onboarding.welcome.description_macos": "各ストア、Steamゲーム、エミュレータ、ローカルPCゲームを1つの高速なライブラリにまとめ、WineとCrossOverにも対応しています。数ステップですぐに始められます。",

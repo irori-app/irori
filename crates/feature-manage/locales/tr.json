@@ -1040,6 +1040,7 @@
   "manage.wine.action.set_default": "Varsayılan yap",
   "manage.wine.action.more": "Diğer işlemler",
   "manage.wine.latest_hint": "En güncel {source} sürümünde kalır. Yerinde günceller ve geri alma için önceki sürümü saklar.",
+  "manage.wine.rollback_saved": "Geri alma için önceki sürüm kaydedildi",
   "manage.wine.prefixes.view_unused": "Kullanılmayanları görüntüle ({count})",
   "manage.onboarding.welcome.description_linux": "Otomatik Proton ve Wine kurulumuyla mağazalarınız, Steam oyunlarınız, emülatörleriniz ve bağımsız PC oyunlarınız için tek bir hızlı kütüphane. Birkaç hızlı adımla hazırsınız.",
   "manage.onboarding.welcome.description_macos": "Wine ve CrossOver desteğiyle mağazalarınız, Steam oyunlarınız, emülatörleriniz ve yerel PC oyunlarınız için tek bir hızlı kütüphane. Birkaç hızlı adımla hazırsınız.",

@@ -1040,6 +1040,7 @@
   "manage.wine.action.set_default": "Setează ca implicit",
   "manage.wine.action.more": "Mai multe acțiuni",
   "manage.wine.latest_hint": "Rămâne la cea mai recentă versiune {source}. Se actualizează pe loc și salvează versiunea anterioară pentru revenire.",
+  "manage.wine.rollback_saved": "Versiunea anterioară salvată pentru revenire",
   "manage.wine.prefixes.view_unused": "Vezi nefolosite ({count})",
   "manage.onboarding.welcome.description_linux": "O bibliotecă rapidă pentru magazinele tale, jocurile Steam, emulatoare și jocuri PC independente, cu configurare automată Proton și Wine. Câțiva pași rapizi și ești gata.",
   "manage.onboarding.welcome.description_macos": "O bibliotecă rapidă pentru magazinele tale, jocurile Steam, emulatoare și jocuri PC locale, cu suport Wine și CrossOver. Câțiva pași rapizi și ești gata.",

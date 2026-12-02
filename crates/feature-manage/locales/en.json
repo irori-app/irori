@@ -1053,6 +1053,7 @@
   "manage.wine.action.set_default": "Set as default",
   "manage.wine.action.more": "More actions",
   "manage.wine.latest_hint": "Stays on the latest {source} release. Updates in place and saves the previous build for rollback.",
+  "manage.wine.rollback_saved": "Previous build saved for rollback",
   "manage.wine.prefixes.view_unused": "View unused ({count})",
   "manage.onboarding.welcome.description_linux": "One fast library for your stores, Steam games, emulators, and standalone PC games, with automatic Proton and Wine setup. A few quick steps get you ready.",
   "manage.onboarding.welcome.description_macos": "One fast library for your stores, Steam games, emulators, and local PC games, with Wine and CrossOver support. A few quick steps get you ready.",
