@@ -1,7 +1,7 @@
 use super::model::*;
 use super::*;
 use irori_core::GameId;
-use irori_services::storage::{CleanupItem, ItemNote};
+use irori_services::storage::{Cleanup, CleanupItem, DiskUsage, ItemNote};
 
 fn item(path: &str, bytes: u64) -> CleanupItem {
     CleanupItem {
