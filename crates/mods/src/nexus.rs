@@ -10,8 +10,10 @@
 //! The key is a secret: it travels only in the `apikey` header, never in
 //! addresses, logs or errors.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
@@ -248,6 +250,184 @@ const SEARCH_QUERY: &str = "query IroriSearch($filter: ModsFilter, $sort: [ModsS
      mods(filter: $filter, sort: $sort, offset: $offset, count: $count) { \
      totalCount nodes { modId name summary author version downloads endorsements thumbnailUrl adultContent } } }";
 
+const GAMES_QUERY: &str = "query IroriGames($name: String!) { \
+     games(filter: { name: [{ value: $name, op: WILDCARD }] }, count: 10) { \
+     nodes { name domainName } } }";
+
+static DOMAIN_CACHE: OnceLock<RwLock<HashMap<String, Option<String>>>> = OnceLock::new();
+
+fn domain_cache() -> &'static RwLock<HashMap<String, Option<String>>> {
+    DOMAIN_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn fold_alnum(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect()
+}
+
+fn trailing_digits(s: &str) -> &str {
+    let idx = s.rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + 1);
+    &s[idx..]
+}
+
+/// Extract the best matching Nexus `domainName` from a GraphQL `games` answer.
+pub fn parse_game_domain(v: &Value, target_title: &str) -> Option<String> {
+    let nodes = v.pointer("/data/games/nodes").and_then(Value::as_array)?;
+    let target_folded = fold_alnum(target_title);
+    if target_folded.is_empty() {
+        return None;
+    }
+    let target_digits = trailing_digits(&target_folded);
+    let mut best: Option<(u32, String)> = None;
+    for node in nodes {
+        let Some(domain) = node
+            .get("domainName")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|d| is_domain(d))
+        else {
+            continue;
+        };
+        let name = node.get("name").and_then(Value::as_str).unwrap_or(domain);
+        let folded = fold_alnum(name);
+        if folded.is_empty() {
+            continue;
+        }
+        let score = if folded == target_folded || domain == target_folded {
+            400
+        } else if target_digits == trailing_digits(&folded)
+            && (folded.starts_with(&target_folded) || target_folded.starts_with(&folded))
+        {
+            let min_len = folded.len().min(target_folded.len());
+            let max_len = folded.len().max(target_folded.len());
+            if min_len * 100 / max_len >= 65 {
+                250
+            } else {
+                continue;
+            }
+        } else if target_digits == trailing_digits(&folded)
+            && (folded.contains(&target_folded) || target_folded.contains(&folded))
+            && target_folded.len() >= 6
+        {
+            150
+        } else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|(s, _)| score > *s) {
+            best = Some((score, domain.to_string()));
+        }
+    }
+    best.map(|(_, d)| d)
+}
+
+/// Resolve a game's real Nexus Mods `domainName` (e.g. `FINAL FANTASY VII REMAKE INTERGRADE`
+/// -> `finalfantasy7remake`, `Crimson Desert Enhanced` -> `crimsondesert`) using the public
+/// GraphQL API v2 (no API key required). Live results are cached in memory per title.
+pub async fn resolve_game_domain(base: &str, title: &str) -> Result<Option<String>> {
+    let base = base.trim_end_matches('/');
+    let live = base == API;
+    let cache_key = fold_alnum(title);
+    if cache_key.is_empty() {
+        return Ok(None);
+    }
+    if live
+        && let Ok(guard) = domain_cache().read()
+        && let Some(hit) = guard.get(&cache_key)
+    {
+        return Ok(hit.clone());
+    }
+
+    let mut candidates = crate::gamebanana::title_candidates(title);
+    // Also try hyphen-to-space variant (e.g. "Middle-earth: Shadow of War" -> "Middle Earth: Shadow of War").
+    let extra: Vec<String> = candidates
+        .iter()
+        .filter(|c| c.contains('-'))
+        .map(|c| c.replace('-', " "))
+        .collect();
+    for e in extra {
+        if !candidates.iter().any(|c| c.eq_ignore_ascii_case(&e)) {
+            candidates.push(e);
+        }
+    }
+
+    let mut resolved = None;
+    for cand in &candidates {
+        before_nexus_request(live).await?;
+        let resp = irori_core::http::client()
+            .post(format!("{base}/v2/graphql"))
+            .header("Application-Name", "Irori")
+            .header("Application-Version", env!("CARGO_PKG_VERSION"))
+            .json(&serde_json::json!({
+                "query": GAMES_QUERY,
+                "variables": { "name": cand },
+            }))
+            .send()
+            .await
+            .map_err(|e| anyhow::anyhow!("Nexus Mods could not be reached: {}", e.without_url()))?;
+        let status = resp.status();
+        observe_nexus_response(live, status, resp.headers());
+        if !status.is_success() {
+            continue;
+        }
+        if let Ok(v) = resp.json::<Value>().await
+            && let Some(dom) = parse_game_domain(&v, cand)
+        {
+            resolved = Some(dom);
+            break;
+        }
+    }
+
+    if live && let Ok(mut guard) = domain_cache().write() {
+        if guard.len() >= 512 {
+            guard.clear();
+        }
+        guard.insert(cache_key, resolved.clone());
+    }
+    Ok(resolved)
+}
+
+/// Public or authenticated GraphQL API v2 mod search for `domain`.
+/// Works without an API key (Nexus GraphQL v2 allows public read queries),
+/// and sends `apikey` when the user has signed in.
+pub async fn search_graphql(
+    base: &str,
+    key: Option<&ApiKey>,
+    domain: &str,
+    query: &str,
+    offset: u32,
+) -> Result<SearchPage> {
+    check_domain(domain)?;
+    let base = base.trim_end_matches('/');
+    let live = base == API;
+    before_nexus_request(live).await?;
+    let mut req = irori_core::http::client()
+        .post(format!("{base}/v2/graphql"))
+        .header("Application-Name", "Irori")
+        .header("Application-Version", env!("CARGO_PKG_VERSION"))
+        .json(&search_request(domain, query, offset));
+    if let Some(k) = key {
+        req = req.header("apikey", &k.0);
+    }
+    let response = req
+        .send()
+        .await
+        .map_err(|e| anyhow::anyhow!("Nexus Mods could not be reached: {}", e.without_url()))?;
+    let status = response.status();
+    observe_nexus_response(live, status, response.headers());
+    match status.as_u16() {
+        200..=299 => {}
+        401 => bail!("Nexus Mods refused the API key"),
+        429 => bail!("Nexus Mods' hourly limit is reached; try again later"),
+        _ => bail!("Nexus Mods answered {status}"),
+    }
+    let v: Value = response.json().await.map_err(|e| {
+        anyhow::anyhow!("Nexus Mods' answer was not understood: {}", e.without_url())
+    })?;
+    parse_search(&v)
+}
+
 /// The GraphQL request for a game's mods whose name holds `query` (every
 /// mod of the game, most endorsed first, when it is empty), from `offset`.
 /// The text travels as a variable, never inside the query.
@@ -404,30 +584,7 @@ impl Client {
     /// A page of the game's mods whose name holds `query`, through the
     /// GraphQL API v2.
     pub async fn search(&self, domain: &str, query: &str, offset: u32) -> Result<SearchPage> {
-        check_domain(domain)?;
-        let live = self.base == API;
-        before_nexus_request(live).await?;
-        let response = irori_core::http::client()
-            .post(format!("{}/v2/graphql", self.base))
-            .header("apikey", &self.key.0)
-            .header("Application-Name", "Irori")
-            .header("Application-Version", env!("CARGO_PKG_VERSION"))
-            .json(&search_request(domain, query, offset))
-            .send()
-            .await
-            .map_err(|e| anyhow::anyhow!("Nexus Mods could not be reached: {}", e.without_url()))?;
-        let status = response.status();
-        observe_nexus_response(live, status, response.headers());
-        match status.as_u16() {
-            200..=299 => {}
-            401 => bail!("Nexus Mods refused the API key"),
-            429 => bail!("Nexus Mods' hourly limit is reached; try again later"),
-            _ => bail!("Nexus Mods answered {status}"),
-        }
-        let v: Value = response.json().await.map_err(|e| {
-            anyhow::anyhow!("Nexus Mods' answer was not understood: {}", e.without_url())
-        })?;
-        parse_search(&v)
+        search_graphql(&self.base, Some(&self.key), domain, query, offset).await
     }
 
     pub async fn mod_info(&self, domain: &str, mod_id: u64) -> Result<ModInfo> {
@@ -569,5 +726,24 @@ mod rate_limit_tests {
             parse_rate_limit_delay(StatusCode::OK, &h3),
             Some(MAX_COOLDOWN_SECS)
         );
+    }
+
+    #[test]
+    fn parses_nexus_game_domain_and_avoids_sequel_mismatch() {
+        let v = serde_json::json!({
+            "data": {
+                "games": {
+                    "nodes": [
+                        { "name": "Final Fantasy VII Remake", "domainName": "finalfantasy7remake" },
+                        { "name": "Dead Island", "domainName": "deadisland" }
+                    ]
+                }
+            }
+        });
+        assert_eq!(
+            parse_game_domain(&v, "Final Fantasy VII Remake").as_deref(),
+            Some("finalfantasy7remake")
+        );
+        assert_eq!(parse_game_domain(&v, "Dead Island 2"), None);
     }
 }

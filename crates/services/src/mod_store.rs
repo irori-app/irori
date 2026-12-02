@@ -8,12 +8,12 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::CancellationToken;
-use irori_core::{GameId, GameInfo, fs_guard};
+use irori_core::{GameId, GameInfo, Runner, fs_guard};
 use irori_mods::config_editor::{self, ConfigDocument, ConfigFileSummary, ConfigValue};
 use irori_mods::gamebanana;
-use irori_mods::nexus::NxmLink;
+use irori_mods::nexus::{self, NxmLink};
 use irori_mods::profiles;
-use irori_mods::thunderstore;
+use irori_mods::thunderstore::{self, GameKeys};
 use irori_mods::{
     ModEntry, ModLibrary, ModProfile, ModProviderKind, ModSort, ModSource, ModUpdateInfo,
     StoreModAction, StoreModCard, StoreSearchPage,
@@ -106,7 +106,32 @@ impl Backend {
             if !want_ts {
                 return (None, None, None);
             }
-            let community = self.mod_community(id).await.ok().flatten();
+            let community = match self.mod_community(id).await.ok().flatten() {
+                Some(comm) => Some(comm),
+                None => {
+                    // Allow browsing Thunderstore even for uninstalled library games.
+                    let eco = self.thunderstore_ecosystem().await.ok();
+                    eco.and_then(|eco| {
+                        if let Some(chosen) = list.thunderstore_community.as_deref() {
+                            return eco.community(chosen).cloned();
+                        }
+                        let mut epic_ids = Vec::new();
+                        if id.runner == Runner::Legendary {
+                            epic_ids.push(game.app_name.as_str());
+                            epic_ids.extend(game.namespace.as_deref());
+                        }
+                        let install_dir = game.install_path();
+                        let keys = GameKeys {
+                            steam_id: (id.runner == Runner::Steam)
+                                .then_some(game.app_name.as_str()),
+                            epic_ids,
+                            title: &game.title,
+                            game_dir: install_dir.as_deref(),
+                        };
+                        eco.find(&keys).cloned()
+                    })
+                }
+            };
             let Some(comm) = community else {
                 return (None, None, None);
             };
@@ -142,15 +167,32 @@ impl Backend {
                 return (None, None, None, None);
             }
             let user = self.nexus_user().await;
-            if user.is_none() {
-                return (None, None, None, None);
-            }
-            let domain = self.mod_nexus_domain(id).await.ok();
+            let explicit_domain = list
+                .nexus_domain
+                .as_ref()
+                .filter(|d| nexus::is_domain(d))
+                .cloned()
+                .or_else(|| {
+                    list.mods.iter().rev().find_map(|m| match &m.source {
+                        ModSource::Nexus { domain, .. } => Some(domain.clone()),
+                        _ => None,
+                    })
+                });
+            let domain = match explicit_domain {
+                Some(d) => Some(d),
+                None => nexus::resolve_game_domain(nexus::API, &game.title)
+                    .await
+                    .ok()
+                    .flatten(),
+            };
             let Some(dom) = domain.filter(|d| !d.is_empty()) else {
                 return (None, user, None, None);
             };
-            let offset = (page - 1) * irori_mods::nexus::SEARCH_PAGE;
-            match self.search_nexus(&dom, query, offset).await {
+            let offset = (page - 1) * nexus::SEARCH_PAGE;
+            match self
+                .search_nexus_public_or_authed(&dom, query, offset)
+                .await
+            {
                 Ok(res) => (Some(dom), user, Some(res), None),
                 Err(e) => (Some(dom), user, None, Some(format!("Nexus Mods: {e:#}"))),
             }

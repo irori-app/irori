@@ -930,6 +930,20 @@ impl Backend {
             .await
     }
 
+    /// Search Nexus Mods GraphQL v2 using the saved key when available, or
+    /// publicly without an API key when the user has not signed in yet.
+    pub(crate) async fn search_nexus_public_or_authed(
+        &self,
+        domain: &str,
+        query: &str,
+        offset: u32,
+    ) -> Result<nexus::SearchPage> {
+        match self.nexus_client().await {
+            Ok(client) => client.search(domain, query, offset).await,
+            Err(_) => nexus::search_graphql(nexus::API, None, domain, query, offset).await,
+        }
+    }
+
     pub async fn nexus_mod(
         &self,
         domain: &str,

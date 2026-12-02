@@ -1,6 +1,8 @@
 //! GameBanana public API v11 client (`https://gamebanana.com/apiv11`):
 //! zero API key required, direct file downloads, bounded HTTP responses.
 
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -146,6 +148,12 @@ pub(crate) fn title_candidates(title: &str) -> Vec<String> {
     out
 }
 
+static GAME_CACHE: OnceLock<RwLock<HashMap<String, Option<GameBananaGame>>>> = OnceLock::new();
+
+fn game_cache() -> &'static RwLock<HashMap<String, Option<GameBananaGame>>> {
+    GAME_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
 /// Match a game title to its GameBanana game id, trying `/Util/Game/NameMatch`
 /// first and falling back to `/Util/Search/Results` with cleaned title variants.
 pub async fn search_game(base: &str, title: &str) -> Result<Option<GameBananaGame>> {
@@ -154,7 +162,16 @@ pub async fn search_game(base: &str, title: &str) -> Result<Option<GameBananaGam
         return Ok(None);
     }
     let base = base.trim_end_matches('/');
+    let live = base == API_BASE;
+    let cache_key = fold(title);
+    if live
+        && let Ok(guard) = game_cache().read()
+        && let Some(hit) = guard.get(&cache_key)
+    {
+        return Ok(hit.clone());
+    }
 
+    let mut resolved = None;
     for cand in &candidates {
         let mut url = url::Url::parse(&format!("{base}/Util/Game/NameMatch"))?;
         url.query_pairs_mut()
@@ -164,25 +181,35 @@ pub async fn search_game(base: &str, title: &str) -> Result<Option<GameBananaGam
         if let Ok(json) = get_json(url.as_str()).await
             && let Some(found) = parse_game_match(&json, cand)
         {
-            return Ok(Some(found));
+            resolved = Some(found);
+            break;
         }
     }
 
-    for cand in &candidates {
-        let mut url = url::Url::parse(&format!("{base}/Util/Search/Results"))?;
-        url.query_pairs_mut()
-            .append_pair("_nPage", "1")
-            .append_pair("_nPerpage", "10")
-            .append_pair("_sModelName", "Game")
-            .append_pair("_sSearchString", cand);
-        if let Ok(json) = get_json(url.as_str()).await
-            && let Some(found) = parse_game_match(&json, cand)
-        {
-            return Ok(Some(found));
+    if resolved.is_none() {
+        for cand in &candidates {
+            let mut url = url::Url::parse(&format!("{base}/Util/Search/Results"))?;
+            url.query_pairs_mut()
+                .append_pair("_nPage", "1")
+                .append_pair("_nPerpage", "10")
+                .append_pair("_sModelName", "Game")
+                .append_pair("_sSearchString", cand);
+            if let Ok(json) = get_json(url.as_str()).await
+                && let Some(found) = parse_game_match(&json, cand)
+            {
+                resolved = Some(found);
+                break;
+            }
         }
     }
 
-    Ok(None)
+    if live && let Ok(mut guard) = game_cache().write() {
+        if guard.len() >= 512 {
+            guard.clear();
+        }
+        guard.insert(cache_key, resolved.clone());
+    }
+    Ok(resolved)
 }
 
 /// List or search mods for a GameBanana `game_id`.
