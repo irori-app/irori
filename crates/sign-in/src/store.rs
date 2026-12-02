@@ -402,6 +402,10 @@ fn run(args: Args) -> Result<()> {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 *dest = target.clone();
+                eprintln!(
+                    "irori-sign-in: download started -> {} ({url})",
+                    target.display()
+                );
                 if let Ok(mut map) = started_map.lock() {
                     map.insert(url, target);
                 }
@@ -424,6 +428,10 @@ fn run(args: Args) -> Result<()> {
                     }
                 });
                 let final_path = normalized_path.or(fallback);
+                eprintln!(
+                    "irori-sign-in: download completed ok={ok} path={:?} ({url})",
+                    final_path
+                );
                 if let Some(p) = final_path {
                     emit_json(serde_json::json!({
                         "downloaded": p.to_string_lossy(),
@@ -451,6 +459,12 @@ fn run(args: Args) -> Result<()> {
     {
         use gtk::prelude::*;
         use tao::platform::unix::WindowExtUnix as _;
+        use webkit2gtk::{
+            CookieAcceptPolicy, CookieManagerExt as _, DownloadExt as _, PolicyDecisionExt as _,
+            PolicyDecisionType, ResponsePolicyDecision, ResponsePolicyDecisionExt as _,
+            SettingsExt as _, URIResponseExt as _, WebContextExt as _, WebViewExt as _,
+            WebsiteDataManagerExt as _,
+        };
         use wry::WebViewExtUnix as _;
         // The window's box packs both views to fill it; the toolbar keeps
         // its own height.
@@ -458,6 +472,62 @@ fn run(args: Args) -> Result<()> {
             let bar = toolbar.webview();
             bar.set_size_request(-1, TOOLBAR_HEIGHT as i32);
             vbox.set_child_packing(&bar, false, false, 0, gtk::PackType::Start);
+        }
+        if args.download_dir.is_some() {
+            let wv = page.webview();
+            if let Some(settings) = webkit2gtk::WebViewExt::settings(&wv) {
+                // Allow timer-driven download triggers (e.g. Nexus Mods 5s countdown).
+                settings.set_javascript_can_open_windows_automatically(true);
+            }
+            if let Some(data_mgr) = wv.website_data_manager() {
+                // Avoid cross-subdomain cookie blocking between site and CDN mirrors.
+                data_mgr.set_itp_enabled(false);
+                if let Some(cookies) = data_mgr.cookie_manager() {
+                    cookies.set_accept_policy(CookieAcceptPolicy::Always);
+                }
+            }
+            // Wry's decide-policy handler ignores PolicyDecisionType::Response,
+            // so WebKitGTK can silently drop archives (.7z/.rar/.zip) or binary
+            // streams whose MIME type isn't natively renderable unless we call
+            // `decision.download()` explicitly.
+            wv.connect_decide_policy(|_, decision, policy_type| {
+                if policy_type == PolicyDecisionType::Response
+                    && let Some(resp) = decision.dynamic_cast_ref::<ResponsePolicyDecision>()
+                {
+                    let uri = resp
+                        .response()
+                        .and_then(|r| r.uri())
+                        .map(|u| u.to_string())
+                        .unwrap_or_default();
+                    let mime = resp
+                        .response()
+                        .and_then(|r| r.mime_type())
+                        .map(|m| m.to_string());
+                    let has_filename = resp
+                        .response()
+                        .and_then(|r| r.suggested_filename())
+                        .is_some_and(|n| !n.is_empty());
+                    let is_html = matches!(
+                        mime.as_deref(),
+                        Some("text/html" | "application/xhtml+xml")
+                    );
+                    if !resp.is_mime_type_supported() || (has_filename && !is_html) {
+                        eprintln!(
+                            "irori-sign-in: promoting response to download mime={mime:?} has_filename={has_filename} uri={uri}"
+                        );
+                        decision.download();
+                        return true;
+                    }
+                }
+                false
+            });
+            if let Some(ctx) = wv.context() {
+                ctx.connect_download_started(|_, dl| {
+                    dl.connect_failed(|_, err| {
+                        eprintln!("irori-sign-in: WebKit download error: {err}");
+                    });
+                });
+            }
         }
     }
 

@@ -423,6 +423,7 @@ async fn run_helper(
         let mut lines = BufReader::new(err).lines();
         let mut last = None;
         while let Ok(Some(line)) = lines.next_line().await {
+            eprintln!("[nexus-window] {line}");
             last = Some(line);
         }
         last
