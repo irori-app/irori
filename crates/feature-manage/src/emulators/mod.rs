@@ -14,6 +14,7 @@ mod custom;
 mod found;
 mod open;
 mod ops;
+mod platform_dialog;
 mod retro;
 mod setup;
 
@@ -271,7 +272,7 @@ fn inset_row(cx: &App) -> gpui_kit::Div {
         .items_center()
 }
 
-fn system_monogram(short: &str, fixed_width: bool, cx: &App) -> gpui_kit::Div {
+pub(super) fn system_monogram(short: &str, fixed_width: bool, cx: &App) -> gpui_kit::Div {
     let t = cx.theme();
     div()
         .when(fixed_width, |d| {
@@ -2181,13 +2182,23 @@ impl EmulatorsView {
                     system.year,
                     games_label(count)
                 );
+                let sys_id_open = system.id.clone();
                 library_cards.push(
                     card(cx)
                         .id(ElementId::Name(format!("system-{}", system.id).into()))
                         .child(
                             h_flex()
+                                .id(ElementId::Name(format!("system-open-{}", system.id).into()))
                                 .gap_2p5()
                                 .items_start()
+                                .cursor_pointer()
+                                .on_click(move |_, w, cx| {
+                                    platform_dialog::open_platform_dialog(
+                                        sys_id_open.clone(),
+                                        w,
+                                        cx,
+                                    );
+                                })
                                 .child(system_monogram(&system.short, false, cx))
                                 .child(
                                     v_flex()
@@ -2277,6 +2288,7 @@ impl EmulatorsView {
                         .child(t("manage.emulators.filter.manual"))
                         .into_any_element()
                 };
+                let sys_id_row = system.id.clone();
                 other_rows.push(
                     row_between()
                         .id(ElementId::Name(format!("system-row-{}", system.id).into()))
@@ -2285,10 +2297,21 @@ impl EmulatorsView {
                         .when(divider, |r| r.border_t_1().border_color(border))
                         .child(
                             h_flex()
+                                .id(ElementId::Name(
+                                    format!("system-row-open-{}", system.id).into(),
+                                ))
                                 .flex_1()
                                 .min_w(rems(14.))
                                 .gap_3()
                                 .items_center()
+                                .cursor_pointer()
+                                .on_click(move |_, w, cx| {
+                                    platform_dialog::open_platform_dialog(
+                                        sys_id_row.clone(),
+                                        w,
+                                        cx,
+                                    );
+                                })
                                 .child(system_monogram(&system.short, true, cx))
                                 .child(
                                     v_flex()
@@ -2573,7 +2596,20 @@ fn engine_downloadable(statuses: &[EngineStatus], id: &str, host: Host) -> bool 
         .is_some_and(|s| s.is_installed() || can_install_engine(&s.manifest, host, has_flatpak))
 }
 
-fn single_install_meta(status: &EngineStatus) -> Option<String> {
+pub(super) fn latest_update(
+    releases_map: &HashMap<String, Vec<Release>>,
+    status: &EngineStatus,
+) -> Option<Release> {
+    let newest = releases_map.get(&status.manifest.id)?.first()?.clone();
+    status
+        .newest_managed()
+        .is_some_and(|have| {
+            releases::compare_versions(&newest.version, have) == std::cmp::Ordering::Greater
+        })
+        .then_some(newest)
+}
+
+pub(super) fn single_install_meta(status: &EngineStatus) -> Option<String> {
     let i = status.default_installation()?;
     Some(match i.origin {
         Origin::Managed => {
@@ -2621,7 +2657,7 @@ fn preview_names(names: &[String], max: usize) -> String {
     }
 }
 
-fn cheevos_badge(engine_id: &str, cx: &App) -> AnyElement {
+pub(super) fn cheevos_badge(engine_id: &str, cx: &App) -> AnyElement {
     let tip = t("manage.emulators.cheevos_tooltip");
     div()
         .id(ElementId::Name(format!("cheevos-tip-{engine_id}").into()))
@@ -2635,7 +2671,7 @@ fn cheevos_badge(engine_id: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn games_label(count: usize) -> SharedString {
+pub(super) fn games_label(count: usize) -> SharedString {
     if count == 1 {
         t("manage.emulators.system.games_one")
     } else {
@@ -3094,7 +3130,9 @@ impl Render for EmulatorsView {
 
 /// What the user entered for the emulator they added in `status`, for the
 /// edit dialog.
-fn custom_definition(status: &EngineStatus) -> (String, irori_engines::custom::CustomEngine) {
+pub(super) fn custom_definition(
+    status: &EngineStatus,
+) -> (String, irori_engines::custom::CustomEngine) {
     let m = &status.manifest;
     let program = status
         .installations
@@ -3114,7 +3152,7 @@ fn custom_definition(status: &EngineStatus) -> (String, irori_engines::custom::C
 }
 
 /// Why an engine has no Install button on this computer.
-fn not_downloadable_text(m: &irori_engines::EngineManifest, host: Host) -> SharedString {
+pub(super) fn not_downloadable_text(m: &irori_engines::EngineManifest, host: Host) -> SharedString {
     // Engines Irori can find once the user installs them say how; engines
     // with builds only for other computers say which.
     let found_elsewhere = m.sources.iter().any(|s| !s.is_managed());

@@ -1,0 +1,179 @@
+//! Bundled console and platform vector logos (`assets/brand/systems`, see
+//! `NOTICE.md`). Monochrome dark lettering in each SVG uses `currentColor`
+//! so marks stay legible across light and dark themes.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{
+    App, Hsla, Image, ImageFormat, IntoElement, ObjectFit, Rems, RenderOnce, Rgba, Styled as _,
+    StyledImage as _, Window, img,
+};
+
+struct SystemSvg {
+    id: &'static str,
+    svg: &'static str,
+}
+
+macro_rules! sys_svg {
+    ($id:literal, $file:literal) => {
+        SystemSvg {
+            id: $id,
+            svg: include_str!(concat!("../../../../assets/brand/systems/", $file)),
+        }
+    };
+}
+
+const LOGOS: &[SystemSvg] = &[
+    sys_svg!("3ds", "3ds.svg"),
+    sys_svg!("arcade", "arcade.svg"),
+    sys_svg!("doom", "doom.svg"),
+    sys_svg!("dos", "dos.svg"),
+    sys_svg!("dreamcast", "dreamcast.svg"),
+    sys_svg!("gamecube", "gamecube.svg"),
+    sys_svg!("gamegear", "gamegear.svg"),
+    sys_svg!("gb", "gb.svg"),
+    sys_svg!("gba", "gba.svg"),
+    sys_svg!("gbc", "gbc.svg"),
+    sys_svg!("genesis", "genesis.svg"),
+    sys_svg!("n64", "n64.svg"),
+    sys_svg!("nds", "nds.svg"),
+    sys_svg!("nes", "nes.svg"),
+    sys_svg!("pce", "pce.svg"),
+    sys_svg!("ps2", "ps2.svg"),
+    sys_svg!("ps3", "ps3.svg"),
+    sys_svg!("ps4", "ps4.svg"),
+    sys_svg!("ps5", "ps5.svg"),
+    sys_svg!("psp", "psp.svg"),
+    sys_svg!("psvita", "psvita.svg"),
+    sys_svg!("psx", "psx.svg"),
+    sys_svg!("scummvm", "scummvm.svg"),
+    sys_svg!("segacd", "segacd.svg"),
+    sys_svg!("sms", "sms.svg"),
+    sys_svg!("snes", "snes.svg"),
+    sys_svg!("switch", "switch.svg"),
+    sys_svg!("wii", "wii.svg"),
+    sys_svg!("wiiu", "wiiu.svg"),
+    sys_svg!("win3x", "win3x.svg"),
+    sys_svg!("xbox", "xbox.svg"),
+];
+
+fn lookup(id: &str) -> Option<&'static SystemSvg> {
+    LOGOS.iter().find(|entry| entry.id == id)
+}
+
+fn hsla_to_rgb(color: Hsla) -> (u8, u8, u8) {
+    let rgba: Rgba = color.into();
+    let to_u8 = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    (to_u8(rgba.r), to_u8(rgba.g), to_u8(rgba.b))
+}
+
+type LogoCache = Option<(u32, HashMap<&'static str, Arc<Image>>)>;
+
+/// Cache of tinted SVG images for the active theme foreground colour.
+/// Cleared whenever the RGB key changes so memory stays bounded to `LOGOS.len()`.
+static LOGO_CACHE: Mutex<LogoCache> = Mutex::new(None);
+
+fn system_image(entry: &'static SystemSvg, ink: Hsla) -> Arc<Image> {
+    let (r, g, b) = hsla_to_rgb(ink);
+    let key = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+    let mut guard = LOGO_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let map = match guard.as_mut() {
+        Some((cached_key, map)) if *cached_key == key => map,
+        _ => {
+            let (_, map) = guard.insert((key, HashMap::with_capacity(LOGOS.len())));
+            map
+        }
+    };
+    if let Some(cached) = map.get(entry.id) {
+        return cached.clone();
+    }
+    let hex = format!("#{r:02x}{g:02x}{b:02x}");
+    let bytes = if entry.svg.contains("currentColor") {
+        entry.svg.replace("currentColor", &hex).into_bytes()
+    } else {
+        entry.svg.as_bytes().to_vec()
+    };
+    let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
+    map.insert(entry.id, image.clone());
+    image
+}
+
+/// A console or platform logo rendered from `assets/brand/systems`.
+#[derive(IntoElement)]
+pub struct SystemLogo {
+    entry: &'static SystemSvg,
+    width: Rems,
+    height: Rems,
+}
+
+impl SystemLogo {
+    /// Look up a bundled platform logo by its system id (`assets/engines/systems.json`).
+    pub fn of(system_id: &str, width: Rems, height: Rems) -> Option<Self> {
+        lookup(system_id).map(|entry| Self {
+            entry,
+            width,
+            height,
+        })
+    }
+
+    /// All bundled system ids, for tests.
+    pub fn all_ids() -> impl Iterator<Item = &'static str> {
+        LOGOS.iter().map(|entry| entry.id)
+    }
+}
+
+impl RenderOnce for SystemLogo {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let image = system_image(self.entry, cx.theme().foreground);
+        img(image)
+            .w(self.width)
+            .h(self.height)
+            .object_fit(ObjectFit::Contain)
+            .flex_shrink_0()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_system_logo_is_a_pure_vector_svg_with_viewbox_and_dimensions() {
+        for entry in LOGOS {
+            assert!(entry.svg.contains("<svg "), "{}", entry.id);
+            assert!(
+                entry.svg.contains("viewBox="),
+                "{} missing viewBox",
+                entry.id
+            );
+            assert!(entry.svg.contains("width=\""), "{} missing width", entry.id);
+            assert!(
+                entry.svg.contains("height=\""),
+                "{} missing height",
+                entry.id
+            );
+            assert!(
+                !entry.svg.to_ascii_lowercase().contains("<image"),
+                "{} must not embed raster <image>",
+                entry.id
+            );
+            assert!(
+                !entry.svg.to_ascii_lowercase().contains("<text"),
+                "{} must not depend on external fonts via <text>",
+                entry.id
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_system_returns_none() {
+        assert!(
+            SystemLogo::of("unknown-console", gpui_kit::rems(8.), gpui_kit::rems(4.)).is_none()
+        );
+        assert!(SystemLogo::of("ps2", gpui_kit::rems(8.), gpui_kit::rems(4.)).is_some());
+    }
+}

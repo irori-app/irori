@@ -32,6 +32,7 @@ These crates live inside the workspace with their upstream licenses preserved in
 | `assets/themes/` | Bundled `gpui-kit` theme presets | Apache-2.0 | [`assets/themes/LICENSE-APACHE-gpui-kit-themes`](assets/themes/LICENSE-APACHE-gpui-kit-themes) |
 | `assets/fonts/` | Manrope font family | SIL OFL 1.1 | [`assets/fonts/OFL-Manrope.txt`](assets/fonts/OFL-Manrope.txt) |
 | `assets/brand/stores/` | Store, launcher, and emulator SVG marks (Simple Icons 16.38.1) | CC0 1.0 (marks remain trademarks of their owners) | [`assets/brand/stores/NOTICE.md`](assets/brand/stores/NOTICE.md) |
+| `assets/brand/systems/` | Console and retro platform vector SVG logos (Wikimedia Commons and ScummVM) | Public Domain / GPL-3.0-or-later (marks remain trademarks of their owners) | [`assets/brand/systems/NOTICE.md`](assets/brand/systems/NOTICE.md) |
 | `assets/brand/` | Irori logo marks and banners | Original project artwork | [`assets/brand/README.md`](assets/brand/README.md) |
 | Packaging (`Flatpak`, `AppImage`, `macOS`, optional Windows download) | [aria2](https://github.com/aria2/aria2) (`aria2c` 1.37.0, opt-in BitTorrent engine) | GPL-2.0-or-later | Official upstream release tarball/binary |
 
