@@ -157,6 +157,19 @@ impl Backend {
                 Err(e) => problems.push(format!("{e:#}")),
             }
         }
+        if let Some(install_dir) = game.install_path() {
+            let (id_clone, app_clone) = (id.clone(), app.clone());
+            match self
+                .spawn_blocking(move || {
+                    irori_mods::mirror::remove_game_mirror(&install_dir, &id_clone, &app_clone)
+                })
+                .await
+            {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => problems.push(format!("{e:#}")),
+                Err(e) => problems.push(format!("{e:#}")),
+            }
+        }
         if let Err(e) = irori_extras::shortcuts::remove(&game, &app).await {
             problems.push(format!("{e:#}"));
         }

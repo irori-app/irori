@@ -405,10 +405,16 @@ impl Backend {
         let _guard = lock.lock().await;
         let lib = ModLibrary::for_game(id);
         let app = self.settings.app();
+        let game_dir = self.game(id).and_then(|g| g.install_path());
+        let game_id = id.clone();
         let mod_id = mod_id.to_string();
         self.spawn_blocking(move || {
             let mut list = lib.load()?;
-            lib.remove(&mut list, &mod_id, &app)
+            lib.remove(&mut list, &mod_id, &app)?;
+            if let Some(dir) = game_dir.as_deref() {
+                irori_mods::mirror::remove_mod_mirror(dir, &game_id, &mod_id, &app);
+            }
+            Ok::<_, anyhow::Error>(())
         })
         .await??;
         self.mods_changed(id);
@@ -1088,9 +1094,34 @@ impl Backend {
         }
         let manifest = lib.manifest_file();
         let deployed = {
-            let (game_dir, manifest) = (game_dir.clone(), manifest.clone());
-            self.spawn_blocking(move || deploy::deploy_links(&game_dir, &layers, &manifest))
-                .await?
+            let (game_dir, manifest, lib_root, game_id) = (
+                game_dir.clone(),
+                manifest.clone(),
+                lib.root().to_path_buf(),
+                id.clone(),
+            );
+            self.spawn_blocking(move || {
+                // On Windows, symlinks need elevation/Developer Mode, so cross-drive
+                // installs mirror enabled mods once on the game's volume for instant
+                // NTFS hard links.
+                let mirrored = if cfg!(windows) {
+                    match irori_mods::mirror::prepare_same_volume_layers(
+                        &lib_root, &game_dir, &game_id, &layers,
+                    ) {
+                        Ok(Some((_, m))) => Some(m),
+                        Ok(None) => None,
+                        Err(e) => {
+                            tracing::warn!("same-volume mod mirror failed, copying instead: {e:#}");
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                let effective = mirrored.as_deref().unwrap_or(&layers);
+                deploy::deploy_links(&game_dir, effective, &manifest)
+            })
+            .await?
         };
         match deployed {
             Ok(d) => {

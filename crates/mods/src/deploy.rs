@@ -214,7 +214,7 @@ fn link_all(game_dir: &Path, deployment: &mut Deployment, kinds: &[LinkKind]) ->
                 .with_context(|| format!("setting {} aside", target.display()))?;
         }
         let how = link_one(&file.source, &target, kinds)?;
-        if how == LinkKind::Copy {
+        if matches!(how, LinkKind::Copy | LinkKind::Hard) {
             let meta = std::fs::metadata(&target)?;
             file.size = meta.len();
             file.modified_ns = modified_ns(&meta);
@@ -402,7 +402,13 @@ fn state_of(file: &DeployedFile, target: &Path) -> State {
         !meta.file_type().is_symlink() && source.as_ref().is_some_and(|s| same_file(&meta, s));
     match file.how {
         Some(LinkKind::Symbolic) if is_link_to_source => State::Ours,
-        Some(LinkKind::Hard) if is_hard_link => State::Ours,
+        Some(LinkKind::Hard)
+            if is_hard_link
+                && (file.modified_ns.is_none()
+                    || (meta.len() == file.size && modified_ns(&meta) == file.modified_ns)) =>
+        {
+            State::Ours
+        }
         Some(LinkKind::Copy)
             if meta.is_file()
                 && meta.len() == file.size
