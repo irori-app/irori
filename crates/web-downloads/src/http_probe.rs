@@ -14,7 +14,7 @@ use super::model::{
 use super::torrent_meta;
 
 /// Resolved metadata derived when enqueuing a download source.
-pub(crate) struct PreparedSource {
+pub struct PreparedSource {
     pub kind: WebDownloadKind,
     pub source: String,
     pub stored_torrent: Option<PathBuf>,
@@ -25,7 +25,7 @@ pub(crate) struct PreparedSource {
 
 /// Inspect a classified source + optional preview bytes and persist any `.torrent`
 /// copy into `state/web-downloads/` while deriving early title, size, and BT path.
-pub(crate) fn prepare_enqueued_source(
+pub fn prepare_enqueued_source(
     id: &WebDownloadId,
     classified: DownloadSource,
     destination: &Path,
@@ -133,7 +133,7 @@ pub(crate) fn prepare_enqueued_source(
 
 /// Result of probing a direct HTTP/HTTPS URL before handing it to `irori-depot`.
 #[derive(Debug)]
-pub(crate) enum DirectProbe {
+pub enum DirectProbe {
     File {
         final_url: String,
         filename: String,
@@ -144,19 +144,19 @@ pub(crate) enum DirectProbe {
     },
 }
 
-pub(crate) fn assets_dir() -> PathBuf {
+pub fn assets_dir() -> PathBuf {
     Paths::get().state_dir().join("web-downloads")
 }
 
-pub(crate) fn torrent_copy_path(id: &WebDownloadId) -> PathBuf {
+pub fn torrent_copy_path(id: &WebDownloadId) -> PathBuf {
     assets_dir().join(format!("{}.torrent", id.as_str()))
 }
 
-pub(crate) fn journal_path(id: &WebDownloadId) -> PathBuf {
+pub fn journal_path(id: &WebDownloadId) -> PathBuf {
     assets_dir().join(format!("{}.journal", id.as_str()))
 }
 
-pub(crate) fn persist_torrent_bytes(id: &WebDownloadId, bytes: &[u8]) -> Result<PathBuf> {
+pub fn persist_torrent_bytes(id: &WebDownloadId, bytes: &[u8]) -> Result<PathBuf> {
     let dir = assets_dir();
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let path = torrent_copy_path(id);
@@ -164,7 +164,7 @@ pub(crate) fn persist_torrent_bytes(id: &WebDownloadId, bytes: &[u8]) -> Result<
     Ok(path)
 }
 
-pub(crate) fn selected_bytes(preview: &TorrentPreview, selected: &[usize]) -> u64 {
+pub fn selected_bytes(preview: &TorrentPreview, selected: &[usize]) -> u64 {
     if selected.is_empty() {
         return preview.total_bytes;
     }
@@ -175,10 +175,7 @@ pub(crate) fn selected_bytes(preview: &TorrentPreview, selected: &[usize]) -> u6
         .fold(0u64, |acc, f| acc.saturating_add(f.length))
 }
 
-pub(crate) async fn fetch_remote_torrent_bytes(
-    url: &str,
-    cancel: &CancellationToken,
-) -> Result<Vec<u8>> {
+pub async fn fetch_remote_torrent_bytes(url: &str, cancel: &CancellationToken) -> Result<Vec<u8>> {
     let resp = tokio::select! {
         biased;
         () = cancel.cancelled() => bail!("cancelled"),
@@ -214,7 +211,7 @@ pub(crate) async fn fetch_remote_torrent_bytes(
     Ok(out)
 }
 
-pub(crate) async fn probe_direct_url(url: &str, cancel: &CancellationToken) -> Result<DirectProbe> {
+pub async fn probe_direct_url(url: &str, cancel: &CancellationToken) -> Result<DirectProbe> {
     let client = irori_core::http::download_client();
     let resp = tokio::select! {
         biased;
@@ -317,7 +314,7 @@ fn parse_total_size(resp: &reqwest::Response) -> u64 {
 }
 
 /// Extract `filename*=` (RFC 5987) or `filename=` from a `Content-Disposition` header.
-pub(crate) fn parse_content_disposition_filename(header: &str) -> Option<String> {
+pub fn parse_content_disposition_filename(header: &str) -> Option<String> {
     let mut fallback: Option<String> = None;
     for part in header.split(';').skip(1) {
         let trimmed = part.trim();
@@ -360,7 +357,7 @@ fn percent_decode_lossy(input: &str) -> String {
 }
 
 /// Avoid overwriting an existing unrelated file in `dir` by appending ` (2)`, ` (3)`, …
-pub(crate) fn unique_file_name(dir: &Path, filename: &str) -> String {
+pub fn unique_file_name(dir: &Path, filename: &str) -> String {
     if !dir.join(filename).exists() {
         return filename.to_string();
     }

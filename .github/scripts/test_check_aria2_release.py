@@ -71,7 +71,7 @@ class CheckAria2ReleaseTests(unittest.TestCase):
         self.assertIn("1.38.0", body)
         self.assertIn("aria2-1.38.0-win-64bit-build1.zip", body)
         self.assertIn("ab" * 32, body)
-        self.assertIn("crates/services/src/web_downloads/aria2_download.rs", body)
+        self.assertIn("crates/web-downloads/src/aria2_download.rs", body)
 
 
 if __name__ == "__main__":
