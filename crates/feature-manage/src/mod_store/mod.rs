@@ -19,7 +19,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{EditorState, Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -75,7 +75,7 @@ impl SelectItem for GameChoice {
 pub(crate) struct ModStoreSection {
     installed_only: bool,
     games: Vec<Arc<GameInfo>>,
-    game_select: Entity<SelectState<Vec<GameChoice>>>,
+    game_select: Entity<SelectState<SearchableVec<GameChoice>>>,
     selected_game: Option<GameId>,
     sub_view: ModStoreSubView,
     provider: StoreModProviderKind,
@@ -135,15 +135,16 @@ impl ModStoreSection {
             .as_ref()
             .and_then(|id| choices.iter().position(|c| &c.id == id))
             .map(|r| IndexPath::default().row(r));
-        let game_select =
-            cx.new(|cx| SelectState::new(choices, initial_ix, window, cx).searchable(true));
+        let game_select = cx.new(|cx| {
+            SelectState::new(SearchableVec::new(choices), initial_ix, window, cx).searchable(true)
+        });
 
         let m = models(cx).clone();
         let subs = vec![
             cx.subscribe_in(
                 &game_select,
                 window,
-                |this, _, e: &SelectEvent<Vec<GameChoice>>, w, cx| {
+                |this, _, e: &SelectEvent<SearchableVec<GameChoice>>, w, cx| {
                     if let SelectEvent::Confirm(Some(gid)) = e {
                         this.select_game(gid.clone(), w, cx);
                     }
@@ -280,7 +281,7 @@ impl ModStoreSection {
             .and_then(|id| choices.iter().position(|c| &c.id == id))
             .map(|r| IndexPath::default().row(r));
         self.game_select.update(cx, |s, cx| {
-            s.set_items(choices, window, cx);
+            s.set_items(SearchableVec::new(choices), window, cx);
             s.set_selected_index(selected_ix, window, cx);
         });
     }
