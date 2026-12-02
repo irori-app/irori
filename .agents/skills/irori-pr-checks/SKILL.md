@@ -47,7 +47,7 @@ cargo build --locked --profile quick -p irori -p irori-sign-in
 
 - Match branch prefix and Conventional Commit PR title `<type>` (`feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `i18n`, `build`, `ci`, `chore`, `revert`), keep the title at 72 characters or fewer, start the summary in lower case (except leading acronyms like `GOG` or `UI`), and omit trailing periods. Never use agent branch prefixes such as `claude/` or `codex/`.
 - Keep pull requests focused and small. `.github/scripts/pr_rules.py` rejects pull requests adding more than 1,500 lines across `*.rs` files unless split into smaller stacked PRs or labeled `large-pr-approved`, and emits a non-blocking warning when any added or modified `.rs` file exceeds 800 lines.
-- Audit every `#[cfg(target_os = "...")]` block so imports, helper functions, and struct fields compile cleanly across Linux, macOS, and Windows without dead-code or unused-import warnings (`-D warnings`).
+- Audit every `#[cfg(target_os = "...")]` block so imports, helper functions, and struct fields compile cleanly across Linux, macOS, and Windows without dead-code or unused-import warnings (`-D warnings`). Prefer placing OS-only helper functions inside a dedicated `#[cfg(target_os = "...")]` submodule or grouped block instead of free functions scattered across a cross-platform module so Linux-only helpers cannot trigger dead-code failures on macOS/Windows CI.
 - Audit every `packaging/test_*.py` file for cross-platform CI: `.github/workflows/ci.yml` runs `python -m unittest discover -s packaging -p "test_*.py"` on Linux, macOS, and Windows, so tests that execute OS-specific shell scripts, POSIX symlinks, or Linux-only binaries must use `@unittest.skipUnless(sys.platform == "linux", ...)` (or `os.name` / `shutil.which` guards).
 - Audit new parallel tests for shared-state and timing races: serialize and clean up on `Drop` when mutating files under shared `Paths::init` (such as `userdata.json` or welcome markers), lock process-global UI state (such as `lock_tour_test()` in `crates/irori/src/shell.rs` whenever rendering `title_bar::content` or `tour::mark`), and guard synthetic queue rows against background workers on slower runners.
 - Check that new or changed UI text exists in `crates/<crate>/locales/en.json` and that `SECURITY.md` reflects any new external domain or helper process.
@@ -69,8 +69,8 @@ Task: Prepare branch name, PR title, and verification commands for fixing an Epi
   1. `python3 .github/scripts/pr_rules.py --title "fix(stats): exclude DLC entries from store playtime totals" --head "fix/epic-dlc-playtime" --base "main"`
   2. `python3 .github/scripts/check_agent_docs.py`
   3. `cargo fmt --all -- --check`
-  4. `cargo clippy --locked -p irori-services -p irori-library --all-targets --profile ci -- -D warnings`
-  5. `xvfb-run -a cargo test --locked -p irori-services -p irori-library --profile ci`
+  4. `cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings` (use `--workspace` whenever touching shared crates like `irori-core`, `irori-services`, `irori-ui`, or `irori-runtime`, and before opening the PR)
+  5. `xvfb-run -a cargo test --locked -p irori-services -p irori-library --profile ci` (then `--workspace --no-fail-fast --profile ci` for the final pre-PR pass)
 </output>
 </example>
 

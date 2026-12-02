@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Daily full-matrix check (Linux ARM64, Windows ARM64, Intel macOS) off-peak.
+    - cron: '0 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -11,7 +14,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -21,24 +24,50 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       code_changed: ${{ steps.filter.outputs.code_changed }}
+      packaging_changed: ${{ steps.filter.outputs.packaging_changed }}
     steps:
-      - name: Checkout PR history for path classification
-        if: github.event_name == 'pull_request'
+      - name: Checkout git history for path classification
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: Classify changed files
         id: filter
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
+          if [ "${{ github.event_name }}" != "pull_request" ] && [ "${{ github.event_name }}" != "push" ]; then
             echo "code_changed=true" >> "$GITHUB_OUTPUT"
+            echo "packaging_changed=true" >> "$GITHUB_OUTPUT"
             echo "code_changed=true"
+            echo "packaging_changed=true"
           else
             python3 .github/scripts/ci_changes.py
           fi
+
+  lint:
+    needs: [changes]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Skip fmt and dependency audit on docs-only change
+        if: needs.changes.outputs.code_changed != 'true'
+        run: |
+          echo "Docs/governance-only change: skipping rustfmt and cargo-deny audit."
+      - if: needs.changes.outputs.code_changed == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - if: needs.changes.outputs.code_changed == 'true'
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          components: rustfmt
+      - name: Format check
+        if: needs.changes.outputs.code_changed == 'true'
+        run: cargo fmt --all -- --check
+      - name: Dependency & license policy (cargo-deny)
+        if: needs.changes.outputs.code_changed == 'true'
+        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2
+        with:
+          command: check advisories licenses bans sources
 
   check:
     needs: [changes]
@@ -48,43 +77,43 @@ jobs:
         include:
           - os: ubuntu-24.04
             platform: linux
-          - os: ubuntu-24.04-arm
-            platform: linux
           - os: macos-15
             platform: macos
           - os: macos-15-intel
             platform: macos
           - os: windows-2022
             platform: windows
-          - os: windows-11-arm
-            platform: windows
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Skip native Rust build on docs-only pull request
+      - name: Skip native Rust build on docs-only change
         if: needs.changes.outputs.code_changed != 'true'
         run: |
-          echo "Docs/governance-only pull request: skipping native Rust build and packaging (verified by PR rules)."
+          echo "Docs/governance-only change: skipping native Rust build and tests."
       - if: needs.changes.outputs.code_changed == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Rust and clang on Windows on Arm
-        if: needs.changes.outputs.code_changed == 'true' && matrix.os == 'windows-11-arm'
-        uses: ./.github/actions/windows-arm64-tools
-      - name: Linux system libraries
+      - name: Linux system libraries and fast linker
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev libx11-xcb-dev \
-            libudev-dev libssl-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev xvfb
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev \
+            libx11-xcb-dev libudev-dev libssl-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev xvfb xauth clang lld
+          echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
       - if: needs.changes.outputs.code_changed == 'true'
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          components: rustfmt, clippy
+          components: clippy
+      - if: needs.changes.outputs.code_changed == 'true'
+        uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2
+        with:
+          tool: nextest
       - if: needs.changes.outputs.code_changed == 'true'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: native-ci-profile-v1
+          key: native-ci-profile-v2
+          cache-workspace-crates: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - if: needs.changes.outputs.code_changed == 'true'
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -94,30 +123,29 @@ jobs:
         if: needs.changes.outputs.code_changed == 'true'
         run: python -m unittest discover -s packaging -p "test_*.py"
       - if: needs.changes.outputs.code_changed == 'true'
-        run: cargo fmt --all --check
-      - if: needs.changes.outputs.code_changed == 'true'
         run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
       - name: Tests (Linux display)
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
-        run: xvfb-run -a cargo test --locked --workspace --no-fail-fast --profile ci
+        run: xvfb-run -a cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
+      - name: Doc tests (Linux)
+        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
+        run: cargo test --doc --locked --workspace --profile ci
       - name: Tests
         if: needs.changes.outputs.code_changed == 'true' && runner.os != 'Linux'
-        run: cargo test --locked --workspace --no-fail-fast --profile ci
+        run: cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
       - name: Build desktop and sign-in helper
-        if: needs.changes.outputs.code_changed == 'true'
+        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         run: cargo build --locked --profile ci -p irori -p irori-sign-in
       - name: Package native application
-        if: needs.changes.outputs.code_changed == 'true'
+        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist
       - name: Verify per-user Windows installation
-        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Windows'
+        if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request') && runner.os == 'Windows'
         shell: pwsh
         run: |
           $destination = Join-Path $env:RUNNER_TEMP 'Irori installation test'
           & ./dist/Irori/install.ps1 -Destination $destination
-          $files = @('irori.exe', 'irori-sign-in.exe', 'irori.ico', 'vcruntime140.dll')
-          # Only x64 programs import vcruntime140_1.dll.
-          if ('${{ matrix.os }}' -ne 'windows-11-arm') { $files += 'vcruntime140_1.dll' }
+          $files = @('irori.exe', 'irori-sign-in.exe', 'irori.ico', 'vcruntime140.dll', 'vcruntime140_1.dll')
           foreach ($name in $files) {
             if (!(Test-Path -LiteralPath (Join-Path $destination $name))) {
               throw "Missing installed file: $name"
@@ -147,7 +175,7 @@ jobs:
           $shell = New-Object -ComObject WScript.Shell
           $link = $shell.CreateShortcut((Join-Path $menu 'Irori.lnk'))
           if ($link.TargetPath -ne $exe) { throw 'Invalid Start menu shortcut' }
-      - if: needs.changes.outputs.code_changed == 'true'
+      - if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Irori-${{ matrix.os }}-unsigned
@@ -156,17 +184,100 @@ jobs:
             dist/*.tar.gz
           if-no-files-found: error
 
-  audit:
+  check-extended:
     needs: [changes]
-    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request' && needs.changes.outputs.code_changed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04-arm
+            platform: linux
+          - os: windows-11-arm
+            platform: windows
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Skip cargo-deny on docs-only pull request
-        if: needs.changes.outputs.code_changed != 'true'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Rust and clang on Windows on Arm
+        if: matrix.os == 'windows-11-arm'
+        uses: ./.github/actions/windows-arm64-tools
+      - name: Linux system libraries and fast linker
+        if: runner.os == 'Linux'
         run: |
-          echo "Docs/governance-only pull request: skipping cargo-deny audit."
-      - if: needs.changes.outputs.code_changed == 'true'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - if: needs.changes.outputs.code_changed == 'true'
-        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev \
+            libx11-xcb-dev libudev-dev libssl-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev xvfb xauth clang lld
+          echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          command: check advisories licenses bans sources
+          components: clippy
+      - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2
+        with:
+          tool: nextest
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: native-ci-profile-v2
+          cache-workspace-crates: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Packaging regression tests
+        run: python -m unittest discover -s packaging -p "test_*.py"
+      - run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
+      - name: Tests (Linux display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
+      - name: Tests
+        if: runner.os != 'Linux'
+        run: cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
+      - name: Build desktop and sign-in helper
+        run: cargo build --locked --profile ci -p irori -p irori-sign-in
+      - name: Package native application
+        run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist
+      - name: Verify per-user Windows installation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $destination = Join-Path $env:RUNNER_TEMP 'Irori installation test'
+          & ./dist/Irori/install.ps1 -Destination $destination
+          $files = @('irori.exe', 'irori-sign-in.exe', 'irori.ico', 'vcruntime140.dll')
+          foreach ($name in $files) {
+            if (!(Test-Path -LiteralPath (Join-Path $destination $name))) {
+              throw "Missing installed file: $name"
+            }
+          }
+          $exe = Join-Path $destination 'irori.exe'
+          $versionOutput = Join-Path $env:RUNNER_TEMP 'irori-version.txt'
+          $process = Start-Process -FilePath $exe -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput $versionOutput
+          if ($process.ExitCode -ne 0 -or (Get-Content $versionOutput -Raw) -notmatch '^irori [0-9]+\.[0-9]+\.[0-9]+') {
+            throw 'Installed Irori failed to start'
+          }
+          foreach ($name in @('irori.exe', 'irori-sign-in.exe')) {
+            $info = (Get-Item -LiteralPath (Join-Path $destination $name)).VersionInfo
+            if ($info.ProductName -ne 'Irori' -or $info.FileVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+') {
+              throw "$name has no embedded version details"
+            }
+          }
+          $helper = Join-Path $destination 'irori-sign-in.exe'
+          $helperError = Join-Path $env:RUNNER_TEMP 'irori-helper-error.txt'
+          $process = Start-Process -FilePath $helper -ArgumentList '--unsupported' -Wait -PassThru -RedirectStandardError $helperError
+          if ($process.ExitCode -ne 1 -or (Get-Content $helperError -Raw) -notmatch 'unknown argument --unsupported') {
+            throw 'Installed sign-in helper failed to load'
+          }
+          $command = (Get-Item 'HKCU:\Software\Classes\irori\shell\open\command').GetValue('')
+          if ($command -ne ('"' + $exe + '" "%1"')) { throw 'Invalid URL handler' }
+          $menu = [Environment]::GetFolderPath('Programs')
+          $shell = New-Object -ComObject WScript.Shell
+          $link = $shell.CreateShortcut((Join-Path $menu 'Irori.lnk'))
+          if ($link.TargetPath -ne $exe) { throw 'Invalid Start menu shortcut' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Irori-${{ matrix.os }}-unsigned
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error

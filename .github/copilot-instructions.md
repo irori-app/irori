@@ -24,8 +24,7 @@ Follow [AGENTS.md](../AGENTS.md) as the authoritative engineering contract for I
 ## Non-negotiable checks before finishing
 
 - Run `cargo fmt --all -- --check`.
-- Run `cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings`.
-- Run `cargo test --locked --workspace --no-fail-fast --profile ci` (with `xvfb-run -a` on headless Linux).
+- Run targeted `-p <crate>` clippy (`--all-targets --profile ci -- -D warnings`) and tests while iterating; run `--workspace` (`xvfb-run -a` on headless Linux) when touching shared crates or before opening a PR.
 - Run `python3 -m unittest discover -s .github/scripts -p "test_*.py"` and `python3 .github/scripts/check_agent_docs.py`.
 - Save the PR body to a file, run `python3 .github/scripts/pr_rules.py --title "..." --head "..." --base-sha "$(git merge-base origin/main HEAD)" --head-sha HEAD --body-file <file>` (`## Plain-language summary` before `## Technical details`, `<= 1,500` added `*.rs` lines), and pass `--body-file` to `gh pr create` only after `OK`.
 - Preview meaningful visual changes in `/tmp/irori-mockup-<slug>.html` (dark/light + `16:9`/`21:9`/`16:10`/`32:9`/narrow switcher + key states) before compiling Rust, and verify dark/light screenshots across affected aspect ratios (`pr_shot.sh --preset`; never commit mockups or PR PNGs).
