@@ -26,7 +26,7 @@
 //! Everything is behind `iroriThirdPartyLaunchers`: while it is off the store
 //! lists nothing.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -42,11 +42,14 @@ use irori_core::{
     WineInstallation, WineKind, json_store, util,
 };
 use irori_launchers_data::xbox::{self, XboxGame};
-use irori_launchers_data::{InstalledGame, Launcher, Registry, ScanReport, SignIn, rockstar};
-use parking_lot::RwLock;
+use irori_launchers_data::{
+    InstalledGame, Launcher, OwnedGame, Registry, ScanReport, SignIn, rockstar, ubisoft,
+};
+use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use xbox_account::XboxAccount;
 
+mod watch;
 mod xbox_account;
 mod xbox_friends;
 
@@ -105,6 +108,8 @@ struct StateFile {
 struct State {
     setups: BTreeMap<Launcher, Setup>,
     found: Vec<InstalledGame>,
+    /// Owned games read from local launcher caches (e.g. Ubisoft Connect).
+    owned: Vec<OwnedGame>,
     games: Vec<Arc<GameInfo>>,
     sign_in: BTreeMap<Launcher, SignIn>,
     warnings: Vec<String>,
@@ -153,6 +158,9 @@ pub struct LaunchersStore {
     xbox_account: XboxAccount,
     /// The account's expiry was announced.
     expiry_told: std::sync::atomic::AtomicBool,
+    /// Watches local launcher state files/folders for installs, removals and logins.
+    watcher: Mutex<Option<(watch::WatchMap, notify::RecommendedWatcher)>>,
+    runtime: Mutex<Option<tokio::runtime::Handle>>,
     me: Weak<Self>,
 }
 
@@ -212,6 +220,8 @@ impl LaunchersStore {
             busy: tokio::sync::Mutex::new(()),
             xbox_account,
             expiry_told: Default::default(),
+            watcher: Mutex::new(None),
+            runtime: Mutex::new(None),
             me: me.clone(),
         })
     }
@@ -233,11 +243,23 @@ impl LaunchersStore {
             .into_iter()
             .map(|launcher| {
                 let setup = s.setups.get(&launcher).cloned();
+                let mut ids: HashSet<&str> = s
+                    .found
+                    .iter()
+                    .filter(|g| g.launcher == launcher)
+                    .map(|g| g.id.as_str())
+                    .collect();
+                ids.extend(
+                    s.owned
+                        .iter()
+                        .filter(|g| g.launcher == launcher)
+                        .map(|g| g.id.as_str()),
+                );
                 LauncherStatus {
                     launcher,
                     installed: launcher_program(launcher, setup.as_ref())
                         .is_some_and(|p| p.exists()),
-                    games: s.found.iter().filter(|g| g.launcher == launcher).count(),
+                    games: ids.len(),
                     sign_in: s.sign_in.get(&launcher).copied().unwrap_or_default(),
                     setup,
                 }
@@ -514,7 +536,11 @@ impl LaunchersStore {
         let s = self.state.read();
         Launcher::ALL
             .into_iter()
-            .filter(|l| s.setups.contains_key(l) || s.found.iter().any(|g| g.launcher == *l))
+            .filter(|l| {
+                s.setups.contains_key(l)
+                    || s.found.iter().any(|g| g.launcher == *l)
+                    || s.owned.iter().any(|g| g.launcher == *l)
+            })
             .collect()
     }
 
@@ -534,7 +560,9 @@ impl LaunchersStore {
         let mut spec = self.command(launcher, setup.as_ref(), &program, Vec::new())?;
         self.apply_hud_with_paths(&mut spec, Paths::get(), None)
             .await?;
-        process::spawn(&spec, None)?;
+        let child = process::spawn(&spec, None)?;
+        self.watch_launchers();
+        self.watch_process_exit(child);
         Ok(())
     }
 
@@ -717,28 +745,124 @@ impl LaunchersStore {
 
     /// Read every set-up launcher's local data again.
     async fn rescan(&self) {
+        self.rescan_inner(true).await;
+    }
+
+    /// Read every set-up launcher's local data again, emitting a library event
+    /// only when something actually changed (used by background watchers).
+    async fn rescan_if_changed(&self) {
+        self.rescan_inner(false).await;
+    }
+
+    async fn rescan_inner(&self, always_emit: bool) {
         let setups = self.state.read().setups.clone();
         let report = tokio::task::spawn_blocking(move || Scan::run(&setups))
             .await
             .unwrap_or_default();
-        let missing_sizes = {
+        let (changed, missing_sizes) = {
             let mut s = self.state.write();
+            let changed = s.found != report.games
+                || s.owned != report.owned
+                || s.sign_in != report.sign_in
+                || s.warnings != report.warnings
+                || s.xbox != report.xbox
+                || s.xbox_app != report.xbox_app;
             s.found = report.games;
+            s.owned = report.owned;
             s.sign_in = report.sign_in;
             s.warnings = report.warnings;
             s.xbox = report.xbox;
             s.xbox_app = report.xbox_app;
-            s.games = library(&s);
-            s.xbox
+            if changed || always_emit {
+                s.games = library(&s);
+            }
+            let missing_sizes = s
+                .xbox
                 .iter()
                 .map(|g| (g.install_dir.clone(), g.version.clone()))
                 .filter(|key| !s.sizes.contains_key(key))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (changed, missing_sizes)
         };
-        self.bus.emit(Event::LibraryChanged(Runner::Launchers));
+        self.watch_launchers();
+        if changed || always_emit {
+            self.bus.emit(Event::LibraryChanged(Runner::Launchers));
+        }
         if !missing_sizes.is_empty() {
             self.measure(missing_sizes);
         }
+    }
+
+    /// Rescan once a spawned launcher process exits (event-driven via Tokio's
+    /// child wait, no polling).
+    fn watch_process_exit(&self, mut child: tokio::process::Child) {
+        let handle = self
+            .runtime
+            .lock()
+            .clone()
+            .or_else(|| tokio::runtime::Handle::try_current().ok());
+        let Some(rt) = handle else {
+            return;
+        };
+        let me = self.me.clone();
+        rt.spawn(async move {
+            let _ = child.wait().await;
+            let Some(store) = me.upgrade() else { return };
+            store.rescan_if_changed().await;
+        });
+    }
+
+    /// Watch each configured launcher's local state files/folders non-recursively
+    /// and rescan once writes settle, re-arming when new folders appear.
+    fn watch_launchers(&self) {
+        if !self.enabled() {
+            *self.watcher.lock() = None;
+            return;
+        }
+        let setups = self.state.read().setups.clone();
+        let map = watch::build_watch_map(&setups);
+        let mut slot = self.watcher.lock();
+        if slot.as_ref().is_some_and(|(m, _)| *m == map) {
+            return;
+        }
+        *slot = None;
+        if map.is_empty() {
+            return;
+        }
+        let runtime = self
+            .runtime
+            .lock()
+            .clone()
+            .or_else(|| tokio::runtime::Handle::try_current().ok());
+        let Some(runtime) = runtime else {
+            return;
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+        let watcher = match watch::start(&map, tx) {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!("watching third-party launchers: {e}");
+                return;
+            }
+        };
+        let me = self.me.clone();
+        runtime.spawn(async move {
+            while rx.recv().await.is_some() {
+                loop {
+                    match tokio::time::timeout(watch::SETTLE, rx.recv()).await {
+                        Ok(Some(())) => continue,
+                        Ok(None) => return,
+                        Err(_) => break,
+                    }
+                }
+                let Some(store) = me.upgrade() else { return };
+                if !store.enabled() {
+                    return;
+                }
+                store.rescan_if_changed().await;
+            }
+        });
+        *slot = Some((map, watcher));
     }
 
     /// Add up the sizes of Xbox games' folders in the background, since a
@@ -787,7 +911,19 @@ impl LaunchersStore {
 /// Xbox account's titles.
 fn library(s: &State) -> Vec<Arc<GameInfo>> {
     let title = |pfn: &str| s.account.iter().find(|t| t.pfn.eq_ignore_ascii_case(pfn));
-    let launchers = s.found.iter().map(game_info);
+    let owned_for = |app_name: &str| s.owned.iter().find(|o| o.app_name() == app_name);
+    let launchers = s.found.iter().map(|g| {
+        let info = game_info(g);
+        match owned_for(&info.app_name) {
+            Some(o) => with_owned_art(info, o),
+            None => info,
+        }
+    });
+    let owned_uninstalled = s
+        .owned
+        .iter()
+        .filter(|o| !s.found.iter().any(|g| g.app_name() == o.app_name()))
+        .map(owned_game_info);
     let xbox = s.xbox.iter().map(|g| {
         let size = s
             .sizes
@@ -808,7 +944,14 @@ fn library(s: &State) -> Vec<Arc<GameInfo>> {
                 .any(|g| g.family_name.eq_ignore_ascii_case(&t.pfn))
         })
         .map(account_game_info);
-    unique(launchers.chain(xbox).chain(played).map(Arc::new).collect())
+    unique(
+        launchers
+            .chain(owned_uninstalled)
+            .chain(xbox)
+            .chain(played)
+            .map(Arc::new)
+            .collect(),
+    )
 }
 
 /// The games with one entry per app name, the first kept: two entries
@@ -1028,6 +1171,7 @@ fn launcher_program(launcher: Launcher, setup: Option<&Setup>) -> Option<PathBuf
 #[derive(Default)]
 struct Scan {
     games: Vec<InstalledGame>,
+    owned: Vec<OwnedGame>,
     sign_in: BTreeMap<Launcher, SignIn>,
     warnings: Vec<String>,
     xbox: Vec<XboxGame>,
@@ -1063,6 +1207,7 @@ impl Scan {
         }
         Scan {
             games: report.games,
+            owned: report.owned,
             sign_in,
             warnings: report.warnings,
             xbox: xbox.games,
@@ -1173,6 +1318,42 @@ fn decode_reg(bytes: &[u8]) -> String {
     }
 }
 
+/// Add artwork read from the launcher's local configuration cache (e.g.
+/// Ubisoft Connect) when the installed entry has none of its own.
+fn with_owned_art(info: GameInfo, owned: &OwnedGame) -> GameInfo {
+    GameInfo {
+        art_cover: info.art_cover.or_else(|| owned.art.cover.clone()),
+        art_background: info.art_background.or_else(|| owned.art.background.clone()),
+        art_logo: info.art_logo.or_else(|| owned.art.logo.clone()),
+        art_icon: info.art_icon.or_else(|| owned.art.icon.clone()),
+        ..info
+    }
+    .finalize()
+}
+
+/// An owned but uninstalled game read from a third-party launcher's local
+/// cache (such as Ubisoft Connect's `configurations`).
+fn owned_game_info(o: &OwnedGame) -> GameInfo {
+    GameInfo {
+        runner: Some(Runner::Launchers),
+        app_name: o.app_name(),
+        title: o.title.clone(),
+        publisher: Some(o.launcher.display_name().to_string()),
+        art_cover: o.art.cover.clone(),
+        art_background: o.art.background.clone(),
+        art_logo: o.art.logo.clone(),
+        art_icon: o.art.icon.clone(),
+        is_installed: false,
+        installable: o.install.is_some(),
+        third_party_managed_app: Some(o.launcher.display_name().to_string()),
+        is_ea_managed: o.launcher == Launcher::EaApp,
+        is_ubisoft_managed: o.launcher == Launcher::Ubisoft,
+        platforms: vec![InstallPlatform::Windows],
+        ..Default::default()
+    }
+    .finalize()
+}
+
 /// What the library shows for a launcher's game.
 fn game_info(g: &InstalledGame) -> GameInfo {
     let known = (g.launcher == Launcher::Rockstar)
@@ -1255,6 +1436,7 @@ impl Store for LaunchersStore {
     }
 
     async fn init(&self) -> Result<()> {
+        *self.runtime.lock() = tokio::runtime::Handle::try_current().ok();
         let path = self.state_file.clone();
         let file: StateFile =
             tokio::task::spawn_blocking(move || json_store::read_or_default(&path))
@@ -1421,12 +1603,60 @@ impl Store for LaunchersStore {
     }
 
     /// Xbox games: show the game's page in the Microsoft Store, where the
-    /// Xbox app's install, update and remove commands are too. The other
-    /// launchers keep their games to themselves.
+    /// Xbox app's install, update and remove commands are too.
+    ///
+    /// Ubisoft Connect games: open Ubisoft Connect's install (`uplay://install`)
+    /// or uninstall (`uplay://uninstall`) prompt for that title.
     ///
     /// A game the Xbox account played that isn't installed: its Microsoft
     /// Store page installs it, so Install shows that too (Windows only).
     async fn client_action(&self, app_name: &str, action: ClientAction) -> Result<()> {
+        if let Some(id_str) = app_name.strip_prefix("ubisoft:") {
+            let install_id: u32 = id_str
+                .parse()
+                .with_context(|| format!("Unknown Ubisoft game id: {id_str}"))?;
+            let owned = self
+                .state
+                .read()
+                .owned
+                .iter()
+                .find(|o| o.app_name() == app_name)
+                .cloned();
+            let spec = match action {
+                ClientAction::Install => owned
+                    .and_then(|o| o.install)
+                    .unwrap_or_else(|| ubisoft::install_spec(install_id)),
+                ClientAction::Uninstall => owned
+                    .and_then(|o| o.uninstall)
+                    .unwrap_or_else(|| ubisoft::uninstall_spec(install_id)),
+                _ => bail!("Ubisoft Connect handles installs and removals only"),
+            };
+            let child = if cfg!(windows) {
+                let uri = spec
+                    .launcher_args()
+                    .into_iter()
+                    .next()
+                    .context("Missing Ubisoft Connect URI")?;
+                process::spawn(&shell_open(&uri), None)?
+            } else {
+                let setup = self.state.read().setups.get(&Launcher::Ubisoft).cloned();
+                let program = launcher_program(Launcher::Ubisoft, setup.as_ref())
+                    .filter(|p| p.exists())
+                    .context(
+                        "Ubisoft Connect isn't installed; set it up again on the Stores page",
+                    )?;
+                let cmd = self.command(
+                    Launcher::Ubisoft,
+                    setup.as_ref(),
+                    &program,
+                    spec.launcher_args(),
+                )?;
+                process::spawn(&cmd, None)?
+            };
+            self.watch_launchers();
+            self.watch_process_exit(child);
+            return Ok(());
+        }
         if let Some(game) = self.xbox_game(app_name) {
             anyhow::ensure!(
                 action == ClientAction::Show,
@@ -2604,5 +2834,217 @@ exit 0
         assert_eq!(cfg["Client"]["SingleInstance"], "true");
         assert_eq!(cfg["Client"]["GameSearch"]["BackgroundSearch"], "true");
         assert_eq!(cfg["Client"]["Install"]["CreateDesktopShortcut"], "false");
+    }
+
+    #[test]
+    fn ubisoft_owned_games_appear_uninstalled_and_enrich_installed_art() {
+        let mut s = State::default();
+        s.found.push(InstalledGame {
+            launcher: Launcher::Ubisoft,
+            id: "635".into(),
+            title: "Far Cry 5".into(),
+            install_dir: PathBuf::from(
+                r"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\games\Far Cry 5",
+            ),
+            executable: Some(r"bin\FarCry5.exe".into()),
+            launch: ubisoft::launch_spec(635),
+        });
+        s.owned.push(OwnedGame {
+            launcher: Launcher::Ubisoft,
+            id: "635".into(),
+            title: "Far Cry 5".into(),
+            art: irori_launchers_data::OwnedArt {
+                cover: Some("https://example.invalid/fc5-cover.jpg".into()),
+                background: Some("https://example.invalid/fc5-bg.jpg".into()),
+                logo: None,
+                icon: None,
+            },
+            install: Some(ubisoft::install_spec(635)),
+            uninstall: Some(ubisoft::uninstall_spec(635)),
+        });
+        s.owned.push(OwnedGame {
+            launcher: Launcher::Ubisoft,
+            id: "505".into(),
+            title: "Watch Dogs 2".into(),
+            art: irori_launchers_data::OwnedArt {
+                cover: Some("https://example.invalid/wd2-cover.jpg".into()),
+                ..Default::default()
+            },
+            install: Some(ubisoft::install_spec(505)),
+            uninstall: Some(ubisoft::uninstall_spec(505)),
+        });
+
+        let games = library(&s);
+        assert_eq!(games.len(), 2);
+
+        let fc5 = games.iter().find(|g| g.app_name == "ubisoft:635").unwrap();
+        assert!(fc5.is_installed);
+        assert!(fc5.is_ubisoft_managed);
+        assert_eq!(
+            fc5.art_cover.as_deref(),
+            Some("https://example.invalid/fc5-cover.jpg")
+        );
+        assert_eq!(
+            fc5.art_background.as_deref(),
+            Some("https://example.invalid/fc5-bg.jpg")
+        );
+
+        let wd2 = games.iter().find(|g| g.app_name == "ubisoft:505").unwrap();
+        assert!(!wd2.is_installed);
+        assert!(wd2.installable);
+        assert!(wd2.is_ubisoft_managed);
+        assert_eq!(
+            wd2.third_party_managed_app.as_deref(),
+            Some("Ubisoft Connect")
+        );
+        assert_eq!(
+            wd2.art_cover.as_deref(),
+            Some("https://example.invalid/wd2-cover.jpg")
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ubisoft_client_action_runs_install_and_uninstall_uris() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path(), true);
+        store.init().await.unwrap();
+
+        let args_log = dir.path().join("ubi-args.txt");
+        let wine_path = dir.path().join("wine");
+        std::fs::write(
+            &wine_path,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"{}\"\n",
+                args_log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&wine_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let prefix = dir.path().join("ubi-prefix");
+        let exe = prefix.join("drive_c").join(Launcher::Ubisoft.exe_path());
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"").unwrap();
+
+        let wine = WineInstallation {
+            bin: wine_path.display().to_string(),
+            name: "Fake Wine".into(),
+            kind: WineKind::Wine,
+            ..Default::default()
+        };
+        store
+            .adopt(Launcher::Ubisoft, prefix, Some(wine))
+            .await
+            .unwrap();
+
+        store
+            .client_action("ubisoft:505", ClientAction::Install)
+            .await
+            .unwrap();
+        store
+            .client_action("ubisoft:505", ClientAction::Uninstall)
+            .await
+            .unwrap();
+        assert!(
+            store
+                .client_action("ubisoft:505", ClientAction::Verify)
+                .await
+                .is_err()
+        );
+
+        // Give the shell script a moment to finish writing.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let recorded = std::fs::read_to_string(&args_log).unwrap();
+        assert!(recorded.contains("uplay://install/505"), "{recorded}");
+        assert!(recorded.contains("uplay://uninstall/505"), "{recorded}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn watcher_auto_rescans_when_ubisoft_configurations_appears() {
+        let dir = tempfile::tempdir().unwrap();
+        let bus = EventBus::new();
+        let mut events = bus.subscribe();
+        let app = Arc::new(AppSettings {
+            third_party_launchers: true,
+            default_wine_prefix_dir: dir.path().join("prefixes").display().to_string(),
+            ..Default::default()
+        });
+        let store = LaunchersStore::with_dirs(
+            bus,
+            Arc::new(move || app.clone()),
+            dir.path().join("config"),
+            dir.path().join("cache"),
+        );
+        store.init().await.unwrap();
+
+        let prefix = dir.path().join("ubi-watch");
+        let exe = prefix.join("drive_c").join(Launcher::Ubisoft.exe_path());
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        let local_app_data = prefix.join("drive_c/users/steamuser/AppData/Local");
+        std::fs::create_dir_all(&local_app_data).unwrap();
+
+        let wine = WineInstallation {
+            bin: "/usr/bin/wine".into(),
+            name: "Wine".into(),
+            ..Default::default()
+        };
+        store
+            .adopt(Launcher::Ubisoft, prefix.clone(), Some(wine))
+            .await
+            .unwrap();
+        assert!(store.games().is_empty());
+
+        // Drain events emitted during init/adopt.
+        while events.try_recv().is_ok() {}
+        // Allow macOS FSEvents stream startup to settle before creating files.
+        #[cfg(target_os = "macos")]
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        // Simulate Ubisoft Connect creating its cache and writing `configurations`.
+        let cfg = prefix
+            .join("drive_c/users/steamuser")
+            .join(ubisoft::USER_CONFIGURATIONS);
+        std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+        let yaml = b"root:\n  name: Rayman Legends\n  start_game:\n    online: {}\n";
+        let push_varint = |buf: &mut Vec<u8>, mut v: u64| loop {
+            let b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                buf.push(b);
+                break;
+            }
+            buf.push(b | 0x80);
+        };
+        let mut record = Vec::new();
+        push_varint(&mut record, 1 << 3); // field 1 (install_id), varint
+        push_varint(&mut record, 901);
+        push_varint(&mut record, (3 << 3) | 2); // field 3 (configuration), bytes
+        push_varint(&mut record, yaml.len() as u64);
+        record.extend_from_slice(yaml);
+        let mut payload = Vec::new();
+        push_varint(&mut payload, (1 << 3) | 2); // field 1 (record), bytes
+        push_varint(&mut payload, record.len() as u64);
+        payload.extend_from_slice(&record);
+        std::fs::write(&cfg, &payload).unwrap();
+
+        let matched = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Ok(Event::LibraryChanged(Runner::Launchers)) = events.recv().await
+                    && store
+                        .games()
+                        .iter()
+                        .any(|g| g.app_name == "ubisoft:901" && !g.is_installed)
+                {
+                    return true;
+                }
+            }
+        })
+        .await;
+        assert_eq!(matched, Ok(true), "expected watcher to detect ubisoft:901");
     }
 }

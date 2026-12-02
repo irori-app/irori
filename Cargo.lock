@@ -5504,6 +5504,7 @@ dependencies = [
  "irori-runtime",
  "irori-secrets",
  "irori-xbox-api",
+ "notify",
  "parking_lot",
  "serde",
  "serde_json",

@@ -998,13 +998,13 @@ impl LaunchersSection {
                         Launcher::Ubisoft => t("manage.launchers.about.ubisoft"),
                         Launcher::Rockstar => t("manage.launchers.about.rockstar"),
                     }))
-                    // Concise one-line note with detailed encryption explanation in hover tooltip.
-                    .when(launcher == Launcher::EaApp, |body| {
-                        let tip = t("manage.launchers.ea.installed_only_tooltip");
+                    // Concise one-line note for launchers whose local data only lists installed games.
+                    .when_some(installed_only_tooltip(launcher), |body, tip| {
+                        let id = format!("launcher-{}-installed-only", launcher.id());
                         body.child(
                             h_flex()
-                                .id("launcher-ea-installed-only-tip")
-                                .debug_selector(|| "launcher-ea-installed-only".to_string())
+                                .id(ElementId::Name(format!("{id}-tip").into()))
+                                .debug_selector(move || id.clone())
                                 .gap_1()
                                 .items_center()
                                 .text_xs()
@@ -1027,6 +1027,15 @@ pub(crate) fn ensure_third_party_launchers_enabled(cx: &mut App) {
             b.bus
                 .emit(irori_core::Event::LibraryChanged(Runner::Launchers));
         });
+    }
+}
+
+fn installed_only_tooltip(launcher: Launcher) -> Option<SharedString> {
+    match launcher {
+        Launcher::EaApp => Some(t("manage.launchers.ea.installed_only_tooltip")),
+        Launcher::BattleNet => Some(t("manage.launchers.battlenet.installed_only_tooltip")),
+        Launcher::Rockstar => Some(t("manage.launchers.rockstar.installed_only_tooltip")),
+        Launcher::Ubisoft => None,
     }
 }
 

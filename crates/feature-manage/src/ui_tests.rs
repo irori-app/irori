@@ -1555,6 +1555,21 @@ fn rockstar_card_after_adopting_a_prefix(cx: &mut TestAppContext) {
         vcx.debug_bounds("launcher-ea-installed-only").is_some(),
         "the EA app's card says why owned games it hasn't installed aren't listed"
     );
+    assert!(
+        vcx.debug_bounds("launcher-battlenet-installed-only")
+            .is_some(),
+        "Battle.net's card says only installed games are listed"
+    );
+    assert!(
+        vcx.debug_bounds("launcher-rockstar-installed-only")
+            .is_some(),
+        "Rockstar's card says only installed games are listed"
+    );
+    assert!(
+        vcx.debug_bounds("launcher-ubisoft-installed-only")
+            .is_none(),
+        "Ubisoft Connect lists owned games from its local cache too"
+    );
     vcx.simulate_resize(size(px(1400.), px(900.)));
     vcx.run_until_parked();
     if cfg!(target_os = "linux") {

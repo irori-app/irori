@@ -99,7 +99,7 @@ Network requests fall into four categories (enforced in CI by [`.github/scripts/
    - itch.io (`itch.io`)
    - ZOOM Platform (`zoom-platform.com`)
    - Xbox / Microsoft Store (`xboxlive.com`, `xboxservices.com`, `xbox.com`, `microsoft.com`, `login.live.com`, `passport.net`, `gamepass.com`)
-   - Third-party Windows launcher installers (`battle.net`, `origin-a.akamaihd.net`, `static3.cdn.ubi.com`, `rockstargames.com`)
+   - Third-party Windows launcher installers and artwork (`battle.net`, `origin-a.akamaihd.net`, `static3.cdn.ubi.com`, `ubistatic3-a.akamaihd.net`, `rockstargames.com`)
 2. Optional or user-triggered integrations (stay idle until enabled or explicitly triggered by the user):
    - Metadata and compatibility: IGDB / Twitch (`igdb.com`, `id.twitch.tv`), SteamGridDB (`steamgriddb.com`), VNDB (`vndb.org`), LaunchBox (`launchbox-app.com`), ProtonDB (`protondb.com`), PCGamingWiki (`pcgamingwiki.com`), HowLongToBeat (`howlongtobeat.com`), OpenCritic (`opencritic.com`), Metacritic (`metacritic.com`), RetroAchievements (`retroachievements.org`), libretro thumbnails and cores (`libretro.com`), and AreWeAntiCheatYet (`raw.githubusercontent.com`)
    - On-demand Art Picker web image search: DuckDuckGo (`duckduckgo.com`), Bing (`www.bing.com`), and Google (`www.google.com`) (only when clicking "Find online…" in Add game or the "Web" tab in the Art Picker; never automatically or in the background)

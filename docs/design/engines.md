@@ -543,13 +543,22 @@ Behind `iroriThirdPartyLaunchers` (off by default), like ZOOM.
   Ubisoft's `configurations` cache and registry, EA's `__Installer/installerdata.xml`)
   and listed under `Runner::Launchers` with `third_party_managed_app`. They launch through
   the launcher's URI or flags; the session follows the game's process, not the
-  launcher's.
-- EA app: owned but uninstalled titles aren't listed. The EA app keeps the account's
-  games in its encrypted installation state (`ProgramData/EA Desktop/<hash>/IS`, keyed to
-  the machine) and behind EA's private GraphQL service, which expects the EA app's own
-  client identity with the user's token. EA publishes no API or readable file for other
-  programs, so Irori neither decrypts the file nor calls the service, and the EA card
-  explains that games appear once installed in the EA app.
+  launcher's. Non-recursive `notify` watchers on each launcher's local state files plus
+  async exit waits on spawned launcher processes keep the library in sync automatically
+  without polling.
+- Ubisoft Connect: in addition to installed titles from the registry, owned but
+  uninstalled base games are read from Ubisoft Connect's local `configurations` protobuf
+  and YAML cache (excluding `is_ulc`/`is_dlc`, `addons` entries, and `third_party_platform`
+  copies), along with official cover/background/logo URLs under
+  `ubistatic3-a.akamaihd.net`. Clicking Install or Uninstall delegates to Ubisoft Connect
+  via `uplay://install/<id>` and `uplay://uninstall/<id>`.
+- Battle.net, EA app, and Rockstar: owned but uninstalled titles aren't listed, and their
+  launcher cards note this explicitly. Battle.net's `product.db` only tracks products
+  managed by the Battle.net Agent locally. The EA app keeps the account's games in its
+  encrypted installation state (`ProgramData/EA Desktop/<hash>/IS`, keyed to the machine)
+  and behind EA's private GraphQL service, which expects the EA app's own client identity
+  with the user's token. EA publishes no API or readable file for other programs, so Irori
+  neither decrypts the file nor calls the service.
 - Anti-cheat status (`crates/extras/src/anticheat.rs`) is shown before setup and on each
   game. Where the anticheat guards only an online mode (GTA Online's BattlEye), the game
   page says so and installs aren't blocked: the story works.

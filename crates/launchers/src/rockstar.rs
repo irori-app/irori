@@ -414,7 +414,7 @@ pub fn scan_prefix(prefix: &Path) -> ScanReport {
 pub fn scan_drive(drive: &Path, registry: &Registry) -> ScanReport {
     let mut report = ScanReport {
         games: installed_games(registry),
-        warnings: Vec::new(),
+        ..Default::default()
     };
     retain_present(drive, &mut report);
     report
