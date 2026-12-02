@@ -102,15 +102,18 @@ impl SideloadDialog {
             if let Some(setup) = &setup {
                 setup.apply(&b, &id, &game);
             }
-            let custom_prefix = setup
-                .as_ref()
-                .map(|s| s.prefix.trim())
-                .filter(|p| !p.is_empty());
-            let prefix = match custom_prefix {
-                Some(p) => irori_core::paths::expand_home(p),
-                None => irori_runtime::default_prefix(&b.settings.app(), &game),
+            let app_settings = b.settings.app();
+            let game_settings = b.settings.game(&id);
+            let prefix = irori_runtime::prefix_path(&app_settings, &game_settings, &game);
+            let is_crossover = {
+                let wine = if game_settings.wine_version.is_set() {
+                    &game_settings.wine_version
+                } else {
+                    &app_settings.game.wine_version
+                };
+                wine.kind == irori_core::WineKind::Crossover
             };
-            if created.is_some() {
+            if created.is_some() && !is_crossover {
                 b.settings.set_game_value(
                     &id,
                     "winePrefix",
@@ -119,19 +122,21 @@ impl SideloadDialog {
                     )),
                 );
             }
+            let log_file = (!app_settings.disable_logs)
+                .then(|| irori_core::Paths::get().operation_log_file(&id));
             let snap_prefix = prefix.clone();
             let snapshot = b
                 .spawn_blocking(move || {
                     PrefixSnapshot::capture(&snap_prefix, extra_for_snap.as_deref())
                 })
                 .await?;
-            Ok((id, created, prefix, Arc::new(snapshot)))
+            Ok((id, created, prefix, log_file, Arc::new(snapshot)))
         });
         cx.spawn_in(window, async move |this, cx| {
             let prepared = prep.await;
             let Some((run_info, cancel, run_task)) = this
                 .update_in(cx, |this, window, cx| match prepared {
-                    Ok((id, created, prefix, snapshot)) => {
+                    Ok((id, created, prefix, log_file, snapshot)) => {
                         if created.is_some() {
                             this.provisional = created;
                         }
@@ -145,6 +150,7 @@ impl SideloadDialog {
                             snapshot,
                             installer: installer.clone(),
                             extra_dir: extra_dir.clone(),
+                            log_file,
                         };
                         this.installer = InstallerState::Running {
                             run: run_info.clone(),
@@ -180,8 +186,13 @@ impl SideloadDialog {
                     return;
                 }
                 match run {
-                    Ok(_) => {
-                        this.scan_prefix_after_installer(run_info, window, cx);
+                    Ok(res) => {
+                        let exit_error = irori_services::format_installer_failure(
+                            &res,
+                            &run_info.installer,
+                            cfg!(target_os = "macos"),
+                        );
+                        this.scan_prefix_after_installer(run_info, exit_error, window, cx);
                     }
                     Err(e) => {
                         this.installer = InstallerState::Idle;
@@ -198,26 +209,32 @@ impl SideloadDialog {
     /// Scan the prefix now for executables installed since `snapshot`.
     pub(super) fn scan_prefix_after_installer(
         &mut self,
-        run_info: InstallerRun,
+        mut run_info: InstallerRun,
+        exit_error: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let title = text(&self.title, cx);
         let scan_info = run_info.clone();
         let scan = backend(cx).spawn_blocking(move || {
-            detect_installed_executables(
+            let outcome = detect_installed_executables(
                 &scan_info.prefix,
                 &title,
                 &scan_info.installer,
                 scan_info.extra_dir.as_deref(),
                 &scan_info.snapshot,
-            )
+            );
+            let log_exists = scan_info.log_file.as_deref().is_some_and(Path::is_file);
+            (outcome, log_exists)
         });
         let task = irori_ui::run(cx, async move { Ok(scan.await?) });
         cx.spawn_in(window, async move |this, cx| {
-            let outcome = task.await.unwrap_or(DetectionOutcome::None);
+            let (outcome, log_exists) = task.await.unwrap_or((DetectionOutcome::None, false));
+            if !log_exists {
+                run_info.log_file = None;
+            }
             this.update_in(cx, |this, window, cx| {
-                this.apply_detection(run_info, outcome, window, cx);
+                this.apply_detection_with_exit(run_info, outcome, exit_error, window, cx);
             })
             .ok();
         })
@@ -225,10 +242,27 @@ impl SideloadDialog {
     }
 
     /// Apply the outcome of a post-installer scan to the form.
+    #[cfg_attr(not(test), allow(dead_code))] // Test-friendly wrapper delegating to `apply_detection_with_exit`.
     pub(crate) fn apply_detection(
         &mut self,
         run: InstallerRun,
         outcome: DetectionOutcome,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_detection_with_exit(run, outcome, None, window, cx);
+    }
+
+    /// Apply the outcome of a post-installer scan along with any non-zero
+    /// installer exit summary. A detected executable wins over benign non-zero
+    /// setup codes (such as `3010` reboot-required); if nothing was installed
+    /// and setup exited non-zero, surface the failure reason instead of failing
+    /// silently.
+    pub(crate) fn apply_detection_with_exit(
+        &mut self,
+        run: InstallerRun,
+        outcome: DetectionOutcome,
+        exit_error: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -242,9 +276,16 @@ impl SideloadDialog {
                 };
             }
             DetectionOutcome::Ambiguous(candidates) => {
+                self.error = None;
                 self.installer = InstallerState::Choose { run, candidates };
             }
             DetectionOutcome::None => {
+                if let Some(reason) = exit_error {
+                    self.error = Some(t_args(
+                        "library.sideload.installer_failed_exit",
+                        &[("reason", &reason)],
+                    ));
+                }
                 self.installer = InstallerState::Manual { run };
             }
         }
@@ -327,7 +368,7 @@ impl SideloadDialog {
             _ => None,
         };
         if let Some(run) = run {
-            self.scan_prefix_after_installer(run, window, cx);
+            self.scan_prefix_after_installer(run, None, window, cx);
         }
     }
 
@@ -468,6 +509,7 @@ impl SideloadDialog {
             }
             InstallerState::Manual { run } => {
                 let prefix_str = run.prefix.to_string_lossy().into_owned();
+                let log_file = run.log_file.clone();
                 Some(
                     v_flex()
                         .gap_2()
@@ -482,15 +524,31 @@ impl SideloadDialog {
                             .title(t("library.sideload.installer_started.title")),
                         )
                         .child(
-                            h_flex().justify_end().child(
-                                Button::new("sideload-installer-scan-again")
-                                    .small()
-                                    .outline()
-                                    .label(t("library.sideload.installer_scan_again"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.scan_installer_now(window, cx);
-                                    })),
-                            ),
+                            h_flex()
+                                .justify_end()
+                                .flex_wrap()
+                                .gap_2()
+                                .when_some(log_file, |row, log_path| {
+                                    row.child(
+                                        Button::new("sideload-installer-open-log")
+                                            .debug_selector(|| "sideload-installer-open-log".into())
+                                            .small()
+                                            .ghost()
+                                            .label(t("library.sideload.installer_open_log"))
+                                            .on_click(move |_, _, cx| {
+                                                cx.reveal_path(&log_path);
+                                            }),
+                                    )
+                                })
+                                .child(
+                                    Button::new("sideload-installer-scan-again")
+                                        .small()
+                                        .outline()
+                                        .label(t("library.sideload.installer_scan_again"))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.scan_installer_now(window, cx);
+                                        })),
+                                ),
                         )
                         .into_any_element(),
                 )

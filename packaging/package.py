@@ -71,6 +71,15 @@ def macos_info(version: str) -> dict:
         "CFBundleDocumentTypes": [{"CFBundleTypeName": "Windows program",
             "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
             "CFBundleTypeExtensions": WINDOWS_FILE_EXTENSIONS}],
+        "NSDownloadsFolderUsageDescription": (
+            "Irori reads downloaded installers and game archives you choose from your Downloads folder."
+        ),
+        "NSDesktopFolderUsageDescription": (
+            "Irori accesses game installers and files you select from your Desktop."
+        ),
+        "NSDocumentsFolderUsageDescription": (
+            "Irori accesses game saves, configs, and installers you select from your Documents folder."
+        ),
     }
 
 

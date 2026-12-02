@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::log_cap;
-use irori_core::process::{self, CommandSpec, ExecResult, RunOptions};
+use irori_core::process::{self, CancellationToken, CommandSpec, ExecResult, RunOptions};
 use irori_core::{AppSettings, GameSettings, OpContext, WineInstallation, WineKind};
 
 use crate::discovery;
@@ -303,7 +303,7 @@ pub async fn run_wine(
                 tracing::debug!("wineserver -k after abort: {err:#}");
             }
         } else {
-            wait_wineserver(wc, &spec.env).await;
+            wait_wineserver(wc, &spec.env, ctx.cancel.clone()).await;
         }
     }
     Ok(res)
@@ -379,8 +379,8 @@ fn bootstrap_overrides(existing: &str) -> String {
 }
 
 /// Wait for the prefix's wineserver (Wine builds only; Proton manages its
-/// own).
-async fn wait_wineserver(wc: &WineContext, env: &EnvMap) {
+/// own). Cancels cleanly when `cancel` fires.
+async fn wait_wineserver(wc: &WineContext, env: &EnvMap, cancel: CancellationToken) {
     if wc.wine.kind == WineKind::Proton {
         return;
     }
@@ -388,7 +388,7 @@ async fn wait_wineserver(wc: &WineContext, env: &EnvMap) {
         return;
     };
     let spec = CommandSpec::new(server).arg("--wait").envs(env.clone());
-    if let Err(e) = process::run(&spec, RunOptions::default()).await {
+    if let Err(e) = process::run(&spec, RunOptions::default().cancel(cancel)).await {
         tracing::debug!("wineserver --wait: {e:#}");
     }
 }

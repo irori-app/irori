@@ -311,6 +311,16 @@ class MacPackagingTests(unittest.TestCase):
         self.assertEqual(documents[0]["CFBundleTypeRole"], "Viewer")
         self.assertEqual(documents[0]["CFBundleTypeExtensions"], ["exe", "msi", "bat", "cmd", "reg"])
 
+    def test_info_plist_declares_macos_folder_usage_descriptions(self):
+        info = package.macos_info("1.2.3")
+        for key in (
+            "NSDownloadsFolderUsageDescription",
+            "NSDesktopFolderUsageDescription",
+            "NSDocumentsFolderUsageDescription",
+        ):
+            self.assertIsInstance(info.get(key), str)
+            self.assertTrue(info[key].strip(), f"{key} must be non-empty")
+
     def test_windows_file_extensions_match_the_runtime(self):
         source = (Path(package.__file__).resolve().parent.parent / "crates/runtime/src/windows_file.rs").read_text()
         line = next(l for l in source.splitlines() if l.startswith("pub const EXTENSIONS"))
