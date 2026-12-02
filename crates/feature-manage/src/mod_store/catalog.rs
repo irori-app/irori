@@ -579,6 +579,7 @@ impl ModStoreSection {
                 footer = footer.child(
                     Button::new("mod-dialog-open-web")
                         .outline()
+                        .rounded(gpui_kit::px(999.0))
                         .icon(IconName::ExternalLink)
                         .label(t("manage.mod_store.open_page"))
                         .on_click(move |_, w, cx| {
@@ -619,6 +620,7 @@ impl ModStoreSection {
                     footer = footer.child(
                         Button::new("mod-dialog-update")
                             .primary()
+                            .rounded(gpui_kit::px(999.0))
                             .icon(IconName::Download)
                             .label(t("manage.mod_store.update"))
                             .disabled(running)
@@ -634,6 +636,7 @@ impl ModStoreSection {
                     Button::new("mod-dialog-remove")
                         .danger()
                         .outline()
+                        .rounded(gpui_kit::px(999.0))
                         .icon(IconName::Trash)
                         .label(t("manage.mod_store.remove"))
                         .disabled(running)
@@ -648,6 +651,7 @@ impl ModStoreSection {
                 footer = footer.child(
                     Button::new("mod-dialog-download")
                         .primary()
+                        .rounded(gpui_kit::px(999.0))
                         .icon(IconName::Download)
                         .label(if is_free_nexus {
                             t("manage.mod_store.get_on_nexus")
@@ -664,6 +668,32 @@ impl ModStoreSection {
                 );
             }
 
+            let summary_text = if item.summary.is_empty() {
+                t("manage.mod_store.no_description")
+            } else {
+                SharedString::from(item.summary.clone())
+            };
+            let long_summary = item.summary.len() > 260;
+            let desc_box: AnyElement = {
+                let base = div()
+                    .w_full()
+                    .p_3p5()
+                    .rounded(theme.radius)
+                    .bg(theme.secondary)
+                    .border_1()
+                    .border_color(theme.border)
+                    .text_sm()
+                    .text_color(theme.foreground)
+                    .child(summary_text);
+                if long_summary {
+                    base.max_h(rems(12.0))
+                        .overflow_y_scrollbar()
+                        .into_any_element()
+                } else {
+                    base.into_any_element()
+                }
+            };
+
             dialog.title(title.clone()).width(width).child(
                 v_flex()
                     .w_full()
@@ -671,9 +701,10 @@ impl ModStoreSection {
                     .child(
                         div()
                             .relative()
+                            .flex_shrink_0()
                             .w_full()
-                            .h(rems(12.5))
-                            .rounded(theme.radius)
+                            .h(rems(14.5))
+                            .rounded(theme.radius_lg)
                             .overflow_hidden()
                             .bg(theme.muted)
                             .border_1()
@@ -730,27 +761,23 @@ impl ModStoreSection {
                                     .gap_3()
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
-                                    .child(dl_stat)
-                                    .child(like_stat),
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(Icon::new(IconName::Download).xsmall())
+                                            .child(dl_stat),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(Icon::new(IconName::Star).xsmall())
+                                            .child(like_stat),
+                                    ),
                             ),
                     )
-                    .child(
-                        div()
-                            .max_h(rems(11.0))
-                            .overflow_y_scrollbar()
-                            .p_3()
-                            .rounded(theme.radius)
-                            .bg(theme.secondary)
-                            .border_1()
-                            .border_color(theme.border)
-                            .text_sm()
-                            .text_color(theme.foreground)
-                            .child(if item.summary.is_empty() {
-                                t("manage.mod_store.no_description")
-                            } else {
-                                SharedString::from(item.summary.clone())
-                            }),
-                    )
+                    .child(desc_box)
                     .when(is_free_nexus && item.installed_mod_id.is_none(), |col| {
                         col.child(
                             div()
