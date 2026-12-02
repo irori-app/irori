@@ -4,6 +4,8 @@
 //! checkboxes, per-mod Config Editor shortcut, 1-click update checks, and
 //! dependency-checked removal with Undo toast.
 
+use std::path::PathBuf;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
@@ -19,8 +21,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, ElementId, IntoElement as _, ParentElement as _,
-    PathPromptOptions, SharedString, Styled as _, Window, div, rems,
+    AnyElement, ClipboardItem, Context, ElementId, ExternalPaths, IntoElement as _,
+    ParentElement as _, PathPromptOptions, SharedString, Styled as _, Window, div, rems,
 };
 use irori_services::{InstallOutcome, ModConfigFileSummary, StoreModEntry, StoreModSource};
 use irori_ui::i18n::{t, t_args};
@@ -87,34 +89,41 @@ impl ModStoreSection {
         .detach();
     }
 
-    fn install_from_local_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_paths_dropped(
+        &mut self,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if window.has_active_dialog(cx) || self.is_selected_running(cx) {
+            return;
+        }
+        let archive = paths.paths().iter().find(|p| {
+            p.is_file()
+                && p.extension().is_some_and(|e| {
+                    e.eq_ignore_ascii_case("zip")
+                        || e.eq_ignore_ascii_case("7z")
+                        || e.eq_ignore_ascii_case("rar")
+                })
+        });
+        if let Some(path) = archive {
+            self.install_local_archive(path.clone(), window, cx);
+        }
+    }
+
+    pub(super) fn install_local_archive(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(id) = self.selected_game.clone() else {
             return;
         };
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t("manage.mod_store.pick_archive")),
-        });
+        let b = backend(cx).clone();
+        let install_task = run(cx, async move { b.install_mod_archive(&id, path).await });
         let section = cx.entity().downgrade();
         cx.spawn_in(window, async move |this, cx| {
-            let path = match rx.await {
-                Ok(Ok(Some(mut paths))) => paths.pop(),
-                _ => None,
-            };
-            let Some(path) = path else {
-                return;
-            };
-            let install_task = cx
-                .update(|_, cx| {
-                    let b = backend(cx).clone();
-                    run(cx, async move { b.install_mod_archive(&id, path).await })
-                })
-                .ok();
-            let Some(install_task) = install_task else {
-                return;
-            };
             let res = install_task.await;
             let _ = this.update_in(cx, |this, w, cx| match res {
                 Ok(InstallOutcome::Installed { name }) => {
@@ -132,6 +141,31 @@ impl ModStoreSection {
                     super::fomod::open_fomod_dialog(prompt, section.clone(), w, cx);
                 }
                 Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+            });
+        })
+        .detach();
+    }
+
+    fn install_from_local_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_game.is_none() {
+            return;
+        }
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t("manage.mod_store.pick_archive")),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let path = match rx.await {
+                Ok(Ok(Some(mut paths))) => paths.pop(),
+                _ => None,
+            };
+            let Some(path) = path else {
+                return;
+            };
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.install_local_archive(path, w, cx);
             });
         })
         .detach();

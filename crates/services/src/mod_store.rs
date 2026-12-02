@@ -58,6 +58,36 @@ pub struct RemovedModUndo {
     pub trash_dir: PathBuf,
 }
 
+/// Lightweight summary of a game's installed mods and profiles, read directly
+/// from `mods.json` without scanning mod directories on disk.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameModsSummary {
+    pub total_mods: usize,
+    pub enabled_mods: usize,
+    pub active_profile_id: String,
+    /// `(profile_id, profile_name)` pairs; always has at least `"default"` when
+    /// `total_mods > 0`.
+    pub profiles: Vec<(String, String)>,
+}
+
+impl GameModsSummary {
+    /// Whether the game has anything for a 1-click Big Picture Mods control to
+    /// toggle (at least one enabled mod, or multiple profiles to switch among).
+    pub fn has_controls(&self) -> bool {
+        self.total_mods > 0 && (self.enabled_mods > 0 || self.profiles.len() > 1)
+    }
+
+    /// Display name of the currently active profile.
+    pub fn active_profile_name(&self) -> &str {
+        self.profiles
+            .iter()
+            .find(|(id, _)| id == &self.active_profile_id)
+            .or_else(|| self.profiles.first())
+            .map(|(_, name)| name.as_str())
+            .unwrap_or("Default")
+    }
+}
+
 impl Backend {
     /// List games eligible for PC modding (sorted installed-first, then title).
     pub fn moddable_games(&self, installed_only: bool) -> Vec<Arc<GameInfo>> {
@@ -81,6 +111,41 @@ impl Backend {
                 .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
         });
         games
+    }
+
+    /// Read a lightweight summary of installed mods & profiles for one game
+    /// (single `mods.json` check, no directory walk).
+    pub fn game_mods_summary(&self, id: &GameId) -> GameModsSummary {
+        let lib = ModLibrary::for_game(id);
+        if !lib.root().join("mods.json").is_file() {
+            return GameModsSummary::default();
+        }
+        let Ok(list) = lib.load() else {
+            return GameModsSummary::default();
+        };
+        if list.mods.is_empty() {
+            return GameModsSummary::default();
+        }
+        let total_mods = list.mods.len();
+        let enabled_mods = list.mods.iter().filter(|m| m.enabled).count();
+        let profiles: Vec<(String, String)> = if list.profiles.is_empty() {
+            vec![(profiles::DEFAULT_PROFILE_ID.to_string(), "Default".into())]
+        } else {
+            list.profiles
+                .iter()
+                .map(|p| (p.id.clone(), p.name.clone()))
+                .collect()
+        };
+        let active_profile_id = list
+            .active_profile
+            .filter(|id| profiles.iter().any(|(pid, _)| pid == id))
+            .unwrap_or_else(|| profiles[0].0.clone());
+        GameModsSummary {
+            total_mods,
+            enabled_mods,
+            active_profile_id,
+            profiles,
+        }
     }
 
     /// Count installed mods for each game that already has a mod library on disk.
@@ -893,8 +958,18 @@ impl Backend {
 
     /// Launch `id` once without deploying any mods (`Play Vanilla`).
     pub async fn launch_game_vanilla(&self, id: &GameId) -> Result<()> {
+        self.launch_game_vanilla_with(id, crate::LaunchParams::default())
+            .await
+    }
+
+    /// Launch `id` once with custom `LaunchParams` and without deploying mods.
+    pub async fn launch_game_vanilla_with(
+        &self,
+        id: &GameId,
+        params: crate::LaunchParams,
+    ) -> Result<()> {
         VANILLA_LAUNCHES.lock().insert(id.clone());
-        let res = self.launch(id, None, Vec::new()).await;
+        let res = self.launch_with(id, params).await;
         if res.is_err() {
             VANILLA_LAUNCHES.lock().remove(id);
         }

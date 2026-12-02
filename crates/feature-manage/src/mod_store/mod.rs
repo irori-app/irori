@@ -26,9 +26,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ObjectFit, ParentElement as _,
-    Render, SharedString, Styled as _, StyledImage as _, Subscription, Task, Window, div,
-    linear_color_stop, linear_gradient, rems,
+    AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Render, SharedString, Styled as _,
+    StyledImage as _, Subscription, Task, Window, div, linear_color_stop, linear_gradient, rems,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_services::{
@@ -1109,8 +1109,15 @@ impl Render for ModStoreSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let running = self.is_selected_running(cx);
         let mut root = v_flex()
+            .id("mod-store-root")
             .w_full()
             .gap_3()
+            .on_drop(cx.listener(Self::on_paths_dropped))
+            .drag_over::<ExternalPaths>(|style, _, _, cx| {
+                style
+                    .bg(cx.theme().drop_target)
+                    .rounded(cx.theme().radius_lg)
+            })
             .child(self.render_top_bar(window, cx));
 
         if running {

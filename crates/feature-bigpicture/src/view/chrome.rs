@@ -450,6 +450,7 @@ impl BigPictureView {
                     state,
                     crate::model::install_platforms(&game).len(),
                     self.show_log,
+                    self.page_has_mods(),
                 );
                 let row = rows.get(page.ix.min(rows.len().saturating_sub(1)));
                 if row.is_some_and(|r| r.has_value()) {

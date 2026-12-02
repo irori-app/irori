@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use irori_core::settings::{GameSettings, GameSettingsOverrides};
 use irori_core::{ControllerSupport, GameInfo};
-use irori_services::GameAchievements;
+use irori_services::{GameAchievements, GameModsSummary};
 use irori_ui::components::{GameCover, StoreLogo, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
@@ -65,6 +65,7 @@ pub(super) struct PageExtras {
     pub achievements: Option<GameAchievements>,
     pub hltb_main_hours: Option<u32>,
     pub overrides_count: Option<usize>,
+    pub mods: GameModsSummary,
 }
 
 /// Number of per-game settings keys differing from `defaults`.
@@ -186,7 +187,7 @@ impl BigPictureView {
         };
         let state = Self::game_state(&game, cx);
         let platforms = install_platforms(&game);
-        let rows = page_rows(state, platforms.len(), self.show_log);
+        let rows = page_rows(state, platforms.len(), self.show_log, self.page_has_mods());
         let show_log = self.show_log && rows.contains(&PageRow::Log);
         self.sync_log(show_log.then(|| game.id()).as_ref(), cx);
         let focused = self
@@ -476,6 +477,7 @@ impl BigPictureView {
         let (icon, label) = match row {
             PageRow::Action(action) => (action.icon(), action.label()),
             PageRow::Platform => (IconName::Monitor, t("bigpicture.page.platform")),
+            PageRow::Mods => (IconName::Layers, t("bigpicture.page.mods")),
             PageRow::Favourite => (
                 if state.favourite {
                     IconName::StarFill
@@ -583,6 +585,36 @@ impl BigPictureView {
                         .into_any_element(),
                 )
             }
+            PageRow::Mods => {
+                let (vanilla, mods) = self
+                    .page
+                    .as_ref()
+                    .map(|p| (p.mods_vanilla, &p.extras.mods))
+                    .unzip();
+                let vanilla = vanilla.unwrap_or(false);
+                if mods.is_some_and(|m| m.profiles.len() > 1) {
+                    let value: SharedString = if vanilla {
+                        t("bigpicture.page.mods_vanilla")
+                    } else {
+                        mods.map(|m| m.active_profile_name().to_string())
+                            .unwrap_or_else(|| "Default".into())
+                            .into()
+                    };
+                    Some(
+                        h_flex()
+                            .flex_shrink_0()
+                            .gap_2()
+                            .items_center()
+                            .text_sm()
+                            .child(Icon::new(IconName::ChevronLeft).small())
+                            .child(div().max_w(rems(8.0)).truncate().font_bold().child(value))
+                            .child(Icon::new(IconName::ChevronRight).small())
+                            .into_any_element(),
+                    )
+                } else {
+                    Some(toggle(!vanilla))
+                }
+            }
             PageRow::Favourite => Some(toggle(state.favourite)),
             PageRow::Hidden => Some(toggle(state.hidden)),
             PageRow::Log => Some(toggle(self.show_log)),
@@ -605,11 +637,33 @@ impl BigPictureView {
         };
 
         let is_primary_cta = ix == 0 && matches!(row, PageRow::Action(_));
+        let mods_vanilla = self.page.as_ref().is_some_and(|p| p.mods_vanilla);
         let subtitle: Option<SharedString> = match row {
             PageRow::Action(GameAction::Play) if is_primary_cta => Some(t_args(
-                "bigpicture.page.ready_to_launch",
+                if mods_vanilla {
+                    "bigpicture.page.ready_to_launch_vanilla"
+                } else {
+                    "bigpicture.page.ready_to_launch"
+                },
                 &[("store", store_name(game.runner()).as_str())],
             )),
+            PageRow::Mods => {
+                if mods_vanilla {
+                    Some(t("bigpicture.page.mods_vanilla"))
+                } else {
+                    let count = self
+                        .page
+                        .as_ref()
+                        .map_or(0, |p| p.extras.mods.enabled_mods);
+                    Some(match count {
+                        1 => t("bigpicture.page.mods_active_one"),
+                        other => t_args(
+                            "bigpicture.page.mods_active_other",
+                            &[("count", &other.to_string())],
+                        ),
+                    })
+                }
+            }
             PageRow::Action(GameAction::Install) if is_primary_cta && !disabled => {
                 let platform = self
                     .page

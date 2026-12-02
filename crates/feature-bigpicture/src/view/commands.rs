@@ -20,12 +20,14 @@ use crate::text::store_name;
 
 impl BigPictureView {
     /// Run `action` for `game`; Install uses `platform` when given, else
-    /// the game's default.
+    /// the game's default. When `vanilla` is true, Play / PlayWithLog skip
+    /// deploying mods for this launch.
     pub(super) fn run_game_action(
         &mut self,
         action: GameAction,
         game: Arc<GameInfo>,
         platform: Option<InstallPlatform>,
+        vanilla: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -50,7 +52,13 @@ impl BigPictureView {
                 }
                 let id = id.clone();
                 (
-                    irori_ui::run(cx, async move { b.launch(&id, None, Vec::new()).await }),
+                    irori_ui::run(cx, async move {
+                        if vanilla {
+                            b.launch_game_vanilla(&id).await
+                        } else {
+                            b.launch(&id, None, Vec::new()).await
+                        }
+                    }),
                     error("bigpicture.error.launch"),
                 )
             }
@@ -62,7 +70,13 @@ impl BigPictureView {
                 let id = id.clone();
                 let params = verbose.clone();
                 (
-                    irori_ui::run(cx, async move { b.launch_with(&id, params).await }),
+                    irori_ui::run(cx, async move {
+                        if vanilla {
+                            b.launch_game_vanilla_with(&id, params).await
+                        } else {
+                            b.launch_with(&id, params).await
+                        }
+                    }),
                     error("bigpicture.error.launch"),
                 )
             }
