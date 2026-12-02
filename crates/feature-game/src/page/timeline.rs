@@ -611,7 +611,9 @@ impl GamePage {
                 Arc::as_ptr(&user) as usize,
                 window.rem_size(),
             );
-            let height = self.timeline.height_rem(&timeline).min(MAX_LIST_REM);
+            let raw_height = self.timeline.height_rem(&timeline);
+            let height = raw_height.min(MAX_LIST_REM);
+            let scrollable = raw_height > MAX_LIST_REM;
             let list = v_virtual_list(
                 cx.entity(),
                 "timeline-rows",
@@ -627,6 +629,9 @@ impl GamePage {
                 .rounded_md()
                 .w_full()
                 .h(rems(height))
+                .when(scrollable, |d| {
+                    d.on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                })
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                     this.on_timeline_key(event, window, cx)
                 }))
