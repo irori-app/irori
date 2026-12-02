@@ -3,13 +3,14 @@
 //! safety checks, Steam `user.reg` proxy DLL sync, `follow_display` pre-launch
 //! synchronization, and unified Steam Launch Options composition.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{GameId, Runner};
 use irori_extras::anticheat::{self, AntiCheatQuery};
 use irori_extras::wiki::pcgamingwiki::Support as PcgwSupport;
+use irori_mods::{ModProviderKind, ModSort, StoreModCard};
 use irori_reshade::ultrawide::{
     self, FixSourceKind, FixStrategy, HexPatchSpec, HexPreview, ProxyConflict, UltrawideConfig,
     UltrawideEndpoints, UltrawideFixCandidate, UltrawideRecord,
@@ -67,9 +68,15 @@ pub struct UltrawideBadgeInfo {
 pub struct UltrawideStatus {
     pub display: Option<UltrawideDisplayInfo>,
     pub pcgw_support: Option<PcgwSupport>,
+    pub pcgw_url: Option<String>,
     pub detected_exe: Option<PathBuf>,
     pub has_anticheat: bool,
     pub candidates: Vec<UltrawideFixCandidate>,
+    /// Ultrawide/widescreen mods discovered on Thunderstore, GameBanana, and
+    /// Nexus Mods (when connected) that can be installed in 1 click via the
+    /// mod manager (including automatic BepInEx dependencies).
+    pub mod_fixes: Vec<StoreModCard>,
+    pub nexus_connected: bool,
     pub installed: Option<UltrawideRecord>,
     pub proxy_conflict: Option<ProxyConflict>,
     /// Unified Steam Launch Options snippet (populated ONLY for Steam games
@@ -119,43 +126,32 @@ impl Backend {
         })
     }
 
-    /// Inspect Ultrawide status, matched live/catalog/engine fixes, proxy
-    /// conflicts, and current installed record for `id`.
+    /// Inspect Ultrawide status, matched live/catalog/engine/mod-store fixes,
+    /// proxy conflicts, and current installed record for `id`.
     pub async fn ultrawide_status(&self, id: &GameId) -> Result<UltrawideStatus> {
         let game = self.game(id).context("unknown game")?;
-        let display = self.primary_ultrawide_display().await;
-        let wiki = self.wiki_info(&game).await.ok();
+        let custom_url = self.settings.app().ultrawide_catalog_url.clone();
+        let endpoints = UltrawideEndpoints::official(&custom_url);
+        let game_dir = game.install_path();
+
+        let (display, wiki, detected_exe, (catalog, live, warnings), nexus_user, mod_fixes) = tokio::join!(
+            self.primary_ultrawide_display(),
+            async { self.wiki_info(&game).await.ok() },
+            self.detect_ultrawide_exe(id, &game),
+            ultrawide::fetch_live_catalog(&endpoints),
+            self.nexus_user(),
+            self.search_ultrawide_mods(id),
+        );
+
         let pcgw = wiki.as_ref().and_then(|w| w.pcgamingwiki.as_ref());
         let pcgw_support = pcgw.and_then(|p| p.pc.ultrawide);
+        let pcgw_url = pcgw.map(|p| p.page_url());
         let engines = pcgw.map(|p| p.pc.engines.clone()).unwrap_or_default();
 
         let steam_app_id = (id.runner == Runner::Steam)
             .then(|| id.app_name.to_string())
             .or_else(|| pcgw.map(|p| p.steam_id.clone()).filter(|s| !s.is_empty()));
         let gog_id = (id.runner == Runner::Gog).then(|| id.app_name.to_string());
-
-        let game_dir = game.install_path();
-        let configured_exe = self.configured_exe(id, &game);
-        let detected_exe = if let Some(exe) = configured_exe {
-            Some(exe)
-        } else if let Some(dir) = &game_dir {
-            let dir_clone = dir.clone();
-            self.spawn_blocking(move || {
-                irori_reshade::detect::detect(
-                    &dir_clone,
-                    None,
-                    None,
-                    &irori_reshade::CompatList::default(),
-                )
-                .ok()
-                .map(|d| d.exe)
-            })
-            .await
-            .ok()
-            .flatten()
-        } else {
-            None
-        };
 
         let has_anticheat = anticheat::lookup(&AntiCheatQuery {
             title: &game.title,
@@ -164,10 +160,6 @@ impl Backend {
         })
         .await
         .is_some_and(|ac| !ac.anticheats.is_empty());
-
-        let custom_url = self.settings.app().ultrawide_catalog_url.clone();
-        let endpoints = UltrawideEndpoints::official(&custom_url);
-        let (catalog, live, warnings) = ultrawide::fetch_live_catalog(&endpoints).await;
 
         let candidates = ultrawide::match_and_rank(
             &game.title,
@@ -212,14 +204,52 @@ impl Backend {
         Ok(UltrawideStatus {
             display,
             pcgw_support,
+            pcgw_url,
             detected_exe,
             has_anticheat,
             candidates,
+            mod_fixes,
+            nexus_connected: nexus_user.is_some(),
             installed,
             proxy_conflict,
             steam_launch_options,
             warnings,
         })
+    }
+
+    /// Search connected/public mod ecosystems (Thunderstore, GameBanana, Nexus)
+    /// for ultrawide / widescreen mods matching `id`.
+    async fn search_ultrawide_mods(&self, id: &GameId) -> Vec<StoreModCard> {
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+
+        for query in ["ultrawide", "widescreen"] {
+            if let Ok(page) = self
+                .mod_store_search(id, query, ModProviderKind::All, ModSort::Downloads, 1)
+                .await
+            {
+                for card in page.cards {
+                    if is_ultrawide_mod_card(&card) && seen.insert(card.id.clone()) {
+                        out.push(card);
+                    }
+                }
+            }
+            if out.len() >= 3 {
+                break;
+            }
+        }
+
+        out.sort_by(|a, b| {
+            let a_uw = name_mentions_ultrawide(&a.name);
+            let b_uw = name_mentions_ultrawide(&b.name);
+            b.installed_mod_id
+                .is_some()
+                .cmp(&a.installed_mod_id.is_some())
+                .then_with(|| b_uw.cmp(&a_uw))
+                .then_with(|| b.downloads.cmp(&a.downloads))
+        });
+        out.truncate(8);
+        out
     }
 
     /// Install a matched Ultrawide fix candidate (or local archive) in 1 click.
@@ -235,7 +265,7 @@ impl Backend {
         }
         let game = self.game(id).context("unknown game")?;
         let game_dir = game.install_path().context("game is not installed")?;
-        let exe = self.configured_exe(id, &game);
+        let exe = self.detect_ultrawide_exe(id, &game).await;
         let exe_dir = exe
             .as_deref()
             .and_then(Path::parent)
@@ -271,11 +301,12 @@ impl Backend {
                 .await??
             }
             FixStrategy::HexPatch(spec) => {
-                let target = if spec.target_file.trim().is_empty() {
-                    exe.context("could not locate target executable for hex patch")?
-                } else {
-                    game_dir.join(&spec.target_file)
-                };
+                let explicit = (!spec.target_file.trim().is_empty())
+                    .then(|| game_dir.join(&spec.target_file))
+                    .filter(|p| p.is_file());
+                let target = explicit
+                    .or(exe)
+                    .context("could not locate target executable for hex patch")?;
                 let id_c = id.clone();
                 let spec_c = spec.clone();
                 let name = candidate.name.clone();
@@ -315,9 +346,13 @@ impl Backend {
         height: u32,
     ) -> Result<HexPreview> {
         let game = self.game(id).context("unknown game")?;
-        let target = target_file
-            .or_else(|| self.configured_exe(id, &game))
-            .context("could not find the game executable")?;
+        let target = match target_file {
+            Some(p) => p,
+            None => self
+                .detect_ultrawide_exe(id, &game)
+                .await
+                .context("could not find the game executable")?,
+        };
         self.spawn_blocking(move || {
             let bytes =
                 std::fs::read(&target).with_context(|| format!("reading {}", target.display()))?;
@@ -352,9 +387,13 @@ impl Backend {
             bail!("Hex patching is blocked for games with anti-cheat to protect your account");
         }
         let game_dir = game.install_path().context("game is not installed")?;
-        let target = target_file
-            .or_else(|| self.configured_exe(id, &game))
-            .context("could not find the game executable")?;
+        let target = match target_file {
+            Some(p) => p,
+            None => self
+                .detect_ultrawide_exe(id, &game)
+                .await
+                .context("could not find the game executable")?,
+        };
         let spec = HexPatchSpec {
             target_file: target
                 .file_name()
@@ -476,6 +515,28 @@ impl Backend {
         env.insert(key, value);
     }
 
+    /// Resolve the game's primary executable: configured/store executable first,
+    /// falling back to `irori_reshade::detect` inside the install folder (needed
+    /// for Steam games, which don't store an explicit executable path in Irori).
+    async fn detect_ultrawide_exe(
+        &self,
+        id: &GameId,
+        game: &irori_core::GameInfo,
+    ) -> Option<PathBuf> {
+        if let Some(exe) = self.configured_exe(id, game) {
+            return Some(exe);
+        }
+        let dir = game.install_path()?;
+        self.spawn_blocking(move || {
+            irori_reshade::detect::detect(&dir, None, None, &irori_reshade::CompatList::default())
+                .ok()
+                .map(|d| d.exe)
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
     fn ultrawide_prefix(&self, id: &GameId, game: &irori_core::GameInfo) -> Option<PathBuf> {
         let app = self.settings.app();
         let settings = self.settings.game(id);
@@ -485,5 +546,88 @@ impl Backend {
                 .and_then(|p| irori_runtime::protontricks::prefix_of(&p, &id.app_name)),
             _ => Some(irori_runtime::prefix_path(&app, &settings, game)),
         }
+    }
+}
+
+fn name_mentions_ultrawide(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("ultrawide")
+        || lower.contains("ultra-wide")
+        || lower.contains("ultra wide")
+        || lower.contains("widescreen")
+        || lower.contains("21:9")
+        || lower.contains("32:9")
+        || lower.contains("aspect")
+}
+
+pub(crate) fn is_ultrawide_mod_card(card: &StoreModCard) -> bool {
+    if name_mentions_ultrawide(&card.name) {
+        return true;
+    }
+    let summary = card.summary.to_ascii_lowercase();
+    [
+        "ultrawide",
+        "ultra-wide",
+        "ultra wide",
+        "widescreen",
+        "wide screen",
+        "21:9",
+        "32:9",
+        "aspect ratio",
+        "aspectratio",
+        "pillarbox",
+        "letterbox",
+        "black bar",
+    ]
+    .iter()
+    .any(|kw| summary.contains(kw))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use irori_mods::StoreModAction;
+
+    fn card(name: &str, summary: &str) -> StoreModCard {
+        StoreModCard {
+            id: "ts:test".into(),
+            provider: ModProviderKind::Thunderstore,
+            name: name.into(),
+            author: "author".into(),
+            version: None,
+            summary: summary.into(),
+            icon_url: None,
+            page_url: None,
+            downloads: 100,
+            likes: 10,
+            updated_at: None,
+            dependencies: Vec::new(),
+            installed_mod_id: None,
+            installed_version: None,
+            has_update: false,
+            action: StoreModAction::DirectThunderstore {
+                community: "repo".into(),
+                namespace: "author".into(),
+                name: name.into(),
+                version: String::new(),
+                dep_count: 0,
+            },
+        }
+    }
+
+    #[test]
+    fn filters_ultrawide_mod_cards_accurately() {
+        assert!(is_ultrawide_mod_card(&card(
+            "UltrawideOrLongFix",
+            "Fixes aspect ratio for R.E.P.O."
+        )));
+        assert!(is_ultrawide_mod_card(&card(
+            "FovUpdate",
+            "Adds 21:9 ultrawide support and custom FOV"
+        )));
+        assert!(!is_ultrawide_mod_card(&card(
+            "MorePlayers",
+            "Allows up to 16 players in multiplayer lobbies"
+        )));
     }
 }

@@ -29,7 +29,10 @@ use irori_reshade::ultrawide::{
     FixSourceKind, FixStrategy, HexPreview, UltrawideConfig, UltrawideFixCandidate,
     UltrawideRecord, aspect_f32_le_hex,
 };
-use irori_services::{UltrawideDisplayInfo, UltrawideStatus};
+use irori_services::{
+    ModProgress, ModStoreCard, StoreInstallOutcome, StoreModProviderKind, UltrawideDisplayInfo,
+    UltrawideStatus, format_compact_count,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, run};
 
@@ -67,6 +70,7 @@ pub(crate) struct UltrawidePanel {
     hex_find_input: Entity<InputState>,
     hex_replace_input: Entity<InputState>,
     hex_preview: Option<Result<HexPreview, SharedString>>,
+    installing_mod_id: Option<String>,
 }
 
 impl EventEmitter<GraphicsModsChanged> for UltrawidePanel {}
@@ -94,6 +98,7 @@ impl UltrawidePanel {
             hex_find_input,
             hex_replace_input,
             hex_preview: None,
+            installing_mod_id: None,
         }
     }
 
@@ -355,12 +360,131 @@ impl UltrawidePanel {
         )
     }
 
+    fn detected_exe(&self) -> Option<PathBuf> {
+        match &self.load {
+            Load::Ready(s) => s.detected_exe.clone(),
+            _ => None,
+        }
+    }
+
+    fn install_mod_fix(&mut self, card: ModStoreCard, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy.is_some() || self.installing_mod_id.is_some() {
+            return;
+        }
+        self.installing_mod_id = Some(card.id.clone());
+        cx.notify();
+        let backend = backend(cx).clone();
+        let id = self.id.clone();
+        let card_clone = card.clone();
+        let progress = ModProgress::default();
+        let task = run(cx, async move {
+            backend
+                .install_store_mod_card(&id, &card_clone, progress)
+                .await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.installing_mod_id = None;
+                match res {
+                    Ok(StoreInstallOutcome::Installed { names }) => {
+                        let msg = if names.len() <= 1 {
+                            t_args(
+                                "settings.ultrawide.mod_fixes.installed_one",
+                                &[(
+                                    "name",
+                                    names.first().map(String::as_str).unwrap_or(&card.name),
+                                )],
+                            )
+                        } else {
+                            t_args(
+                                "settings.ultrawide.mod_fixes.installed_many",
+                                &[
+                                    ("name", card.name.as_str()),
+                                    ("count", &(names.len() - 1).to_string()),
+                                ],
+                            )
+                        };
+                        window.push_notification(Notification::success(msg), cx);
+                        cx.emit(GraphicsModsChanged);
+                        this.reload(window, cx);
+                    }
+                    Ok(StoreInstallOutcome::WaitingForNxm { url, mod_name }) => {
+                        cx.open_url(&url);
+                        window.push_notification(
+                            Notification::info(t_args(
+                                "settings.ultrawide.mod_fixes.nexus_browser",
+                                &[("name", mod_name.as_str())],
+                            )),
+                            cx,
+                        );
+                        cx.notify();
+                    }
+                    Ok(StoreInstallOutcome::NeedsFomod(_)) => {
+                        window.push_notification(
+                            Notification::info(t("settings.ultrawide.mod_fixes.needs_fomod")),
+                            cx,
+                        );
+                        cx.notify();
+                    }
+                    Err(e) => {
+                        window.push_notification(Notification::error(format!("{e:#}")), cx);
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn remove_mod_fix(
+        &mut self,
+        mod_id: String,
+        mod_name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy.is_some() || self.installing_mod_id.is_some() {
+            return;
+        }
+        self.installing_mod_id = Some(mod_id.clone());
+        cx.notify();
+        let backend = backend(cx).clone();
+        let id = self.id.clone();
+        let task = run(cx, async move { backend.remove_mod(&id, &mod_id).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.installing_mod_id = None;
+                match res {
+                    Ok(()) => {
+                        window.push_notification(
+                            Notification::success(t_args(
+                                "settings.ultrawide.mod_fixes.removed",
+                                &[("name", mod_name.as_str())],
+                            )),
+                            cx,
+                        );
+                        cx.emit(GraphicsModsChanged);
+                        this.reload(window, cx);
+                    }
+                    Err(e) => {
+                        window.push_notification(Notification::error(format!("{e:#}")), cx);
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
     fn preview_hex(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy.is_some() {
             return;
         }
         let (find, replace) = self.hex_inputs(cx);
         let (w, h) = (self.config.width, self.config.height);
+        let target_exe = self.detected_exe();
         self.busy = Some(Busy::HexPreviewing);
         self.hex_preview = None;
         cx.notify();
@@ -368,7 +492,7 @@ impl UltrawidePanel {
         let id = self.id.clone();
         let task = run(cx, async move {
             backend
-                .preview_assisted_hex_ultrawide(&id, None, find, replace, w, h)
+                .preview_assisted_hex_ultrawide(&id, target_exe, find, replace, w, h)
                 .await
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -392,13 +516,14 @@ impl UltrawidePanel {
             _ => None,
         };
         let cfg = self.config.clone();
+        let target_exe = self.detected_exe();
         self.busy = Some(Busy::HexApplying);
         cx.notify();
         let backend = backend(cx).clone();
         let id = self.id.clone();
         let task = run(cx, async move {
             backend
-                .apply_assisted_hex_ultrawide(&id, None, find, replace, expected, cfg)
+                .apply_assisted_hex_ultrawide(&id, target_exe, find, replace, expected, cfg)
                 .await
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -1100,24 +1225,44 @@ impl Render for UltrawidePanel {
                             )
                             .into_any_element(),
                         );
-                    } else {
+                    } else if status.mod_fixes.is_empty() {
+                        let empty_help = if status.nexus_connected {
+                            t("settings.ultrawide.no_match.help")
+                        } else {
+                            t("settings.ultrawide.no_match.help_nexus")
+                        };
+                        let mut actions = h_flex().gap_2().items_center();
+                        if let Some(pcgw_url) = status.pcgw_url.clone() {
+                            actions = actions.child(
+                                Button::new("uw-pcgw-empty")
+                                    .outline()
+                                    .small()
+                                    .icon(IconName::ExternalLink)
+                                    .label(t("settings.ultrawide.open_pcgw"))
+                                    .on_click(move |_, _, cx| {
+                                        cx.open_url(&pcgw_url);
+                                    }),
+                            );
+                        }
+                        actions = actions.child(
+                            Button::new("uw-pick-local-empty")
+                                .outline()
+                                .small()
+                                .icon(IconName::FolderOpen)
+                                .label(t("settings.ultrawide.install_local"))
+                                .disabled(busy)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.pick_local_archive(window, cx);
+                                })),
+                        );
                         setup_rows.push(
                             field_row(
                                 RowState {
                                     label: t("settings.ultrawide.no_match.label"),
-                                    help: t("settings.ultrawide.no_match.help"),
+                                    help: empty_help,
                                     ..Default::default()
                                 },
-                                Button::new("uw-pick-local-empty")
-                                    .outline()
-                                    .small()
-                                    .icon(IconName::FolderOpen)
-                                    .label(t("settings.ultrawide.install_local"))
-                                    .disabled(busy)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.pick_local_archive(window, cx);
-                                    }))
-                                    .into_any_element(),
+                                actions.into_any_element(),
                                 cx,
                             )
                             .into_any_element(),
@@ -1129,6 +1274,140 @@ impl Render for UltrawidePanel {
 
                 if let Some(rec) = &status.installed {
                     root = root.child(self.render_installed_controls(rec, &status, cx));
+                }
+
+                if !status.mod_fixes.is_empty() {
+                    let mod_busy = busy || self.installing_mod_id.is_some();
+                    let promote_first = status.installed.is_none() && status.candidates.is_empty();
+                    let mod_rows: Vec<AnyElement> = status
+                        .mod_fixes
+                        .iter()
+                        .enumerate()
+                        .map(|(ix, card)| {
+                            let provider_label = match card.provider {
+                                StoreModProviderKind::Thunderstore => "Thunderstore",
+                                StoreModProviderKind::GameBanana => "GameBanana",
+                                StoreModProviderKind::Nexus => "Nexus Mods",
+                                StoreModProviderKind::All => "Mod Store",
+                            };
+                            let dl_str = t_args(
+                                "settings.ultrawide.mod_fixes.downloads",
+                                &[("count", &format_compact_count(card.downloads))],
+                            );
+                            let summary = card.summary.trim();
+                            let help_text = if summary.is_empty() {
+                                format!("{dl_str} · {}", card.author)
+                            } else {
+                                let short: String = summary.chars().take(120).collect();
+                                let ellipsis = if summary.chars().count() > 120 {
+                                    "…"
+                                } else {
+                                    ""
+                                };
+                                format!("{dl_str} · {} · {short}{ellipsis}", card.author)
+                            };
+                            let mut right = h_flex().gap_1p5().items_center();
+                            if let Some(url) = card.page_url.clone() {
+                                right = right.child(
+                                    Button::new(ElementId::Name(
+                                        format!("uw-mod-open-{ix}").into(),
+                                    ))
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::ExternalLink)
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            cx.open_url(&url);
+                                        },
+                                    ),
+                                );
+                            }
+                            let is_this_busy = self.installing_mod_id.as_deref()
+                                == Some(card.id.as_str())
+                                || card.installed_mod_id.as_deref().is_some_and(|mid| {
+                                    self.installing_mod_id.as_deref() == Some(mid)
+                                });
+                            let status_tag = if card.installed_mod_id.is_some() {
+                                Some(
+                                    Tag::success()
+                                        .xsmall()
+                                        .child(t("settings.ultrawide.mod_fixes.installed_tag"))
+                                        .into_any_element(),
+                                )
+                            } else {
+                                None
+                            };
+                            if let Some(mod_id) = card.installed_mod_id.clone() {
+                                let mod_name = card.name.clone();
+                                right = right.child(
+                                    Button::new(ElementId::Name(format!("uw-mod-rm-{ix}").into()))
+                                        .danger()
+                                        .outline()
+                                        .xsmall()
+                                        .icon(IconName::Trash)
+                                        .label(t("settings.ultrawide.mod_fixes.remove"))
+                                        .disabled(mod_busy)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.remove_mod_fix(
+                                                mod_id.clone(),
+                                                mod_name.clone(),
+                                                window,
+                                                cx,
+                                            );
+                                        })),
+                                );
+                            } else {
+                                let card_click = card.clone();
+                                let btn = Button::new(ElementId::Name(
+                                    format!("uw-mod-inst-{ix}").into(),
+                                ))
+                                .small()
+                                .icon(IconName::Download)
+                                .label(if is_this_busy {
+                                    t("settings.ultrawide.mod_fixes.installing")
+                                } else {
+                                    t("settings.ultrawide.mod_fixes.install")
+                                })
+                                .disabled(mod_busy)
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
+                                        this.install_mod_fix(card_click.clone(), window, cx);
+                                    },
+                                ));
+                                right = right.child(if promote_first && ix == 0 {
+                                    btn.primary()
+                                } else {
+                                    btn.outline()
+                                });
+                            }
+                            field_row(
+                                RowState {
+                                    label: SharedString::from(card.name.clone()),
+                                    help: SharedString::from(help_text),
+                                    tag: Some(SharedString::from(provider_label)),
+                                    status: status_tag,
+                                    ..Default::default()
+                                },
+                                right.into_any_element(),
+                                cx,
+                            )
+                            .into_any_element()
+                        })
+                        .collect();
+
+                    root = root.child(
+                        v_flex()
+                            .w_full()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(t("settings.ultrawide.mod_fixes.heading")),
+                            )
+                            .child(group_panel(cx).children(mod_rows)),
+                    );
                 }
 
                 // Collapsible "Other fixes & local archive"
@@ -1176,6 +1455,30 @@ impl Render for UltrawidePanel {
                             .into_any_element()
                         })
                         .collect();
+                    let mut local_actions = h_flex().gap_2().items_center();
+                    if let Some(pcgw_url) = status.pcgw_url.clone() {
+                        local_actions = local_actions.child(
+                            Button::new("uw-pcgw-more")
+                                .outline()
+                                .small()
+                                .icon(IconName::ExternalLink)
+                                .label(t("settings.ultrawide.open_pcgw"))
+                                .on_click(move |_, _, cx| {
+                                    cx.open_url(&pcgw_url);
+                                }),
+                        );
+                    }
+                    local_actions = local_actions.child(
+                        Button::new("uw-pick-local")
+                            .outline()
+                            .small()
+                            .icon(IconName::FolderOpen)
+                            .label(t("settings.ultrawide.install_local"))
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.pick_local_archive(window, cx);
+                            })),
+                    );
                     more_rows.push(
                         field_row(
                             RowState {
@@ -1183,16 +1486,7 @@ impl Render for UltrawidePanel {
                                 help: t("settings.ultrawide.local_archive.help"),
                                 ..Default::default()
                             },
-                            Button::new("uw-pick-local")
-                                .outline()
-                                .small()
-                                .icon(IconName::FolderOpen)
-                                .label(t("settings.ultrawide.install_local"))
-                                .disabled(busy)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.pick_local_archive(window, cx);
-                                }))
-                                .into_any_element(),
+                            local_actions.into_any_element(),
                             cx,
                         )
                         .into_any_element(),

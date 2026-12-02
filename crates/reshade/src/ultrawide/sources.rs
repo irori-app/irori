@@ -29,6 +29,9 @@ pub const THIRTEENAG_RELEASES_URL: &str =
 /// Official GitHub API endpoint for `RoseTheFlower/UltrawideIndex` releases.
 pub const ROSE_RELEASES_URL: &str =
     "https://api.github.com/repos/RoseTheFlower/UltrawideIndex/releases?per_page=100";
+/// Official GitHub API endpoint for `p1xel8ted/UltrawideFixes` Unity releases.
+pub const P1XEL8TED_RELEASES_URL: &str =
+    "https://api.github.com/repos/p1xel8ted/UltrawideFixes/releases?per_page=100";
 
 /// Minimum TTL before revalidating cached upstream catalog responses (15 minutes).
 pub const CATALOG_TTL: Duration = Duration::from_secs(15 * 60);
@@ -43,6 +46,7 @@ pub struct UltrawideEndpoints {
     pub lyall_repos: Option<String>,
     pub thirteenag_releases: Option<String>,
     pub rose_releases: Option<String>,
+    pub p1xel8ted_releases: Option<String>,
 }
 
 impl UltrawideEndpoints {
@@ -53,6 +57,7 @@ impl UltrawideEndpoints {
             lyall_repos: Some(CODEBERG_LYALL_REPOS_URL.into()),
             thirteenag_releases: Some(THIRTEENAG_RELEASES_URL.into()),
             rose_releases: Some(ROSE_RELEASES_URL.into()),
+            p1xel8ted_releases: Some(P1XEL8TED_RELEASES_URL.into()),
         }
     }
 }
@@ -150,46 +155,112 @@ async fn fetch_cached_json(url: &str, cache_name: &str) -> Result<String> {
     Ok(body)
 }
 
-/// Fetch the optional community JSON catalog + live Lyall Codeberg and
-/// ThirteenAG release candidates. Individual upstream failures degrade cleanly
-/// instead of failing the whole lookup.
+/// Fetch the optional community JSON catalog + live Lyall, p1xel8ted,
+/// RoseTheFlower, and ThirteenAG release candidates concurrently.
+/// Individual upstream failures degrade cleanly instead of failing the lookup.
 pub async fn fetch_live_catalog(
     endpoints: &UltrawideEndpoints,
 ) -> (UltrawideCatalog, Vec<UltrawideFixCandidate>, Vec<String>) {
-    let mut catalog = UltrawideCatalog::default();
-    let mut live: Vec<UltrawideFixCandidate> = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
-
-    if let Some(url) = &endpoints.community_catalog {
+    let community_fut = async {
+        let Some(url) = &endpoints.community_catalog else {
+            return (UltrawideCatalog::default(), None);
+        };
         match fetch_cached_json(url, "community-catalog").await {
             Ok(text) => match serde_json::from_str::<UltrawideCatalog>(&text) {
-                Ok(parsed) => catalog = parsed,
-                Err(e) => warnings.push(format!("Community catalog parse error: {e}")),
+                Ok(parsed) => (parsed, None),
+                Err(e) => (
+                    UltrawideCatalog::default(),
+                    Some(format!("Community catalog parse error: {e}")),
+                ),
             },
-            Err(e) => warnings.push(format!("Community catalog unavailable: {e:#}")),
+            Err(e) => (
+                UltrawideCatalog::default(),
+                Some(format!("Community catalog unavailable: {e:#}")),
+            ),
         }
-    }
+    };
 
-    if let Some(url) = &endpoints.lyall_repos {
+    let lyall_fut = async {
+        let Some(url) = &endpoints.lyall_repos else {
+            return (Vec::new(), None);
+        };
         match fetch_cached_json(url, "lyall-codeberg-repos").await {
-            Ok(text) => live.extend(parse_lyall_repos(&text)),
-            Err(e) => warnings.push(format!("Lyall Codeberg feed unavailable: {e:#}")),
+            Ok(text) => (parse_lyall_repos(&text), None),
+            Err(e) => (
+                Vec::new(),
+                Some(format!("Lyall Codeberg feed unavailable: {e:#}")),
+            ),
         }
-    }
+    };
 
-    if let Some(url) = &endpoints.thirteenag_releases {
+    let thirteen_fut = async {
+        let Some(url) = &endpoints.thirteenag_releases else {
+            return (Vec::new(), None);
+        };
         match fetch_cached_json(url, "thirteenag-releases").await {
-            Ok(text) => live.extend(parse_thirteenag_releases(&text)),
-            Err(e) => warnings.push(format!("ThirteenAG feed unavailable: {e:#}")),
+            Ok(text) => (parse_thirteenag_releases(&text), None),
+            Err(e) => (
+                Vec::new(),
+                Some(format!("ThirteenAG feed unavailable: {e:#}")),
+            ),
         }
-    }
+    };
 
-    if let Some(url) = &endpoints.rose_releases {
+    let rose_fut = async {
+        let Some(url) = &endpoints.rose_releases else {
+            return (Vec::new(), None);
+        };
         match fetch_cached_json(url, "rose-ultrawide-releases").await {
-            Ok(text) => live.extend(parse_thirteenag_releases(&text)),
-            Err(e) => warnings.push(format!("UltrawideIndex feed unavailable: {e:#}")),
+            Ok(text) => (
+                parse_github_releases(&text, "rose", FixSourceKind::RoseUltrawideIndex, None),
+                None,
+            ),
+            Err(e) => (
+                Vec::new(),
+                Some(format!("UltrawideIndex feed unavailable: {e:#}")),
+            ),
         }
-    }
+    };
+
+    let p1xel_fut = async {
+        let Some(url) = &endpoints.p1xel8ted_releases else {
+            return (Vec::new(), None);
+        };
+        match fetch_cached_json(url, "p1xel8ted-ultrawide-releases").await {
+            Ok(text) => (parse_p1xel8ted_releases(&text), None),
+            Err(e) => (
+                Vec::new(),
+                Some(format!("p1xel8ted feed unavailable: {e:#}")),
+            ),
+        }
+    };
+
+    let (
+        (catalog, community_warn),
+        (lyall_items, lyall_warn),
+        (thirteen_items, thirteen_warn),
+        (rose_items, rose_warn),
+        (p1xel_items, p1xel_warn),
+    ) = tokio::join!(community_fut, lyall_fut, thirteen_fut, rose_fut, p1xel_fut);
+
+    let mut live = Vec::with_capacity(
+        lyall_items.len() + thirteen_items.len() + rose_items.len() + p1xel_items.len(),
+    );
+    live.extend(lyall_items);
+    live.extend(p1xel_items);
+    live.extend(rose_items);
+    live.extend(thirteen_items);
+
+    let warnings = [
+        community_warn,
+        lyall_warn,
+        thirteen_warn,
+        rose_warn,
+        p1xel_warn,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
 
     (catalog, live, warnings)
 }
@@ -242,6 +313,30 @@ pub(crate) fn parse_lyall_repos(json: &str) -> Vec<UltrawideFixCandidate> {
 
 /// Parse GitHub `ThirteenAG/WidescreenFixesPack` releases JSON into live candidates.
 pub(crate) fn parse_thirteenag_releases(json: &str) -> Vec<UltrawideFixCandidate> {
+    parse_github_releases(
+        json,
+        "thirteenag",
+        FixSourceKind::ThirteenAg,
+        Some("dinput8.dll"),
+    )
+}
+
+/// Parse GitHub `p1xel8ted/UltrawideFixes` releases JSON into live Unity candidates.
+pub(crate) fn parse_p1xel8ted_releases(json: &str) -> Vec<UltrawideFixCandidate> {
+    parse_github_releases(
+        json,
+        "p1xel8ted",
+        FixSourceKind::P1xel8ted,
+        Some("winhttp.dll"),
+    )
+}
+
+fn parse_github_releases(
+    json: &str,
+    prefix: &str,
+    source: FixSourceKind,
+    default_proxy: Option<&str>,
+) -> Vec<UltrawideFixCandidate> {
     let Ok(Value::Array(releases)) = serde_json::from_str::<Value>(json) else {
         return Vec::new();
     };
@@ -278,20 +373,21 @@ pub(crate) fn parse_thirteenag_releases(json: &str) -> Vec<UltrawideFixCandidate
             .and_then(Value::as_str)
             .and_then(|d| d.strip_prefix("sha256:"))
             .map(str::to_owned);
+        let proxy_dll = default_proxy.map(str::to_owned);
 
         out.push(UltrawideFixCandidate {
-            id: format!("thirteenag-{}", tag.to_ascii_lowercase()),
+            id: format!("{prefix}-{}", tag.to_ascii_lowercase()),
             name: title.to_string(),
             version: tag.to_string(),
-            source: FixSourceKind::ThirteenAg,
+            source,
             homepage: html_url,
             notes: None,
             strategy: FixStrategy::ArchiveMod {
                 url: download_url.to_string(),
                 sha256,
                 subdir: None,
-                proxy_dll: Some("dinput8.dll".into()),
-                renamable_proxy: true,
+                proxy_dll,
+                renamable_proxy: source != FixSourceKind::P1xel8ted,
                 ini_patches: Vec::new(),
             },
             rank_score: 0,

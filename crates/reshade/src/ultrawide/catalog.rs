@@ -14,6 +14,10 @@ pub enum FixSourceKind {
     CommunityCatalog,
     /// Live release discovered from Lyall's Codeberg repositories.
     LyallCodeberg,
+    /// Live Unity ultrawide release from `p1xel8ted/UltrawideFixes`.
+    P1xel8ted,
+    /// Live release from `RoseTheFlower/UltrawideIndex`.
+    RoseUltrawideIndex,
     /// Live release discovered from `ThirteenAG/WidescreenFixesPack`.
     ThirteenAg,
     /// Built-in generic engine recipe (e.g. Unreal Engine `Engine.ini`).
@@ -28,6 +32,8 @@ impl FixSourceKind {
         match self {
             FixSourceKind::CommunityCatalog => "Community Catalog",
             FixSourceKind::LyallCodeberg => "Lyall (Codeberg)",
+            FixSourceKind::P1xel8ted => "p1xel8ted (GitHub)",
+            FixSourceKind::RoseUltrawideIndex => "UltrawideIndex (GitHub)",
             FixSourceKind::ThirteenAg => "ThirteenAG WidescreenFixesPack",
             FixSourceKind::GenericEngine => "Unreal Engine INI",
             FixSourceKind::LocalManual => "Local / Manual",
@@ -236,12 +242,16 @@ pub fn match_and_rank(
             continue;
         }
         let exact = stripped == folded_title || cand_fold == folded_title;
-        let contains = (folded_title.contains(&stripped) && stripped.len() >= 6)
-            || (stripped.contains(&folded_title) && folded_title.len() >= 6);
+        let same_trailing_digits = trailing_digits(&stripped) == trailing_digits(&folded_title);
+        let contains = same_trailing_digits
+            && ((folded_title.contains(&stripped) && stripped.len() >= 6)
+                || (stripped.contains(&folded_title) && folded_title.len() >= 6));
         if exact || contains {
             let bonus = if exact { 850 } else { 700 };
             let source_tie = match live.source {
-                FixSourceKind::LyallCodeberg => 20,
+                FixSourceKind::LyallCodeberg => 25,
+                FixSourceKind::P1xel8ted => 20,
+                FixSourceKind::RoseUltrawideIndex => 15,
                 FixSourceKind::ThirteenAg => 10,
                 _ => 0,
             };
@@ -292,6 +302,11 @@ pub fn match_and_rank(
             .then_with(|| a.name.cmp(&b.name))
     });
     out
+}
+
+fn trailing_digits(s: &str) -> &str {
+    let idx = s.rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + 1);
+    &s[idx..]
 }
 
 fn hex_16_9_recipe(

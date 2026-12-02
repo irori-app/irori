@@ -201,3 +201,61 @@ fn proxy_conflict_auto_selects_free_dll_when_renamable() {
     assert!(c.auto_resolved);
     assert_eq!(c.chosen, "version.dll");
 }
+
+#[test]
+fn parses_p1xel8ted_releases_and_avoids_sequel_false_matches() {
+    let json = r#"[
+        {
+            "tag_name": "MousePiForHire",
+            "name": "MOUSE: P.I. For Hire",
+            "html_url": "https://github.com/p1xel8ted/UltrawideFixes/releases/tag/MousePiForHire",
+            "assets": [{
+                "name": "01.MousePiForHire_v0.1.0_BepInEx.7z",
+                "browser_download_url": "https://github.com/p1xel8ted/UltrawideFixes/releases/download/MousePiForHire/01.MousePiForHire_v0.1.0_BepInEx.7z"
+            }]
+        },
+        {
+            "tag_name": "GraveyardKeeper",
+            "name": "Graveyard Keeper",
+            "assets": [{
+                "name": "download-link-nexus.txt",
+                "browser_download_url": "https://example.invalid/nexus.txt"
+            }]
+        },
+        {
+            "tag_name": "DeadIsland",
+            "name": "Dead Island",
+            "assets": [{
+                "name": "DeadIsland.zip",
+                "browser_download_url": "https://example.invalid/di.zip"
+            }]
+        }
+    ]"#;
+    let live = crate::ultrawide::sources::parse_p1xel8ted_releases(json);
+    assert_eq!(live.len(), 2);
+    assert_eq!(live[0].source, FixSourceKind::P1xel8ted);
+
+    let matched = match_and_rank(
+        "MOUSE: P.I. For Hire",
+        None,
+        None,
+        None,
+        None,
+        &[],
+        &UltrawideCatalog::default(),
+        &live,
+    );
+    assert!(matched.iter().any(|c| c.id == "p1xel8ted-mousepiforhire"));
+
+    let sequel = match_and_rank(
+        "Dead Island 2",
+        None,
+        None,
+        None,
+        None,
+        &[],
+        &UltrawideCatalog::default(),
+        &live,
+    );
+    assert!(sequel.iter().all(|c| c.id != "p1xel8ted-deadisland"));
+}
