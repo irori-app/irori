@@ -668,7 +668,7 @@ impl SettingsForm {
                 ));
                 self.texts.insert(spec.path, state);
             }
-            CustomKind::NetworkMode => {}
+            CustomKind::NetworkMode | CustomKind::TrayIcon => {}
         }
     }
 

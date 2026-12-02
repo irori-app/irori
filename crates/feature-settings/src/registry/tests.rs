@@ -387,12 +387,12 @@ fn search_matches_english_text() {
     let paths = |q: &str| search(q).map(|f| f.path).collect::<Vec<_>>();
     assert!(paths("default install folder").contains(&"panel.libraryFolders"));
     assert!(paths("language").contains(&"uiLanguage"));
-    assert!(paths("restart required").contains(&"noTrayIcon"));
+    assert!(paths("silhouette").contains(&"noTrayIcon"));
 }
 
 #[test]
 fn general_redesign_relocations_and_inverted_toggles() {
-    for path in ["noTrayIcon", "disablePlaytimeSync", "disableGOGPresence"] {
+    for path in ["disablePlaytimeSync", "disableGOGPresence"] {
         let f = find(path).unwrap_or_else(|| panic!("{path}"));
         assert!(f.inverted, "{path} should be inverted");
         assert_eq!(f.section, FieldSection::General);
@@ -614,16 +614,28 @@ fn appearance_deduplication_and_relocations() {
 }
 
 #[test]
-fn generic_tray_icon_option_is_linux_only_and_searchable() {
+fn tray_icon_capsule_unifies_legacy_tray_toggles_and_is_searchable() {
     crate::i18n::register();
-    let field = find("iroriGenericTrayIcon").expect("iroriGenericTrayIcon");
+    let field = find("noTrayIcon").expect("noTrayIcon");
     assert_eq!(field.section, FieldSection::General);
     assert_eq!(field.scope, Scope::App);
-    assert_eq!(field.supported_on_host(), cfg!(target_os = "linux"));
-    assert_eq!(
-        search("generic tray").any(|f| f.path == "iroriGenericTrayIcon"),
-        cfg!(target_os = "linux")
-    );
+    assert_eq!(field.kind, FieldKind::Custom(CustomKind::TrayIcon));
+    assert!(field.supported_on_host());
+    assert!(find("darkTrayIcon").is_none());
+    assert!(find("iroriGenericTrayIcon").is_none());
+
+    for query in [
+        "tray icon",
+        "generic tray",
+        "dark tray",
+        "silhouette",
+        "symbolic",
+    ] {
+        assert!(
+            search(query).any(|f| f.path == "noTrayIcon"),
+            "expected search({query:?}) to surface unified tray icon capsule"
+        );
+    }
 }
 
 #[test]

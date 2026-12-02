@@ -739,13 +739,63 @@ fn hover_caption_defaults_and_round_trip() {
 }
 
 #[test]
-fn generic_tray_icon_defaults_off_and_round_trips() {
+fn tray_icon_mode_maps_cleanly_to_persisted_flags() {
+    use crate::HostPlatform;
+
     let app: AppSettings = serde_json::from_str("{}").unwrap();
+    assert!(!app.no_tray_icon);
+    assert!(!app.dark_tray_icon);
     assert!(!app.generic_tray_icon);
-    let app: AppSettings = serde_json::from_str(r#"{"iroriGenericTrayIcon":true}"#).unwrap();
-    assert!(app.generic_tray_icon);
-    let json = serde_json::to_value(&app).unwrap();
-    assert_eq!(json["iroriGenericTrayIcon"], Value::Bool(true));
+    assert_eq!(app.tray_icon_mode(), TrayIconMode::Show);
+
+    // Round-trip every mode through AppSettings and JSON.
+    let mut app = AppSettings::default();
+    for (mode, expected) in [
+        (TrayIconMode::Off, (true, false, false)),
+        (TrayIconMode::Show, (false, false, false)),
+        (TrayIconMode::Generic, (false, false, true)),
+        (TrayIconMode::Silhouette, (false, true, false)),
+    ] {
+        app.set_tray_icon_mode(mode);
+        assert_eq!(
+            (app.no_tray_icon, app.dark_tray_icon, app.generic_tray_icon),
+            expected
+        );
+        let json = serde_json::to_value(&app).unwrap();
+        assert_eq!(json["noTrayIcon"], Value::Bool(expected.0));
+        assert_eq!(json["darkTrayIcon"], Value::Bool(expected.1));
+        assert_eq!(json["iroriGenericTrayIcon"], Value::Bool(expected.2));
+        let back: AppSettings = serde_json::from_value(json).unwrap();
+        assert_eq!(
+            TrayIconMode::from_flags(
+                back.no_tray_icon,
+                back.dark_tray_icon,
+                back.generic_tray_icon,
+                HostPlatform::Linux,
+            ),
+            mode
+        );
+    }
+
+    // Legacy configs with both dark + generic resolve to Generic on Linux and
+    // fall back to Silhouette on macOS/Windows where freedesktop generic icons
+    // do not exist.
+    assert_eq!(
+        TrayIconMode::from_flags(false, true, true, HostPlatform::Linux),
+        TrayIconMode::Generic
+    );
+    assert_eq!(
+        TrayIconMode::from_flags(false, true, true, HostPlatform::Mac),
+        TrayIconMode::Silhouette
+    );
+    assert_eq!(
+        TrayIconMode::from_flags(false, false, true, HostPlatform::Windows),
+        TrayIconMode::Show
+    );
+    assert_eq!(
+        TrayIconMode::from_flags(true, true, true, HostPlatform::Linux),
+        TrayIconMode::Off
+    );
 }
 
 #[test]

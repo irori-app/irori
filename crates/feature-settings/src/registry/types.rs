@@ -218,6 +218,8 @@ pub enum CustomKind {
     DownloadSpeed,
     /// Network connectivity mode as a 3-way segmented control with live mode hint.
     NetworkMode,
+    /// System tray icon mode as a unified capsule selector (`Off`, `Show`, `Generic`, `Silhouette`).
+    TrayIcon,
 }
 
 /// Rows rendered by a self-contained panel (status plus actions) instead of
@@ -617,12 +619,8 @@ impl FieldSpec {
         if self.path == "panel.performance-hud" {
             return irori_core::HudBackend::current().is_supported();
         }
-        // DXVK_HUD=fps, StatusNotifier theme tray icons, and broken Linux
-        // anti-cheat override are Linux-only.
-        if matches!(
-            self.path,
-            "showFps" | "iroriGenericTrayIcon" | "allowInstallationBrokenAnticheat"
-        ) {
+        // DXVK_HUD=fps and broken Linux anti-cheat override are Linux-only.
+        if matches!(self.path, "showFps" | "allowInstallationBrokenAnticheat") {
             return host == HostPlatform::Linux;
         }
         // A portable Irori never adds itself to the Start menu.
