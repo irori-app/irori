@@ -65,56 +65,7 @@ use crate::play_status::PlayStatusRecord;
 use crate::sessions::Session;
 use crate::smart_categories::{CategoryLook, SmartCategory};
 use crate::userdata::{MAX_RATING, UserData, adjusted, record_seconds};
-
-/// Milliseconds since the Unix epoch.
-pub type Millis = i64;
-
-/// A value with when and where it was last set.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Reg<T> {
-    pub value: T,
-    pub at: Millis,
-    /// The device that set it.
-    #[serde(default)]
-    pub by: String,
-    /// The newest time of another device's value this one replaced, on
-    /// the device that set it. A value set after ours that never saw ours
-    /// was set at about the same time: a conflict.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub over: Millis,
-}
-
-fn is_zero(n: &Millis) -> bool {
-    *n == 0
-}
-
-impl<T> Reg<T> {
-    /// Whether this was set after `other`; equal times go to the larger
-    /// device id, so every computer picks the same one.
-    fn after<U>(&self, other: &Reg<U>) -> bool {
-        (self.at, &self.by) > (other.at, &other.by)
-    }
-
-    fn seen(&self) -> Seen<'_> {
-        Seen {
-            at: self.at,
-            by: &self.by,
-            over: self.over,
-        }
-    }
-}
-
-/// A register's dating, apart from its value.
-#[derive(Clone, Copy)]
-struct Seen<'a> {
-    at: Millis,
-    by: &'a str,
-    over: Millis,
-}
-
-/// Registers by key; a missing register holds the default value (off,
-/// none).
-pub type Lww<K, T> = BTreeMap<K, Reg<T>>;
+pub use irori_sync::crdt::{Lww, Millis, Reg, Seen};
 
 /// Every register a device publishes.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

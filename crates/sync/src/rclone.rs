@@ -262,10 +262,10 @@ impl Rclone {
 
 /// A temporary file in Irori's cache for one transfer, removed when
 /// dropped. The cache is visible to a host rclone too.
-pub(crate) struct Scratch(PathBuf);
+pub struct Scratch(PathBuf);
 
 impl Scratch {
-    pub(crate) fn new() -> Result<Self> {
+    pub fn new() -> Result<Self> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let dir = irori_core::Paths::get().cache.join("rclone");
@@ -275,7 +275,7 @@ impl Scratch {
         Ok(Self(dir.join(format!("{}-{n}.part", std::process::id()))))
     }
 
-    pub(crate) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.0
     }
 }

@@ -18,8 +18,7 @@
 
 pub mod copies;
 pub mod merge;
-pub mod rclone;
-pub mod target;
+pub use irori_sync::{rclone, target};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;

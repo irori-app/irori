@@ -60,6 +60,7 @@ Store protocol parsers, cryptography wrappers, archive handlers, script interpre
 - `crates/secrets` (`crates/secrets/src/lib.rs`)
 - `crates/steam` (`crates/steam/src/lib.rs`)
 - `crates/sunshine` (`crates/sunshine/src/lib.rs`)
+- `crates/sync` (`crates/sync/src/lib.rs`)
 - `crates/web-downloads` (`crates/web-downloads/src/lib.rs`)
 - `crates/xbox` (`crates/xbox/src/lib.rs`)
 - `crates/extras/src/shortcuts/pe_icon.rs`

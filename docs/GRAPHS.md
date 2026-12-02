@@ -46,6 +46,7 @@ flowchart TD
         Sunshine["irori-sunshine (crates/sunshine)"]
         WebDownloads["irori-web-downloads (crates/web-downloads)"]
         FileAchievements["irori-file-achievements (crates/file-achievements)"]
+        Sync["irori-sync (crates/sync)"]
         Extras["irori-extras (crates/extras)"]
     end
 
