@@ -60,6 +60,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 # shortcut) and Screenshot (the controller's screenshot), with the features
 # GPUI already builds ashpd with.
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "global_shortcuts", "inhibit", "network_monitor", "screenshot"] }
+# Active-monitor screenshots on KDE Plasma (`org.kde.KWin.ScreenShot2`); already
+# in the lockfile through ashpd with the same async-io backend.
+zbus = { version = "5", default-features = false, features = ["async-io"] }
 # The clip and screenshot keys on X11 sessions without the portal (XGrabKey),
 # at the version GPUI already builds; the pure-Rust connection, no libxcb.
 x11rb = { version = "0.13.1", default-features = false }

@@ -422,6 +422,13 @@ class WindowsPackagingTests(unittest.TestCase):
             self.assertEqual(package.windows_crt_directory(), expected)
             self.assertEqual(package.windows_crt_directory("arm64"), arm)
 
+    def test_desktop_and_flatpak_declare_kwin_screenshot2_access(self):
+        pkg_dir = Path(package.__file__).resolve().parent
+        desktop = (pkg_dir / "irori.desktop").read_text(encoding="utf-8")
+        flatpak = (pkg_dir / "flatpak" / "app.irori.Irori.yml").read_text(encoding="utf-8")
+        self.assertIn("X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2", desktop)
+        self.assertIn("--talk-name=org.kde.KWin.ScreenShot2", flatpak)
+
     def test_windows_icon_uses_bmp_frames_below_256_and_png_at_256(self):
         ico = Path(package.__file__).resolve().parent / "irori.ico"
         data = ico.read_bytes()
