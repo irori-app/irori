@@ -28,9 +28,9 @@ use gpui_kit::{
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_services::{
-    ModConfigDocument, ModConfigFileSummary, ModDeployMethod, ModProgress, ModStoreCard,
-    ModStoreSearchPage, ModsView, RemovedModUndo, StoreInstallOutcome, StoreModProviderKind,
-    StoreModSort, StoreModUpdateInfo, StoreNexusUser,
+    ModConfigDocument, ModConfigFileSummary, ModDeployMethod, ModProgress, ModStoreAction,
+    ModStoreCard, ModStoreSearchPage, ModsView, RemovedModUndo, StoreInstallOutcome,
+    StoreModProviderKind, StoreModSort, StoreModSource, StoreModUpdateInfo, StoreNexusUser,
 };
 use irori_ui::components::{CapsuleTab, CapsuleTabs, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
@@ -414,6 +414,48 @@ impl ModStoreSection {
         .detach();
     }
 
+    fn sync_catalog_installed_state(&mut self) {
+        let Some(view) = &self.mods_view else {
+            return;
+        };
+        let CatalogLoad::Ready(page) = &mut self.catalog else {
+            return;
+        };
+        for card in &mut page.cards {
+            let src = match &card.action {
+                ModStoreAction::DirectThunderstore {
+                    community,
+                    namespace,
+                    name,
+                    ..
+                } => StoreModSource::Thunderstore {
+                    community: community.clone(),
+                    namespace: namespace.clone(),
+                    name: name.clone(),
+                },
+                ModStoreAction::DirectGameBanana {
+                    game_id, mod_id, ..
+                } => StoreModSource::GameBanana {
+                    game_id: *game_id,
+                    mod_id: *mod_id,
+                    file_id: 0,
+                },
+                ModStoreAction::DirectNexus { domain, mod_id, .. }
+                | ModStoreAction::NexusBrowser { domain, mod_id, .. } => StoreModSource::Nexus {
+                    domain: domain.clone(),
+                    mod_id: *mod_id,
+                    file_id: 0,
+                },
+            };
+            let found = view.list.find_source(&src);
+            card.installed_mod_id = found.map(|m| m.id.clone());
+            card.installed_version = found.and_then(|m| m.version.clone());
+            if found.is_none() {
+                card.has_update = false;
+            }
+        }
+    }
+
     pub(super) fn load_installed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.selected_game.clone() else {
             self.mods_view = None;
@@ -425,6 +467,7 @@ impl ModStoreSection {
             if let Ok(view) = task.await {
                 let _ = this.update_in(cx, |this, _, cx| {
                     this.mods_view = Some(view);
+                    this.sync_catalog_installed_state();
                     cx.notify();
                 });
             }
@@ -477,7 +520,6 @@ impl ModStoreSection {
                         };
                         window.push_notification(Notification::success(summary), cx);
                         this.load_installed(window, cx);
-                        this.load_catalog(1, false, window, cx);
                     }
                     Ok(StoreInstallOutcome::WaitingForNxm { url, mod_name }) => {
                         if let Some(valid) = irori_ui::web_url(&url) {

@@ -204,7 +204,7 @@ impl ModStoreSection {
         .detach();
     }
 
-    fn request_remove_mod(
+    pub(super) fn request_remove_mod(
         &mut self,
         mod_id: String,
         mod_name: String,

@@ -292,37 +292,68 @@ impl ModStoreSection {
         let is_downloading = self.downloading_card_id.as_deref() == Some(card.id.as_str());
         let any_busy = self.downloading_card_id.is_some();
         let is_loader = is_loader_card(card);
-
-        let btn_label = if card.installed_mod_id.is_some() && !card.has_update {
-            t("manage.mod_store.installed_badge")
-        } else if card.has_update {
-            t("manage.mod_store.update")
-        } else {
-            t("manage.mod_store.download")
-        };
+        let is_installed = card.installed_mod_id.is_some();
+        let is_free_nexus = matches!(card.action, ModStoreAction::NexusBrowser { .. });
 
         let card_for_dl = card.clone();
         let card_for_sheet = card.clone();
-        let action_btn = Button::new(ElementId::Name(format!("mod-dl-{ix}").into()))
-            .small()
-            .when(card.installed_mod_id.is_none() || card.has_update, |b| {
-                b.primary()
-            })
-            .when(card.installed_mod_id.is_some() && !card.has_update, |b| {
-                b.outline()
-            })
-            .icon(if card.installed_mod_id.is_some() && !card.has_update {
-                IconName::Check
+        let action_controls = if let Some(installed_id) = card.installed_mod_id.clone() {
+            let mod_name = card.name.clone();
+            let mut row = h_flex().items_center().gap_1p5();
+            if card.has_update {
+                row = row.child(
+                    Button::new(ElementId::Name(format!("mod-upd-{ix}").into()))
+                        .primary()
+                        .small()
+                        .icon(IconName::Download)
+                        .loading(is_downloading)
+                        .disabled(running || any_busy)
+                        .label(t("manage.mod_store.update"))
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            cx.stop_propagation();
+                            this.download_card(card_for_dl.clone(), w, cx);
+                        })),
+                );
+            }
+            row.child(
+                Button::new(ElementId::Name(format!("mod-rm-{ix}").into()))
+                    .danger()
+                    .outline()
+                    .small()
+                    .icon(IconName::Trash)
+                    .disabled(running || any_busy)
+                    .label(t("manage.mod_store.remove"))
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        cx.stop_propagation();
+                        this.request_remove_mod(installed_id.clone(), mod_name.clone(), w, cx);
+                    })),
+            )
+            .into_any_element()
+        } else {
+            let btn = Button::new(ElementId::Name(format!("mod-dl-{ix}").into()))
+                .small()
+                .icon(if is_free_nexus {
+                    IconName::ExternalLink
+                } else {
+                    IconName::Download
+                })
+                .loading(is_downloading)
+                .disabled(running || any_busy)
+                .label(if is_free_nexus {
+                    t("manage.mod_store.get_on_nexus")
+                } else {
+                    t("manage.mod_store.download")
+                })
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    cx.stop_propagation();
+                    this.download_card(card_for_dl.clone(), w, cx);
+                }));
+            if is_free_nexus {
+                btn.outline().into_any_element()
             } else {
-                IconName::Download
-            })
-            .loading(is_downloading)
-            .disabled(running || any_busy)
-            .label(btn_label)
-            .on_click(cx.listener(move |this, _, w, cx| {
-                cx.stop_propagation();
-                this.download_card(card_for_dl.clone(), w, cx);
-            }));
+                btn.primary().into_any_element()
+            }
+        };
 
         let by_author = t_args(
             "manage.mod_store.by_author",
@@ -371,6 +402,13 @@ impl ModStoreSection {
                                             .truncate()
                                             .child(card.name.clone()),
                                     )
+                                    .when(is_installed, |r| {
+                                        r.child(
+                                            Tag::success()
+                                                .xsmall()
+                                                .child(t("manage.mod_store.installed_badge")),
+                                        )
+                                    })
                                     .when(is_loader, |r| {
                                         r.child(
                                             Tag::info()
@@ -450,7 +488,7 @@ impl ModStoreSection {
                                     .child(format_compact_count(card.likes)),
                             ),
                     )
-                    .child(action_btn),
+                    .child(action_controls),
             )
             .into_any_element()
     }
@@ -579,19 +617,71 @@ impl ModStoreSection {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(
-                                Button::new("mod-sheet-download")
-                                    .primary()
-                                    .icon(IconName::Download)
-                                    .label(t("manage.mod_store.download"))
+                            .when_some(card.installed_mod_id.clone(), |row, installed_id| {
+                                let sec_rm = section.clone();
+                                let mod_name = card.name.clone();
+                                let card_upd = card.clone();
+                                let sec_upd = section.clone();
+                                row.when(card.has_update, |r| {
+                                    r.child(
+                                        Button::new("mod-sheet-update")
+                                            .primary()
+                                            .icon(IconName::Download)
+                                            .label(t("manage.mod_store.update"))
+                                            .disabled(running)
+                                            .on_click(move |_, w, cx| {
+                                                w.close_sheet(cx);
+                                                let _ = sec_upd.update(cx, |s, cx| {
+                                                    s.download_card(card_upd.clone(), w, cx);
+                                                });
+                                            }),
+                                    )
+                                })
+                                .child(
+                                    Button::new("mod-sheet-remove")
+                                        .danger()
+                                        .outline()
+                                        .icon(IconName::Trash)
+                                        .label(t("manage.mod_store.remove"))
+                                        .disabled(running)
+                                        .on_click(move |_, w, cx| {
+                                            w.close_sheet(cx);
+                                            let _ = sec_rm.update(cx, |s, cx| {
+                                                s.request_remove_mod(
+                                                    installed_id.clone(),
+                                                    mod_name.clone(),
+                                                    w,
+                                                    cx,
+                                                );
+                                            });
+                                        }),
+                                )
+                            })
+                            .when(card.installed_mod_id.is_none(), |row| {
+                                let btn = Button::new("mod-sheet-download")
+                                    .icon(if is_free_nexus {
+                                        IconName::ExternalLink
+                                    } else {
+                                        IconName::Download
+                                    })
+                                    .label(if is_free_nexus {
+                                        t("manage.mod_store.get_on_nexus")
+                                    } else {
+                                        t("manage.mod_store.download")
+                                    })
                                     .disabled(running)
                                     .on_click(move |_, w, cx| {
                                         w.close_sheet(cx);
                                         let _ = sec_dl.update(cx, |s, cx| {
                                             s.download_card(card_dl.clone(), w, cx);
                                         });
-                                    }),
-                            )
+                                    });
+                                row.child(if is_free_nexus {
+                                    btn.outline()
+                                } else {
+                                    btn.primary()
+                                })
+                            })
                             .when_some(page_url, |row, url| {
                                 row.child(
                                     Button::new("mod-sheet-open-web")

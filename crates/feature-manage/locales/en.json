@@ -1399,6 +1399,8 @@
   "manage.mod_store.installed_badge": "Installed",
   "manage.mod_store.update": "Update",
   "manage.mod_store.download": "Download",
+  "manage.mod_store.remove": "Remove",
+  "manage.mod_store.get_on_nexus": "Get on Nexus",
   "manage.mod_store.by_author": "by {author}",
   "manage.mod_store.no_description": "No description provided.",
   "manage.mod_store.open_page": "Open mod page",
