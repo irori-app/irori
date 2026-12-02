@@ -272,6 +272,15 @@ impl X11ClientStatePtr {
             state.cursor_hidden_window = None;
         }
         state.cursor_styles.remove(&x_window);
+        let gpu_context = if state.windows.is_empty() {
+            Some(state.gpu_context.clone())
+        } else {
+            None
+        };
+        drop(state);
+        if let Some(gpu_context) = gpu_context {
+            *gpu_context.borrow_mut() = None;
+        }
     }
 
     pub fn update_ime_position(&self, bounds: Bounds<Pixels>) {

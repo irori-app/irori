@@ -58,6 +58,7 @@ Directory names and Cargo package names differ; always pass the package name to 
 | `crates/irori` | `irori` | Application shell and binary: window, sidebar, routing, command palette, quick launch, tray, single instance, CLI |
 | `crates/sign-in` | `irori-sign-in` | Standalone store sign-in and store browser window (Wry/Tao) |
 | `crates/gpui-pre-windows` | `gpui-pre-windows` | Patched GPUI Windows backend via `[patch.crates-io]`, excluded from workspace (Apache-2.0, see `PATCHES.md`) |
+| `crates/gpui-pre-linux` | `gpui-pre-linux` | Patched GPUI Linux backend via `[patch.crates-io]`, excluded from workspace (Apache-2.0, see `PATCHES.md`) |
 | `crates/gilrs-core` | `gilrs-core` | Patched gilrs Windows.Gaming.Input layer via `[patch.crates-io]`, excluded from workspace (MIT, see `PATCHES.md`) |
 
 Other top-level paths: `assets/` (bundled theme JSONs, Manrope font, `assets/engines/` manifests, `assets/brand/stores/` Simple Icons), `packaging/` (`package.py`, tests, installers, icons, entitlements, channel scripts), `docs/` (technical docs and `design/`), `website/` (project site), and `.github/` (CI, PR rules, templates).
@@ -318,6 +319,6 @@ Things that have bitten this codebase before:
 12. Windows builds use `windows_subsystem = "windows"` (no console). Any parent-child output must travel over explicit pipes.
 13. `WindowHandle::update` fails re-entrantly inside that window's own update, and `let _ =` masks the error. Use `cx.defer` from dialog callbacks.
 14. Never block the GPUI UI thread on filesystem, network, or keyring I/O.
-15. Upgrading `gpui-pre` or `gilrs` requires updating the vendored `crates/gpui-pre-windows` or `crates/gilrs-core` version to match and reapplying their `PATCHES.md`, or Cargo's `[patch.crates-io]` silently stops applying.
+15. Upgrading `gpui-pre` or `gilrs` requires updating the vendored `crates/gpui-pre-windows`, `crates/gpui-pre-linux`, or `crates/gilrs-core` version to match and reapplying their `PATCHES.md`, or Cargo's `[patch.crates-io]` silently stops applying.
 16. Checking Windows targets from macOS requires the rustup toolchain first on `PATH` (Homebrew Rust lacks Windows std) plus Homebrew LLVM's `llvm-rc`: `PATH="$(dirname "$(rustup which rustc)"):/opt/homebrew/opt/llvm/bin:$PATH" cargo check --target x86_64-pc-windows-msvc -p <package>`.
 17. Every release must keep publishing `SHA256SUMS` over all `package.py` package names (`self_update.rs` tests `release.yml` for this), and `packaging/package.py` requires both `irori` and `irori-sign-in`.
