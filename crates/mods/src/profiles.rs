@@ -1,0 +1,314 @@
+//! Mod profiles (Default, custom, Play Vanilla, JSON export/import),
+//! per-file conflict exclusions, and dependency-aware removal checks.
+
+use std::collections::{BTreeMap, HashSet};
+
+use anyhow::{Context as _, Result, bail};
+use serde::{Deserialize, Serialize};
+
+use crate::model::{ModList, ModProfile, ModSource, new_id};
+
+/// Default profile identifier created lazily when profiles are used.
+pub const DEFAULT_PROFILE_ID: &str = "default";
+
+/// Ensure a `"Default"` profile exists and mirrors current `ModList` state if
+/// no profile is active yet.
+pub fn ensure_default_profile(list: &mut ModList) {
+    if list.profiles.is_empty() {
+        let profile = snapshot_current(list, DEFAULT_PROFILE_ID.into(), "Default".into());
+        list.profiles.push(profile);
+        list.active_profile = Some(DEFAULT_PROFILE_ID.into());
+    } else if list.active_profile.is_none() {
+        list.active_profile = list.profiles.first().map(|p| p.id.clone());
+    }
+}
+
+/// Sync the live `ModList` state (`enabled`, `order`, `disabled_files`) back
+/// into the currently active profile entry so switching profiles never loses
+/// recent edits.
+pub fn sync_active_profile(list: &mut ModList) {
+    let Some(active_id) = list.active_profile.clone() else {
+        return;
+    };
+    let snap = snapshot_current(list, active_id.clone(), String::new());
+    if let Some(existing) = list.profiles.iter_mut().find(|p| p.id == active_id) {
+        existing.enabled = snap.enabled;
+        existing.order = snap.order;
+        existing.disabled_files = snap.disabled_files;
+    }
+}
+
+fn snapshot_current(list: &ModList, id: String, name: String) -> ModProfile {
+    ModProfile {
+        id,
+        name,
+        enabled: list
+            .mods
+            .iter()
+            .filter(|m| m.enabled)
+            .map(|m| m.id.clone())
+            .collect(),
+        order: list.mods.iter().map(|m| m.id.clone()).collect(),
+        disabled_files: list.disabled_files.clone(),
+    }
+}
+
+/// Create a new named profile cloning the current mod selection & order and
+/// switch to it.
+pub fn create_profile(list: &mut ModList, name: &str) -> Result<ModProfile> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        bail!("Profile name cannot be empty");
+    }
+    ensure_default_profile(list);
+    sync_active_profile(list);
+    let profile = snapshot_current(list, new_id(trimmed), trimmed.to_string());
+    list.active_profile = Some(profile.id.clone());
+    list.profiles.push(profile.clone());
+    Ok(profile)
+}
+
+/// Switch `list` to `profile_id`, persisting the outgoing profile first and
+/// re-applying enabled states, load order, and per-file exclusions.
+pub fn switch_profile(list: &mut ModList, profile_id: &str) -> Result<()> {
+    ensure_default_profile(list);
+    if list.active_profile.as_deref() == Some(profile_id) {
+        return Ok(());
+    }
+    sync_active_profile(list);
+    let target = list
+        .profiles
+        .iter()
+        .find(|p| p.id == profile_id)
+        .cloned()
+        .with_context(|| format!("unknown mod profile '{profile_id}'"))?;
+
+    list.reorder(&target.order);
+    let enabled_set: HashSet<&str> = target.enabled.iter().map(String::as_str).collect();
+    for m in &mut list.mods {
+        m.enabled = enabled_set.contains(m.id.as_str());
+    }
+    list.disabled_files = target.disabled_files;
+    list.active_profile = Some(target.id);
+    Ok(())
+}
+
+/// Delete a custom profile (the last remaining profile cannot be deleted).
+pub fn delete_profile(list: &mut ModList, profile_id: &str) -> Result<()> {
+    if list.profiles.len() <= 1 {
+        bail!("Cannot delete the only mod profile");
+    }
+    let was_active = list.active_profile.as_deref() == Some(profile_id);
+    let before = list.profiles.len();
+    list.profiles.retain(|p| p.id != profile_id);
+    if list.profiles.len() == before {
+        bail!("Unknown mod profile '{profile_id}'");
+    }
+    if was_active && let Some(next) = list.profiles.first().map(|p| p.id.clone()) {
+        list.active_profile = None;
+        switch_profile(list, &next)?;
+    }
+    Ok(())
+}
+
+/// Toggle whether `rel` inside `mod_id` is excluded from deployment without
+/// deleting the file from disk.
+pub fn set_file_excluded(list: &mut ModList, mod_id: &str, rel: &str, excluded: bool) {
+    let norm = rel.replace('\\', "/").to_ascii_lowercase();
+    let entry = list.disabled_files.entry(mod_id.to_string()).or_default();
+    if excluded {
+        if !entry.iter().any(|p| p == &norm) {
+            entry.push(norm);
+            entry.sort();
+        }
+    } else {
+        entry.retain(|p| p != &norm);
+        if entry.is_empty() {
+            list.disabled_files.remove(mod_id);
+        }
+    }
+    sync_active_profile(list);
+}
+
+/// Names of other *enabled* mods that declare a dependency on `mod_id`.
+/// Used to warn on removal only when real dependents exist.
+pub fn dependent_enabled_mods(list: &ModList, mod_id: &str) -> Vec<String> {
+    let Some(target) = list.get(mod_id) else {
+        return Vec::new();
+    };
+    let ts_full = match &target.source {
+        ModSource::Thunderstore {
+            namespace, name, ..
+        } => Some(format!("{namespace}-{name}").to_ascii_lowercase()),
+        _ => None,
+    };
+    list.mods
+        .iter()
+        .filter(|m| m.id != mod_id && m.enabled)
+        .filter(|m| {
+            m.dependencies.iter().any(|dep| {
+                let d = dep.to_ascii_lowercase();
+                d == mod_id.to_ascii_lowercase()
+                    || ts_full.as_deref().is_some_and(|tf| d == tf)
+                    || d == target.name.to_ascii_lowercase()
+            })
+        })
+        .map(|m| m.name.clone())
+        .collect()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportedProfile {
+    version: u32,
+    name: String,
+    mods: Vec<ExportedModRef>,
+    #[serde(default)]
+    disabled_files: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportedModRef {
+    id: String,
+    name: String,
+    enabled: bool,
+    source_key: Option<String>,
+}
+
+/// Export the active (or specified) profile to a portable JSON document.
+pub fn export_profile_json(list: &ModList, profile_id: Option<&str>) -> Result<String> {
+    let name = profile_id
+        .or(list.active_profile.as_deref())
+        .and_then(|pid| list.profiles.iter().find(|p| p.id == pid))
+        .map(|p| p.name.clone())
+        .unwrap_or_else(|| "Default".into());
+    let doc = ExportedProfile {
+        version: 1,
+        name,
+        mods: list
+            .mods
+            .iter()
+            .map(|m| ExportedModRef {
+                id: m.id.clone(),
+                name: m.name.clone(),
+                enabled: m.enabled,
+                source_key: m.source.key(),
+            })
+            .collect(),
+        disabled_files: list.disabled_files.clone(),
+    };
+    serde_json::to_string_pretty(&doc).context("serializing mod profile")
+}
+
+/// Import a portable profile JSON into `list`, matching installed mods by id,
+/// provider source key, or name, and switching to the newly created profile.
+pub fn import_profile_json(list: &mut ModList, json: &str) -> Result<ModProfile> {
+    let doc: ExportedProfile =
+        serde_json::from_str(json).context("invalid mod profile JSON format")?;
+    ensure_default_profile(list);
+    sync_active_profile(list);
+
+    let mut order = Vec::new();
+    let mut enabled = Vec::new();
+    for item in &doc.mods {
+        let matched = list.mods.iter().find(|m| {
+            m.id == item.id
+                || (item.source_key.is_some() && m.source.key() == item.source_key)
+                || m.name.eq_ignore_ascii_case(&item.name)
+        });
+        if let Some(m) = matched {
+            order.push(m.id.clone());
+            if item.enabled {
+                enabled.push(m.id.clone());
+            }
+        }
+    }
+    let id = new_id(&doc.name);
+    let profile = ModProfile {
+        id: id.clone(),
+        name: if doc.name.trim().is_empty() {
+            "Imported".into()
+        } else {
+            doc.name
+        },
+        enabled,
+        order,
+        disabled_files: doc.disabled_files,
+    };
+    list.profiles.push(profile.clone());
+    switch_profile(list, &id)?;
+    Ok(profile)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::ModEntry;
+
+    fn entry(id: &str, name: &str, enabled: bool) -> ModEntry {
+        ModEntry {
+            id: id.into(),
+            name: name.into(),
+            version: Some("1.0.0".into()),
+            author: None,
+            summary: None,
+            source: ModSource::Thunderstore {
+                community: "valheim".into(),
+                namespace: "Author".into(),
+                name: name.into(),
+            },
+            enabled,
+            installed_at: String::new(),
+            size: 0,
+            files: 1,
+            dependencies: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn profile_switch_export_import_and_disabled_files() {
+        let mut list = ModList {
+            mods: vec![entry("a-1", "Alpha", true), entry("b-2", "Beta", true)],
+            ..Default::default()
+        };
+        let coop = create_profile(&mut list, "Co-op").unwrap();
+        list.get_mut("b-2").unwrap().enabled = false;
+        set_file_excluded(&mut list, "a-1", "Textures\\hud.png", true);
+
+        switch_profile(&mut list, DEFAULT_PROFILE_ID).unwrap();
+        assert!(list.get("b-2").unwrap().enabled);
+        assert!(list.disabled_files.is_empty());
+
+        switch_profile(&mut list, &coop.id).unwrap();
+        assert!(!list.get("b-2").unwrap().enabled);
+        assert_eq!(
+            list.disabled_files.get("a-1").unwrap(),
+            &vec!["textures/hud.png".to_string()]
+        );
+
+        let exported = export_profile_json(&list, Some(&coop.id)).unwrap();
+        let imported = import_profile_json(&mut list, &exported).unwrap();
+        assert_eq!(list.active_profile.as_deref(), Some(imported.id.as_str()));
+        assert!(!list.get("b-2").unwrap().enabled);
+    }
+
+    #[test]
+    fn dependent_enabled_mods_only_reports_enabled_dependents() {
+        let mut a = entry("bep-1", "BepInExPack", true);
+        a.source = ModSource::Thunderstore {
+            community: "valheim".into(),
+            namespace: "denikson".into(),
+            name: "BepInExPack".into(),
+        };
+        let mut b = entry("ui-2", "BetterUI", true);
+        b.dependencies = vec!["denikson-BepInExPack".into()];
+        let mut c = entry("off-3", "DisabledMod", false);
+        c.dependencies = vec!["denikson-BepInExPack".into()];
+        let list = ModList {
+            mods: vec![a, b, c],
+            ..Default::default()
+        };
+        assert_eq!(dependent_enabled_mods(&list, "bep-1"), vec!["BetterUI"]);
+    }
+}

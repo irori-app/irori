@@ -49,6 +49,7 @@ mod library;
 pub mod ludusavi;
 pub mod mangohud;
 pub mod media;
+pub mod mod_store;
 pub mod mods;
 mod network;
 pub mod news;
@@ -145,6 +146,13 @@ pub use irori_steam_api::{
 pub use journal::{Journal, JournalEntry, LeftOff};
 pub use library::{LibraryFilter, LibrarySnapshot, LibrarySort, StoreFilter};
 pub use ludusavi::{BackupItem, GameBackups, LudusaviInfo, RestorePlan, SavesDone, SavesKeeper};
+pub use mod_store::{
+    ModConfigDocument, ModConfigEntry, ModConfigFileSummary, ModConfigFormat, ModConfigSection,
+    ModConfigValue, ModDeployMethod, ModStoreAction, ModStoreCard, ModStoreSearchPage,
+    RemovedModUndo, StoreInstallOutcome, StoreModEntry, StoreModList, StoreModProfile,
+    StoreModProviderKind, StoreModSort, StoreModSource, StoreModUpdateInfo, StoreNexusUser,
+    format_compact_count,
+};
 pub use mods::{FomodPrompt, InstallOutcome, ModProgress, ModsView, ScriptExtender, supports_mods};
 pub use news::{GameNewsEntry, GameNewsResult, NewsFeedSnapshot, NewsScope};
 pub use news_feeds::ReleasesSnapshot;

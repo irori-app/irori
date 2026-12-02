@@ -1131,10 +1131,12 @@ fn overlay_options_and_mount_table() {
         Layer {
             id: "a".into(),
             dir: "/m/a/files".into(),
+            excluded: Default::default(),
         },
         Layer {
             id: "b".into(),
             dir: "/m/b/files".into(),
+            excluded: Default::default(),
         },
     ];
     assert_eq!(

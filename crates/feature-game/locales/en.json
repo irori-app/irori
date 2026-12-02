@@ -1133,5 +1133,6 @@
   "game.hero.ultrawide_popover.detected": "Ultrawide display detected ({res}). Check available 1-click fixes or INI tweaks.",
   "game.hero.ultrawide_popover.pause": "Pause fix",
   "game.hero.ultrawide_popover.enable": "Enable fix",
-  "game.hero.ultrawide_popover.configure": "Configure fix…"
+  "game.hero.ultrawide_popover.configure": "Configure fix…",
+  "game.mods.browse_store": "Browse Mod Store"
 }

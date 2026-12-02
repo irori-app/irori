@@ -1,0 +1,815 @@
+//! Unified PC Mod Store (`Stores > Mods`): browse and 1-click download mods
+//! from Thunderstore, GameBanana, and Nexus Mods, manage profiles & load order,
+//! resolve per-file conflicts, and visually edit mod config files.
+
+mod catalog;
+mod config;
+mod installed;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::alert::Alert;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::tag::Tag;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Subscription, Task, Window, div,
+};
+use irori_core::{Event, GameId, GameInfo};
+use irori_services::{
+    ModConfigDocument, ModConfigFileSummary, ModDeployMethod, ModProgress, ModStoreCard,
+    ModStoreSearchPage, ModsView, RemovedModUndo, StoreInstallOutcome, StoreModProviderKind,
+    StoreModSort, StoreModUpdateInfo, StoreNexusUser,
+};
+use irori_ui::i18n::{t, t_args};
+use irori_ui::{backend, models, run};
+
+const NEXUS_KEY_PAGE: &str = "https://www.nexusmods.com/settings/api-keys";
+const SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum ModStoreSubView {
+    #[default]
+    Catalog,
+    Installed,
+    Config,
+}
+
+pub(super) enum CatalogLoad {
+    Idle,
+    Loading,
+    Ready(ModStoreSearchPage),
+    Failed(SharedString),
+}
+
+pub(crate) struct ModStoreSection {
+    installed_only: bool,
+    games: Vec<Arc<GameInfo>>,
+    selected_game: Option<GameId>,
+    sub_view: ModStoreSubView,
+    provider: StoreModProviderKind,
+    sort: StoreModSort,
+    page: u32,
+    query: String,
+    search_input: Entity<InputState>,
+    catalog: CatalogLoad,
+    loading_more: bool,
+    downloading_card_id: Option<String>,
+    waiting_nxm: Option<(String, String)>,
+    nexus_user: Option<StoreNexusUser>,
+    mods_view: Option<ModsView>,
+    updates: HashMap<String, StoreModUpdateInfo>,
+    checking_updates: bool,
+    expanded_conflict_mod: Option<String>,
+    expanded_mod_files: Vec<String>,
+    new_profile_input: Entity<InputState>,
+    show_new_profile: bool,
+    // Config editor state
+    config_files: Vec<ModConfigFileSummary>,
+    selected_config: Option<PathBuf>,
+    config_doc: Option<ModConfigDocument>,
+    config_raw_mode: bool,
+    config_search: Entity<InputState>,
+    config_raw_input: Entity<TextareaState>,
+    config_entry_inputs: HashMap<(String, String), Entity<InputState>>,
+    _search_debounce: Option<Task<()>>,
+    _events: Task<()>,
+    _subs: Vec<Subscription>,
+}
+
+impl ModStoreSection {
+    pub(crate) fn new(
+        initial_game: Option<GameId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        crate::i18n::register();
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t("manage.mod_store.search_placeholder"))
+        });
+        let new_profile_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t("manage.mod_store.profile_name_placeholder"))
+        });
+        let config_search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t("manage.mod_store.config.search_placeholder"))
+        });
+        let config_raw_input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(6, 20));
+
+        let m = models(cx).clone();
+        let subs = vec![
+            cx.subscribe_in(
+                &search_input,
+                window,
+                |this, state, e: &InputEvent, w, cx| match e {
+                    InputEvent::Change => {
+                        let q = state.read(cx).value().to_string();
+                        if q != this.query {
+                            this.query = q;
+                            this.schedule_search(w, cx);
+                        }
+                    }
+                    InputEvent::PressEnter { .. } => {
+                        this.query = state.read(cx).value().to_string();
+                        this.load_catalog(1, false, w, cx);
+                    }
+                    _ => {}
+                },
+            ),
+            cx.subscribe_in(
+                &new_profile_input,
+                window,
+                |this, _, e: &InputEvent, w, cx| {
+                    if matches!(e, InputEvent::PressEnter { .. }) {
+                        this.create_profile_from_input(w, cx);
+                    }
+                },
+            ),
+            cx.subscribe(&config_search, |_, _, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::Change) {
+                    cx.notify();
+                }
+            }),
+            cx.observe_in(&m.library, window, |this, _, w, cx| {
+                this.refresh_games(w, cx);
+            }),
+            cx.observe(&m.statuses, |_, _, cx| cx.notify()),
+        ];
+
+        let mut rx = backend(cx).subscribe();
+        let events = cx.spawn_in(window, async move |this, cx| {
+            loop {
+                match rx.recv().await {
+                    Ok(Event::ModsChanged(changed)) => {
+                        let _ = this.update_in(cx, |this, w, cx| {
+                            if this.selected_game.as_ref() == Some(&changed) {
+                                this.waiting_nxm = None;
+                                this.load_installed(w, cx);
+                                this.load_configs(w, cx);
+                            }
+                        });
+                    }
+                    Ok(_) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let games = backend(cx).moddable_games(true);
+        let selected_game = initial_game.or_else(|| games.first().map(|g| g.id()));
+
+        let mut this = Self {
+            installed_only: true,
+            games,
+            selected_game,
+            sub_view: ModStoreSubView::Catalog,
+            provider: StoreModProviderKind::All,
+            sort: StoreModSort::Popular,
+            page: 1,
+            query: String::new(),
+            search_input,
+            catalog: CatalogLoad::Idle,
+            loading_more: false,
+            downloading_card_id: None,
+            waiting_nxm: None,
+            nexus_user: None,
+            mods_view: None,
+            updates: HashMap::new(),
+            checking_updates: false,
+            expanded_conflict_mod: None,
+            expanded_mod_files: Vec::new(),
+            new_profile_input,
+            show_new_profile: false,
+            config_files: Vec::new(),
+            selected_config: None,
+            config_doc: None,
+            config_raw_mode: false,
+            config_search,
+            config_raw_input,
+            config_entry_inputs: HashMap::new(),
+            _search_debounce: None,
+            _events: events,
+            _subs: subs,
+        };
+        this.load_nexus_user(window, cx);
+        if this.selected_game.is_some() {
+            this.load_installed(window, cx);
+            this.load_catalog(1, false, window, cx);
+        }
+        this
+    }
+
+    pub(crate) fn select_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.games.iter().any(|g| g.id() == id) {
+            self.installed_only = false;
+            self.games = backend(cx).moddable_games(false);
+        }
+        if self.selected_game.as_ref() == Some(&id) && !matches!(self.catalog, CatalogLoad::Idle) {
+            return;
+        }
+        self.selected_game = Some(id);
+        self.updates.clear();
+        self.expanded_conflict_mod = None;
+        self.expanded_mod_files.clear();
+        self.selected_config = None;
+        self.config_doc = None;
+        self.load_installed(window, cx);
+        self.load_catalog(1, false, window, cx);
+        if self.sub_view == ModStoreSubView::Config {
+            self.load_configs(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn is_selected_running(&self, cx: &App) -> bool {
+        self.selected_game
+            .as_ref()
+            .is_some_and(|id| backend(cx).is_running(id))
+    }
+
+    fn refresh_games(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.games = backend(cx).moddable_games(self.installed_only);
+        if self
+            .selected_game
+            .as_ref()
+            .is_none_or(|id| !self.games.iter().any(|g| g.id() == *id))
+            && let Some(first) = self.games.first().map(|g| g.id())
+        {
+            self.select_game(first, window, cx);
+        }
+        cx.notify();
+    }
+
+    fn load_nexus_user(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let b = backend(cx).clone();
+        let task = irori_ui::state::run_infallible(cx, async move { b.nexus_user().await });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Some(user) = task.await {
+                let _ = this.update_in(cx, |this, _, cx| {
+                    this.nexus_user = user;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn schedule_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let task = cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(SEARCH_DEBOUNCE).await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.load_catalog(1, false, w, cx);
+            });
+        });
+        self._search_debounce = Some(task);
+    }
+
+    pub(super) fn load_catalog(
+        &mut self,
+        page: u32,
+        append: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self.selected_game.clone() else {
+            self.catalog = CatalogLoad::Idle;
+            cx.notify();
+            return;
+        };
+        if append {
+            self.loading_more = true;
+        } else {
+            self.catalog = CatalogLoad::Loading;
+            self.page = 1;
+        }
+        cx.notify();
+        let b = backend(cx).clone();
+        let query = self.query.clone();
+        let provider = self.provider;
+        let sort = self.sort;
+        let task = run(cx, async move {
+            b.mod_store_search(&id, &query, provider, sort, page).await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                this.loading_more = false;
+                match res {
+                    Ok(mut next) => {
+                        this.page = page;
+                        if append
+                            && let CatalogLoad::Ready(mut existing) =
+                                std::mem::replace(&mut this.catalog, CatalogLoad::Idle)
+                        {
+                            existing.cards.append(&mut next.cards);
+                            existing.has_more = next.has_more;
+                            existing.total = next.total.max(existing.total);
+                            this.catalog = CatalogLoad::Ready(existing);
+                        } else {
+                            this.catalog = CatalogLoad::Ready(next);
+                        }
+                    }
+                    Err(e) => {
+                        if !append {
+                            this.catalog =
+                                CatalogLoad::Failed(SharedString::from(format!("{e:#}")));
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn load_installed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_game.clone() else {
+            self.mods_view = None;
+            return;
+        };
+        let b = backend(cx).clone();
+        let task = run(cx, async move { b.mods(&id).await });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(view) = task.await {
+                let _ = this.update_in(cx, |this, _, cx| {
+                    this.mods_view = Some(view);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn download_card(
+        &mut self,
+        card: ModStoreCard,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self.selected_game.clone() else {
+            return;
+        };
+        if self.is_selected_running(cx) || self.downloading_card_id.is_some() {
+            return;
+        }
+        self.downloading_card_id = Some(card.id.clone());
+        cx.notify();
+        let b = backend(cx).clone();
+        let progress = ModProgress::default();
+        let card_clone = card.clone();
+        let task = run(cx, async move {
+            b.install_store_mod_card(&id, &card_clone, progress).await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.downloading_card_id = None;
+                match res {
+                    Ok(StoreInstallOutcome::Installed { names }) => {
+                        let summary = if names.len() <= 1 {
+                            t_args(
+                                "manage.mod_store.installed_one",
+                                &[(
+                                    "name",
+                                    names.first().map(String::as_str).unwrap_or(&card.name),
+                                )],
+                            )
+                        } else {
+                            t_args(
+                                "manage.mod_store.installed_many",
+                                &[
+                                    ("name", card.name.as_str()),
+                                    ("count", &(names.len() - 1).to_string()),
+                                ],
+                            )
+                        };
+                        window.push_notification(Notification::success(summary), cx);
+                        this.load_installed(window, cx);
+                        this.load_catalog(1, false, window, cx);
+                    }
+                    Ok(StoreInstallOutcome::WaitingForNxm { url, mod_name }) => {
+                        if let Some(valid) = irori_ui::web_url(&url) {
+                            cx.open_url(&valid);
+                        }
+                        this.waiting_nxm = Some((mod_name, url));
+                        cx.notify();
+                    }
+                    Ok(StoreInstallOutcome::NeedsFomod(prompt)) => {
+                        backend(cx).cancel_fomod(prompt.token);
+                        window.push_notification(
+                            Notification::info(t("manage.mod_store.fomod_hint")),
+                            cx,
+                        );
+                        cx.notify();
+                    }
+                    Err(e) => {
+                        window.push_notification(Notification::error(format!("{e:#}")), cx);
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn push_undo_remove_toast(undo: RemovedModUndo, window: &mut Window, cx: &mut App) {
+        let name = undo.entry.name.clone();
+        let b = backend(cx).clone();
+        let undo_for_click = undo.clone();
+        let note = Notification::info(t_args(
+            "manage.mod_store.removed_notice",
+            &[("name", name.as_str())],
+        ))
+        .action(move |_, _, _| {
+            let b = b.clone();
+            let u = undo_for_click.clone();
+            Button::new("mod-undo-remove")
+                .primary()
+                .xsmall()
+                .label(t("manage.mod_store.undo"))
+                .on_click(move |_, window, cx| {
+                    let b = b.clone();
+                    let u = u.clone();
+                    let task = run(cx, async move { b.undo_remove_mod(u).await });
+                    window
+                        .spawn(cx, async move |cx| {
+                            let res = task.await;
+                            let _ = cx.update(|w, cx| match res {
+                                Ok(()) => {
+                                    w.push_notification(
+                                        Notification::success(t("manage.mod_store.restored")),
+                                        cx,
+                                    );
+                                }
+                                Err(e) => {
+                                    w.push_notification(Notification::error(format!("{e:#}")), cx);
+                                }
+                            });
+                        })
+                        .detach();
+                })
+        });
+        window.push_notification(note, cx);
+    }
+
+    fn open_nexus_connect_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let key_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t("manage.mod_store.nexus.key_placeholder"))
+                .masked(true)
+        });
+        let section = cx.entity().downgrade();
+        let current_user = self.nexus_user.clone();
+        let width = window.rem_size() * 32.;
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let theme = cx.theme();
+            let input_for_save = key_input.clone();
+            let sec_for_save = section.clone();
+            let sec_for_disc = section.clone();
+            let user_for_body = current_user.clone();
+
+            dialog
+                .title(t("manage.mod_store.nexus.dialog_title"))
+                .w(width)
+                .child(
+                    v_flex()
+                        .w_full()
+                        .gap_3()
+                        .when_some(user_for_body, |this, u| {
+                            let tier = if u.is_premium { "Premium" } else { "Free" };
+                            this.child(Alert::info(
+                                "mod-store-nexus-connected",
+                                t_args(
+                                    "manage.mod_store.nexus.connected_as",
+                                    &[("user", u.name.as_str()), ("tier", tier)],
+                                ),
+                            ))
+                        })
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(t("manage.mod_store.nexus.help")),
+                        )
+                        .child(Input::new(&key_input).small())
+                        .child(
+                            h_flex().gap_2().child(
+                                Button::new("mod-store-nexus-open-keys")
+                                    .ghost()
+                                    .small()
+                                    .icon(IconName::ExternalLink)
+                                    .label(t("manage.mod_store.nexus.get_key"))
+                                    .on_click(|_, _, cx| {
+                                        if let Some(u) = irori_ui::web_url(NEXUS_KEY_PAGE) {
+                                            cx.open_url(&u);
+                                        }
+                                    }),
+                            ),
+                        )
+                        .child(
+                            DialogFooter::new()
+                                .when(current_user.is_some(), |f| {
+                                    f.child(
+                                        Button::new("mod-store-nexus-disconnect")
+                                            .danger()
+                                            .outline()
+                                            .label(t("manage.mod_store.nexus.disconnect"))
+                                            .on_click(move |_, window, cx| {
+                                                let b = backend(cx).clone();
+                                                let sec = sec_for_disc.clone();
+                                                let task =
+                                                    run(
+                                                        cx,
+                                                        async move { b.forget_nexus_key().await },
+                                                    );
+                                                window
+                                                    .spawn(cx, async move |cx| {
+                                                        let _ = task.await;
+                                                        let _ = cx.update(|w, cx| {
+                                                            w.close_dialog(cx);
+                                                            let _ = sec.update(cx, |s, cx| {
+                                                                s.nexus_user = None;
+                                                                s.load_catalog(1, false, w, cx);
+                                                            });
+                                                        });
+                                                    })
+                                                    .detach();
+                                            }),
+                                    )
+                                })
+                                .child(
+                                    Button::new("mod-store-nexus-save")
+                                        .primary()
+                                        .label(t("manage.mod_store.nexus.connect"))
+                                        .on_click(move |_, window, cx| {
+                                            let key =
+                                                input_for_save.read(cx).value().trim().to_string();
+                                            if key.is_empty() {
+                                                return;
+                                            }
+                                            let b = backend(cx).clone();
+                                            let sec = sec_for_save.clone();
+                                            let task = run(cx, async move {
+                                                let user = b.set_nexus_key(key).await?;
+                                                let _ = b.handle_nxm_links().await;
+                                                Ok::<_, anyhow::Error>(user)
+                                            });
+                                            window
+                                                .spawn(cx, async move |cx| {
+                                                    let res = task.await;
+                                                    let _ = cx.update(|w, cx| match res {
+                                                        Ok(user) => {
+                                                            w.close_dialog(cx);
+                                                            w.push_notification(
+                                                                Notification::success(t_args(
+                                                                    "manage.mod_store.nexus.saved",
+                                                                    &[("user", user.name.as_str())],
+                                                                )),
+                                                                cx,
+                                                            );
+                                                            let _ = sec.update(cx, |s, cx| {
+                                                                s.nexus_user = Some(user);
+                                                                s.load_catalog(1, false, w, cx);
+                                                            });
+                                                        }
+                                                        Err(e) => {
+                                                            w.push_notification(
+                                                                Notification::error(format!(
+                                                                    "{e:#}"
+                                                                )),
+                                                                cx,
+                                                            );
+                                                        }
+                                                    });
+                                                })
+                                                .detach();
+                                        }),
+                                ),
+                        )
+                        .into_any_element(),
+                )
+        });
+    }
+
+    fn render_top_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let installed_count = self.mods_view.as_ref().map_or(0, |v| v.list.mods.len());
+        let deploy_label = self.mods_view.as_ref().map(|v| {
+            if v.overlay_available && v.list.method == ModDeployMethod::Auto {
+                "OverlayFS"
+            } else {
+                "Links"
+            }
+        });
+        let nexus_btn_label = match &self.nexus_user {
+            Some(u) => t_args("manage.mod_store.nexus.badge", &[("user", u.name.as_str())]),
+            None => t("manage.mod_store.nexus.connect_btn"),
+        };
+
+        v_flex()
+            .w_full()
+            .gap_2p5()
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                Button::new("mod-store-installed-only")
+                                    .small()
+                                    .when(self.installed_only, |b| b.primary())
+                                    .when(!self.installed_only, |b| b.outline())
+                                    .icon(IconName::HardDrive)
+                                    .label(t("manage.mod_store.installed_games_only"))
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        this.installed_only = !this.installed_only;
+                                        this.refresh_games(w, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("mod-store-sub-catalog")
+                                    .small()
+                                    .when(self.sub_view == ModStoreSubView::Catalog, |b| {
+                                        b.primary()
+                                    })
+                                    .when(self.sub_view != ModStoreSubView::Catalog, |b| {
+                                        b.outline()
+                                    })
+                                    .icon(IconName::Store)
+                                    .label(t("manage.mod_store.tab.catalog"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.sub_view = ModStoreSubView::Catalog;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("mod-store-sub-installed")
+                                    .small()
+                                    .when(self.sub_view == ModStoreSubView::Installed, |b| {
+                                        b.primary()
+                                    })
+                                    .when(self.sub_view != ModStoreSubView::Installed, |b| {
+                                        b.outline()
+                                    })
+                                    .icon(IconName::Layers)
+                                    .label(t_args(
+                                        "manage.mod_store.tab.installed",
+                                        &[("count", &installed_count.to_string())],
+                                    ))
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        this.sub_view = ModStoreSubView::Installed;
+                                        this.load_installed(w, cx);
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("mod-store-sub-config")
+                                    .small()
+                                    .when(self.sub_view == ModStoreSubView::Config, |b| b.primary())
+                                    .when(self.sub_view != ModStoreSubView::Config, |b| b.outline())
+                                    .icon(IconName::SlidersHorizontal)
+                                    .label(t("manage.mod_store.tab.config"))
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        this.sub_view = ModStoreSubView::Config;
+                                        this.load_configs(w, cx);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .when_some(deploy_label, |row, lbl| {
+                                row.child(Tag::secondary().xsmall().outline().child(lbl))
+                            })
+                            .child(
+                                Button::new("mod-store-connect-nexus")
+                                    .small()
+                                    .when(self.nexus_user.is_some(), |b| b.outline())
+                                    .when(self.nexus_user.is_none(), |b| b.primary())
+                                    .icon(IconName::Link)
+                                    .label(nexus_btn_label)
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        this.open_nexus_connect_dialog(w, cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .when(!self.games.is_empty(), |col| {
+                let pills = self.games.iter().take(12).enumerate().map(|(ix, g)| {
+                    let gid = g.id();
+                    let active = self.selected_game.as_ref() == Some(&gid);
+                    Button::new(ElementId::Name(format!("mod-store-game-{ix}").into()))
+                        .xsmall()
+                        .when(active, |b| b.primary())
+                        .when(!active, |b| b.ghost())
+                        .label(SharedString::from(g.title.clone()))
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.select_game(gid.clone(), w, cx);
+                        }))
+                });
+                col.child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1()
+                        .px_2()
+                        .py_1p5()
+                        .rounded(theme.radius)
+                        .bg(theme.secondary)
+                        .border_1()
+                        .border_color(theme.border)
+                        .children(pills),
+                )
+            })
+            .into_any_element()
+    }
+}
+
+impl Render for ModStoreSection {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let running = self.is_selected_running(cx);
+        let mut root = v_flex().w_full().gap_3().child(self.render_top_bar(cx));
+
+        if running {
+            root = root.child(Alert::warning(
+                "mod-store-running-lock",
+                t("manage.mod_store.running_lock"),
+            ));
+        }
+
+        if let Some((mod_name, _)) = &self.waiting_nxm {
+            root = root.child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded(cx.theme().radius)
+                    .bg(cx.theme().primary.opacity(0.12))
+                    .border_1()
+                    .border_color(cx.theme().primary.opacity(0.4))
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .text_xs()
+                            .child(Icon::new(IconName::Loader).xsmall())
+                            .child(t_args(
+                                "manage.mod_store.waiting_nxm",
+                                &[("name", mod_name.as_str())],
+                            )),
+                    )
+                    .child(
+                        Button::new("mod-store-dismiss-nxm")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::X)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.waiting_nxm = None;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+
+        if self.selected_game.is_none() {
+            return root
+                .child(
+                    div()
+                        .p_6()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t("manage.mod_store.no_games")),
+                )
+                .into_any_element();
+        }
+
+        let body = match self.sub_view {
+            ModStoreSubView::Catalog => self.render_catalog(window, cx),
+            ModStoreSubView::Installed => self.render_installed(window, cx),
+            ModStoreSubView::Config => self.render_config_editor(window, cx),
+        };
+        root.child(body).into_any_element()
+    }
+}

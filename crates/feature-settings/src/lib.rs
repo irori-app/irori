@@ -48,6 +48,7 @@ mod launchbox;
 mod layout;
 mod library_folders;
 mod logs;
+mod mods_quick;
 mod optiscaler;
 mod optiscaler_key;
 mod overlay;

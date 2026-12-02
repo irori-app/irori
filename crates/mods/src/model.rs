@@ -1,6 +1,22 @@
 //! What `mods.json` holds: a game's mods in load order and how they apply.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+
+/// A named mod setup profile (enabled set, load order, and per-file exclusions).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModProfile {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub enabled: Vec<String>,
+    #[serde(default)]
+    pub order: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub disabled_files: BTreeMap<String, Vec<String>>,
+}
 
 /// A game's mods. Order is load order: a mod later in the list wins a file
 /// that several mods provide.
@@ -18,6 +34,18 @@ pub struct ModList {
     /// The Nexus Mods game (`skyrimspecialedition`) the user chose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nexus_domain: Option<String>,
+    /// The GameBanana game id the user or lookup chose for this game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gamebanana_game_id: Option<u64>,
+    /// Active profile id (`None` uses the implicit default state).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_profile: Option<String>,
+    /// Saved profiles for quick switching / export / import.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<ModProfile>,
+    /// Relative paths excluded from deployment per mod id (lowercase `/`-normalized).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub disabled_files: BTreeMap<String, Vec<String>>,
 }
 
 impl ModList {
@@ -129,6 +157,12 @@ pub enum ModSource {
         mod_id: u64,
         file_id: u64,
     },
+    #[serde(rename_all = "camelCase")]
+    GameBanana {
+        game_id: u64,
+        mod_id: u64,
+        file_id: u64,
+    },
 }
 
 impl ModSource {
@@ -146,6 +180,9 @@ impl ModSource {
             ModSource::Nexus { domain, mod_id, .. } => {
                 Some(format!("https://www.nexusmods.com/{domain}/mods/{mod_id}"))
             }
+            ModSource::GameBanana { mod_id, .. } => {
+                Some(format!("https://gamebanana.com/mods/{mod_id}"))
+            }
         }
     }
 
@@ -158,6 +195,7 @@ impl ModSource {
                 namespace, name, ..
             } => Some(format!("ts:{}-{}", namespace, name).to_ascii_lowercase()),
             ModSource::Nexus { domain, mod_id, .. } => Some(format!("nexus:{domain}:{mod_id}")),
+            ModSource::GameBanana { mod_id, .. } => Some(format!("gb:{mod_id}")),
         }
     }
 }

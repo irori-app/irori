@@ -37,6 +37,8 @@ pub const BACKUP_SUFFIX: &str = ".irori-original";
 pub struct Layer {
     pub id: String,
     pub dir: PathBuf,
+    /// Lowercase `/`-separated relative paths excluded from this layer.
+    pub excluded: HashSet<String>,
 }
 
 /// What a deployment did, written before it does it.
@@ -109,6 +111,9 @@ pub fn plan(game_dir: &Path, layers: &[Layer]) -> Result<BTreeMap<String, (usize
                 continue;
             }
             let key = rel.to_lowercase();
+            if layer.excluded.contains(&key) {
+                continue;
+            }
             let target = by_key
                 .get(&key)
                 .map(|(t, _, _)| t.clone())

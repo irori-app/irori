@@ -2925,5 +2925,19 @@
   "settings.ultrawide.hex.preview": "Preview matches",
   "settings.ultrawide.hex.apply": "Apply Hex Patch",
   "settings.ultrawide.hex.no_matches": "No matches found in executable",
-  "settings.ultrawide.hex.matches_found": "{count} match(es) ready to patch"
+  "settings.ultrawide.hex.matches_found": "{count} match(es) ready to patch",
+  "settings.game.section.mods": "Mods",
+  "settings.mods_quick.loading": "Loading installed mods…",
+  "settings.mods_quick.failed": "Could not load installed mods",
+  "settings.mods_quick.running_lock": "Close the game before toggling mods or switching profiles.",
+  "settings.mods_quick.default_profile": "Default",
+  "settings.mods_quick.play_vanilla": "Play Vanilla",
+  "settings.mods_quick.browse_store": "Browse Mod Store",
+  "settings.mods_quick.profiles_label": "Mod profile",
+  "settings.mods_quick.profiles_help": "Switch active mod sets and load order with one click or controller button.",
+  "settings.mods_quick.actions_label": "Quick actions",
+  "settings.mods_quick.actions_help": "Launch once without mods or open the full PC Mod Store.",
+  "settings.mods_quick.empty": "No mods installed for this game yet.",
+  "settings.mods_quick.mod_meta": "v{version} · {files} file(s)",
+  "settings.mods_quick.mod_files_only": "{files} file(s)"
 }
