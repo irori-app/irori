@@ -2,10 +2,7 @@
 
 Two workflows ship Irori:
 
-- **`release.yml`** builds every package and tests that it installs and starts. A
-  pull request that touches packaging runs it without publishing. Pushing a `vX.Y.Z`
-  tag runs it and leaves a **draft** GitHub release with every package, a
-  `SHA256SUMS` file and build attestations.
+- **`release.yml`** builds every package and tests that it installs and starts. Pushing a `vX.Y.Z` tag runs it and leaves a **draft** GitHub release with every package, a `SHA256SUMS` file and build attestations. Manual `workflow_dispatch` runs and pull requests labeled `run-release-matrix` run the full matrix without publishing.
 - **`publish.yml`** runs when you publish that draft. It sends the release to each
   package channel that is switched on. Each channel is off until its repository
   variable is `true`, so forks and repositories without the secrets skip it.
@@ -13,8 +10,9 @@ Two workflows ship Irori:
 `packaging/release_manifests.py` writes every channel's manifest from the release's
 files (the AUR's PKGBUILD, the Homebrew cask, the Scoop manifest, the COPR spec, the
 winget manifests and, given the tag's commit, the Flathub manifest), and
-`packaging/test_release_manifests.py` tests them. Pull requests that touch packaging
-also run, in `release.yml`: the COPR source package rebuilt and installed in Fedora
+`packaging/test_release_manifests.py` tests them on every PR in `ci.yml`. Pull requests
+labeled `run-release-matrix` (and manual `workflow_dispatch` runs) also exercise, in
+`release.yml`: the COPR source package rebuilt and installed in Fedora
 (`packaging/copr/build.sh`), the AUR PKGBUILD read by `makepkg --printsrcinfo`
 (`packaging/arch/build.sh`), the Windows setup installed with winget's
 `/CHANNEL=winget` switch, the Flatpak built from the manifest Flathub gets, and the

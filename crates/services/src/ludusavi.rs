@@ -9,12 +9,8 @@
 //! files, both hold the game's busy status, and [`SavesKeeper`] tells the UI
 //! which of them handles a game.
 
-pub mod client;
-pub mod install;
-mod mapping;
-mod names;
-pub mod restore;
-mod undo;
+pub use irori_ludusavi::{client, install, restore};
+use irori_ludusavi::{mapping, names, undo};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

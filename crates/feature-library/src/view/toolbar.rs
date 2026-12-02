@@ -304,8 +304,11 @@ impl LibraryView {
                 &self.frame.metrics,
             );
         let (y, stuck) = toolbar_placement(row, offset);
+        let sticky_actions = stuck && self.ui_prefs.library_quick_controls;
         self.toolbar.offset = offset;
-        let toolbar = self.render_toolbar_block(filter, None, cx);
+        self.toolbar.sticky_actions = sticky_actions;
+        let trailing = sticky_actions.then(|| self.render_header_actions(cx));
+        let toolbar = self.render_toolbar_block(filter, trailing, cx);
         let view = cx.entity().downgrade();
         // Its height sizes the list's empty item, and a scroll the list
         // applied while laying out (a key moving the selection) moves it.
@@ -367,6 +370,9 @@ impl LibraryView {
             .when(stuck, |el| el.bg(surface).border_color(border))
             .child(follow)
             .child(toolbar)
+            .child(irori_ui::tour::mark(
+                irori_ui::tour::anchors::LIBRARY_HEADER,
+            ))
             .into_any_element()
     }
 
@@ -409,6 +415,9 @@ pub(super) struct ListToolbar {
     pub height: Pixels,
     /// The list's scroll offset it was placed for.
     pub offset: Pixels,
+    /// Whether the pinned tabs row currently carries the library header
+    /// actions (mutually exclusive with the top section heading row).
+    pub sticky_actions: bool,
 }
 
 /// Downward scroll distance from the list's top, clamped to the same bounds

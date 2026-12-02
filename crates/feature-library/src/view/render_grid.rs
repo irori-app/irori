@@ -24,8 +24,8 @@ use irori_core::GameInfo;
 use irori_core::StatusKind;
 use irori_core::settings::{CoverCaption, CoverFit, CoverHover, CoverShape, LibraryLayout};
 use irori_ui::components::{
-    ArtImage, BadgeMark, GameCover, MAX_BADGES, SectionTitle, StoreBadge, StoreLogo, art_image,
-    art_img, art_loading, art_missing, badge_row, physical_width,
+    ArtImage, BadgeMark, GameCover, MAX_BADGES, StoreBadge, StoreLogo, art_image, art_img,
+    art_loading, art_missing, badge_row, physical_width,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::{HOVER_SPRING, gliding_progress};
@@ -666,7 +666,10 @@ impl LibraryView {
                 })
                 .collect(),
         };
+        let show_actions = !self.toolbar.sticky_actions;
+        let actions = show_actions.then(|| self.render_header_actions(cx));
         v_flex()
+            .w_full()
             .h(rems(item_rem(
                 Item::Top,
                 Some(kind),
@@ -674,13 +677,36 @@ impl LibraryView {
                 &self.frame.metrics,
             )))
             .child(
-                div()
+                h_flex()
+                    .id("library-top-heading")
+                    .debug_selector(|| "library-top-heading".into())
+                    .w_full()
                     .h(rems(grid::HEADING_REM))
                     .px(rems(grid::EDGE_REM))
-                    .flex()
-                    .items_end()
+                    .pt_3()
                     .pb_2()
-                    .child(SectionTitle::new(kind.title())),
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .when(show_actions, |el| {
+                        el.track_focus(self.nav_focus.band(super::gamepad_nav::Band::Header))
+                            .on_key_down(cx.listener(|this, e, window, cx| {
+                                this.on_band_key_down(
+                                    super::gamepad_nav::Band::Header,
+                                    e,
+                                    window,
+                                    cx,
+                                );
+                            }))
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(irori_ui::style::caption(kind.title(), cx)),
+                    )
+                    .children(actions),
             )
             .child(
                 h_flex()

@@ -41,6 +41,10 @@ flowchart TD
         Scripts["irori-scripts (crates/scripts)"]
         Mods["irori-mods (crates/mods)"]
         Reshade["irori-reshade (crates/reshade)"]
+        AppUpdate["irori-app-update (crates/app-update)"]
+        Ludusavi["irori-ludusavi (crates/ludusavi)"]
+        Sunshine["irori-sunshine (crates/sunshine)"]
+        WebDownloads["irori-web-downloads (crates/web-downloads)"]
         Extras["irori-extras (crates/extras)"]
     end
 
@@ -88,6 +92,10 @@ flowchart TD
     Runtime --> Engines
     Runtime --> Scripts
     Runtime --> Reshade
+    Runtime --> AppUpdate
+    Runtime --> Ludusavi
+    Runtime --> Sunshine
+    Runtime --> WebDownloads
 
     Core --> Stores
     Secrets --> Stores

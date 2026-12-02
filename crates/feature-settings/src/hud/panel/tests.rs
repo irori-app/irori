@@ -15,7 +15,11 @@ fn test_backend() -> Backend {
         Paths::init(Paths::under(&root));
         root
     });
-    Backend::start_for_tests(|_, _| Vec::new()).expect("backend")
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
+    backend
+        .settings
+        .update_app(|a| *a = irori_core::AppSettings::default());
+    backend
 }
 
 fn open_hud(
@@ -42,6 +46,7 @@ fn open_hud(
 
 #[gpui_kit::test]
 fn mangohud_global_and_metal_panels_render_without_panicking(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let (handle, panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::MangoHud));
     cx.update_window(handle, |_, window, cx| {
         panel.update(cx, |p, cx| {
@@ -70,6 +75,7 @@ fn mangohud_global_and_metal_panels_render_without_panicking(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 fn legacy_toggle_shows_on_and_off_clears_it(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let (handle, panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::MangoHud));
     cx.update_window(handle, |_, window, cx| {
         irori_ui::backend(cx).settings.update_app(|a| {
@@ -100,6 +106,7 @@ fn custom_fps_field_only_shows_values_outside_the_chips() {
 fn per_game_custom_clones_global_and_shows_opengl_compat_for_native_and_wine_only(
     cx: &mut TestAppContext,
 ) {
+    let _guard = crate::lock_test_settings();
     let native_id = GameId::new(Runner::Sideload, "hud-native-test");
     let (handle, panel) = open_hud(
         cx,
@@ -192,6 +199,7 @@ fn per_game_custom_clones_global_and_shows_opengl_compat_for_native_and_wine_onl
 
 #[gpui_kit::test]
 fn scope_notice_only_shows_for_third_party_launchers(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let (g_handle, g_panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::MangoHud));
     cx.update_window(g_handle, |_, window, cx| {
         g_panel.update(cx, |p, _| {
@@ -253,6 +261,7 @@ fn scope_notice_only_shows_for_third_party_launchers(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn global_steam_snippet_tracks_global_mode(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let (handle, panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::MangoHud));
     cx.update_window(handle, |_, window, cx| {
         panel.update(cx, |p, cx| {
@@ -312,6 +321,7 @@ fn global_steam_snippet_tracks_global_mode(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn steam_hud_bar_defaults_expanded_per_game_and_opens_guide_dialog(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let steam_id = GameId::new(Runner::Steam, "620");
     let (handle, panel) = open_hud(
         cx,
@@ -371,6 +381,7 @@ fn steam_hud_bar_defaults_expanded_per_game_and_opens_guide_dialog(cx: &mut Test
 
         irori_ui::backend(cx).settings.update_app(|a| {
             a.hud.mode = GlobalHudMode::Off;
+            a.game.show_mangohud = false;
         });
         panel.update(cx, |p, cx| {
             p.set_game_mode(GameHudMode::InheritGlobal, window, cx);
@@ -385,6 +396,7 @@ fn steam_hud_bar_defaults_expanded_per_game_and_opens_guide_dialog(cx: &mut Test
 
 #[gpui_kit::test]
 fn layout_tab_renders_both_shortcuts_and_persists_toggle_preset(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let (handle, panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::MangoHud));
     cx.update_window(handle, |_, window, cx| {
         panel.update(cx, |p, cx| {
@@ -422,6 +434,7 @@ fn layout_tab_renders_both_shortcuts_and_persists_toggle_preset(cx: &mut TestApp
 fn per_game_custom_horizontal_saves_globally_and_orientation_preserves_both_slots(
     cx: &mut TestAppContext,
 ) {
+    let _guard = crate::lock_test_settings();
     let game_a = GameId::new(Runner::Gog, "hud-global-custom-a");
     let (a_handle, a_panel) = open_hud(
         cx,
@@ -558,6 +571,7 @@ fn per_game_custom_horizontal_saves_globally_and_orientation_preserves_both_slot
 
 #[gpui_kit::test]
 fn appearance_custom_palette_opens_color_wheel_and_updates_slot(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let (handle, panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::MangoHud));
     cx.update_window(handle, |_, window, cx| {
         panel.update(cx, |p, cx| {
@@ -609,6 +623,7 @@ fn appearance_custom_palette_opens_color_wheel_and_updates_slot(cx: &mut TestApp
 fn pinned_preview_scenes_cycle_stepper_and_shortcut_conflict_render_cleanly(
     cx: &mut TestAppContext,
 ) {
+    let _guard = crate::lock_test_settings();
     cx.executor().allow_parking();
     let backend = test_backend();
     cx.update(|cx| {
@@ -670,6 +685,7 @@ fn pinned_preview_scenes_cycle_stepper_and_shortcut_conflict_render_cleanly(
 
 #[gpui_kit::test]
 fn frame_pacing_can_be_changed_and_persisted_while_fps_limit_is_off(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let (handle, panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::MangoHud));
     cx.update_window(handle, |_, window, cx| {
         panel.update(cx, |p, cx| {
@@ -692,6 +708,7 @@ fn frame_pacing_can_be_changed_and_persisted_while_fps_limit_is_off(cx: &mut Tes
 
 #[gpui_kit::test]
 fn fps_color_thresholds_and_layout_reset_render_and_isolate_per_game(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
     let (handle, panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::MangoHud));
     cx.update_window(handle, |_, window, cx| {
         panel.update(cx, |p, cx| {

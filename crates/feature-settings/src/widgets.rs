@@ -373,6 +373,24 @@ pub(crate) fn segmented_choice(
     disabled: bool,
     cx: &App,
 ) -> AnyElement {
+    choice_rail(options, disabled, false, cx)
+}
+
+/// Pill-shaped capsule rail for compact multi-mode settings.
+pub(crate) fn capsule_choice(
+    options: impl IntoIterator<Item = SegmentedOption>,
+    disabled: bool,
+    cx: &App,
+) -> AnyElement {
+    choice_rail(options, disabled, true, cx)
+}
+
+fn choice_rail(
+    options: impl IntoIterator<Item = SegmentedOption>,
+    disabled: bool,
+    capsule: bool,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
     let (primary, bg, border, fg, muted, hover_bg, radius) = (
         theme.primary,
@@ -386,9 +404,9 @@ pub(crate) fn segmented_choice(
     let active_fg = legible(primary, &[bg, theme.secondary], TEXT_CONTRAST, cx);
 
     h_flex()
-        .p_0p5()
+        .when(capsule, |d| d.p_1().rounded_full())
+        .when(!capsule, |d| d.p_0p5().rounded(radius))
         .gap_1()
-        .rounded(radius)
         .bg(bg)
         .border_1()
         .border_color(border)
@@ -402,9 +420,8 @@ pub(crate) fn segmented_choice(
                 .debug_selector(move || debug_id.clone())
                 .items_center()
                 .justify_center()
-                .px_2p5()
-                .py_1()
-                .rounded_md()
+                .when(capsule, |d| d.px_3().py_1().rounded_full())
+                .when(!capsule, |d| d.px_2p5().py_1().rounded_md())
                 .border_1()
                 .text_xs()
                 .whitespace_nowrap()

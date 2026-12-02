@@ -35,19 +35,21 @@ Store credentials, refresh tokens, session cookies, and third-party API keys (IG
 - The encryption key is kept in the OS keyring through `keyring-core` (`zbus-secret-service-keyring-store` on Linux, `apple-native-keyring-store` on macOS, and `windows-native-keyring-store` on Windows) and loaded on demand with a 30-second unlock wait.
 - When no usable keyring is available in the environment, Irori writes files atomically using temporary files created with user-only (`0o600` on Unix) permissions.
 - Interactive web logins run in the separate `irori-sign-in` helper process (`crates/sign-in`). OAuth codes, passwords, cookies, tokens, and authorization headers are kept out of logs and crash dumps.
-- One-click package-manager updates on Linux (`crates/services/src/app_update/terminal.rs`) only ever launch static package-manager commands (`pacman`, `apt`, `dnf`, `zypper`, or `flatpak update`) inside the user's visible system terminal emulator (via `flatpak-spawn --host` when running inside a Flatpak) so authentication prompts and package conflicts remain transparent and interactive.
+- One-click package-manager updates on Linux (`crates/app-update/src/app_update/terminal.rs`) only ever launch static package-manager commands (`pacman`, `apt`, `dnf`, `zypper`, or `flatpak update`) inside the user's visible system terminal emulator (via `flatpak-spawn --host` when running inside a Flatpak) so authentication prompts and package conflicts remain transparent and interactive.
 
 ## Memory Safety Guarantees
 
 Store protocol parsers, cryptography wrappers, archive handlers, script interpreters, PE header readers, and credential vaults prohibit `unsafe` Rust code at compile time with `#![forbid(unsafe_code)]`:
 
 - `crates/amazon` (`crates/amazon/src/lib.rs`)
+- `crates/app-update` (`crates/app-update/src/lib.rs`)
 - `crates/depot` (`crates/depot/src/lib.rs`)
 - `crates/epic` (`crates/epic/src/lib.rs`)
 - `crates/gog` (`crates/gog/src/lib.rs`)
 - `crates/gog-galaxy` (`crates/gog-galaxy/src/lib.rs`)
 - `crates/itch` (`crates/itch/src/lib.rs`)
 - `crates/launchers` (`crates/launchers/src/lib.rs`)
+- `crates/ludusavi` (`crates/ludusavi/src/lib.rs`)
 - `crates/msixvc` (`crates/msixvc/src/lib.rs`)
 - `crates/msstore` (`crates/msstore/src/lib.rs`)
 - `crates/recomp` (`crates/recomp/src/lib.rs`)
@@ -56,10 +58,11 @@ Store protocol parsers, cryptography wrappers, archive handlers, script interpre
 - `crates/scripts` (`crates/scripts/src/lib.rs`)
 - `crates/secrets` (`crates/secrets/src/lib.rs`)
 - `crates/steam` (`crates/steam/src/lib.rs`)
+- `crates/sunshine` (`crates/sunshine/src/lib.rs`)
+- `crates/web-downloads` (`crates/web-downloads/src/lib.rs`)
 - `crates/xbox` (`crates/xbox/src/lib.rs`)
 - `crates/extras/src/shortcuts/pe_icon.rs`
 - `crates/services/src/troubleshoot/pe.rs`
-- `crates/services/src/web_downloads/torrent_meta.rs`
 
 ## Filesystem and Install Script Guardrails
 
@@ -96,7 +99,7 @@ Network requests fall into four categories (enforced in CI by [`.github/scripts/
    - itch.io (`itch.io`)
    - ZOOM Platform (`zoom-platform.com`)
    - Xbox / Microsoft Store (`xboxlive.com`, `xboxservices.com`, `xbox.com`, `microsoft.com`, `login.live.com`, `passport.net`, `gamepass.com`)
-   - Third-party Windows launcher installers (`battle.net`, `origin-a.akamaihd.net`, `static3.cdn.ubi.com`, `rockstargames.com`)
+   - Third-party Windows launcher installers and artwork (`battle.net`, `origin-a.akamaihd.net`, `static3.cdn.ubi.com`, `ubistatic3-a.akamaihd.net`, `rockstargames.com`)
 2. Optional or user-triggered integrations (stay idle until enabled or explicitly triggered by the user):
    - Metadata and compatibility: IGDB / Twitch (`igdb.com`, `id.twitch.tv`), SteamGridDB (`steamgriddb.com`), VNDB (`vndb.org`), LaunchBox (`launchbox-app.com`), ProtonDB (`protondb.com`), PCGamingWiki (`pcgamingwiki.com`), HowLongToBeat (`howlongtobeat.com`), OpenCritic (`opencritic.com`), Metacritic (`metacritic.com`), RetroAchievements (`retroachievements.org`), libretro thumbnails and cores (`libretro.com`), and AreWeAntiCheatYet (`raw.githubusercontent.com`)
    - On-demand Art Picker web image search: DuckDuckGo (`duckduckgo.com`), Bing (`www.bing.com`), and Google (`www.google.com`) (only when clicking "Find online…" in Add game or the "Web" tab in the Art Picker; never automatically or in the background)

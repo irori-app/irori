@@ -2,7 +2,7 @@
 //! objects stay on GPUI's main thread; callbacks only send shell commands.
 use crate::ShellCommand;
 use futures::channel::mpsc::UnboundedSender;
-use irori_core::GameId;
+use irori_core::{GameId, TrayIconMode};
 use irori_ui::i18n::t;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -57,7 +57,30 @@ fn menu(handle: &TrayHandle, recent: Vec<(GameId, String)>) -> anyhow::Result<Me
     Ok(menu)
 }
 
-fn build(tx: UnboundedSender<ShellCommand>) -> anyhow::Result<TrayHandle> {
+const ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori.svg");
+const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori-symbolic.svg");
+
+fn render_icon(mode: TrayIconMode) -> anyhow::Result<Icon> {
+    let svg = if mode == TrayIconMode::Silhouette {
+        SYMBOLIC_ICON_SVG
+    } else {
+        ICON_SVG
+    };
+    let tree = resvg::usvg::Tree::from_data(svg, &Default::default())?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(32, 32)
+        .ok_or_else(|| anyhow::anyhow!("Could not allocate the tray icon"))?;
+    resvg::render(
+        &tree,
+        resvg::tiny_skia::Transform::from_scale(
+            32.0 / tree.size().width(),
+            32.0 / tree.size().height(),
+        ),
+        &mut pixmap.as_mut(),
+    );
+    Ok(Icon::from_rgba(pixmap.data().to_vec(), 32, 32)?)
+}
+
+fn build(tx: UnboundedSender<ShellCommand>, mode: TrayIconMode) -> anyhow::Result<TrayHandle> {
     let handle = TrayHandle {
         actions: Arc::new(Mutex::new(HashMap::new())),
     };
@@ -71,38 +94,51 @@ fn build(tx: UnboundedSender<ShellCommand>) -> anyhow::Result<TrayHandle> {
             let _ = tx.unbounded_send(command);
         }
     }));
-    let tree = resvg::usvg::Tree::from_data(
-        include_bytes!("../../../packaging/irori.svg"),
-        &Default::default(),
-    )?;
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(32, 32)
-        .ok_or_else(|| anyhow::anyhow!("Could not allocate the tray icon"))?;
-    resvg::render(
-        &tree,
-        resvg::tiny_skia::Transform::from_scale(
-            32.0 / tree.size().width(),
-            32.0 / tree.size().height(),
-        ),
-        &mut pixmap.as_mut(),
-    );
-    let icon = Icon::from_rgba(pixmap.data().to_vec(), 32, 32)?;
-    let tray = TrayIconBuilder::new()
+    let icon = render_icon(mode)?;
+    let builder = TrayIconBuilder::new()
         .with_tooltip("Irori")
         .with_icon(icon)
-        .with_menu(Box::new(menu(&handle, Vec::new())?))
-        .build()?;
+        .with_menu(Box::new(menu(&handle, Vec::new())?));
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_icon_as_template(mode == TrayIconMode::Silhouette);
+    let tray = builder.build()?;
     ICON.with(|slot| *slot.borrow_mut() = Some(tray));
     Ok(handle)
 }
 
-pub fn start(tx: UnboundedSender<ShellCommand>, _dark_icon: bool) -> Option<TrayHandle> {
-    match build(tx) {
+pub fn start(tx: UnboundedSender<ShellCommand>, mode: TrayIconMode) -> Option<TrayHandle> {
+    match build(tx, mode) {
         Ok(handle) => Some(handle),
         Err(e) => {
             tracing::warn!("system tray unavailable: {e:#}");
             None
         }
     }
+}
+
+pub fn set_icon(mode: TrayIconMode) {
+    let icon = match render_icon(mode) {
+        Ok(icon) => icon,
+        Err(e) => {
+            tracing::warn!("rendering tray icon: {e:#}");
+            return;
+        }
+    };
+    ICON.with(|slot| {
+        if let Some(tray) = slot.borrow().as_ref() {
+            #[cfg(target_os = "macos")]
+            let res = tray.set_icon_with_as_template(Some(icon), mode == TrayIconMode::Silhouette);
+            #[cfg(not(target_os = "macos"))]
+            let res = tray.set_icon(Some(icon));
+            if let Err(e) = res {
+                tracing::warn!("updating tray icon: {e:#}");
+            }
+        }
+    });
+}
+
+pub fn stop() {
+    ICON.with(|slot| *slot.borrow_mut() = None);
 }
 
 pub fn set_recent(handle: &TrayHandle, recent: Vec<(GameId, String)>) {

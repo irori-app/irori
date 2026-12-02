@@ -73,7 +73,7 @@ pub async fn install(cancel: &CancellationToken) -> Result<PathBuf> {
 /// Download `file` from `base`, verify it against `expected_sha256`, unpack
 /// only `aria2c.exe` into `dest/aria2c.exe`, and record `version` in
 /// `dest/version.txt`. Cleans up temporary files on error.
-pub(crate) async fn install_from(
+pub async fn install_from(
     base: &str,
     file: &str,
     expected_sha256: &str,
@@ -138,7 +138,7 @@ fn write_version_marker(dest: &Path, version: &str) -> Result<()> {
 }
 
 /// Whether `dir/version.txt` matches `expected_version`.
-pub(crate) fn managed_version_is_current(dir: &Path, expected_version: &str) -> bool {
+pub fn managed_version_is_current(dir: &Path, expected_version: &str) -> bool {
     std::fs::read_to_string(dir.join(VERSION_FILE))
         .ok()
         .is_some_and(|raw| raw.trim() == expected_version.trim())
@@ -146,7 +146,7 @@ pub(crate) fn managed_version_is_current(dir: &Path, expected_version: &str) -> 
 
 /// Inspect Irori's managed `aria2` directory and flag updates when the stored
 /// version marker is missing or older than `expected_version`.
-pub(crate) fn discover_managed_aria2(
+pub fn discover_managed_aria2(
     dir: &Path,
     bin: &str,
     expected_version: &str,
@@ -219,7 +219,7 @@ fn extract_program(archive: &Path, program: &Path) -> Result<()> {
 /// Locate a bundled `aria2c` sitting directly next to the `irori` executable
 /// (AppImage `usr/bin/aria2c`, macOS `Irori.app/Contents/MacOS/aria2c`,
 /// Flatpak `/app/bin/aria2c`, or portable Windows `aria2c.exe`).
-pub(crate) fn adjacent_aria2_path(current_exe: Option<&Path>, bin: &str) -> Option<PathBuf> {
+pub fn adjacent_aria2_path(current_exe: Option<&Path>, bin: &str) -> Option<PathBuf> {
     let dir = current_exe?.parent()?;
     let candidate = dir.join(bin);
     is_program(&candidate).then_some(candidate)
@@ -358,7 +358,7 @@ const ALLOWED_INSTALL_COMMANDS: &[&str] = &[
 ];
 
 /// Whether `command` is one of Irori's built-in static `aria2` install commands.
-pub(crate) fn is_allowed_install_command(command: &str) -> bool {
+pub fn is_allowed_install_command(command: &str) -> bool {
     ALLOWED_INSTALL_COMMANDS.contains(&command.trim())
 }
 
@@ -440,13 +440,13 @@ fn extra_candidate_paths(bin: &str) -> Vec<PathBuf> {
 
 /// Raw shell command plus plain-language fallback guidance for installing `aria2c`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct InstallGuidance {
+pub struct InstallGuidance {
     pub command: Option<String>,
     pub hint: String,
 }
 
 /// Host Linux environment inputs used to resolve the right `aria2` install command.
-pub(crate) struct LinuxEnv<'a> {
+pub struct LinuxEnv<'a> {
     pub os_release: Option<&'a str>,
     pub ostree_booted: bool,
     pub has_bin: &'a dyn Fn(&str) -> bool,
@@ -488,7 +488,7 @@ fn platform_install_guidance() -> InstallGuidance {
 
 /// Resolve the distro-appropriate `aria2` install command and fallback hint
 /// from `os-release`, ostree state, and available package managers in `PATH`.
-pub(crate) fn linux_aria2_guidance(env: &LinuxEnv<'_>) -> InstallGuidance {
+pub fn linux_aria2_guidance(env: &LinuxEnv<'_>) -> InstallGuidance {
     let field = |raw: &str, key: &str| -> Option<String> {
         raw.lines().find_map(|line| {
             let value = line.strip_prefix(key)?.strip_prefix('=')?;
@@ -651,7 +651,7 @@ fn detect_package_manager_command(has_bin: &dyn Fn(&str) -> bool) -> Option<&'st
 }
 
 /// Supported Linux terminal emulators searched in preference order.
-pub(crate) const LINUX_TERMINALS: &[&str] = &[
+pub const LINUX_TERMINALS: &[&str] = &[
     "xdg-terminal-exec",
     "konsole",
     "ptyxis",
@@ -690,7 +690,7 @@ fn detect_linux_terminal() -> Option<(&'static str, PathBuf)> {
 /// Build the [`CommandSpec`] that opens `terminal_name` (at `terminal_path`)
 /// and executes `command` interactively, pausing before closing.
 #[cfg(any(test, all(unix, not(target_os = "macos"))))]
-pub(crate) fn build_linux_terminal_spec(
+pub fn build_linux_terminal_spec(
     terminal_name: &str,
     terminal_path: &Path,
     command: &str,

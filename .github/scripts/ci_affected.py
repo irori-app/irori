@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Compute affected Cargo workspace packages for pull-request CI scoping.
+
+Parses root ``Cargo.toml`` and each active member's ``Cargo.toml`` with stdlib
+``tomllib`` (zero ``cargo metadata`` startup overhead), builds the transitive
+reverse-dependency graph across workspace members, and returns either:
+
+- ``--workspace`` on non-PR triggers or whenever shared build/config/asset/
+  vendored files change, or
+- ``-p <pkg1> -p <pkg2> ...`` for the exact set of touched crates plus their
+  transitive reverse workspace dependents.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Iterable
+import glob
+from pathlib import Path
+import tomllib
+
+from ci_changes import _normalize_path, is_docs_only_path
+
+
+def _extract_dep_names(table: object) -> set[str]:
+    if not isinstance(table, dict):
+        return set()
+    names: set[str] = set()
+    for dep_key, dep_val in table.items():
+        if isinstance(dep_val, dict) and isinstance(dep_val.get("package"), str):
+            names.add(dep_val["package"])
+        else:
+            names.add(str(dep_key))
+    return names
+
+
+def load_workspace_graph(
+    repo_root: Path,
+) -> tuple[dict[str, str], dict[str, set[str]]]:
+    """Return ``(dir_to_pkg, reverse_deps)`` for active workspace members.
+
+    ``dir_to_pkg`` maps posix relative paths like ``crates/core`` to Cargo
+    package names like ``irori-core``. ``reverse_deps`` maps each workspace
+    package name to the set of workspace packages that directly depend on it
+    (including ``dev-dependencies``, ``build-dependencies``, and target-gated
+    dependency sections).
+    """
+    cargo_path = repo_root / "Cargo.toml"
+    manifest = tomllib.loads(cargo_path.read_text(encoding="utf-8"))
+    workspace = manifest.get("workspace", {})
+    member_patterns = workspace.get("members", [])
+    excluded = {
+        Path(p).as_posix().rstrip("/") for p in workspace.get("exclude", [])
+    }
+
+    member_dirs: set[Path] = set()
+    for pattern in member_patterns:
+        for match_str in glob.glob(str(repo_root / pattern)):
+            match_path = Path(match_str)
+            if match_path.is_dir() and (match_path / "Cargo.toml").is_file():
+                rel = match_path.relative_to(repo_root).as_posix().rstrip("/")
+                if rel not in excluded:
+                    member_dirs.add(match_path)
+
+    dir_to_pkg: dict[str, str] = {}
+    raw_deps: dict[str, set[str]] = {}
+    for crate_dir in sorted(member_dirs):
+        rel = crate_dir.relative_to(repo_root).as_posix().rstrip("/")
+        crate_toml = tomllib.loads(
+            (crate_dir / "Cargo.toml").read_text(encoding="utf-8")
+        )
+        pkg_name = crate_toml.get("package", {}).get("name")
+        if not isinstance(pkg_name, str) or not pkg_name:
+            continue
+        dir_to_pkg[rel] = pkg_name
+
+        deps: set[str] = set()
+        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            deps |= _extract_dep_names(crate_toml.get(section))
+        targets = crate_toml.get("target", {})
+        if isinstance(targets, dict):
+            for target_cfg in targets.values():
+                if isinstance(target_cfg, dict):
+                    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                        deps |= _extract_dep_names(target_cfg.get(section))
+        raw_deps[pkg_name] = deps
+
+    workspace_pkgs = set(dir_to_pkg.values())
+    reverse_deps: dict[str, set[str]] = {pkg: set() for pkg in workspace_pkgs}
+    for pkg, deps in raw_deps.items():
+        for dep in deps & workspace_pkgs:
+            if dep != pkg:
+                reverse_deps[dep].add(pkg)
+
+    return dir_to_pkg, reverse_deps
+
+
+def transitive_reverse_deps(
+    touched_pkgs: Iterable[str],
+    reverse_deps: dict[str, set[str]],
+) -> list[str]:
+    """Return sorted ``touched_pkgs`` plus all transitive workspace dependents."""
+    affected: set[str] = set()
+    queue: deque[str] = deque()
+    for pkg in touched_pkgs:
+        if pkg in reverse_deps and pkg not in affected:
+            affected.add(pkg)
+            queue.append(pkg)
+    while queue:
+        cur = queue.popleft()
+        for dependent in reverse_deps.get(cur, ()):
+            if dependent not in affected:
+                affected.add(dependent)
+                queue.append(dependent)
+    return sorted(affected)
+
+
+def compute_cargo_scope(
+    repo_root: Path,
+    changed_paths: Iterable[str],
+    *,
+    event: str = "pull_request",
+) -> tuple[str, list[str]]:
+    """Compute ``(cargo_scope_args, affected_packages)`` for CI commands.
+
+    Always returns ``("--workspace", [])`` for non-PR events, empty diffs,
+    path-traversal anomalies, or any non-docs file outside an active workspace
+    crate directory (such as root ``Cargo.toml``, ``Cargo.lock``, workflows,
+    ``assets/``, ``packaging/``, or vendored ``crates/gpui-pre-*``).
+    """
+    if event != "pull_request":
+        return "--workspace", []
+
+    paths = [p.strip() for p in changed_paths if p.strip()]
+    if not paths:
+        return "--workspace", []
+
+    try:
+        dir_to_pkg, reverse_deps = load_workspace_graph(repo_root)
+    except (OSError, tomllib.TOMLDecodeError):
+        return "--workspace", []
+
+    if not dir_to_pkg:
+        return "--workspace", []
+
+    # Sort longest prefixes first so nested paths match cleanly.
+    crate_prefixes = sorted(
+        ((rel + "/", pkg) for rel, pkg in dir_to_pkg.items()),
+        key=lambda item: -len(item[0]),
+    )
+
+    touched_pkgs: set[str] = set()
+    for raw in paths:
+        norm = _normalize_path(raw)
+        if norm is None:
+            return "--workspace", []
+        if is_docs_only_path(norm):
+            continue
+        matched_pkg: str | None = None
+        for prefix, pkg in crate_prefixes:
+            if norm.startswith(prefix):
+                matched_pkg = pkg
+                break
+        if matched_pkg is None:
+            # Global/shared/vendored/packaging file -> test the full workspace.
+            return "--workspace", []
+        touched_pkgs.add(matched_pkg)
+
+    if not touched_pkgs:
+        return "--workspace", []
+
+    affected = transitive_reverse_deps(touched_pkgs, reverse_deps)
+    if not affected or len(affected) >= len(dir_to_pkg):
+        return "--workspace", affected
+
+    scope_args = " ".join(f"-p {pkg}" for pkg in affected)
+    return scope_args, affected

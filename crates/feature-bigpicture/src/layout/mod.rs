@@ -275,8 +275,19 @@ mod tests {
 
     #[test]
     fn a_whole_shelf_fits_at_every_interface_size() {
-        // 1280 × 800 (Steam Deck) and 1920 × 1080 at 100 %…200 % of 16 px.
-        for (w, h) in [(1280.0, 800.0), (1920.0, 1080.0), (3840.0, 2160.0)] {
+        // 16:10 (Steam Deck / laptop), 16:9 (1080p / 4K), 21:9 ultrawide,
+        // 32:9 super-ultrawide, and compact/half-screen desktop viewports.
+        for (w, h) in [
+            (960.0, 600.0),
+            (960.0, 1080.0),
+            (1280.0, 800.0),
+            (1440.0, 900.0),
+            (1920.0, 1080.0),
+            (2560.0, 1080.0),
+            (3440.0, 1440.0),
+            (3840.0, 2160.0),
+            (5120.0, 1440.0),
+        ] {
             for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
                 let rem = 16.0 * scale;
                 let m = Metrics::new(w / rem, h / rem);
@@ -310,7 +321,16 @@ mod tests {
                     size,
                     ..Default::default()
                 };
-                for (w, h) in [(80.0, 50.0), (120.0, 67.5), (40.0, 25.0)] {
+                for (w, h) in [
+                    (40.0, 25.0),
+                    (60.0, 37.5),
+                    (60.0, 67.5),
+                    (80.0, 50.0),
+                    (120.0, 67.5),
+                    (160.0, 67.5),
+                    (215.0, 90.0),
+                    (320.0, 90.0),
+                ] {
                     let m = Metrics::styled(w, h, style);
                     let used = m.top_bar + m.hero + m.shelf() + m.hints;
                     assert!(used <= h + 0.01 || m.tile <= MIN_TILE * shape_scale(m.ratio));

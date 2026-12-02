@@ -24,7 +24,8 @@ use url::Url;
 use crate::util::{cache_dir, cache_read, cache_read_entry, cache_write};
 
 pub use reader::{
-    ArticleContent, fetch_reader_article, sanitize_article_html, sanitize_article_html_with_base,
+    ArticleContent, fallback_article_content, fetch_reader_article, sanitize_article_html,
+    sanitize_article_html_with_base,
 };
 
 /// Feed cache freshness window (30 minutes).
@@ -502,12 +503,6 @@ fn finalize_entry(raw: RawEntry, source: &FeedSource) -> Option<FeedArticle> {
         .image_url
         .or_else(|| first_img_src(&body_html))
         .or_else(|| first_img_src(&raw.description));
-    let summary_src = if !raw.description.is_empty() {
-        &raw.description
-    } else {
-        &body_html
-    };
-    let summary = plain_excerpt(summary_src, EXCERPT_CHARS);
     let url = if is_http_url(&raw.url) {
         raw.url
     } else if is_http_url(&raw.id) {
@@ -515,6 +510,14 @@ fn finalize_entry(raw: RawEntry, source: &FeedSource) -> Option<FeedArticle> {
     } else {
         String::new()
     };
+    let summary_src = if !raw.description.is_empty() {
+        &raw.description
+    } else {
+        &body_html
+    };
+    let summary_clean =
+        reader::strip_trailing_rss_teaser(summary_src, is_http_url(&url).then_some(url.as_str()));
+    let summary = plain_excerpt(&summary_clean, EXCERPT_CHARS);
     let id = if !raw.id.is_empty() {
         raw.id
     } else if !url.is_empty() {
@@ -734,6 +737,7 @@ mod tests {
         )
         .await;
         assert!(!fallback.used_reader_mode);
+        assert!(fallback.is_summary);
         assert_eq!(
             fallback.body_html,
             "<p><img src=\"https://example.com/inline.jpg\">RSS summary fallback</p>"
@@ -742,5 +746,134 @@ mod tests {
             fallback.image_url.as_deref(),
             Some("https://example.com/rss.jpg")
         );
+    }
+
+    #[test]
+    fn parse_feed_xml_strips_trailing_read_more_from_card_summaries() {
+        let rss = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0">
+          <channel>
+            <item>
+              <title>Eurogamer Short News</title>
+              <link>https://www.eurogamer.net/short-news</link>
+              <description><![CDATA[<img src="https://example.com/a.jpg" /> <p>Big update lands today on PC.</p> <p><a href="https://www.eurogamer.net/short-news">Read more</a></p>]]></description>
+            </item>
+            <item>
+              <title>GamingOnLinux Update</title>
+              <link>https://www.gamingonlinux.com/2026/11/update/</link>
+              <description><![CDATA[New Proton release improves frame pacing.<p><img src="https://www.gamingonlinux.com/b.webp" /></p><p>Read the full article on <a href="https://www.gamingonlinux.com/2026/11/update/">GamingOnLinux</a>.</p>]]></description>
+            </item>
+          </channel>
+        </rss>"#;
+        let items = parse_feed_xml(rss, &test_source("https://example.com/rss"));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].summary, "Big update lands today on PC.");
+        assert_eq!(
+            items[1].summary,
+            "New Proton release improves frame pacing."
+        );
+    }
+
+    #[tokio::test]
+    async fn reader_mode_fetches_long_read_more_and_single_paragraph_teasers() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let Some(_paths) = crate::util::test_paths() else {
+            return;
+        };
+
+        let full_hits = Arc::new(AtomicUsize::new(0));
+        let full_hits_srv = Arc::clone(&full_hits);
+        let full_article_body = format!(
+            "<html><body><article><h1>Story</h1><p>{}</p><p>{}</p><p>{}</p></article></body></html>",
+            "Full editorial paragraph one explaining Valve's Steam Next Fest schedule change and review pipeline improvements in detail. ".repeat(4),
+            "Full editorial paragraph two quoting indie studio founders about launch plans, demo visibility, and marketing timelines. ".repeat(4),
+            "Full editorial paragraph three summarizing developer reactions and what comes next for upcoming PC showcases. ".repeat(4),
+        );
+        let short_stub_body = format!(
+            "<html><body><article><p>{}</p></article></body></html>",
+            "Short paywall preview paragraph that has fewer characters than the RSS feed body. "
+                .repeat(4),
+        );
+        let server = TestServer::start(move |req| {
+            if req.path.contains("/full-rss") {
+                full_hits_srv.fetch_add(1, Ordering::SeqCst);
+                Resp::status(500)
+            } else if req.path.contains("/stub") {
+                Resp {
+                    status: 200,
+                    headers: vec![("Content-Type".into(), "text/html".into())],
+                    body: short_stub_body.clone().into_bytes(),
+                    ..Default::default()
+                }
+            } else if req.path.contains("/blocked-rps") {
+                Resp::status(403)
+            } else {
+                Resp {
+                    status: 200,
+                    headers: vec![("Content-Type".into(), "text/html".into())],
+                    body: full_article_body.clone().into_bytes(),
+                    ..Default::default()
+                }
+            }
+        });
+
+        // 1. Rock Paper Shotgun style 750+ char lead paragraph + trailing Read more link.
+        let rps_url = format!("{}/rps-next-fest", server.base());
+        let rps_lead = "Valve has announced that it is cancelling February's edition of Steam Next Fest due to review delays across upcoming demos and DLC releases. ".repeat(6);
+        let rps_rss = format!(r#"<p>{rps_lead}</p><p><a href="{rps_url}">Read more</a></p>"#);
+        let rps = fetch_reader_article(&rps_url, "Story", &rps_rss, None).await;
+        assert!(rps.used_reader_mode);
+        assert!(!rps.is_summary);
+        assert!(rps.body_html.contains("Full editorial paragraph two"));
+        assert!(!rps.body_html.contains("Read more"));
+
+        // 2. Polygon style 750+ char single paragraph without a Read more link.
+        let poly_url = format!("{}/polygon-lead", server.base());
+        let poly_rss = format!("<p>{rps_lead}</p>");
+        let poly = fetch_reader_article(&poly_url, "Story", &poly_rss, None).await;
+        assert!(poly.used_reader_mode);
+        assert!(!poly.is_summary);
+        assert!(poly.body_html.contains("Full editorial paragraph three"));
+
+        // 3. Non-English >2,000-char teaser ending with a self-link CTA still triggers Reader Mode.
+        let i18n_url = format!("{}/pt-br-teaser", server.base());
+        let i18n_para =
+            "Resumo extenso em português sobre o evento e a resposta dos estúdios independentes. "
+                .repeat(10);
+        let i18n_rss = format!(
+            r#"<p>{i18n_para}</p><p>{i18n_para}</p><p>{i18n_para}</p><p><a href="{i18n_url}#more-9">Ler mais »</a></p>"#
+        );
+        let i18n = fetch_reader_article(&i18n_url, "Story", &i18n_rss, None).await;
+        assert!(i18n.used_reader_mode);
+        assert!(!i18n.is_summary);
+        assert!(i18n.body_html.contains("Full editorial paragraph one"));
+
+        // 4. Genuine multi-paragraph >=2,000-char RSS entry skips the HTTP request completely.
+        let full_url = format!("{}/full-rss", server.base());
+        let full_rss = format!("<p>{i18n_para}</p><p>{i18n_para}</p><p>{i18n_para}</p>");
+        let full = fetch_reader_article(&full_url, "Full", &full_rss, None).await;
+        assert!(!full.used_reader_mode);
+        assert!(!full.is_summary);
+        assert_eq!(full_hits.load(Ordering::SeqCst), 0);
+
+        // 5. Non-teaser RSS entry is not downgraded when the page returns a shorter paywall stub.
+        let stub_url = format!("{}/stub", server.base());
+        let stub_rss = format!("<p>{rps_lead}</p>");
+        let stub = fetch_reader_article(&stub_url, "Stub", &stub_rss, None).await;
+        assert!(!stub.used_reader_mode);
+        assert!(stub.is_summary);
+        assert!(stub.body_html.contains("cancelling February's edition"));
+
+        // 6. Blocked RPS teaser strips Read more and sets is_summary on fallback.
+        let blocked_url = format!("{}/blocked-rps", server.base());
+        let blocked_rss =
+            format!(r#"<p>{rps_lead}</p><p><a href="{blocked_url}">Read more</a></p>"#);
+        let blocked = fetch_reader_article(&blocked_url, "Blocked", &blocked_rss, None).await;
+        assert!(!blocked.used_reader_mode);
+        assert!(blocked.is_summary);
+        assert!(blocked.body_html.contains("cancelling February's edition"));
+        assert!(!blocked.body_html.contains(">Read more<"));
     }
 }

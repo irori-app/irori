@@ -56,6 +56,10 @@ irori-bigpicture = { path = "crates/feature-bigpicture" }
 irori-scripts = { path = "crates/scripts" }
 irori-mods = { path = "crates/mods" }
 irori-reshade = { path = "crates/reshade" }
+irori-app-update = { path = "crates/app-update" }
+irori-ludusavi = { path = "crates/ludusavi" }
+irori-sunshine = { path = "crates/sunshine" }
+irori-web-downloads = { path = "crates/web-downloads" }
 irori-msstore-api = { path = "crates/msstore" }
 irori-msixvc = { path = "crates/msixvc" }
 irori-xbox = { path = "crates/store-xbox" }
@@ -128,8 +132,8 @@ gpui-pre-windows = { path = "crates/gpui-pre-windows" }
 gilrs-core = { path = "crates/gilrs-core" }
 
 [profile.release]
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+codegen-units = 16
 opt-level = 3
 panic = "abort"
 strip = true

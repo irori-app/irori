@@ -40,23 +40,25 @@ use gpui_kit::{
 use irori_core::{Event, Paths, WineInstallation};
 use irori_runtime::manager::{self, Release, ReleaseKind};
 use irori_runtime::release_checks;
-use irori_ui::components::EmptyState;
+use irori_ui::components::{CapsuleTab, CapsuleTabs, EmptyState};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
-use crate::common::{backend_op, card, info_tip, notify_error, notify_success};
+use crate::common::{backend_op, info_tip, notify_error, notify_success, plain_tooltip};
 use crate::format;
 use installed::{OriginFilter, WineOrigin, exclude_managed, group, natural_desc};
 use irori_ui::wine_installs::{
     OpLive, WineOps, cancel_install, release_key, start_install, wine_ops,
 };
 use ui::{
-    PAGE_MAX_WIDTH_REM, PillTone, choice_pill, control_switch, eid, icon_tile, muted_xs,
-    pane_shell, pill, seg_button, seg_group,
+    PillTone, capsule_card, capsule_grid, choice_pill, control_switch_capsule, eid, icon_tile,
+    muted_color, muted_xs, pane_shell, pill, seg_button, seg_group,
 };
 
 const PROGRESS_TICK: Duration = Duration::from_millis(300);
 const SPLIT_MIN_WIDTH_REM: f32 = 58.;
+const CATALOG_CAPSULE_MIN_REM: f32 = 19.5;
+const CATALOG_CAPSULE_MAX_COLS: u16 = 5;
 
 fn source_label(kind: ReleaseKind) -> &'static str {
     kind.type_str()
@@ -143,6 +145,7 @@ pub struct WineManagerView {
     prefix_filter: prefixes::PrefixFilter,
     default_select: Entity<SelectState<Vec<DefaultBuildChoice>>>,
     viewport_width: Rc<Cell<Pixels>>,
+    catalog_grid_width: Rc<Cell<Pixels>>,
     pub(super) system: Option<SystemState>,
     prefixes: Option<prefixes::PrefixState>,
     pub(super) ops: Entity<WineOps>,
@@ -237,6 +240,7 @@ impl WineManagerView {
             prefix_filter: prefixes::PrefixFilter::All,
             default_select,
             viewport_width: Rc::new(Cell::new(px(0.))),
+            catalog_grid_width: Rc::new(Cell::new(px(0.))),
             system: None,
             prefixes: None,
             ops,
@@ -821,66 +825,90 @@ impl WineManagerView {
             ));
         }
 
-        let meta_row = h_flex()
-            .gap_3()
-            .text_xs()
-            .text_color(theme.muted_foreground)
-            .child(meta)
-            .children(irori_ui::web_url(&release.release_notes_link).map(|url| {
-                Link::new("notes")
-                    .href(url)
-                    .child(t("manage.wine.release_notes"))
-            }));
-        let info = v_flex()
-            .flex_1()
+        let muted = muted_color(cx);
+        let notes_link = irori_ui::web_url(&release.release_notes_link).map(|url| {
+            Link::new(eid("notes", &key))
+                .href(url)
+                .child(t("manage.wine.release_notes"))
+        });
+
+        if featured {
+            let meta_row = h_flex()
+                .gap_3()
+                .flex_wrap()
+                .text_xs()
+                .text_color(muted)
+                .child(meta)
+                .children(notes_link);
+            let info = v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(head)
+                .child(div().text_xs().text_color(muted).child(t_args(
+                    "manage.wine.latest_hint",
+                    &[("source", source_label(kind))],
+                )))
+                .child(meta_row);
+            let bc = if has_update {
+                theme.warning.opacity(0.42)
+            } else if installed {
+                theme.success.opacity(0.32)
+            } else {
+                theme.primary.opacity(0.32)
+            };
+            return v_flex()
+                .id(eid("release", &key))
+                .w_full()
+                .p_3p5()
+                .gap_2()
+                .rounded(theme.radius_lg)
+                .bg(theme.group_box)
+                .border_1()
+                .border_color(bc)
+                .child(
+                    h_flex()
+                        .w_full()
+                        .gap_3()
+                        .items_center()
+                        .child(info)
+                        .child(div().flex_shrink_0().child(actions)),
+                )
+                .children(op.as_ref().map(|l| render_op(l, cx)))
+                .into_any_element();
+        }
+
+        let border_hover = theme.primary.opacity(0.36);
+        let top_block = v_flex()
+            .w_full()
             .min_w_0()
             .gap_1()
             .child(head)
-            .when(featured, |c| {
-                c.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(t_args(
-                            "manage.wine.latest_hint",
-                            &[("source", source_label(kind))],
-                        )),
-                )
-            })
-            .child(meta_row);
-
-        let top = h_flex()
-            .gap_3()
-            .items_center()
-            .child(info)
-            .when(!featured, |r| {
-                r.children(op.as_ref().map(|l| render_op(l, cx)))
-            })
-            .child(div().flex_shrink_0().child(actions));
-
-        let wrap = v_flex()
-            .id(eid("release", &key))
+            .when(!meta.is_empty(), |col| {
+                col.child(div().text_xs().text_color(muted).truncate().child(meta))
+            });
+        let bottom_row = h_flex()
             .w_full()
             .gap_2()
-            .child(top)
-            .when(featured, |c| {
-                c.children(op.as_ref().map(|l| render_op(l, cx)))
-            });
-        if featured {
-            let bc = if has_update {
-                theme.warning.opacity(0.35)
-            } else {
-                theme.border
-            };
-            wrap.p_3p5()
-                .rounded(theme.radius_lg)
-                .bg(theme.secondary.opacity(0.32))
-                .border_1()
-                .border_color(bc)
-                .into_any_element()
-        } else {
-            wrap.px_3().py_2().rounded(theme.radius).into_any_element()
-        }
+            .items_center()
+            .justify_between()
+            .child(div().min_w_0().text_xs().children(notes_link))
+            .child(div().flex_shrink_0().child(actions));
+
+        capsule_card(installed || has_update, cx)
+            .id(eid("release", &key))
+            .debug_selector(move || format!("wine-capsule-{key}"))
+            .h_full()
+            .justify_between()
+            .gap_2p5()
+            .when(has_update, |c| c.border_color(theme.warning.opacity(0.42)))
+            .when(!installed && !has_update, |c| {
+                c.hover(move |s| s.border_color(border_hover))
+            })
+            .child(top_block)
+            .children(op.as_ref().map(|l| render_op(l, cx)))
+            .child(bottom_row)
+            .into_any_element()
     }
 
     fn render_more_sources_popover(
@@ -993,18 +1021,24 @@ impl WineManagerView {
             })
     }
 
-    fn render_source(&self, kind: ReleaseKind, cx: &mut Context<Self>) -> AnyElement {
-        let (muted, radius, bg, border, warning) = {
+    fn render_source(
+        &self,
+        kind: ReleaseKind,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = muted_color(cx);
+        let (radius, bg, border, warning) = {
             let theme = cx.theme();
             (
-                theme.muted_foreground,
-                theme.radius,
+                theme.radius_lg,
                 theme.background,
                 theme.border,
                 theme.warning,
             )
         };
         let query = self.search.read(cx).value().trim().to_string();
+        let searching = !query.is_empty();
         let available = ReleaseKind::available();
         let quick = sources::quick_sources(available);
         let secondary = sources::secondary_quick_sources(available);
@@ -1012,6 +1046,7 @@ impl WineManagerView {
         let has_more = available.len() > quick.len() + secondary.len();
         let expanded = self.show_older.contains(&kind);
 
+        let mut pinned_latest: Option<AnyElement> = None;
         let body: AnyElement = match self.lists.get(&kind) {
             None | Some(ListState::Loading) => h_flex()
                 .p_4()
@@ -1042,19 +1077,30 @@ impl WineManagerView {
                         .child(t("manage.wine.no_match"))
                         .into_any_element()
                 } else {
-                    let rows: Vec<AnyElement> = visible
-                        .items
-                        .into_iter()
-                        .map(|r| self.render_release(kind, r, !query.is_empty(), cx))
-                        .collect();
+                    let mut capsules = Vec::with_capacity(visible.items.len());
+                    for r in visible.items {
+                        if !searching && pinned_latest.is_none() && sources::is_latest_release(r) {
+                            pinned_latest = Some(self.render_release(kind, r, false, cx));
+                        } else {
+                            capsules.push(self.render_release(kind, r, searching, cx));
+                        }
+                    }
                     let show_fewer = visible.hidden_count == 0
                         && expanded
                         && query.is_empty()
                         && sources::visible_releases(kind, list, "", false).hidden_count > 0;
                     v_flex()
-                        .p_3()
-                        .gap_1p5()
-                        .children(rows)
+                        .p_3p5()
+                        .gap_3()
+                        .when(!capsules.is_empty(), |col| {
+                            col.child(capsule_grid(
+                                &self.catalog_grid_width,
+                                CATALOG_CAPSULE_MIN_REM,
+                                CATALOG_CAPSULE_MAX_COLS,
+                                capsules,
+                                window,
+                            ))
+                        })
                         .when(visible.hidden_count > 0, |col| {
                             col.child(
                                 h_flex().justify_center().pt_1().child(
@@ -1226,7 +1272,14 @@ impl WineManagerView {
                     )
                 },
             );
-        pane_shell("wine-catalog-pane", "wine-catalog-scroll", header, body, cx)
+        pane_shell(
+            "wine-catalog-pane",
+            "wine-catalog-scroll",
+            header,
+            pinned_latest,
+            body,
+            cx,
+        )
     }
 
     fn build_counts(&self) -> (usize, usize, usize) {
@@ -1248,35 +1301,48 @@ impl WineManagerView {
         (managed.len() + det, upd, pr)
     }
 
-    fn render_controls_strip(&self, irori_protons: usize, cx: &mut Context<Self>) -> AnyElement {
-        let border = cx.theme().border;
+    fn render_controls_strip(
+        &self,
+        irori_protons: usize,
+        is_narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (group_box, border, radius_lg) = {
+            let t = cx.theme();
+            (t.group_box, t.border, t.radius_lg)
+        };
         let app = models(cx).settings.read(cx).app.clone();
         let picker: AnyElement = if self.build_counts().0 > 0 {
             div()
-                .w(rems(15.))
+                .w_full()
                 .child(Select::new(&self.default_select).small())
                 .into_any_element()
         } else {
             muted_xs(t("manage.wine.controls.default_none"), cx).into_any_element()
         };
-        let mut row = h_flex()
-            .w_full()
-            .gap_x_6()
-            .gap_y_3()
-            .flex_wrap()
-            .items_center()
-            .child(
-                h_flex()
-                    .gap_2p5()
-                    .items_center()
-                    .child(icon_tile(IconName::Star, Some(PillTone::Accent), cx))
-                    .child(
-                        v_flex()
-                            .gap_0p5()
-                            .child(muted_xs(t("manage.wine.controls.default_label"), cx))
-                            .child(picker),
-                    ),
-            );
+        let mut capsules: Vec<AnyElement> = vec![
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .px_3p5()
+                .py_3()
+                .gap_3()
+                .items_center()
+                .rounded(radius_lg)
+                .bg(group_box)
+                .border_1()
+                .border_color(border)
+                .child(icon_tile(IconName::Star, Some(PillTone::Accent), cx))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(muted_xs(t("manage.wine.controls.default_label"), cx))
+                        .child(picker),
+                )
+                .into_any_element(),
+        ];
         if cfg!(target_os = "linux") {
             let on = app.download_proton_to_steam;
             let meta = if on {
@@ -1292,9 +1358,8 @@ impl WineManagerView {
                 t("manage.wine.controls.share_steam_info"),
                 cx,
             );
-            row = row
-                .child(div().w(px(1.)).h(rems(2.)).bg(border))
-                .child(control_switch(
+            capsules.push(
+                control_switch_capsule(
                     "wine-share-steam",
                     on,
                     t("manage.wine.controls.share_steam"),
@@ -1308,7 +1373,9 @@ impl WineManagerView {
                                 .update_app(move |s| s.download_proton_to_steam = v);
                         });
                     },
-                ));
+                )
+                .into_any_element(),
+            );
         }
         if !ReleaseKind::available().is_empty() {
             let on = app.auto_update_components;
@@ -1317,9 +1384,8 @@ impl WineManagerView {
             } else {
                 t("manage.wine.controls.auto_update_off")
             };
-            row = row
-                .child(div().w(px(1.)).h(rems(2.)).bg(border))
-                .child(control_switch(
+            capsules.push(
+                control_switch_capsule(
                     "wine-auto-update",
                     on,
                     t("manage.wine.controls.auto_update"),
@@ -1332,13 +1398,24 @@ impl WineManagerView {
                             b.settings.update_app(move |s| s.auto_update_components = v);
                         });
                     },
-                ));
+                )
+                .into_any_element(),
+            );
         }
-        card(cx)
+        let cols = u16::try_from(capsules.len().max(1)).unwrap_or(1);
+        let strip = if is_narrow {
+            v_flex().w_full().gap_2p5().children(capsules)
+        } else {
+            div()
+                .w_full()
+                .grid()
+                .grid_cols(cols)
+                .gap_3()
+                .children(capsules)
+        };
+        strip
             .id("wine-controls")
             .debug_selector(|| "wine-controls".into())
-            .py_3()
-            .child(row)
             .into_any_element()
     }
 
@@ -1350,8 +1427,16 @@ impl WineManagerView {
         } else {
             window.viewport_size().width
         };
-        let is_narrow = width > px(0.) && (width / window.rem_size()) < SPLIT_MIN_WIDTH_REM;
-        let controls = self.render_controls_strip(irori_protons, cx);
+        let width_rem = width / window.rem_size();
+        let is_narrow = width > px(0.) && width_rem < SPLIT_MIN_WIDTH_REM;
+        let installed_width = if width_rem >= 96. {
+            rems(29.)
+        } else if width_rem >= 74. {
+            rems(26.5)
+        } else {
+            rems(24.)
+        };
+        let controls = self.render_controls_strip(irori_protons, is_narrow, cx);
 
         let workbench: AnyElement = match (self.selected_source, is_narrow) {
             (None, _) => div()
@@ -1368,7 +1453,7 @@ impl WineManagerView {
                 .items_stretch()
                 .child(
                     div()
-                        .w(rems(28.))
+                        .w(installed_width)
                         .min_w(rems(22.))
                         .h_full()
                         .min_h_0()
@@ -1381,13 +1466,13 @@ impl WineManagerView {
                         .min_w_0()
                         .h_full()
                         .min_h_0()
-                        .child(self.render_source(kind, cx)),
+                        .child(self.render_source(kind, window, cx)),
                 )
                 .into_any_element(),
             (Some(kind), true) => {
                 let pane_el = match self.narrow_pane {
                     NarrowPane::Installed => self.render_installed_pane(cx),
-                    NarrowPane::Download => self.render_source(kind, cx),
+                    NarrowPane::Download => self.render_source(kind, window, cx),
                 };
                 let bar = seg_group(cx)
                     .w_full()
@@ -1437,7 +1522,6 @@ impl WineManagerView {
             .id("wine-content")
             .debug_selector(|| "wine-content".into())
             .w_full()
-            .max_w(rems(PAGE_MAX_WIDTH_REM))
             .flex_1()
             .min_h_0()
             .px_6()
@@ -1479,8 +1563,8 @@ pub(super) fn render_op(live: &OpLive, cx: &App) -> impl IntoElement {
         .join(" · ")
     };
     v_flex()
-        .w(rems(14.))
-        .flex_shrink_0()
+        .w_full()
+        .min_w_0()
         .gap_1()
         .child(
             Progress::new("wine-progress")
@@ -1490,7 +1574,7 @@ pub(super) fn render_op(live: &OpLive, cx: &App) -> impl IntoElement {
         .child(
             div()
                 .text_xs()
-                .text_color(cx.theme().muted_foreground)
+                .text_color(muted_color(cx))
                 .truncate()
                 .child(if detail.is_empty() {
                     t("manage.wine.progress.starting").to_string()
@@ -1515,15 +1599,10 @@ impl Render for WineManagerView {
                 s.set_placeholder(t("manage.wine.prefixes.search"), window, cx)
             });
         }
-        let (fg, muted, border, muted_bg, warning) = {
+        let muted = muted_color(cx);
+        let (fg, border, warning) = {
             let theme = cx.theme();
-            (
-                theme.foreground,
-                theme.muted_foreground,
-                theme.border,
-                theme.muted.opacity(0.6),
-                theme.warning,
-            )
+            (theme.foreground, theme.border, theme.warning)
         };
         let running = self.ops.read(cx).running.len();
         let (total_installed, updates_count, _) = self.build_counts();
@@ -1570,43 +1649,45 @@ impl Render for WineManagerView {
             }
         };
 
-        let badge = |n: usize| {
-            div()
-                .px_1p5()
-                .rounded_full()
-                .bg(muted_bg)
-                .text_xs()
-                .text_color(muted)
-                .child(n.to_string())
-        };
-        let switcher = seg_group(cx)
-            .id("wine-tabs")
+        let unused_dot = prefix_counts.and_then(|(_, unused)| {
+            (unused > 0).then(|| {
+                let tip = t_args(
+                    "manage.wine.prefixes.hint_unused",
+                    &[("count", &unused.to_string())],
+                );
+                div()
+                    .id("wine-prefixes-unused-dot")
+                    .w_2()
+                    .h_2()
+                    .rounded_full()
+                    .bg(warning)
+                    .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                    .into_any_element()
+            })
+        });
+        let switcher = CapsuleTabs::new("wine-tabs")
+            .selected_index(match self.active_tab {
+                WineTab::Builds => 0,
+                WineTab::Prefixes => 1,
+            })
             .child(
-                seg_button(
-                    "wine-tab-builds",
-                    self.active_tab == WineTab::Builds,
-                    cx,
-                    cx.listener(|this, _, w, cx| this.select_tab(WineTab::Builds, w, cx)),
-                )
-                .debug_selector(|| "wine-tab-builds".into())
-                .child(t("manage.wine.tab.builds"))
-                .when(total_installed > 0, |b| b.child(badge(total_installed))),
+                CapsuleTab::new(t("manage.wine.tab.builds"))
+                    .debug_selector("wine-tab-builds")
+                    .opt_badge((total_installed > 0).then(|| total_installed.to_string().into())),
             )
             .child(
-                seg_button(
-                    "wine-tab-prefixes",
-                    self.active_tab == WineTab::Prefixes,
-                    cx,
-                    cx.listener(|this, _, w, cx| this.select_tab(WineTab::Prefixes, w, cx)),
-                )
-                .debug_selector(|| "wine-tab-prefixes".into())
-                .child(t("manage.wine.tab.prefixes"))
-                .when_some(prefix_counts, |b, (total, unused)| {
-                    b.child(badge(total)).when(unused > 0, |b| {
-                        b.child(div().w_1p5().h_1p5().rounded_full().bg(warning))
-                    })
-                }),
-            );
+                CapsuleTab::new(t("manage.wine.tab.prefixes"))
+                    .debug_selector("wine-tab-prefixes")
+                    .opt_badge(prefix_counts.map(|(total, _)| total.to_string().into()))
+                    .opt_suffix(unused_dot),
+            )
+            .on_click(cx.listener(|this, ix: &usize, w, cx| {
+                let tab = match ix {
+                    0 => WineTab::Builds,
+                    _ => WineTab::Prefixes,
+                };
+                this.select_tab(tab, w, cx);
+            }));
 
         let body = match self.active_tab {
             WineTab::Builds => self.render_builds(window, cx),
@@ -1636,7 +1717,6 @@ impl Render for WineManagerView {
                     .id("wine-header")
                     .debug_selector(|| "wine-header".into())
                     .w_full()
-                    .max_w(rems(PAGE_MAX_WIDTH_REM))
                     .px_6()
                     .pt_6()
                     .pb_4()

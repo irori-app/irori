@@ -11,10 +11,10 @@ use serde_json::Value;
 
 /// The key Irori marks its applications with. Sunshine keeps keys it doesn't
 /// know in `apps.json`, so the mark survives restarts and other edits.
-pub(crate) const MARK: &str = "irori-id";
+pub const MARK: &str = "irori-id";
 
 /// The mark of the application that opens Big Picture.
-pub(crate) const BIG_PICTURE: &str = "big-picture";
+pub const BIG_PICTURE: &str = "big-picture";
 
 /// How long Sunshine waits for Irori to stop a game when the stream ends,
 /// before ending it itself.
@@ -22,7 +22,7 @@ const EXIT_TIMEOUT: u64 = 10;
 
 /// One application Irori wants in Sunshine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Wanted {
+pub struct Wanted {
     /// The mark: a game's `runner:app`, or [`BIG_PICTURE`].
     pub id: String,
     pub name: String,
@@ -33,7 +33,7 @@ pub(crate) struct Wanted {
 
 /// A change to Sunshine's applications.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Step {
+pub enum Step {
     Add(Wanted),
     /// Rewrite Irori's own fields of the application marked `id`.
     Update(Wanted),
@@ -43,7 +43,7 @@ pub(crate) enum Step {
 
 /// The games Sunshine should list: installed, shown in the library and, if
 /// asked, favourites. Each name is unique among them.
-pub(crate) fn wanted(
+pub fn wanted(
     games: &[std::sync::Arc<GameInfo>],
     hidden: &std::collections::BTreeSet<String>,
     favourites: &std::collections::BTreeSet<String>,
@@ -104,7 +104,7 @@ fn store_label(runner: Runner) -> &'static str {
 
 /// The mark of an application Irori added: the mark itself or, when an edit
 /// in Sunshine's web UI dropped it, the game its command starts.
-pub(crate) fn mark_of(app: &Value, program: &str) -> Option<String> {
+pub fn mark_of(app: &Value, program: &str) -> Option<String> {
     if let Some(mark) = app.get(MARK).and_then(Value::as_str) {
         return Some(mark.to_string());
     }
@@ -124,7 +124,7 @@ pub(crate) fn mark_of(app: &Value, program: &str) -> Option<String> {
 
 /// What to change so Sunshine lists `wanted` among Irori's applications.
 /// Other applications are never touched.
-pub(crate) fn steps(current: &[Value], wanted: &[Wanted], program: &str) -> Vec<Step> {
+pub fn steps(current: &[Value], wanted: &[Wanted], program: &str) -> Vec<Step> {
     let mut ours: BTreeMap<String, &Value> = BTreeMap::new();
     let mut extra = Vec::new();
     for app in current {
@@ -159,7 +159,7 @@ fn needs_update(app: &Value, w: &Wanted) -> bool {
 /// `app` with Irori's fields set from `w`, keeping everything else the user
 /// set in Sunshine (preparation commands, output, working folder…).
 /// `image` is the cover's path in Sunshine, when it has one.
-pub(crate) fn merged(app: Option<&Value>, w: &Wanted, image: Option<&str>) -> Value {
+pub fn merged(app: Option<&Value>, w: &Wanted, image: Option<&str>) -> Value {
     let mut map = app.and_then(Value::as_object).cloned().unwrap_or_default();
     map.insert("name".into(), w.name.clone().into());
     map.insert("cmd".into(), w.cmd.clone().into());
@@ -188,21 +188,21 @@ pub(crate) fn merged(app: Option<&Value>, w: &Wanted, image: Option<&str>) -> Va
 }
 
 /// Where `mark`'s application sits in Sunshine's list now.
-pub(crate) fn index_of(current: &[Value], mark: &str, program: &str) -> Option<usize> {
+pub fn index_of(current: &[Value], mark: &str, program: &str) -> Option<usize> {
     current
         .iter()
         .position(|app| mark_of(app, program).as_deref() == Some(mark))
 }
 
 /// The application `mark` names in Sunshine's list.
-pub(crate) fn find<'a>(current: &'a [Value], mark: &str, program: &str) -> Option<&'a Value> {
+pub fn find<'a>(current: &'a [Value], mark: &str, program: &str) -> Option<&'a Value> {
     index_of(current, mark, program).map(|ix| &current[ix])
 }
 
 /// A Sunshine command line running `program` with `args`. Sunshine splits
 /// it like a shell on Linux and macOS and hands it to `CreateProcess` on
 /// Windows; both take double quotes around a word with spaces.
-pub(crate) fn command_line(program: &str, args: &[&str]) -> Option<String> {
+pub fn command_line(program: &str, args: &[&str]) -> Option<String> {
     let quote = |word: &str| -> Option<String> {
         if word.contains('"') {
             return None;
@@ -249,7 +249,7 @@ fn split_command(cmd: &str) -> Vec<String> {
 
 /// Sunshine's cover key for `mark`: letters, digits, `-` and `_` only, since
 /// it names a file of Sunshine's.
-pub(crate) fn cover_key(mark: &str) -> String {
+pub fn cover_key(mark: &str) -> String {
     let clean: String = mark
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })

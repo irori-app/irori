@@ -2221,68 +2221,84 @@ fn appearance_redesign_renders_controls_and_clears_legacy_disable_animations(
 }
 
 #[gpui_kit::test]
-fn generic_tray_icon_toggle_renders_in_window_subtab_and_persists(cx: &mut TestAppContext) {
+fn tray_icon_capsule_renders_in_window_subtab_and_persists_all_modes(cx: &mut TestAppContext) {
     use gpui_kit::VisualTestContext;
+    use irori_core::TrayIconMode;
 
     let (handle, view) = open(cx, |window, cx| {
         SettingsView::new("general".into(), window, cx)
     });
     let backend = cx.update(|cx| irori_ui::backend(cx));
     let mut vcx = VisualTestContext::from_window(handle, cx);
+    let redraw = |vcx: &mut VisualTestContext| {
+        vcx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        vcx.run_until_parked();
+    };
     vcx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| v.set_subtab_for_test("window", window, cx));
-        window.refresh();
-        let _ = window.draw(cx);
     })
     .unwrap();
-    vcx.run_until_parked();
+    redraw(&mut vcx);
 
     let visible = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
+    assert!(visible.contains(&"noTrayIcon"));
+    assert!(!visible.contains(&"darkTrayIcon"));
+    assert!(!visible.contains(&"iroriGenericTrayIcon"));
+    assert!(vcx.debug_bounds("row-noTrayIcon").is_some());
+    assert!(vcx.debug_bounds("tray-icon-off").is_some());
+    assert!(vcx.debug_bounds("tray-icon-show").is_some());
     assert_eq!(
-        visible.contains(&"iroriGenericTrayIcon"),
+        vcx.debug_bounds("tray-icon-generic").is_some(),
         cfg!(target_os = "linux")
     );
-    assert_eq!(
-        vcx.debug_bounds("row-iroriGenericTrayIcon").is_some(),
-        cfg!(target_os = "linux")
-    );
+    assert!(vcx.debug_bounds("tray-icon-silhouette").is_some());
+    assert!(vcx.debug_bounds("row-exitToTray").is_some());
 
+    // Click Generic (Linux only) and verify persistence.
     if cfg!(target_os = "linux") {
-        vcx.update_window(handle, |_, window, cx| {
-            let form = view.read(cx).app_form().clone();
-            form.update(cx, |f, cx| {
-                f.write_for_test("iroriGenericTrayIcon", Value::Bool(true), window, cx);
-            });
-            window.refresh();
-            let _ = window.draw(cx);
-        })
-        .unwrap();
-        vcx.run_until_parked();
-        assert!(backend.settings.app().generic_tray_icon);
+        let generic_pill = vcx.debug_bounds("tray-icon-generic").unwrap();
+        vcx.simulate_click(generic_pill.center(), Default::default());
+        redraw(&mut vcx);
+        let app = backend.settings.app();
+        assert_eq!(app.tray_icon_mode(), TrayIconMode::Generic);
+        assert!(!app.no_tray_icon && !app.dark_tray_icon && app.generic_tray_icon);
+    }
 
-        // Hiding the tray icon hides the dependent generic tray icon toggle too.
-        vcx.update_window(handle, |_, window, cx| {
-            let form = view.read(cx).app_form().clone();
-            form.update(cx, |f, cx| {
-                f.write_for_test("noTrayIcon", Value::Bool(true), window, cx);
-            });
-            window.refresh();
-            let _ = window.draw(cx);
-        })
-        .unwrap();
-        vcx.run_until_parked();
-        assert!(vcx.debug_bounds("row-iroriGenericTrayIcon").is_none());
+    // Click Silhouette and verify persistence.
+    let silhouette_pill = vcx.debug_bounds("tray-icon-silhouette").unwrap();
+    vcx.simulate_click(silhouette_pill.center(), Default::default());
+    redraw(&mut vcx);
+    {
+        let app = backend.settings.app();
+        assert_eq!(app.tray_icon_mode(), TrayIconMode::Silhouette);
+        assert!(!app.no_tray_icon && app.dark_tray_icon && !app.generic_tray_icon);
+    }
 
-        // Restore defaults so the shared test backend stays clean.
-        vcx.update_window(handle, |_, window, cx| {
-            let form = view.read(cx).app_form().clone();
-            form.update(cx, |f, cx| {
-                f.write_for_test("noTrayIcon", Value::Bool(false), window, cx);
-                f.write_for_test("iroriGenericTrayIcon", Value::Bool(false), window, cx);
-            });
-        })
-        .unwrap();
-        vcx.run_until_parked();
+    // Click Off: persists noTrayIcon = true and hides dependent tray rows.
+    let off_pill = vcx.debug_bounds("tray-icon-off").unwrap();
+    vcx.simulate_click(off_pill.center(), Default::default());
+    redraw(&mut vcx);
+    {
+        let app = backend.settings.app();
+        assert_eq!(app.tray_icon_mode(), TrayIconMode::Off);
+        assert!(app.no_tray_icon && !app.dark_tray_icon && !app.generic_tray_icon);
+        assert!(vcx.debug_bounds("row-exitToTray").is_none());
+        assert!(vcx.debug_bounds("row-minimizeOnLaunch").is_none());
+    }
+
+    // Click Show: restores default and brings dependent rows back.
+    let show_pill = vcx.debug_bounds("tray-icon-show").unwrap();
+    vcx.simulate_click(show_pill.center(), Default::default());
+    redraw(&mut vcx);
+    {
+        let app = backend.settings.app();
+        assert_eq!(app.tray_icon_mode(), TrayIconMode::Show);
+        assert!(!app.no_tray_icon && !app.dark_tray_icon && !app.generic_tray_icon);
+        assert!(vcx.debug_bounds("row-exitToTray").is_some());
     }
 }
 

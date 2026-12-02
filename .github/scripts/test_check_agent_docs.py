@@ -28,7 +28,7 @@ REPO_ROOT = SCRIPT_DIR.parents[1]
 
 def _write(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    path.write_text(content, encoding="utf-8", newline="\n")
 
 
 def _build_minimal_valid_repo(root: Path) -> None:

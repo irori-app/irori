@@ -82,7 +82,7 @@ Root `Cargo.toml` defines five build profiles:
 
 | Profile | Configuration | Use for |
 | --- | --- | --- |
-| `release` | `lto = "fat"`, `codegen-units = 1`, `opt-level = 3`, `panic = "abort"`, `strip = true` | Shipped binaries and final release measurements |
+| `release` | `lto = "thin"`, `codegen-units = 16`, `opt-level = 3`, `panic = "abort"`, `strip = true` | Shipped binaries and final release measurements |
 | `quick` | Inherits `release`, `lto = false`, `codegen-units = 256`, `incremental = true`, `strip = false` | Fast local contributor testing with release-like runtime speed |
 | `dev` | `opt-level = 1` for workspace, `opt-level = 2` for dependencies | Iterative local debugging without sluggish UI performance |
 | `ci` | Inherits `dev`, `opt-level = 0`, `debug = 0`, `incremental = false` | Fast compilation with low disk footprint on CI runners |

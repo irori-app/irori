@@ -6,14 +6,10 @@
 //! on-demand external `aria2c` process over local loopback WebSocket JSON-RPC
 //! with zero post-completion seeding.
 
-pub mod aria2;
-pub mod aria2_download;
-mod aria2_rpc;
-mod http_probe;
-pub mod model;
+use irori_web_downloads::http_probe;
+pub use irori_web_downloads::{aria2, aria2_download, model, torrent_meta};
 pub mod post_process;
 mod setup_cleanup;
-pub mod torrent_meta;
 mod worker;
 
 use std::collections::HashMap;
@@ -733,5 +729,3 @@ impl Backend {
 
 #[cfg(test)]
 mod integration_tests;
-#[cfg(test)]
-mod tests;

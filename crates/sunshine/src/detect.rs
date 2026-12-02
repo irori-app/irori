@@ -90,7 +90,7 @@ pub fn detect() -> Option<SunshineInstall> {
 }
 
 /// The web UI's port for the `sunshine.conf` text `conf`.
-pub(crate) fn web_port(conf: &str) -> u16 {
+pub fn web_port(conf: &str) -> u16 {
     conf.lines()
         .filter_map(|line| line.split_once('='))
         .filter(|(key, _)| key.trim() == "port")

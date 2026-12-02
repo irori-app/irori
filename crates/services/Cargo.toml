@@ -18,6 +18,10 @@ irori-extras.workspace = true
 irori-scripts.workspace = true
 irori-mods.workspace = true
 irori-reshade.workspace = true
+irori-app-update.workspace = true
+irori-ludusavi.workspace = true
+irori-sunshine.workspace = true
+irori-web-downloads.workspace = true
 # Steam's public achievement schema, for achievements games keep in their own
 # files (`file_achievements`).
 irori-steam-api.workspace = true
@@ -25,17 +29,12 @@ anyhow.workspace = true
 tokio = { workspace = true, features = ["net"] }
 reqwest.workspace = true
 tokio-util.workspace = true
-# Local loopback WebSocket JSON-RPC to the on-demand `aria2c` process (`web_downloads`):
-# localhost-only, so no TLS.
-tokio-tungstenite.workspace = true
 url.workspace = true
-sha1.workspace = true
 # Watches the files a store writes on an unlock while a game runs.
 notify.workspace = true
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_yaml_ng.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
 discord-rich-presence = "1.1"
@@ -50,15 +49,9 @@ image.workspace = true
 base64.workspace = true
 # The hidden-games PIN: a salted, stretched hash.
 sha2.workspace = true
-# Sunshine on another computer: its certificate is pinned inside the TLS
-# handshake. ring, as reqwest's rustls already uses, so no second provider.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 hex.workspace = true
-# The ffmpeg build downloaded on Windows comes as a zip, as do Irori's own
-# Windows and macOS packages; the Linux one is a tarball (`self_update`).
+# The ffmpeg build downloaded on Windows comes as a zip.
 zip.workspace = true
-flate2.workspace = true
-tar.workspace = true
 uuid.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 

@@ -323,4 +323,79 @@ mod tests {
         assert_eq!(keep_selection(None, Some(3), 0, true), None);
         assert_eq!(keep_selection(Some(0), None, 0, true), None);
     }
+
+    #[test]
+    fn popular_aspect_ratios_and_scales_keep_valid_library_geometry() {
+        const SIDEBAR_REM: f32 = 15.0;
+        let viewports = [
+            // Narrow minimum window and half-screen tiling
+            (960.0_f32, 600.0_f32),
+            (960.0, 1080.0),
+            // 16:10 portable (Steam Deck) and laptop
+            (1280.0, 800.0),
+            (1440.0, 900.0),
+            // 16:9 standard desktop and 4K
+            (1920.0, 1080.0),
+            (3840.0, 2160.0),
+            // 21:9 ultrawide
+            (2560.0, 1080.0),
+            (3440.0, 1440.0),
+            // 32:9 super-ultrawide
+            (5120.0, 1440.0),
+        ];
+
+        for (w_px, h_px) in viewports {
+            for scale in [1.0_f32, 1.25, 1.5, 2.0] {
+                let rem_px = 16.0 * scale;
+                let body_w = (w_px / rem_px - SIDEBAR_REM).max(16.0);
+                let _body_h = (h_px / rem_px).max(12.0);
+
+                let drawer = drawer_width(28.0, body_w);
+                assert!(drawer.is_finite());
+                assert!(
+                    (DRAWER_MIN_REM..=DRAWER_MAX_REM).contains(&drawer),
+                    "{w_px}x{h_px}@{scale}: drawer={drawer}"
+                );
+                if body_w >= DRAWER_MIN_REM + DRAWER_GRID_MIN_REM {
+                    assert!(
+                        body_w - drawer >= DRAWER_GRID_MIN_REM - 0.01,
+                        "{w_px}x{h_px}@{scale}: body_w={body_w}, drawer={drawer}"
+                    );
+                }
+
+                for size in [
+                    FocusCoverSize::Small,
+                    FocusCoverSize::Medium,
+                    FocusCoverSize::Large,
+                ] {
+                    let tile = focus_tile_rem(size);
+                    let cols = focus_columns_for(0, body_w, tile);
+                    assert!(
+                        (1..=FOCUS_MAX_COLUMNS).contains(&cols),
+                        "{w_px}x{h_px}@{scale} ({size:?}): cols={cols}"
+                    );
+                    if cols > 1 {
+                        assert!(
+                            body_w - focus_column_rem(cols, tile) >= FOCUS_PAGE_MIN_REM - 0.01,
+                            "{w_px}x{h_px}@{scale} ({size:?}): body_w={body_w}, cols={cols}"
+                        );
+                    }
+                }
+            }
+        }
+
+        // At 100% scale: narrow/half-screen windows switch Focus -> Grid, while
+        // 16:9, 21:9, and 32:9 fit Focus comfortably and reach 3 columns on wide screens.
+        let narrow_body_w = 960.0_f32 / 16.0 - SIDEBAR_REM;
+        assert!(!wide_enough_for_focus(narrow_body_w, FOCUS_TILE_REM));
+        assert_eq!(
+            auto_layout(LibraryLayout::Focus, None, false),
+            Some(LibraryLayout::Grid)
+        );
+        for wide_px in [1920.0_f32, 2560.0, 3440.0, 5120.0] {
+            let body_w = wide_px / 16.0 - SIDEBAR_REM;
+            assert!(wide_enough_for_focus(body_w, FOCUS_TILE_REM));
+            assert_eq!(focus_columns_for(0, body_w, FOCUS_TILE_REM), 3);
+        }
+    }
 }

@@ -5102,6 +5102,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-app-update"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "flate2",
+ "hex",
+ "irori-core",
+ "irori-depot",
+ "irori-runtime",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo 0.39.6",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "which 8.0.6",
+ "zip",
+]
+
+[[package]]
 name = "irori-bigpicture"
 version = "1.4.1"
 dependencies = [
@@ -5479,6 +5504,7 @@ dependencies = [
  "irori-runtime",
  "irori-secrets",
  "irori-xbox-api",
+ "notify",
  "parking_lot",
  "serde",
  "serde_json",
@@ -5528,6 +5554,29 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+]
+
+[[package]]
+name = "irori-ludusavi"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "flate2",
+ "hex",
+ "irori-core",
+ "irori-depot",
+ "irori-runtime",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.10.9",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "which 8.0.6",
+ "zip",
 ]
 
 [[package]]
@@ -5826,38 +5875,36 @@ dependencies = [
  "chrono",
  "dirs 6.0.0",
  "discord-rich-presence",
- "flate2",
  "fs4",
  "futures",
  "fuzzy-matcher",
  "hex",
  "image",
+ "irori-app-update",
  "irori-core",
  "irori-depot",
  "irori-engines",
  "irori-extras",
+ "irori-ludusavi",
  "irori-mods",
  "irori-reshade",
  "irori-runtime",
  "irori-scripts",
  "irori-secrets",
  "irori-steam-api",
+ "irori-sunshine",
+ "irori-web-downloads",
  "notify",
  "once_cell",
  "parking_lot",
  "plist",
  "reqwest",
- "rustls",
  "serde",
  "serde_json",
- "serde_yaml_ng",
- "sha1 0.10.7",
  "sha2 0.10.9",
  "sysinfo 0.39.6",
- "tar",
  "tempfile",
  "tokio",
- "tokio-tungstenite",
  "tokio-util",
  "tracing",
  "url",
@@ -5979,6 +6026,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-sunshine"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "dirs 6.0.0",
+ "image",
+ "irori-core",
+ "irori-runtime",
+ "parking_lot",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "which 8.0.6",
+]
+
+[[package]]
 name = "irori-ui"
 version = "1.4.1"
 dependencies = [
@@ -6020,6 +6089,34 @@ dependencies = [
  "wayland-protocols",
  "windows 0.62.2",
  "x11rb",
+]
+
+[[package]]
+name = "irori-web-downloads"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "dirs 6.0.0",
+ "futures",
+ "hex",
+ "irori-core",
+ "irori-depot",
+ "irori-runtime",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "url",
+ "uuid 1.28.0",
+ "which 8.0.6",
+ "zip",
 ]
 
 [[package]]

@@ -355,6 +355,22 @@ pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
                         .trim();
                     (!name.is_empty()).then(|| name.to_string().into())
                 }
+                CustomKind::TrayIcon => {
+                    let mode = irori_core::TrayIconMode::from_flags(
+                        bool_at(&snapshot, "noTrayIcon"),
+                        bool_at(&snapshot, "darkTrayIcon"),
+                        bool_at(&snapshot, "iroriGenericTrayIcon"),
+                        irori_core::HostPlatform::current(),
+                    );
+                    Some(match mode {
+                        irori_core::TrayIconMode::Off => t("settings.option.tray_icon.off"),
+                        irori_core::TrayIconMode::Show => t("settings.option.tray_icon.show"),
+                        irori_core::TrayIconMode::Generic => t("settings.option.tray_icon.generic"),
+                        irori_core::TrayIconMode::Silhouette => {
+                            t("settings.option.tray_icon.silhouette")
+                        }
+                    })
+                }
                 _ => None,
             }
         }

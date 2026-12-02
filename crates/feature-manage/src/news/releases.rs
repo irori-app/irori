@@ -3,9 +3,11 @@
 //! window with daily columns, stacked game capsules, week navigation, platform
 //! and genre filters, and library ownership cross-check.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+mod model;
 
-use chrono::{Datelike as _, Duration, NaiveDate, Weekday};
+use std::collections::HashMap;
+
+use chrono::{Duration, NaiveDate};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
@@ -21,14 +23,19 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, canvas, div, px, rems,
 };
-use irori_core::{GameId, Runner};
-use irori_services::{ReleasesSnapshot, StoreReleaseItem};
-use irori_ui::components::art_img;
+use irori_core::GameId;
+use irori_services::StoreReleaseItem;
+use irori_ui::art::art_store;
+use irori_ui::components::{ArtImage, art_image};
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::panel;
-use irori_ui::{Route, backend, models, navigate};
+use irori_ui::{Route, backend, navigate};
 
+use self::model::{CachedCalendarDay, day_column_label, today_utc};
+pub(crate) use self::model::{PlatformFilter, ReleasesState, monday_of_week, row_major_art_urls};
+#[cfg(test)]
+pub(crate) use self::model::{build_calendar_week, build_search_days, filter_releases};
 use super::{NewsSection, now_unix};
 use crate::common::card;
 
@@ -38,233 +45,39 @@ const CALENDAR_WIDE_REM: f32 = 58.;
 const MIN_WEEK_OFFSET: i32 = -1;
 /// Latest week offset (covers up to 30 days ahead).
 const MAX_WEEK_OFFSET: i32 = 4;
-
-/// Platform filter pills on the Releases sub-tab.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum PlatformFilter {
-    #[default]
-    All,
-    Windows,
-    Linux,
-    MacOs,
-}
-
-impl PlatformFilter {
-    fn matches(self, item: &StoreReleaseItem) -> bool {
-        match self {
-            Self::All => true,
-            Self::Windows => item.windows,
-            Self::Linux => item.linux,
-            Self::MacOs => item.macos,
-        }
-    }
-}
-
-/// UI state for the `Releases` sub-view.
-#[derive(Default)]
-pub(crate) struct ReleasesState {
-    pub snapshot: ReleasesSnapshot,
-    pub platform: PlatformFilter,
-    pub genre: Option<String>,
-    pub query: String,
-    pub week_offset: i32,
-    pub loaded: bool,
-    pub initial_loading: bool,
-    pub refreshing: bool,
-    pub error: Option<SharedString>,
-    load_gen: u64,
-}
-
-/// One column in the 7-day weekly release calendar.
-#[derive(Debug, Clone)]
-pub(crate) struct CalendarDay<'a> {
-    pub date: NaiveDate,
-    pub is_today: bool,
-    pub items: Vec<&'a StoreReleaseItem>,
-}
-
-/// Filter release items by platform, optional genre, and case-insensitive search.
-pub(crate) fn filter_releases(
-    items: &[StoreReleaseItem],
-    platform: PlatformFilter,
-    genre: Option<&str>,
-    query: &str,
-) -> Vec<usize> {
-    let q = query.trim().to_lowercase();
-    items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| platform.matches(item))
-        .filter(|(_, item)| {
-            genre.is_none_or(|wanted| item.genres.iter().any(|g| g.eq_ignore_ascii_case(wanted)))
-        })
-        .filter(|(_, item)| {
-            q.is_empty()
-                || item.name.to_lowercase().contains(&q)
-                || item.developer.to_lowercase().contains(&q)
-                || item.short_description.to_lowercase().contains(&q)
-        })
-        .map(|(idx, _)| idx)
-        .collect()
-}
-
-/// Monday of the ISO week containing `date`.
-pub(crate) fn monday_of_week(date: NaiveDate) -> NaiveDate {
-    let days_from_mon = i64::from(date.weekday().num_days_from_monday());
-    date - Duration::days(days_from_mon)
-}
-
-/// Build the 7 daily calendar columns for `week_offset` relative to `today`,
-/// deduplicating items by `appid` across both Steam release buckets.
-pub(crate) fn build_calendar_week<'a>(
-    items: &[&'a StoreReleaseItem],
-    today: NaiveDate,
-    week_offset: i32,
-) -> Vec<CalendarDay<'a>> {
-    let start = monday_of_week(today) + Duration::days(i64::from(week_offset) * 7);
-    let mut days: Vec<CalendarDay<'a>> = (0..7)
-        .map(|offset| {
-            let date = start + Duration::days(offset);
-            CalendarDay {
-                date,
-                is_today: date == today,
-                items: Vec::new(),
-            }
-        })
-        .collect();
-
-    let mut seen = HashSet::new();
-    for &item in items {
-        if !seen.insert(item.appid) {
-            continue;
-        }
-        let Some(ts) = item.release_date else {
-            continue;
-        };
-        let Ok(ts_i64) = i64::try_from(ts) else {
-            continue;
-        };
-        let Some(dt) = chrono::DateTime::from_timestamp(ts_i64, 0) else {
-            continue;
-        };
-        let item_date = dt.date_naive();
-        let diff = (item_date - start).num_days();
-        if let Ok(idx) = usize::try_from(diff)
-            && let Some(day) = days.get_mut(idx)
-        {
-            day.items.push(item);
-        }
-    }
-    days
-}
-
-/// Group matching items across the entire release window chronologically by
-/// release date (deduplicating `appid` and preserving within-day rank order).
-/// Used when the user types a search query so matches in other weeks are visible
-/// immediately without switching weeks.
-pub(crate) fn build_search_days<'a>(
-    items: &[&'a StoreReleaseItem],
-    today: NaiveDate,
-) -> Vec<CalendarDay<'a>> {
-    let mut by_date: BTreeMap<NaiveDate, Vec<&'a StoreReleaseItem>> = BTreeMap::new();
-    let mut seen = HashSet::new();
-    for &item in items {
-        if !seen.insert(item.appid) {
-            continue;
-        }
-        let Some(ts) = item.release_date else {
-            continue;
-        };
-        let Ok(ts_i64) = i64::try_from(ts) else {
-            continue;
-        };
-        let Some(dt) = chrono::DateTime::from_timestamp(ts_i64, 0) else {
-            continue;
-        };
-        by_date.entry(dt.date_naive()).or_default().push(item);
-    }
-    by_date
-        .into_iter()
-        .map(|(date, day_items)| CalendarDay {
-            date,
-            is_today: date == today,
-            items: day_items,
-        })
-        .collect()
-}
-
-fn short_weekday(day: Weekday) -> &'static str {
-    match day {
-        Weekday::Mon => "Mon",
-        Weekday::Tue => "Tue",
-        Weekday::Wed => "Wed",
-        Weekday::Thu => "Thu",
-        Weekday::Fri => "Fri",
-        Weekday::Sat => "Sat",
-        Weekday::Sun => "Sun",
-    }
-}
-
-fn day_column_label(date: NaiveDate) -> String {
-    format!(
-        "{} {:02}/{:02}",
-        short_weekday(date.weekday()),
-        date.month(),
-        date.day()
-    )
-}
-
-fn today_utc(now_ts: u64) -> NaiveDate {
-    let ts_i64 = i64::try_from(now_ts).unwrap_or(0);
-    chrono::DateTime::from_timestamp(ts_i64, 0)
-        .map(|dt| dt.date_naive())
-        .unwrap_or_else(|| NaiveDate::from_ymd_opt(2026, 1, 1).unwrap_or(NaiveDate::MIN))
-}
-
-fn combined_releases(snap: &ReleasesSnapshot) -> Vec<StoreReleaseItem> {
-    let mut seen = HashSet::new();
-    let mut out = Vec::with_capacity(snap.coming_soon.len() + snap.new_this_week.len());
-    for item in snap.coming_soon.iter().chain(snap.new_this_week.iter()) {
-        if seen.insert(item.appid) {
-            out.push(item.clone());
-        }
-    }
-    out
-}
-
-fn top_genres(snap: &ReleasesSnapshot) -> Vec<String> {
-    let mut counts: HashMap<&str, usize> = HashMap::new();
-    for item in snap.new_this_week.iter().chain(snap.coming_soon.iter()) {
-        for g in &item.genres {
-            *counts.entry(g.as_str()).or_default() += 1;
-        }
-    }
-    let mut ranked: Vec<(&str, usize)> = counts.into_iter().collect();
-    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-    ranked
-        .into_iter()
-        .take(7)
-        .map(|(g, _)| g.to_string())
-        .collect()
-}
-
-fn owned_steam_map(cx: &gpui_kit::App) -> HashMap<u32, GameId> {
-    let lib = models(cx).library.read(cx);
-    let b = backend(cx);
-    let mut map = HashMap::new();
-    for game in &lib.snapshot.games {
-        if let Some((app_id, _)) = b.resolved_steam_app_id(game) {
-            map.entry(app_id).or_insert_with(|| game.id());
-        } else if game.runner() == Runner::Steam
-            && let Ok(app_id) = game.app_name.parse::<u32>()
-        {
-            map.entry(app_id).or_insert_with(|| game.id());
-        }
-    }
-    map
-}
+/// Requested thumbnail width for Steam `header.jpg` capsules (460x215 native,
+/// rounds to the 480 bucket and hits `ArtStore`'s zero-decode passthrough).
+const RELEASE_COVER_WIDTH: u32 = 460;
 
 impl NewsSection {
+    /// Compute the owned Steam app ID lookup off the UI thread so `render_releases`
+    /// never scans the library or touches per-game settings on disk.
+    pub(crate) fn refresh_owned_steam_map(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.releases.owned_gen = self.releases.owned_gen.wrapping_add(1);
+        let generation = self.releases.owned_gen;
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move {
+            let worker = b.clone();
+            b.spawn_blocking(move || worker.owned_steam_app_ids())
+                .await
+                .map_err(anyhow::Error::from)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(owned) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    if this.releases.owned_gen != generation {
+                        return;
+                    }
+                    if this.releases.owned_steam != owned {
+                        this.releases.owned_steam = owned;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
     /// Load cached weekly releases off-thread first, then refresh from Steam.
     pub(crate) fn load_releases(
         &mut self,
@@ -272,6 +85,7 @@ impl NewsSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.refresh_owned_steam_map(window, cx);
         self.releases.load_gen = self.releases.load_gen.wrapping_add(1);
         let generation = self.releases.load_gen;
         self.releases.refreshing = true;
@@ -304,7 +118,7 @@ impl NewsSection {
                         return;
                     }
                     if !cached.new_this_week.is_empty() || !cached.coming_soon.is_empty() {
-                        this.releases.snapshot = cached;
+                        this.releases.apply_snapshot(cached);
                         this.releases.loaded = true;
                     }
                     cx.notify();
@@ -322,7 +136,7 @@ impl NewsSection {
                 match refreshed {
                     Ok(snap) => {
                         this.releases.error = None;
-                        this.releases.snapshot = snap;
+                        this.releases.apply_snapshot(snap);
                     }
                     Err(e) => {
                         this.releases.error = Some(format!("{e:#}").into());
@@ -341,96 +155,41 @@ impl NewsSection {
     ) -> AnyElement {
         let now_ts = now_unix();
         let today = today_utc(now_ts);
-        let owned = owned_steam_map(cx);
+        self.releases.ensure_derived(today);
+        let visible_total = self.releases.derived().visible_total;
+        self.sync_image_cache_capacity(visible_total, cx);
+
+        if !self.releases.combined.is_empty() && visible_total > 0 {
+            let store = art_store(cx);
+            store.update(cx, |store, cx| {
+                for url in
+                    row_major_art_urls(&self.releases.derived().days, &self.releases.combined)
+                {
+                    let _ = store.get(url, RELEASE_COVER_WIDTH, false, cx);
+                }
+            });
+        }
+
         let toolbar = self.render_releases_toolbar(today, cx);
         let notice = self.render_releases_notice(cx);
 
-        let all_items = combined_releases(&self.releases.snapshot);
-        let filtered_idx = filter_releases(
-            &all_items,
-            self.releases.platform,
-            self.releases.genre.as_deref(),
-            &self.releases.query,
-        );
-        let filtered_refs: Vec<&StoreReleaseItem> = filtered_idx
-            .iter()
-            .filter_map(|&i| all_items.get(i))
-            .collect();
-
-        let body: AnyElement = if self.releases.initial_loading && all_items.is_empty() {
-            h_flex()
-                .w_full()
-                .items_start()
-                .gap_2p5()
-                .children((0..7).map(|_| {
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_2()
-                        .child(Skeleton::new().h(rems(2.)).w_full())
-                        .child(Skeleton::new().h(rems(8.)).w_full())
-                        .child(Skeleton::new().h(rems(8.)).w_full())
-                }))
-                .into_any_element()
-        } else if all_items.is_empty() {
-            panel(cx)
-                .w_full()
-                .p_6()
-                .gap_2()
-                .items_start()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_medium()
-                        .child(t("manage.news.releases.empty")),
-                )
-                .child(
-                    Button::new("releases-empty-refresh")
-                        .small()
-                        .outline()
-                        .icon(IconName::RefreshCw)
-                        .label(t("manage.news.refresh"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.load_releases(true, window, cx);
-                        })),
-                )
-                .into_any_element()
-        } else if filtered_refs.is_empty() {
-            panel(cx)
-                .w_full()
-                .p_6()
-                .gap_3()
-                .items_start()
-                .child(div().text_sm().child(t("manage.news.releases.no_match")))
-                .child(
-                    Button::new("releases-clear-filters")
-                        .small()
-                        .outline()
-                        .label(t("manage.news.clear_filters"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.releases.platform = PlatformFilter::All;
-                            this.releases.genre = None;
-                            this.releases.query.clear();
-                            this.releases_search.update(cx, |input, cx| {
-                                input.set_value("", window, cx);
-                            });
-                            cx.notify();
-                        })),
-                )
-                .into_any_element()
-        } else {
-            let searching = !self.releases.query.trim().is_empty();
-            let days = if searching {
-                build_search_days(&filtered_refs, today)
-            } else {
-                build_calendar_week(&filtered_refs, today, self.releases.week_offset)
-            };
-            let visible_total: usize = days.iter().map(|d| d.items.len()).sum();
-            let measured = self.releases_width.get();
-            let wide = measured <= px(0.) || (measured / window.rem_size()) >= CALENDAR_WIDE_REM;
-            let width_tracker = self.releases_width.clone();
-
-            let grid: AnyElement = if visible_total == 0 {
+        let body: AnyElement =
+            if self.releases.initial_loading && self.releases.combined.is_empty() {
+                h_flex()
+                    .w_full()
+                    .items_start()
+                    .gap_2p5()
+                    .children((0..7).map(|_| {
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .child(Skeleton::new().h(rems(2.)).w_full())
+                            .child(Skeleton::new().h(rems(8.)).w_full())
+                            .child(Skeleton::new().h(rems(8.)).w_full())
+                    }))
+                    .into_any_element()
+            } else if self.releases.combined.is_empty() {
                 panel(cx)
                     .w_full()
                     .p_6()
@@ -439,63 +198,122 @@ impl NewsSection {
                     .child(
                         div()
                             .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(t("manage.news.releases.week_empty")),
+                            .font_medium()
+                            .child(t("manage.news.releases.empty")),
+                    )
+                    .child(
+                        Button::new("releases-empty-refresh")
+                            .small()
+                            .outline()
+                            .icon(IconName::RefreshCw)
+                            .label(t("manage.news.refresh"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.load_releases(true, window, cx);
+                            })),
                     )
                     .into_any_element()
-            } else if searching && wide {
-                h_flex()
+            } else if self.releases.derived().filtered_empty {
+                panel(cx)
                     .w_full()
-                    .flex_wrap()
+                    .p_6()
+                    .gap_3()
                     .items_start()
-                    .gap_2p5()
-                    .children(
-                        days.iter()
-                            .map(|day| self.render_calendar_column(day, &owned, true, cx)),
-                    )
-                    .into_any_element()
-            } else if wide {
-                h_flex()
-                    .w_full()
-                    .items_stretch()
-                    .gap_2p5()
-                    .children(
-                        days.iter()
-                            .map(|day| self.render_calendar_column(day, &owned, false, cx)),
+                    .child(div().text_sm().child(t("manage.news.releases.no_match")))
+                    .child(
+                        Button::new("releases-clear-filters")
+                            .small()
+                            .outline()
+                            .label(t("manage.news.clear_filters"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.releases.platform = PlatformFilter::All;
+                                this.releases.genre = None;
+                                this.releases.query.clear();
+                                this.releases_search.update(cx, |input, cx| {
+                                    input.set_value("", window, cx);
+                                });
+                                cx.notify();
+                            })),
                     )
                     .into_any_element()
             } else {
-                v_flex()
+                let derived = self.releases.derived();
+                let searching = derived.searching;
+                let measured = self.releases_width.get();
+                let wide =
+                    measured <= px(0.) || (measured / window.rem_size()) >= CALENDAR_WIDE_REM;
+                let width_tracker = self.releases_width.clone();
+                let items = &self.releases.combined;
+                let owned = &self.releases.owned_steam;
+
+                let grid: AnyElement =
+                    if visible_total == 0 {
+                        panel(cx)
+                            .w_full()
+                            .p_6()
+                            .gap_2()
+                            .items_start()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(t("manage.news.releases.week_empty")),
+                            )
+                            .into_any_element()
+                    } else if searching && wide {
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .items_start()
+                            .gap_2p5()
+                            .children(derived.days.iter().map(|day| {
+                                self.render_calendar_column(day, items, owned, true, cx)
+                            }))
+                            .into_any_element()
+                    } else if wide {
+                        h_flex()
+                            .w_full()
+                            .items_stretch()
+                            .gap_2p5()
+                            .children(derived.days.iter().map(|day| {
+                                self.render_calendar_column(day, items, owned, false, cx)
+                            }))
+                            .into_any_element()
+                    } else {
+                        v_flex()
+                            .w_full()
+                            .gap_3()
+                            .children(
+                                derived
+                                    .days
+                                    .iter()
+                                    .filter(|day| !day.item_indices.is_empty() || day.is_today)
+                                    .map(|day| {
+                                        self.render_calendar_column(day, items, owned, false, cx)
+                                    }),
+                            )
+                            .into_any_element()
+                    };
+
+                div()
+                    .relative()
                     .w_full()
-                    .gap_3()
-                    .children(
-                        days.iter()
-                            .filter(|day| !day.items.is_empty() || day.is_today)
-                            .map(|day| self.render_calendar_column(day, &owned, false, cx)),
+                    .child(
+                        canvas(
+                            move |bounds, window, _| {
+                                if width_tracker.replace(bounds.size.width) != bounds.size.width {
+                                    window.refresh();
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
                     )
+                    .child(grid)
                     .into_any_element()
             };
-
-            div()
-                .relative()
-                .w_full()
-                .child(
-                    canvas(
-                        move |bounds, window, _| {
-                            if width_tracker.replace(bounds.size.width) != bounds.size.width {
-                                window.refresh();
-                            }
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
-                .child(grid)
-                .into_any_element()
-        };
 
         v_flex()
             .size_full()
@@ -518,7 +336,8 @@ impl NewsSection {
 
     fn render_calendar_column(
         &self,
-        day: &CalendarDay<'_>,
+        day: &CachedCalendarDay,
+        items: &[StoreReleaseItem],
         owned: &HashMap<u32, GameId>,
         fixed_width: bool,
         cx: &mut Context<Self>,
@@ -575,7 +394,7 @@ impl NewsSection {
                         )
                     }),
             )
-            .when(day.items.is_empty(), |col| {
+            .when(day.item_indices.is_empty(), |col| {
                 col.child(
                     div()
                         .py_4()
@@ -585,8 +404,9 @@ impl NewsSection {
                 )
             })
             .children(
-                day.items
+                day.item_indices
                     .iter()
+                    .filter_map(|&idx| items.get(idx))
                     .map(|item| self.render_calendar_capsule(item, owned, cx)),
             )
             .into_any_element()
@@ -601,23 +421,23 @@ impl NewsSection {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let placeholder_bg = theme.muted.opacity(0.35);
-        let cover: AnyElement = item
+        let cover: AnyElement = match item
             .header_image
             .as_deref()
-            .and_then(|url| art_img(url, 460, false, cx))
-            .map(|img| {
-                img.w_full()
-                    .h(rems(5.2))
-                    .object_fit(ObjectFit::Cover)
-                    .into_any_element()
-            })
-            .unwrap_or_else(|| {
-                div()
-                    .w_full()
-                    .h(rems(3.5))
-                    .bg(placeholder_bg)
-                    .into_any_element()
-            });
+            .map(|url| art_image(url, RELEASE_COVER_WIDTH, false, cx))
+        {
+            Some(ArtImage::Ready(img)) => img
+                .w_full()
+                .h(rems(5.2))
+                .object_fit(ObjectFit::Cover)
+                .into_any_element(),
+            Some(ArtImage::Loading) => Skeleton::new().w_full().h(rems(5.2)).into_any_element(),
+            Some(ArtImage::Missing) | None => div()
+                .w_full()
+                .h(rems(5.2))
+                .bg(placeholder_bg)
+                .into_any_element(),
+        };
 
         let price_label: Option<SharedString> = if item.is_free {
             Some(t("manage.news.releases.free"))
@@ -745,7 +565,6 @@ impl NewsSection {
             ],
         );
 
-        let genres = top_genres(&self.releases.snapshot);
         let selected_genre = self.releases.genre.clone();
 
         v_flex()
@@ -867,7 +686,7 @@ impl NewsSection {
                             ),
                     ),
             )
-            .when(!genres.is_empty(), |v| {
+            .when(!self.releases.top_genres.is_empty(), |v| {
                 let all_genre_btn = {
                     let btn = Button::new("rel-genre-all")
                         .xsmall()
@@ -890,15 +709,16 @@ impl NewsSection {
                         .items_center()
                         .gap_1()
                         .child(all_genre_btn)
-                        .children(genres.into_iter().map(|g| {
+                        .children(self.releases.top_genres.iter().map(|g| {
                             let active = selected_genre.as_deref() == Some(g.as_str());
                             let btn = Button::new(ElementId::Name(format!("rel-genre-{g}").into()))
                                 .xsmall()
                                 .label(g.clone());
                             let btn = if active { btn.primary() } else { btn.ghost() };
+                            let genre_val = g.clone();
                             btn.on_click(cx.listener(move |this, _, _, cx| {
-                                if this.releases.genre.as_deref() != Some(g.as_str()) {
-                                    this.releases.genre = Some(g.clone());
+                                if this.releases.genre.as_deref() != Some(genre_val.as_str()) {
+                                    this.releases.genre = Some(genre_val.clone());
                                     cx.notify();
                                 }
                             }))

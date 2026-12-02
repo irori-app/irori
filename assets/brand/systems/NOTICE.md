@@ -1,0 +1,41 @@
+# Console and platform logos
+
+The SVG files in this folder are vector marks for the consoles and platforms listed in `assets/engines/systems.json`. They belong to their respective trademark owners; showing them identifies each emulated platform inside Irori and implies no endorsement.
+
+All files except `scummvm.svg` were sourced from [Wikimedia Commons](https://commons.wikimedia.org) under Public Domain (`PD-textlogo` / `PD-shape`). `scummvm.svg` comes from the official [ScummVM](https://github.com/scummvm/scummvm) repository (`icons/scummvm.svg`, GPL-3.0-or-later).
+
+Each file has its root `viewBox` and intrinsic raster dimensions normalized for crisp GPUI rendering, and monochrome dark lettering is mapped to `currentColor` so marks remain legible across both light and dark themes.
+
+| File | Platform | Source | License |
+| --- | --- | --- | --- |
+| `3ds.svg` | Nintendo 3DS | Wikimedia Commons (`File:Nintendo_3DS_logo.svg`) | Public domain |
+| `arcade.svg` | Arcade (MAME) | Wikimedia Commons (`File:MAMELogo.svg`) | Public domain |
+| `doom.svg` | DOOM | Wikimedia Commons (`File:Doom_–_Game’s_logo.svg`) | Public domain |
+| `dos.svg` | MS-DOS | Wikimedia Commons (`File:MS-DOS_logo.svg`) | Public domain |
+| `dreamcast.svg` | Dreamcast | Wikimedia Commons (`File:Dreamcast_logo.svg`) | Public domain |
+| `gamecube.svg` | GameCube | Wikimedia Commons (`File:Nintendo_GameCube_Official_Logo.svg`) | Public domain |
+| `gamegear.svg` | Game Gear | Wikimedia Commons (`File:Game_gear_us-jp_logo.svg`) | Public domain |
+| `gb.svg` | Game Boy | Wikimedia Commons (`File:Nintendo_Game_Boy_Logo.svg`) | Public domain |
+| `gba.svg` | Game Boy Advance | Wikimedia Commons (`File:Game_Boy_Advance_logo.svg`) | Public domain |
+| `gbc.svg` | Game Boy Color | Wikimedia Commons (`File:Game_Boy_Color_logo.svg`) | Public domain |
+| `genesis.svg` | Mega Drive / Genesis | Wikimedia Commons (`File:Sega_genesis_logo.svg`) | Public domain |
+| `n64.svg` | Nintendo 64 | Wikimedia Commons (`File:Nintendo_64_wordmark.svg`) | Public domain |
+| `nds.svg` | Nintendo DS | Wikimedia Commons (`File:Nintendo_DS_Logo.svg`) | Public domain |
+| `nes.svg` | Nintendo Entertainment System | Wikimedia Commons (`File:NES_logo.svg`) | Public domain |
+| `pce.svg` | PC Engine / TurboGrafx-16 | Wikimedia Commons (`File:PC_engine_logo_red.svg`) | Public domain |
+| `ps2.svg` | PlayStation 2 | Wikimedia Commons (`File:PlayStation_2_logo.svg`) | Public domain |
+| `ps3.svg` | PlayStation 3 | Wikimedia Commons (`File:PlayStation_3_Logo.svg`) | Public domain |
+| `ps4.svg` | PlayStation 4 | Wikimedia Commons (`File:PlayStation_4_-_Logo.svg`) | Public domain |
+| `ps5.svg` | PlayStation 5 | Wikimedia Commons (`File:PlayStation_5_logo_and_wordmark.svg`) | Public domain |
+| `psp.svg` | PlayStation Portable | Wikimedia Commons (`File:PSP_Logo.svg`) | Public domain |
+| `psvita.svg` | PlayStation Vita | Wikimedia Commons (`File:PlayStation_Vita_logo.svg`) | Public domain |
+| `psx.svg` | PlayStation | Wikimedia Commons (`File:Playstation_logo_colour.svg`) | Public domain |
+| `scummvm.svg` | ScummVM | `scummvm/scummvm` (`icons/scummvm.svg`) | GPL-3.0-or-later |
+| `segacd.svg` | Mega-CD / Sega CD | Wikimedia Commons (`File:Sega_CD_Logo.svg`) | Public domain |
+| `sms.svg` | Master System | Wikimedia Commons (`File:Master_System_Logo.svg`) | Public domain |
+| `snes.svg` | Super Nintendo | Wikimedia Commons (`File:Super_Nintendo_Entertainment_System_logo.svg`) | Public domain |
+| `switch.svg` | Nintendo Switch | Wikimedia Commons (`File:Nintendo_Switch_logo.svg`) | Public domain |
+| `wii.svg` | Wii | Wikimedia Commons (`File:Wii.svg`) | Public domain |
+| `wiiu.svg` | Wii U | Wikimedia Commons (`File:WiiU.svg`) | Public domain |
+| `win3x.svg` | Windows 3.x | Wikimedia Commons (`File:Windows_logo_-_1992.svg`) | Public domain |
+| `xbox.svg` | Xbox | Wikimedia Commons (`File:Xbox_Logo.svg`) | Public domain |

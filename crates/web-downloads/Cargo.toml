@@ -1,0 +1,37 @@
+[package]
+name = "irori-web-downloads"
+description = "Direct HTTP probing, torrent/magnet metadata parsing, and aria2c RPC/discovery for Irori web downloads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+irori-core.workspace = true
+irori-runtime.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+dirs.workspace = true
+futures.workspace = true
+hex.workspace = true
+parking_lot.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-tungstenite.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+which.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+irori-depot = { workspace = true, features = ["test-server"] }
+sha2.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -98,41 +98,52 @@ impl BigPictureView {
                 return;
             }
             GameAction::Install => {
-                let app = models(cx).settings.read(cx).app.clone();
-                let dir = irori_core::paths::expand_home(&app.install_folder(id.runner));
-                let platform = platform.unwrap_or_else(|| default_platform(&game));
-                let id = id.clone();
-                let game = game.clone();
-                (
-                    irori_ui::run(cx, async move {
-                        let third_party = |launcher: &str| {
-                            t_args(
-                                "bigpicture.error.third_party",
-                                &[("title", game.title.as_str()), ("launcher", launcher)],
-                            )
-                        };
-                        if let Some(launcher) = &game.third_party_managed_app {
-                            bail!("{}", third_party(launcher));
-                        }
-                        let store = b.store(id.runner).with_context(|| {
-                            t_args(
-                                "bigpicture.error.store_unavailable",
-                                &[("store", store_name(id.runner).as_str())],
-                            )
-                        })?;
-                        let info = store
-                            .install_info(&id.app_name, platform, &InstallInfoQuery::default())
-                            .await
-                            .with_context(|| t("bigpicture.error.install_options"))?;
-                        if let Some(launcher) = &info.third_party_managed_app {
-                            bail!("{}", third_party(launcher));
-                        }
-                        let request = default_install_request(&info, &dir, platform);
-                        b.enqueue_install(id, game.title.clone(), request, info.download_size);
-                        Ok(())
-                    }),
-                    error("bigpicture.error.install"),
-                )
+                if !id.runner.manages_installs() {
+                    let id = id.clone();
+                    (
+                        irori_ui::run(cx, async move {
+                            b.client_action(&id, irori_core::ClientAction::Install)
+                                .await
+                        }),
+                        error("bigpicture.error.install"),
+                    )
+                } else {
+                    let app = models(cx).settings.read(cx).app.clone();
+                    let dir = irori_core::paths::expand_home(&app.install_folder(id.runner));
+                    let platform = platform.unwrap_or_else(|| default_platform(&game));
+                    let id = id.clone();
+                    let game = game.clone();
+                    (
+                        irori_ui::run(cx, async move {
+                            let third_party = |launcher: &str| {
+                                t_args(
+                                    "bigpicture.error.third_party",
+                                    &[("title", game.title.as_str()), ("launcher", launcher)],
+                                )
+                            };
+                            if let Some(launcher) = &game.third_party_managed_app {
+                                bail!("{}", third_party(launcher));
+                            }
+                            let store = b.store(id.runner).with_context(|| {
+                                t_args(
+                                    "bigpicture.error.store_unavailable",
+                                    &[("store", store_name(id.runner).as_str())],
+                                )
+                            })?;
+                            let info = store
+                                .install_info(&id.app_name, platform, &InstallInfoQuery::default())
+                                .await
+                                .with_context(|| t("bigpicture.error.install_options"))?;
+                            if let Some(launcher) = &info.third_party_managed_app {
+                                bail!("{}", third_party(launcher));
+                            }
+                            let request = default_install_request(&info, &dir, platform);
+                            b.enqueue_install(id, game.title.clone(), request, info.download_size);
+                            Ok(())
+                        }),
+                        error("bigpicture.error.install"),
+                    )
+                }
             }
             GameAction::CancelDownload => {
                 let id = id.clone();

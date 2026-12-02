@@ -138,22 +138,30 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
     .keywords(&["maximize", "maximized", "window", "startup", "full size"]),
     app(
         "noTrayIcon",
-        "settings.field.no_tray_icon.label",
+        "settings.field.tray_icon.label",
         General,
         "settings.group.tray_and_window",
-        Toggle,
+        Custom(CustomKind::TrayIcon),
     )
-    .inverted()
-    .help("settings.field.no_tray_icon.help")
-    .tooltip("settings.field.no_tray_icon.tip")
-    .tag(Key("settings.tag.restart_required"))
+    .help("settings.field.tray_icon.help")
+    .tooltip("settings.field.tray_icon.tip")
     .keywords(&[
         "tray",
         "systray",
         "icon",
+        "off",
         "hide",
         "show",
-        "restart required",
+        "generic",
+        "theme",
+        "os",
+        "system",
+        "gamepad",
+        "silhouette",
+        "dark",
+        "symbolic",
+        "monochrome",
+        "logo",
     ]),
     app(
         "exitToTray",
@@ -176,29 +184,6 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
     .help("settings.field.minimize_on_launch.help")
     .tooltip("settings.field.minimize_on_launch.tip")
     .keywords(&["minimize", "hide", "launch"])
-    .requires(NEEDS_TRAY),
-    app(
-        "darkTrayIcon",
-        "settings.field.dark_tray_icon.label",
-        General,
-        "settings.group.tray_and_window",
-        Toggle,
-    )
-    .tooltip("settings.field.dark_tray_icon.tip")
-    .keywords(&["tray", "icon", "dark"])
-    .requires(NEEDS_TRAY),
-    app(
-        "iroriGenericTrayIcon",
-        "settings.field.generic_tray_icon.label",
-        General,
-        "settings.group.tray_and_window",
-        Toggle,
-    )
-    .help("settings.field.generic_tray_icon.help")
-    .tooltip("settings.field.generic_tray_icon.tip")
-    .keywords(&[
-        "tray", "systray", "icon", "generic", "theme", "os", "system", "gamepad", "symbolic", "old",
-    ])
     .requires(NEEDS_TRAY),
     app(
         "hideWindowOnProtocolLaunch",

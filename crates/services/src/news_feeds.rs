@@ -173,15 +173,12 @@ impl Backend {
     /// summary immediately when offline or if the site refuses extraction.
     pub async fn read_gaming_article(&self, article: &FeedArticle) -> ArticleContent {
         if self.working_offline() || self.isolated {
-            return ArticleContent {
-                body_html: news_feeds::sanitize_article_html_with_base(
-                    &article.body_html,
-                    Some(&article.title),
-                    Some(&article.url),
-                ),
-                image_url: article.image_url.clone(),
-                used_reader_mode: false,
-            };
+            return news_feeds::fallback_article_content(
+                &article.url,
+                &article.title,
+                &article.body_html,
+                article.image_url.as_deref(),
+            );
         }
         news_feeds::fetch_reader_article(
             &article.url,

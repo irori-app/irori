@@ -61,11 +61,14 @@ cx.spawn_in(window, async move |this, cx| {
 
 ## Visual language, themes, and accessibility
 
-### Tokens and sizing
+### Tokens, typography, and surface hierarchy
 
 - Use theme tokens (`cx.theme().*`) and `rem` helpers (`p_4()`, `gap_3()`, `w_64()`) exclusively. Never use raw color literals, and never use `px(...)` except for hairlines and art dimensions.
 - Cover art supplies the color; chrome stays neutral. Reserve the primary accent color for the main action of a region.
 - Maintain WCAG contrast across every bundled light and dark theme (`style::legible`: at least 4.5:1 for text, 3:1 for icons). `theme::apply` enforces readable contrast on `warning`, `danger`, `info`, and `success` without altering themes whose tokens already meet contrast.
+- Typographic scale discipline: stick to at most 3 body font-size steps within a screen or region (differentiating subheadings, labels, and metadata via font weight and `cx.theme().muted_foreground` rather than inventing intermediate font sizes). Never place tiny text below `0.8125rem` (`13px`) on primary controls or above-the-fold facts, keep reading prose within `48` to `52 rem` (`~65ch`), and align numeric readouts cleanly.
+- Zero card-in-card cages and zero button walls: group related items with whitespace (`gap_*`), `1px` hairline dividers, or subtle surface tint rather than nesting bordered cards inside bordered cards. Give each content region at most one primary CTA button; for mode, filter, view, or size choices, use semantic selection controls (segmented toggles, tabs, switches, or selects) rather than clusters of separate bordered buttons.
+- Zero decorative clutter: start sections directly with their heading (`SectionTitle` or title), without `ALL CAPS` eyebrow kickers, synthetic `01`/`02` prefixes, or static non-interactive chips/badges over covers and cards (reserve capsule or bordered badges for interactive controls and real semantic game state such as `StoreBadge`, compatibility, or install/running status).
 
 ### Themes, desktop integration, and translucency
 
@@ -92,6 +95,25 @@ cx.spawn_in(window, async move |this, cx| {
 - Adaptive controls (such as the library header's `iroriUi.libraryQuickControls`) must compute visibility from measured widths using a `canvas` and pure tested functions (`crates/feature-library/src/chips.rs`, rendered by `crates/feature-library/src/view.rs` and `crates/feature-library/src/view/quick.rs`), never hardcoded pixel breakpoints.
 - Focus view column counts (`libraryFocusColumns`, `layouts::focus_columns_for`), cover sizes (`libraryFocusCoverSize`, `layouts::focus_tile_rem`), and automatic Grid/Focus switching (`libraryAutoLayout`, `layouts::wide_enough_for_focus`) use measured widths and switch only on threshold crossings without overwriting manual picks.
 
+### Aspect ratios and responsive viewports
+
+Every UI screen, sheet, dialog, Big Picture view, and overlay must be designed and verified across Irori's five target viewport profiles:
+
+| Profile | Aspect ratio | Reference resolutions | Primary context |
+| --- | --- | --- | --- |
+| Standard desktop & TV | `16:9` | `1920x1080`, `2560x1440`, `3840x2160` | Desktop monitors, living-room TVs, baseline |
+| Ultrawide | `21:9` | `2560x1080`, `3440x1440` | Ultrawide gaming monitors |
+| Portable & laptop | `16:10` | `1280x800` (Steam Deck up to 200% scale), `1440x900` | Handhelds and 16:10 laptops |
+| Super-ultrawide | `32:9` | `5120x1440` | Super-ultrawide monitors |
+| Narrow & half-screen | Compact / `~8:9` | `960x600` (minimum in `crates/irori/src/placement.rs`), `960x1080` | Tiling WMs, side-by-side snap, compact windows |
+
+Apply a hybrid layout policy matched to each surface type:
+
+- **Grids, lists, shelves, and catalog split-panes expand fluidly**: Library Grid/Focus (`crates/feature-library/src/layouts.rs`), multi-pane managers such as Wine Manager (`crates/feature-manage/src/wine/mod.rs`), and Big Picture Shelves/Wall (`crates/feature-bigpicture/src/layout/mod.rs`, `crates/feature-bigpicture/src/layout/home.rs`) flow across the full width on `21:9` and `32:9` by adding measured columns while keeping auxiliary sidebars/installed panes compact (such as `<= 520px` in Wine Manager and `22` to `40 rem` in the Library drawer).
+- **Single-column forms, reading prose, and dialogs cap line length**: Settings forms (`52 rem` in `crates/feature-settings/src/view.rs`, `74 rem` for Storage), Game Settings (`48 rem` in `crates/feature-settings/src/game_view.rs`), and Big Picture descriptions (`48 rem`) enforce readable max-widths so `21:9` and `32:9` screens never stretch forms or paragraphs into unreadable lines.
+- **Artwork, covers, hero banners, and backdrops preserve aspect ratio**: Always crop, letterbox, or fit imagery explicitly without stretching or distorting aspect ratios on ultrawide or narrow windows.
+- **Dialogs, sheets, popovers, and overlays stay inside `visible_bounds`**: Compute bounds from `style::visible_bounds` / `style::visible_size` and provide internal scroll regions so modals never clip off-screen at `960x600`, `960x1080`, or `1280x800` at 150% to 200% interface scale.
+
 ### Shared components (`crates/ui/src/components/`)
 
 - Reuse `GameCover`, `ArtImage`, `EmptyState`, `PageHeader`, `SectionTitle`, `ProgressSummary`, `StoreBadge`, `StoreLogo`, and `clip_mark`.
@@ -107,11 +129,12 @@ cx.spawn_in(window, async move |this, cx| {
 - Add concise hover tooltips where icon-only buttons or compact controls benefit from explanation, and keep copy clear and direct without hover-only actions.
 - Confirm only destructive actions using `window.open_alert_dialog` with a danger button. Name the specific object in the title and action (for example: Uninstall "Hades"? / Uninstall), never generic "Are you sure?" prompts.
 - Reachability: every user action must be accessible from a visible button, context menu, command palette, and keyboard, all invoking the same action or handler. Never build hover-only workflows, and keep focus rings visible (`keyboard_focusable`).
-- Motion: use `motion::{QUICK, STANDARD}` and `fade_in`/`rise_in`, always honoring `style::reduce_motion(cx)`.
+- Motion: use `motion::{QUICK, STANDARD}` and `fade_in`/`rise_in` with zero idle animation loops, always honoring `style::reduce_motion(cx)` (in `website/` and HTML mockups, keep transitions to `140ms`–`240ms` on explicit properties, never `transition: all`, and honor `prefers-reduced-motion`).
 
 ## Copy and translations (i18n)
 
 - Use sentence case, verb labels on buttons ("Install", "Verify files"), curly quotes where appropriate, and no trailing periods on titles or buttons.
+- Lead headings, empty states, and error recovery copy with clear player benefit or direct action rather than raw internal specs, filler buzzwords ("seamless", "elevate", "reimagined"), or em/en-dashes.
 - Never translate or alter store, runtime, or tool brand names (Epic Games, GOG, Steam, Proton, Wine, DXVK, etc.).
 - Irori ships 19 locale catalogs in `irori_ui::i18n::LANGUAGES`: `en, cs, de, es, fr, it, nl, pl, pt, pt_BR, ro, sv, tr, ru, uk, ja, ko, zh_Hans, zh_Hant`.
 - Each crate owns flat JSON catalogs under `crates/<crate>/locales/<code>.json` and a key namespace: `ui.`, `library.`, `game.`, `manage.`, `settings.`, `bigpicture.`, and `shell.` (`crates/irori/src/strings.rs`).
@@ -151,4 +174,4 @@ cx.spawn_in(window, async move |this, cx| {
 - Write GPUI UI tests with `#[gpui_kit::test]` and `TestAppContext` (see `crates/feature-library/src/ui_tests.rs`): isolate `Paths`, run `Backend::start_for_tests` over an in-memory `Store`, call `run_until_parked`, then open and draw a window.
 - Never enable `gpui-kit`'s `test-support` feature (it pulls conflicting GPUI Fast crates into `Cargo.lock`). Use `gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }` as a dev-dependency instead.
 - On Linux without a display, wrap UI tests in `xvfb-run -a`.
-- Whenever a change affects layout, visual appearance, or interaction, run Irori and verify both light and dark themes (attaching screenshots to the PR), or state explicitly in the PR that you did not render the screen.
+- Whenever a change affects layout, visual appearance, or interaction, run Irori and verify both light and dark themes across affected aspect ratios (`16:9`, `21:9`, `16:10`, `32:9`, and narrow/half-screen via `website/scripts/screenshots/pr_shot.sh --preset matrix`), attaching screenshots to the PR or stating explicitly which screens or aspect ratios were not rendered.

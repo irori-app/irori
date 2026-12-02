@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check whether upstream aria2/aria2 has a newer release than Irori's pinned Windows binary.
 
-Reads ``VERSION`` from ``crates/services/src/web_downloads/aria2_download.rs``,
+Reads ``VERSION`` from ``crates/web-downloads/src/aria2_download.rs``,
 queries the GitHub Releases API for ``aria2/aria2``, and when a newer stable
 version exists:
 
@@ -26,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-ARIA2_DOWNLOAD_RS = Path("crates/services/src/web_downloads/aria2_download.rs")
+ARIA2_DOWNLOAD_RS = Path("crates/web-downloads/src/aria2_download.rs")
 UPSTREAM_LATEST_API = "https://api.github.com/repos/aria2/aria2/releases/latest"
 ALLOWED_ASSET_PREFIX = "https://github.com/aria2/aria2/releases/download/"
 USER_AGENT = "irori-aria2-release-check"

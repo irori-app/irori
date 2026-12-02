@@ -27,9 +27,7 @@ use irori_ui::i18n::{t, t_args};
 
 use super::WineManagerView;
 use super::installed::shorten_home;
-use super::ui::{
-    PAGE_MAX_WIDTH_REM, PillTone, eid, icon_tile, muted_xs, pill, seg_button, seg_group,
-};
+use super::ui::{PillTone, eid, icon_tile, muted_color, muted_xs, pill, seg_button, seg_group};
 use crate::common::{card, plain_tooltip};
 
 /// Height of one row in rem: name + status pills, path, and clickable game chips.
@@ -187,14 +185,10 @@ impl WineManagerView {
 
     /// The Prefixes view body, which owns its scrolling.
     pub(super) fn render_prefixes(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (muted, border, radius_lg, group_box) = {
+        let muted = muted_color(cx);
+        let (border, radius_lg, group_box) = {
             let theme = cx.theme();
-            (
-                theme.muted_foreground,
-                theme.border,
-                theme.radius_lg,
-                theme.group_box,
-            )
+            (theme.border, theme.radius_lg, theme.group_box)
         };
         let body: AnyElement = match &self.prefixes {
             None | Some(PrefixState::Loading) => h_flex()
@@ -399,7 +393,6 @@ impl WineManagerView {
         v_flex()
             .debug_selector(|| "wine-prefixes-content".into())
             .w_full()
-            .max_w(rems(PAGE_MAX_WIDTH_REM))
             .flex_1()
             .min_h_0()
             .px_6()
