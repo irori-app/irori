@@ -2047,7 +2047,7 @@ fn wine_manager_switches_panes_on_narrow_viewport(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn emulators_page_constrains_width_and_hides_search_on_achievements(cx: &mut TestAppContext) {
+fn emulators_page_constrains_width_and_opens_platform_launcher_dialog(cx: &mut TestAppContext) {
     setup(cx);
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -2064,7 +2064,13 @@ fn emulators_page_constrains_width_and_hides_search_on_achievements(cx: &mut Tes
         .expect("window opens")
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
-    vcx.run_until_parked();
+    for _ in 0..200 {
+        vcx.run_until_parked();
+        if vcx.debug_bounds("platform-card-psx").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 
     let content = vcx
         .debug_bounds("emulators-content")
@@ -2073,16 +2079,20 @@ fn emulators_page_constrains_width_and_hides_search_on_achievements(cx: &mut Tes
         content.size.width < px(2000.),
         "emulators page keeps a comfortable max width on ultrawide windows"
     );
-    assert!(vcx.debug_bounds("emulator-tabs").is_some());
     assert!(vcx.debug_bounds("emulators-search").is_some());
+    assert!(vcx.debug_bounds("maker-filter-sony").is_some());
+    assert!(vcx.debug_bounds("systems-attention-badge").is_none());
 
-    click(&mut vcx, "emulators-tab-systems");
-    assert!(vcx.debug_bounds("emulators-search").is_some());
+    // Filtering by Sony keeps PlayStation and hides Nintendo consoles.
+    click(&mut vcx, "maker-filter-sony");
+    assert!(vcx.debug_bounds("platform-card-psx").is_some());
+    assert!(vcx.debug_bounds("platform-card-snes").is_none());
 
-    click(&mut vcx, "emulators-tab-achievements");
+    // Clicking a platform card opens the focused launcher-picker dialog.
+    click(&mut vcx, "platform-card-psx");
     assert!(
-        vcx.debug_bounds("emulators-search").is_none(),
-        "search input is hidden on the Achievements tab"
+        vcx.debug_bounds("platform-dialog").is_some(),
+        "clicking a platform card opens the focused platform launcher dialog"
     );
 }
 
@@ -2102,7 +2112,7 @@ fn open_emulators_window(cx: &mut TestAppContext, w: f32, h: f32) -> VisualTestC
 }
 
 #[gpui_kit::test]
-fn emulators_page_opens_retroarch_cores_dialog(cx: &mut TestAppContext) {
+fn emulators_page_opens_retroarch_cores_and_custom_emulator_dialogs(cx: &mut TestAppContext) {
     setup(cx);
     let mut vcx = open_emulators_window(cx, 1200., 1200.);
     for _ in 0..200 {
@@ -2114,60 +2124,47 @@ fn emulators_page_opens_retroarch_cores_dialog(cx: &mut TestAppContext) {
     }
     assert!(
         vcx.debug_bounds("manage-retroarch-cores").is_some(),
-        "RetroArch card renders Manage cores button"
+        "hero renders Manage cores button"
     );
     click(&mut vcx, "manage-retroarch-cores");
     assert!(
         vcx.debug_bounds("retroarch-cores-dialog").is_some(),
-        "clicking Manage cores opens the dedicated RetroArch cores modal"
+        "clicking Cores opens the dedicated RetroArch cores modal"
+    );
+    vcx.update(|window, cx| {
+        use gpui_kit::component::WindowExt as _;
+        window.close_dialog(cx);
+    });
+    vcx.run_until_parked();
+
+    click(&mut vcx, "emulators-add-custom-btn");
+    assert!(
+        vcx.update(|window, cx| {
+            use gpui_kit::component::WindowExt as _;
+            window.has_active_dialog(cx)
+        }),
+        "clicking Add emulator opens the custom emulator dialog"
     );
 }
 
 #[gpui_kit::test]
-fn emulators_page_features_retroarch_avoids_false_bios_badge_and_lists_ra_engines(
-    cx: &mut TestAppContext,
-) {
+fn emulators_page_avoids_false_bios_badge_and_opens_achievements_dialog(cx: &mut TestAppContext) {
     setup(cx);
     let mut vcx = open_emulators_window(cx, 1400., 1200.);
-    let ra_dl = irori_engines::engine("retroarch")
-        .unwrap()
-        .downloadable_on(irori_engines::Host::current());
-    let standalone_id = if ra_dl {
-        "engine-duckstation"
-    } else {
-        "engine-mame"
-    };
     for _ in 0..200 {
         vcx.run_until_parked();
-        if vcx.debug_bounds("engine-retroarch").is_some()
-            && (!ra_dl || vcx.debug_bounds(standalone_id).is_some())
-        {
+        if vcx.debug_bounds("platform-card-ps2").is_some() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    for _ in 0..2 {
-        vcx.update(|w, cx| _ = w.draw(cx));
-        vcx.run_until_parked();
-    }
-    assert!(
-        vcx.debug_bounds("expand-manual-engines").is_none(),
-        "manual setup section renders expanded without a collapse banner"
-    );
-
-    let retro = vcx.debug_bounds("engine-retroarch").expect("RetroArch");
-    let standalone = vcx.debug_bounds(standalone_id).expect("standalone card");
-    assert!(
-        retro.size.width > standalone.size.width * 1.5,
-        "RetroArch spans full width: retro={retro:?}, standalone={standalone:?}"
-    );
-    assert!(
-        standalone.top() >= retro.bottom(),
-        "standalone grid starts below RetroArch"
-    );
     assert!(vcx.debug_bounds("systems-attention-badge").is_none());
 
-    click(&mut vcx, "emulators-tab-achievements");
+    click(&mut vcx, "emulators-achievements-btn");
+    assert!(
+        vcx.debug_bounds("retro-achievements-dialog").is_some(),
+        "clicking Achievements opens the RetroAchievements modal"
+    );
     for id in [
         "retro-engine-retroarch",
         "retro-engine-pcsx2",
@@ -2177,7 +2174,7 @@ fn emulators_page_features_retroarch_avoids_false_bios_badge_and_lists_ra_engine
     ] {
         assert!(
             vcx.debug_bounds(id).is_some(),
-            "Achievements tab lists supported emulator {id} even before sign-in"
+            "Achievements dialog lists supported emulator {id} even before sign-in"
         );
     }
 }
