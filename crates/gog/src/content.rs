@@ -622,9 +622,17 @@ fn inflate(data: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     match flate2::read::ZlibDecoder::new(data).read_to_end(&mut out) {
         Ok(_) => Ok(out),
-        // Some documents are served uncompressed.
-        Err(_) if data.first() == Some(&b'{') => Ok(data.to_vec()),
-        Err(e) => Err(e).context("could not decompress the GOG document"),
+        // Some documents (such as v1 manifests) are served uncompressed,
+        // occasionally with a UTF-8 BOM or leading whitespace/newlines.
+        Err(e) => {
+            let trimmed = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data);
+            let trimmed = trimmed.trim_ascii_start();
+            if matches!(trimmed.first(), Some(b'{' | b'[')) {
+                Ok(trimmed.to_vec())
+            } else {
+                Err(e).context("could not decompress the GOG document")
+            }
+        }
     }
 }
 
@@ -800,12 +808,14 @@ impl Client {
         timestamp: &str,
         manifest: &str,
     ) -> Result<Value> {
-        self.json(self.get(&format!(
-            "{}/content-system/v1/manifests/{product}/{os}/{timestamp}/{manifest}",
-            self.endpoints.cdn
-        )))
-        .await
-        .context("Could not download a depot's file list")
+        Ok(self
+            .zlib_json(&format!(
+                "{}/content-system/v1/manifests/{product}/{os}/{timestamp}/{manifest}",
+                self.endpoints.cdn
+            ))
+            .await
+            .context("Could not download a depot's file list")?
+            .0)
     }
 
     /// Signed download endpoints of a product's files (generation 2), or of
@@ -1078,5 +1088,78 @@ mod tests {
         assert_eq!(b.select(None, Some("1")).unwrap().generation, 1);
         assert!(b.select(None, Some("9")).is_none());
         assert_eq!(b.branches(), ["beta"]);
+    }
+
+    #[test]
+    fn inflates_zlib_and_uncompressed_json_with_leading_whitespace_or_bom() {
+        use std::io::Write as _;
+
+        let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(br#"{"version":2}"#).unwrap();
+        let compressed = enc.finish().unwrap();
+        assert_eq!(inflate(&compressed).unwrap(), br#"{"version":2}"#);
+
+        assert_eq!(inflate(br#"{"version":1}"#).unwrap(), br#"{"version":1}"#);
+        assert_eq!(
+            inflate(b"\n{\n  \"version\": 1\n}").unwrap(),
+            b"{\n  \"version\": 1\n}"
+        );
+        assert_eq!(inflate(b"\r\n\t [1, 2]").unwrap(), b"[1, 2]");
+        assert_eq!(
+            inflate(b"\xEF\xBB\xBF\n{\"version\":1}").unwrap(),
+            b"{\"version\":1}"
+        );
+        assert!(inflate(b"not valid zlib or json").is_err());
+    }
+
+    #[tokio::test]
+    async fn fetches_uncompressed_v1_meta_and_depot_with_leading_newline() {
+        let meta_body = b"\n{\n  \"product\": {\n    \"rootGameID\": \"1441704976\",\n    \"timestamp\": 50078739,\n    \"installDirectory\": \"Return to Castle Wolfenstein\",\n    \"gameIDs\": [{\"gameID\": \"1441704976\", \"name\": {\"en\": \"Return to Castle Wolfenstein\"}}],\n    \"depots\": [{\"gameIDs\": [\"1441704976\"], \"languages\": [\"Neutral\"], \"manifest\": \"depot.json\", \"size\": \"1274800\"}]\n  },\n  \"version\": 1\n}".to_vec();
+        let depot_body = b"\xEF\xBB\xBF\n{\n  \"version\": 1,\n  \"depot\": {\n    \"files\": [\n      {\"path\": \"1441704976/support.exe\", \"size\": 1274800, \"offset\": 0, \"hash\": \"abc\", \"support\": true}\n    ]\n  }\n}".to_vec();
+
+        let server = irori_depot::test_server::TestServer::start(move |req| {
+            if req.path == "/v1/repository.json" {
+                irori_depot::test_server::Resp {
+                    status: 200,
+                    body: meta_body.clone(),
+                    ..Default::default()
+                }
+            } else if req.path
+                == "/content-system/v1/manifests/1441704976/windows/50078739/depot.json"
+            {
+                irori_depot::test_server::Resp {
+                    status: 200,
+                    body: depot_body.clone(),
+                    ..Default::default()
+                }
+            } else {
+                irori_depot::test_server::Resp::status(404)
+            }
+        });
+        let client = Client::new(Endpoints {
+            cdn: server.base(),
+            ..Default::default()
+        })
+        .unwrap();
+        let build = BuildItem {
+            build_id: "48442691146817137".into(),
+            generation: 1,
+            link: Some(server.url("/v1/repository.json")),
+            ..Default::default()
+        };
+        let (meta, _) = client.build_meta(&build).await.unwrap();
+        assert_eq!(meta.generation, 1);
+        assert_eq!(meta.base_product, "1441704976");
+        assert_eq!(meta.timestamp, "50078739");
+        assert_eq!(meta.depots.len(), 1);
+
+        let depot = client
+            .v1_depot("1441704976", "windows", "50078739", "depot.json")
+            .await
+            .unwrap();
+        let (files, _) = parse_v1_depot(&depot, "1441704976").unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(files[0].support);
+        assert_eq!(files[0].path, "1441704976/support.exe");
     }
 }

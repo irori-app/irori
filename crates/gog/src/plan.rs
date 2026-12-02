@@ -191,6 +191,18 @@ fn signature(item: &DepotItem) -> Option<String> {
     })
 }
 
+/// Path of a v1 support file inside the support directory: `<product>/<rel>`.
+/// Real v1 depot manifests often already prefix `path` with `<product>/`.
+fn v1_support_path(product: &str, path: &str) -> Result<String> {
+    let norm = irori_depot::path::normalize(path)?;
+    if let Some(rest) = norm.strip_prefix(product)
+        && rest.starts_with('/')
+    {
+        return Ok(norm);
+    }
+    irori_depot::path::normalize(&format!("{product}/{norm}"))
+}
+
 /// Where a v2 file goes: the game folder, or `<product>/<path>` in the
 /// support folder.
 fn destination(item: &DepotItem) -> Result<(bool, String)> {
@@ -319,10 +331,7 @@ pub fn plan(
         for f in &new.v1_files {
             present.insert(f.path.to_lowercase());
             let (support, rel) = if f.support {
-                (
-                    true,
-                    irori_depot::path::normalize(&format!("{}/{}", f.product, f.path))?,
-                )
+                (true, v1_support_path(&f.product, &f.path)?)
             } else {
                 (false, irori_depot::path::normalize(&f.path)?)
             };
@@ -367,17 +376,11 @@ pub fn plan(
             .collect();
         gone.sort_by_key(|(p, _)| p.as_str());
         for (_, f) in gone {
-            {
-                let rel = irori_depot::path::normalize(&f.path)?;
-                if f.support {
-                    out.remove_support
-                        .push(irori_depot::path::normalize(&format!(
-                            "{}/{rel}",
-                            f.product
-                        ))?);
-                } else {
-                    out.remove_game.push(rel);
-                }
+            if f.support {
+                out.remove_support
+                    .push(v1_support_path(&f.product, &f.path)?);
+            } else {
+                out.remove_game.push(irori_depot::path::normalize(&f.path)?);
             }
         }
         out.dirs = new
@@ -815,6 +818,49 @@ mod tests {
         assert_eq!(p.dirs, ["data"]);
         let again = plan(&files, Some(&files), &|_, _| true).unwrap();
         assert!(again.game.is_empty());
+    }
+
+    #[test]
+    fn v1_support_paths_avoid_duplicating_product_prefix() {
+        let old = BuildFiles {
+            generation: 1,
+            v1_files: vec![
+                V1File {
+                    product: "10".into(),
+                    path: "10/galaxy_setup.exe".into(),
+                    offset: 0,
+                    size: 12,
+                    md5: A.into(),
+                    executable: false,
+                    support: true,
+                },
+                V1File {
+                    product: "10".into(),
+                    path: "100/other.exe".into(),
+                    offset: 12,
+                    size: 8,
+                    md5: B.into(),
+                    executable: false,
+                    support: true,
+                },
+            ],
+            v1_folder: "windows/123".into(),
+            ..Default::default()
+        };
+        let p = plan(&old, None, &|_, _| true).unwrap();
+        let support_paths: Vec<&str> = p.support.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(support_paths, ["10/galaxy_setup.exe", "10/100/other.exe"]);
+
+        let empty = BuildFiles {
+            generation: 1,
+            v1_folder: "windows/124".into(),
+            ..Default::default()
+        };
+        let u = plan(&empty, Some(&old), &|_, _| true).unwrap();
+        assert_eq!(
+            u.remove_support,
+            ["10/galaxy_setup.exe", "10/100/other.exe"]
+        );
     }
 
     #[tokio::test]
