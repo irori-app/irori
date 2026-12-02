@@ -116,8 +116,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME", "push"))
     parser.add_argument("--base-sha", default=os.environ.get("PR_BASE_SHA"))
     parser.add_argument("--head-sha", default=os.environ.get("PR_HEAD_SHA"))
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args(argv)
 
+    from ci_affected import compute_cargo_scope
+
+    cargo_scope_args = "--workspace"
     if (
         args.event not in ("pull_request", "push")
         or not args.base_sha
@@ -131,6 +135,12 @@ def main(argv: list[str]) -> int:
             paths = git_changed_paths(args.base_sha, args.head_sha, event=args.event)
             changed = needs_code_ci(paths)
             packaging_changed = needs_packaging_ci(paths)
+            if changed:
+                cargo_scope_args, _ = compute_cargo_scope(
+                    args.root.resolve(),
+                    paths,
+                    event=args.event,
+                )
         except subprocess.CalledProcessError as exc:
             print(
                 f"warning: git diff failed ({exc}); defaulting to code_changed=true",
@@ -138,16 +148,19 @@ def main(argv: list[str]) -> int:
             )
             changed = True
             packaging_changed = True
+            cargo_scope_args = "--workspace"
 
     code_val = "true" if changed else "false"
     pkg_val = "true" if packaging_changed else "false"
     print(f"code_changed={code_val}")
     print(f"packaging_changed={pkg_val}")
+    print(f"cargo_scope_args={cargo_scope_args}")
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output:
         with open(github_output, "a", encoding="utf-8") as fh:
             fh.write(f"code_changed={code_val}\n")
             fh.write(f"packaging_changed={pkg_val}\n")
+            fh.write(f"cargo_scope_args={cargo_scope_args}\n")
     return 0
 
 

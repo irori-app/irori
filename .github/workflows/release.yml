@@ -602,7 +602,27 @@ jobs:
       - name: Rust and clang on Windows on Arm
         if: matrix.arch == 'arm64'
         uses: ./.github/actions/windows-arm64-tools
+      - name: Exclude build directories from Windows Defender
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, (Join-Path $env:USERPROFILE '.cargo') -ErrorAction Stop
+            Add-MpPreference -ExclusionProcess 'cargo.exe', 'rustc.exe', 'rust-lld.exe', 'link.exe' -ErrorAction Stop
+          } catch {
+            Write-Host "Skipping Defender exclusions: $_"
+          }
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - name: Configure rust-lld fast linker on Windows
+        shell: pwsh
+        run: |
+          $sysroot = (rustc --print sysroot).Trim()
+          $hostTriple = (rustc -vV | Select-String '^host:').ToString().Split(':')[1].Trim()
+          $lld = Join-Path $sysroot "lib\rustlib\$hostTriple\bin\rust-lld.exe"
+          if (Test-Path -LiteralPath $lld) {
+            $envVar = 'CARGO_TARGET_' + ($hostTriple.ToUpper() -replace '-', '_') + '_LINKER'
+            "$envVar=$lld" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Host "Configured fast Windows linker: $envVar=$lld"
+          }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: release-v2

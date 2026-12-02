@@ -1,0 +1,134 @@
+"""Tests for ci_affected.py: python3 -m unittest discover -s .github/scripts"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from ci_affected import compute_cargo_scope, load_workspace_graph, transitive_reverse_deps  # noqa: E402
+
+REPO_ROOT = SCRIPT_DIR.parents[1]
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def _make_sample_workspace(root: Path) -> None:
+    _write(
+        root / "Cargo.toml",
+        '\n'.join([
+            '[workspace]',
+            'members = ["crates/*"]',
+            'exclude = ["crates/vendored"]',
+        ]) + '\n',
+    )
+    _write(
+        root / "crates/core/Cargo.toml",
+        '[package]\nname = "irori-core"\nversion = "0.1.0"\n',
+    )
+    _write(
+        root / "crates/store-zoom/Cargo.toml",
+        '[package]\nname = "irori-zoom"\nversion = "0.1.0"\n\n[dependencies]\nirori-core = { workspace = true }\n',
+    )
+    _write(
+        root / "crates/store-epic/Cargo.toml",
+        '[package]\nname = "irori-epic"\nversion = "0.1.0"\n\n[dependencies]\nirori-core = { workspace = true }\n',
+    )
+    _write(
+        root / "crates/app/Cargo.toml",
+        '[package]\nname = "irori"\nversion = "0.1.0"\n\n[dependencies]\nirori-zoom = { workspace = true }\nirori-epic = { workspace = true }\n',
+    )
+    _write(
+        root / "crates/vendored/Cargo.toml",
+        '[package]\nname = "gpui-pre-windows"\nversion = "0.3.9"\n',
+    )
+
+
+class CiAffectedTests(unittest.TestCase):
+    def test_leaf_crate_scopes_to_self_and_reverse_dependents(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_sample_workspace(root)
+
+            scope, affected = compute_cargo_scope(
+                root,
+                ["crates/store-zoom/src/lib.rs", "docs/ARCHITECTURE.md"],
+                event="pull_request",
+            )
+            self.assertEqual(affected, ["irori", "irori-zoom"])
+            self.assertEqual(scope, "-p irori -p irori-zoom")
+
+    def test_root_crate_expands_to_full_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_sample_workspace(root)
+
+            scope, affected = compute_cargo_scope(
+                root,
+                ["crates/core/src/lib.rs"],
+                event="pull_request",
+            )
+            self.assertEqual(scope, "--workspace")
+            self.assertEqual(affected, ["irori", "irori-core", "irori-epic", "irori-zoom"])
+
+    def test_global_vendored_or_non_pr_falls_back_to_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_sample_workspace(root)
+
+            for paths, event in [
+                (["Cargo.toml"], "pull_request"),
+                (["Cargo.lock"], "pull_request"),
+                ([".gitattributes"], "pull_request"),
+                (["crates/vendored/src/window.rs"], "pull_request"),
+                (["assets/themes/night.json"], "pull_request"),
+                ([".github/workflows/ci.yml"], "pull_request"),
+                (["crates/store-zoom/src/lib.rs"], "push"),
+                ([], "pull_request"),
+            ]:
+                with self.subTest(paths=paths, event=event):
+                    scope, _ = compute_cargo_scope(root, paths, event=event)
+                    self.assertEqual(scope, "--workspace")
+
+    def test_target_gated_and_dev_dependencies_are_included(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_sample_workspace(root)
+            _write(
+                root / "crates/helper/Cargo.toml",
+                '[package]\nname = "irori-helper"\nversion = "0.1.0"\n',
+            )
+            _write(
+                root / "crates/app/Cargo.toml",
+                '[package]\nname = "irori"\nversion = "0.1.0"\n\n'
+                '[target.\'cfg(windows)\'.dependencies]\nirori-helper = { workspace = true }\n',
+            )
+            _, rdeps = load_workspace_graph(root)
+            self.assertEqual(
+                transitive_reverse_deps(["irori-helper"], rdeps),
+                ["irori", "irori-helper"],
+            )
+
+    def test_live_repository_leaf_crate_scoping(self) -> None:
+        scope, affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/store-zoom/src/lib.rs"],
+            event="pull_request",
+        )
+        self.assertIn("irori-zoom", affected)
+        self.assertIn("irori", affected)
+        self.assertNotIn("irori-library", affected)
+        self.assertNotIn("irori-settings", affected)
+        self.assertTrue(scope.startswith("-p "))
+
+
+if __name__ == "__main__":
+    unittest.main()
