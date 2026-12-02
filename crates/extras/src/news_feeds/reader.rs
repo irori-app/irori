@@ -25,9 +25,13 @@ const ARTICLE_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const ARTICLE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Hard byte cap per HTML page fetched for Reader Mode.
 const MAX_ARTICLE_BYTES: usize = 1_500_000;
-/// If the RSS feed already provides at least this many characters of plain
-/// prose, skip fetching the web page entirely.
-const RICH_RSS_CHARS: usize = 600;
+/// Minimum plain-text characters required before assuming an RSS/Atom entry
+/// already ships the full article and skipping the Reader Mode fetch.
+const RICH_RSS_CHARS: usize = 2_000;
+/// Minimum distinct non-empty prose blocks required alongside
+/// [`RICH_RSS_CHARS`] so a single long lead paragraph (such as Polygon's RSS
+/// summaries) still triggers Reader Mode.
+const RICH_RSS_MIN_PARAGRAPHS: usize = 3;
 /// Minimum extracted prose characters required to prefer Reader Mode output
 /// over the RSS summary.
 const MIN_EXTRACTED_CHARS: usize = 220;
@@ -38,7 +42,7 @@ const MAX_INLINE_MEDIA: usize = 20;
 const MIN_EDITORIAL_IMAGE_PX: u32 = 80;
 /// Cache filename suffix bumped whenever extraction rules change so older
 /// cached scrapes re-extract automatically.
-const CACHE_VERSION: &str = "v3";
+const CACHE_VERSION: &str = "v4";
 
 /// Resolved article HTML ready for Irori's native `rich_text` renderer.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,12 +51,47 @@ pub struct ArticleContent {
     pub body_html: String,
     pub image_url: Option<String>,
     pub used_reader_mode: bool,
+    pub is_summary: bool,
 }
 
 fn article_cache_path(url: &str) -> PathBuf {
     cache_dir("news")
         .join("articles")
         .join(format!("{}-{CACHE_VERSION}.json", url_hash(url)))
+}
+
+/// Sanitize an RSS/Atom fallback body, stripping trailing teaser CTAs (such as
+/// `Read more` or `Read the full article on ...`) and marking whether the
+/// result is only a summary rather than a complete full-text feed entry.
+pub fn fallback_article_content(
+    url: &str,
+    article_title: &str,
+    fallback_html: &str,
+    fallback_image: Option<&str>,
+) -> ArticleContent {
+    fallback_article_content_with_truncated(url, article_title, fallback_html, fallback_image).0
+}
+
+fn fallback_article_content_with_truncated(
+    url: &str,
+    article_title: &str,
+    fallback_html: &str,
+    fallback_image: Option<&str>,
+) -> (ArticleContent, bool) {
+    let base = is_http_url(url).then_some(url);
+    let (stripped_rss, had_teaser_cta) = strip_trailing_rss_teaser_impl(fallback_html, base);
+    let truncated = had_teaser_cta || ends_with_truncation_ellipsis(fallback_html);
+    let clean_fallback = sanitize_article_html_with_base(&stripped_rss, Some(article_title), base);
+    let complete = !truncated && rss_body_looks_complete(&clean_fallback);
+    (
+        ArticleContent {
+            body_html: clean_fallback,
+            image_url: fallback_image.map(str::to_string),
+            used_reader_mode: false,
+            is_summary: !complete,
+        },
+        truncated,
+    )
 }
 
 /// Fetch readable article HTML for `url` on demand, returning cached or
@@ -65,15 +104,10 @@ pub async fn fetch_reader_article(
     fallback_image: Option<&str>,
 ) -> ArticleContent {
     let base = is_http_url(url).then_some(url);
-    let clean_fallback = sanitize_article_html_with_base(fallback_html, Some(article_title), base);
-    let fallback = ArticleContent {
-        body_html: clean_fallback,
-        image_url: fallback_image.map(str::to_string),
-        used_reader_mode: false,
-    };
+    let (fallback, truncated) =
+        fallback_article_content_with_truncated(url, article_title, fallback_html, fallback_image);
 
-    if strip_tags_plain(&fallback.body_html).chars().count() >= RICH_RSS_CHARS || !is_http_url(url)
-    {
+    if !fallback.is_summary || !is_http_url(url) {
         return fallback;
     }
 
@@ -92,10 +126,19 @@ pub async fn fetch_reader_article(
         return fallback;
     };
 
+    if !truncated {
+        let fallback_chars = strip_tags_plain(&fallback.body_html).chars().count();
+        let extracted_chars = strip_tags_plain(&extracted_html).chars().count();
+        if fallback_chars > 0 && extracted_chars < fallback_chars {
+            return fallback;
+        }
+    }
+
     let content = ArticleContent {
         body_html: extracted_html,
         image_url: fallback.image_url.or(og_image),
         used_reader_mode: true,
+        is_summary: false,
     };
     let _ = cache_write(&path, &content).await;
     content
@@ -122,6 +165,12 @@ static RE_PLAIN_TAGS_BLOCK: Lazy<Option<Regex>> = Lazy::new(|| {
 });
 static RE_ANCHOR_TAG: Lazy<Option<Regex>> =
     Lazy::new(|| Regex::new(r"(?is)<a\b[^>]*>.*?</a>").ok());
+static RE_PROSE_BLOCK: Lazy<Option<Regex>> = Lazy::new(|| {
+    Regex::new(
+        r"(?is)<p\b[^>]*>(.*?)</p>|<li\b[^>]*>(.*?)</li>|<blockquote\b[^>]*>(.*?)</blockquote>|<h[2-4]\b[^>]*>(.*?)</h[2-4]>",
+    )
+    .ok()
+});
 
 /// Extract clean `<article>` or `<main>` HTML and optional `og:image` from raw
 /// HTML without spawning any web engine.
@@ -1418,6 +1467,303 @@ fn is_ui_micro_copy(lower: &str) -> bool {
         || lower.starts_with("add ") && lower.contains("preferred source")
 }
 
+/// Remove trailing RSS teaser CTA blocks (such as Rock Paper Shotgun /
+/// Eurogamer's `<p><a href="...">Read more</a></p>` or GamingOnLinux's
+/// `<p>Read the full article on <a href="...">GamingOnLinux</a>.</p>`) while
+/// leaving editorial links earlier in the text untouched.
+pub(crate) fn strip_trailing_rss_teaser(html: &str, article_url: Option<&str>) -> String {
+    strip_trailing_rss_teaser_impl(html, article_url).0
+}
+
+fn strip_trailing_rss_teaser_impl(html: &str, article_url: Option<&str>) -> (String, bool) {
+    let base = article_url.and_then(|u| Url::parse(u).ok());
+    let article_key = article_url.and_then(|u| canonical_article_key(u, None));
+    let mut current = html.to_string();
+    let mut found_teaser = false;
+
+    for _ in 0..4 {
+        let trimmed = trim_trailing_void_breaks(&current);
+        let Some((close_start, tag_name)) = parse_trailing_close_tag(trimmed) else {
+            break;
+        };
+        let Some((open_start, open_tag_end)) =
+            find_matching_open_tag(trimmed, close_start, tag_name)
+        else {
+            break;
+        };
+        let block = &trimmed[open_start..];
+        let block_lower = block.to_ascii_lowercase();
+        if block_lower.contains("<img")
+            || block_lower.contains("<video")
+            || block_lower.contains("<iframe")
+        {
+            break;
+        }
+        let inner = &trimmed[open_tag_end + 1..close_start];
+        let block_plain = strip_tags_plain(inner);
+        let has_self_link = article_key
+            .as_deref()
+            .is_some_and(|key| block_links_to_article(block, base.as_ref(), key));
+
+        if is_generic_teaser_cta(&block_plain)
+            || (has_self_link && is_self_link_teaser_text(&block_plain))
+        {
+            found_teaser = true;
+            if !strip_tags_plain(&trimmed[..open_start]).is_empty() {
+                current = trimmed[..open_start].trim_end().to_string();
+                continue;
+            }
+            break;
+        }
+
+        if matches!(tag_name, "p" | "div" | "span") {
+            let inner_trimmed = inner.trim_end_matches(|c: char| {
+                c.is_whitespace() || matches!(c, '.' | '!' | '»' | '›' | '→' | ']' | ')')
+            });
+            if let Some((a_close_rel, "a")) = parse_trailing_close_tag(inner_trimmed)
+                && let Some((a_open_rel, a_tag_end_rel)) =
+                    find_matching_open_tag(inner_trimmed, a_close_rel, "a")
+            {
+                let anchor = &inner_trimmed[a_open_rel..];
+                let a_plain = strip_tags_plain(&inner_trimmed[a_tag_end_rel + 1..a_close_rel]);
+                let a_self_link = article_key
+                    .as_deref()
+                    .is_some_and(|key| block_links_to_article(anchor, base.as_ref(), key));
+                if is_generic_teaser_cta(&a_plain)
+                    || (a_self_link && is_inline_self_teaser_text(&a_plain))
+                {
+                    found_teaser = true;
+                    let kept_inner = inner_trimmed[..a_open_rel].trim_end();
+                    if !strip_tags_plain(kept_inner).is_empty() {
+                        let open_tag = &trimmed[open_start..=open_tag_end];
+                        let close_tag = &trimmed[close_start..];
+                        current = format!(
+                            "{}{open_tag}{kept_inner}{close_tag}",
+                            &trimmed[..open_start]
+                        );
+                    }
+                }
+            }
+        }
+        break;
+    }
+
+    (current, found_teaser)
+}
+
+fn ends_with_truncation_ellipsis(html: &str) -> bool {
+    let plain = strip_tags_plain(html);
+    let trimmed = plain.trim_end();
+    trimmed.ends_with("[...]")
+        || trimmed.ends_with("[…]")
+        || trimmed.ends_with("...")
+        || trimmed.ends_with('…')
+}
+
+fn rss_body_looks_complete(clean_html: &str) -> bool {
+    strip_tags_plain(clean_html).chars().count() >= RICH_RSS_CHARS
+        && count_prose_blocks(clean_html) >= RICH_RSS_MIN_PARAGRAPHS
+}
+
+fn count_prose_blocks(html: &str) -> usize {
+    let Some(re) = RE_PROSE_BLOCK.as_ref() else {
+        return 0;
+    };
+    re.captures_iter(html)
+        .filter(|caps| {
+            (1..=4)
+                .filter_map(|i| caps.get(i))
+                .any(|m| !strip_tags_plain(m.as_str()).is_empty())
+        })
+        .count()
+}
+
+fn canonical_article_key(raw: &str, base: Option<&Url>) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed = Url::parse(trimmed)
+        .ok()
+        .or_else(|| base.and_then(|b| b.join(trimmed).ok()))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    let path = parsed.path().trim_end_matches('/').to_ascii_lowercase();
+    Some(format!("{host}{path}"))
+}
+
+fn block_links_to_article(fragment: &str, base: Option<&Url>, article_key: &str) -> bool {
+    let len = fragment.len();
+    let mut i = 0;
+    while i < len {
+        let Some(rel) = fragment[i..].find('<') else {
+            break;
+        };
+        let tag_start = i + rel;
+        let Some(tag_end) = find_tag_end(fragment, tag_start) else {
+            break;
+        };
+        let raw_tag = &fragment[tag_start + 1..tag_end];
+        let next_i = tag_end + 1;
+        if let Some((false, name, attrs, _)) = parse_tag_head(raw_tag)
+            && name == "a"
+        {
+            let parsed = parse_attrs(attrs);
+            if let Some(href) = attr_value(&parsed, "href")
+                && canonical_article_key(href, base).as_deref() == Some(article_key)
+            {
+                return true;
+            }
+        }
+        i = next_i;
+    }
+    false
+}
+
+fn trim_trailing_void_breaks(mut s: &str) -> &str {
+    loop {
+        s = s.trim_end();
+        if !s.ends_with('>') {
+            return s;
+        }
+        let Some(open) = s.rfind('<') else {
+            return s;
+        };
+        let raw_tag = &s[open + 1..s.len() - 1];
+        if let Some((false, name, _, _)) = parse_tag_head(raw_tag)
+            && matches!(name.as_str(), "br" | "hr")
+        {
+            s = &s[..open];
+            continue;
+        }
+        return s;
+    }
+}
+
+fn parse_trailing_close_tag(s: &str) -> Option<(usize, &'static str)> {
+    if !s.ends_with('>') {
+        return None;
+    }
+    let close_start = s.rfind("</")?;
+    let name = s[close_start + 2..s.len() - 1].trim().to_ascii_lowercase();
+    let tag = match name.as_str() {
+        "p" => "p",
+        "div" => "div",
+        "span" => "span",
+        "a" => "a",
+        _ => return None,
+    };
+    Some((close_start, tag))
+}
+
+fn find_matching_open_tag(html: &str, close_start: usize, target: &str) -> Option<(usize, usize)> {
+    let prefix = &html[..close_start];
+    let len = prefix.len();
+    let mut i = 0;
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+
+    while i < len {
+        let Some(rel) = prefix[i..].find('<') else {
+            break;
+        };
+        let tag_start = i + rel;
+        let rest = &prefix[tag_start..];
+        if rest.starts_with("<!--") {
+            i = rest.find("-->").map_or(len, |e| tag_start + e + 3);
+            continue;
+        }
+        let Some(tag_end) = find_tag_end(prefix, tag_start) else {
+            break;
+        };
+        let raw_tag = &prefix[tag_start + 1..tag_end];
+        let next_i = tag_end + 1;
+        if let Some((closing, name, _, self_closing)) = parse_tag_head(raw_tag)
+            && name == target
+        {
+            if !closing && !self_closing {
+                stack.push((tag_start, tag_end));
+            } else if closing {
+                stack.pop();
+            }
+        }
+        i = next_i;
+    }
+
+    stack.pop()
+}
+
+fn normalize_cta_text(plain: &str) -> String {
+    plain
+        .trim()
+        .trim_matches(|c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '.' | '!' | ':' | '…' | '»' | '›' | '→' | '>' | '[' | ']' | '(' | ')'
+                )
+        })
+        .to_ascii_lowercase()
+}
+
+fn is_wordpress_appeared_first_on(lower: &str) -> bool {
+    lower.chars().count() <= 220
+        && lower.starts_with("the post ")
+        && lower.contains(" appeared first on ")
+}
+
+fn is_generic_teaser_cta(plain: &str) -> bool {
+    let lower = normalize_cta_text(plain);
+    if lower.is_empty() {
+        return false;
+    }
+    if is_wordpress_appeared_first_on(&lower) {
+        return true;
+    }
+    if lower.chars().count() > 80 {
+        return false;
+    }
+    matches!(
+        lower.as_str(),
+        "read more"
+            | "continue reading"
+            | "keep reading"
+            | "read full article"
+            | "read the full article"
+            | "read full story"
+            | "read the full story"
+            | "read full post"
+            | "read the full post"
+            | "read the rest"
+            | "view full article"
+            | "view the full article"
+            | "full article"
+            | "full story"
+            | "more"
+    ) || lower.starts_with("read the full article ")
+        || lower.starts_with("read the rest of ")
+        || lower.starts_with("continue reading ")
+}
+
+fn is_self_link_teaser_text(plain: &str) -> bool {
+    let trimmed = plain.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if is_wordpress_appeared_first_on(&lower) {
+        return true;
+    }
+    trimmed.chars().count() <= 80 && !trimmed.contains(". ")
+}
+
+fn is_inline_self_teaser_text(plain: &str) -> bool {
+    let trimmed = plain.trim();
+    !trimmed.is_empty() && trimmed.chars().count() <= 40 && !trimmed.contains(". ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1672,5 +2018,61 @@ mod tests {
         assert!(!clean.contains("sddefault.jpg"));
         assert!(!clean.contains("Your browser does not support"));
         assert!(!clean.contains("ads.example.com/ad.mp4"));
+    }
+
+    #[test]
+    fn fallback_article_content_strips_trailing_read_more_and_keeps_editorial_links() {
+        let rps_url = "https://www.rockpapershotgun.com/steam-next-fest-cancelled";
+        let rps_html = format!(
+            r#"<img src="https://assetsio.gnwcdn.com/next-fest.png" /> <p>Valve announced the cancellation of February's Steam Next Fest. <a href="https://store.steampowered.com/news/app/1/view/2">Read more on Steam.</a></p>
+ <p><a href="{rps_url}">Read more</a></p>"#
+        );
+        let rps = fallback_article_content(rps_url, "Next Fest", &rps_html, None);
+        assert!(rps.is_summary);
+        assert!(rps.body_html.contains("Valve announced"));
+        assert!(rps.body_html.contains("Read more on Steam."));
+        assert!(!rps.body_html.contains(">Read more<"));
+
+        let gol_url = "https://www.gamingonlinux.com/2026/11/itch-showcase/";
+        let gol_html = format!(
+            r#"Everyone is doing a showcase now.<p><img src="https://www.gamingonlinux.com/img.webp" /></p><p>Read the full article on <a href="{gol_url}">GamingOnLinux</a>.</p>"#
+        );
+        let gol = fallback_article_content(gol_url, "Itch", &gol_html, None);
+        assert!(gol.is_summary);
+        assert!(gol.body_html.contains("Everyone is doing a showcase now."));
+        assert!(!gol.body_html.contains("Read the full article"));
+
+        let inline_url = "https://example.com/post";
+        let inline_html = r#"<p>Short intro paragraph. <a href="https://example.com/post#more-7">Ler mais »</a></p>"#;
+        let inline = fallback_article_content(inline_url, "Post", inline_html, None);
+        assert!(inline.is_summary);
+        assert!(inline.body_html.contains("Short intro paragraph."));
+        assert!(!inline.body_html.contains("Ler mais"));
+
+        let wp_html = r#"<p>Opening summary.</p><p>The post <a href="https://example.com/post">My Post</a> appeared first on <a href="https://example.com">Example</a>.</p>"#;
+        let wp = fallback_article_content(inline_url, "My Post", wp_html, None);
+        assert!(wp.is_summary);
+        assert!(wp.body_html.contains("Opening summary."));
+        assert!(!wp.body_html.contains("appeared first on"));
+    }
+
+    #[test]
+    fn fallback_article_content_distinguishes_complete_rss_from_long_teasers() {
+        let url = "https://example.com/long-article";
+        let para = "Detailed technical breakdown of Linux gaming performance, Vulkan shader compilation, and controller input latency across desktop and handheld systems. ".repeat(6);
+        let full_rss = format!("<p>{para}</p><p>{para}</p><p>{para}</p>");
+        let full = fallback_article_content(url, "Long", &full_rss, None);
+        assert!(!full.is_summary);
+
+        // Even a >2,000-char RSS entry ending with a Read more link is still a teaser.
+        let long_teaser_html = format!(r#"{full_rss}<p><a href="{url}">Read more</a></p>"#);
+        let long_teaser = fallback_article_content(url, "Long", &long_teaser_html, None);
+        assert!(long_teaser.is_summary);
+        assert!(!long_teaser.body_html.contains(">Read more<"));
+
+        // A single long Polygon-style paragraph (>600 chars, no Read more link) is still a summary.
+        let single_para = format!("<p>{para}</p>");
+        let polygon_like = fallback_article_content(url, "Single", &single_para, None);
+        assert!(polygon_like.is_summary);
     }
 }

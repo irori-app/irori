@@ -690,7 +690,7 @@ impl NewsSection {
                 .gaming
                 .reader_content
                 .as_ref()
-                .is_some_and(|c| !c.used_reader_mode && c.body_html.len() < 700);
+                .is_some_and(|c| c.is_summary);
 
         let reader_body: AnyElement = if self.gaming.reader_loading && body_html.trim().is_empty() {
             v_flex()
