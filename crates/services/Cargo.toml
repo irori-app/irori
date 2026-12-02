@@ -20,6 +20,7 @@ irori-mods.workspace = true
 irori-reshade.workspace = true
 irori-app-update.workspace = true
 irori-ludusavi.workspace = true
+irori-sunshine.workspace = true
 # Steam's public achievement schema, for achievements games keep in their own
 # files (`file_achievements`).
 irori-steam-api.workspace = true
@@ -51,9 +52,6 @@ image.workspace = true
 base64.workspace = true
 # The hidden-games PIN: a salted, stretched hash.
 sha2.workspace = true
-# Sunshine on another computer: its certificate is pinned inside the TLS
-# handshake. ring, as reqwest's rustls already uses, so no second provider.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 hex.workspace = true
 # The ffmpeg build downloaded on Windows comes as a zip.
 zip.workspace = true

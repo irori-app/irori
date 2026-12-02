@@ -10,7 +10,7 @@ const HEIGHT: u32 = 800;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 
 /// The bytes of the art at `url`: a web address or a `file://` path.
-pub(crate) async fn fetch(url: &str) -> Result<Vec<u8>> {
+pub async fn fetch(url: &str) -> Result<Vec<u8>> {
     if let Some(path) = url.strip_prefix("file://") {
         let bytes = tokio::fs::read(path)
             .await
@@ -41,7 +41,7 @@ pub(crate) async fn fetch(url: &str) -> Result<Vec<u8>> {
 
 /// `bytes` (PNG, JPEG or WebP) as Sunshine's cover. Blocking: run it off the
 /// async workers.
-pub(crate) fn to_cover(bytes: &[u8]) -> Result<Vec<u8>> {
+pub fn to_cover(bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.len() > MAX_BYTES {
         bail!("The art is too large");
     }

@@ -18,12 +18,8 @@
 //! applications then start `irori` from that computer's `PATH`, and its
 //! certificate is trusted on first use (`remote`).
 
-mod client;
-mod cover;
-mod detect;
-pub(crate) mod plan;
-mod remote;
-mod stream;
+pub use irori_sunshine::plan;
+use irori_sunshine::{client, cover, detect, remote, stream};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

@@ -51,7 +51,7 @@ enum Auth {
 
 /// How the web UI's certificate is checked.
 #[derive(Clone)]
-pub(crate) enum Tls {
+pub enum Tls {
     /// Sunshine on this computer: any certificate.
     Local,
     /// Sunshine on another computer: the pinned certificate, or any on
@@ -59,7 +59,7 @@ pub(crate) enum Tls {
     Pinned(Arc<PinVerifier>),
 }
 
-pub(crate) struct Client {
+pub struct Client {
     http: reqwest::Client,
     base: String,
     login: SunshineLogin,
@@ -68,7 +68,7 @@ pub(crate) struct Client {
 }
 
 /// Where an application sits in the host's list.
-pub(crate) struct Place<'a> {
+pub struct Place<'a> {
     pub index: usize,
     pub app: &'a Value,
 }
@@ -77,7 +77,7 @@ impl Client {
     /// Connect to the web UI at `base` (`https://host:port`), checking its
     /// certificate as `tls` says; `session` is an Apollo session from an
     /// earlier sync.
-    pub(crate) async fn connect(
+    pub async fn connect(
         base: String,
         tls: Tls,
         login: SunshineLogin,
@@ -122,8 +122,7 @@ impl Client {
 
     /// Sunshine on this computer at `base`: tests point it at a plain HTTP
     /// server.
-    #[cfg(test)]
-    pub(crate) async fn connect_at(
+    pub async fn connect_at(
         base: String,
         login: SunshineLogin,
         session: Option<String>,
@@ -133,7 +132,7 @@ impl Client {
 
     /// The fingerprint of the certificate the last handshake met, on
     /// another computer.
-    pub(crate) fn certificate(&self) -> Option<String> {
+    pub fn certificate(&self) -> Option<String> {
         match &self.tls {
             Tls::Local => None,
             Tls::Pinned(verifier) => verifier.seen().fingerprint,
@@ -161,7 +160,7 @@ impl Client {
     }
 
     /// Which host this is.
-    pub(crate) fn host(&self) -> StreamHost {
+    pub fn host(&self) -> StreamHost {
         match self.auth {
             Auth::Basic => StreamHost::Sunshine,
             Auth::Session(_) => StreamHost::Apollo,
@@ -169,7 +168,7 @@ impl Client {
     }
 
     /// The Apollo session to remember for the next sync.
-    pub(crate) fn session(&self) -> Option<String> {
+    pub fn session(&self) -> Option<String> {
         match &self.auth {
             Auth::Basic => None,
             Auth::Session(s) => Some(s.clone()),
@@ -243,7 +242,7 @@ impl Client {
     }
 
     /// The host's applications, in its order.
-    pub(crate) async fn apps(&self) -> Result<Vec<Value>> {
+    pub async fn apps(&self) -> Result<Vec<Value>> {
         let value = self.send(Method::GET, "/api/apps", None).await?;
         value
             .get("apps")
@@ -253,7 +252,7 @@ impl Client {
     }
 
     /// Add `app`, or replace the application at `place`.
-    pub(crate) async fn save(&self, mut app: Value, place: Option<Place<'_>>) -> Result<()> {
+    pub async fn save(&self, mut app: Value, place: Option<Place<'_>>) -> Result<()> {
         let map = app.as_object_mut().context("not an application")?;
         match self.auth {
             Auth::Basic => {
@@ -274,7 +273,7 @@ impl Client {
         Ok(())
     }
 
-    pub(crate) async fn delete(&self, place: Place<'_>) -> Result<()> {
+    pub async fn delete(&self, place: Place<'_>) -> Result<()> {
         match self.auth {
             Auth::Basic => {
                 self.send(Method::DELETE, &format!("/api/apps/{}", place.index), None)
@@ -299,7 +298,7 @@ impl Client {
 
     /// Store `png` as the cover `key` in the host's covers folder and return
     /// its path there.
-    pub(crate) async fn upload_cover(&self, key: &str, png: &[u8]) -> Result<String> {
+    pub async fn upload_cover(&self, key: &str, png: &[u8]) -> Result<String> {
         let data = base64::engine::general_purpose::STANDARD.encode(png);
         let value = self
             .send(

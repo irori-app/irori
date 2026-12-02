@@ -5891,12 +5891,12 @@ dependencies = [
  "irori-scripts",
  "irori-secrets",
  "irori-steam-api",
+ "irori-sunshine",
  "notify",
  "once_cell",
  "parking_lot",
  "plist",
  "reqwest",
- "rustls",
  "serde",
  "serde_json",
  "sha1 0.10.7",
@@ -6023,6 +6023,28 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "irori-sunshine"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "dirs 6.0.0",
+ "image",
+ "irori-core",
+ "irori-runtime",
+ "parking_lot",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "which 8.0.6",
 ]
 
 [[package]]
