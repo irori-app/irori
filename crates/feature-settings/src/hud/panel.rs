@@ -324,8 +324,7 @@ impl HudPanel {
                     brightness: labels.color_brightness.clone(),
                     quick_swatches: labels.color_quick_swatches.clone(),
                     reset_slot: labels.color_reset_slot.clone(),
-                    copy_hex: labels.color_copy_hex.clone(),
-                    copied_hex: labels.color_copied_hex.clone(),
+                    hex_input: labels.color_hex_input.clone(),
                 },
                 move |slot, hex, released, window, cx| {
                     let _ = weak_color.update(cx, |this, cx| {
@@ -1258,8 +1257,7 @@ impl HudPanel {
             brightness: self.labels.color_brightness.clone(),
             quick_swatches: self.labels.color_quick_swatches.clone(),
             reset_slot: self.labels.color_reset_slot.clone(),
-            copy_hex: self.labels.color_copy_hex.clone(),
-            copied_hex: self.labels.color_copied_hex.clone(),
+            hex_input: self.labels.color_hex_input.clone(),
         };
         self.color_wheel.update(cx, |w, cx| {
             w.set_labels(wheel_labels, slot_label.is_some(), cx);

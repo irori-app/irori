@@ -41,8 +41,7 @@ pub(crate) struct ColorWheelLabels {
     pub(crate) brightness: SharedString,
     pub(crate) quick_swatches: SharedString,
     pub(crate) reset_slot: SharedString,
-    pub(crate) copy_hex: SharedString,
-    pub(crate) copied_hex: SharedString,
+    pub(crate) hex_input: SharedString,
 }
 
 impl ColorWheelLabels {
@@ -52,8 +51,7 @@ impl ColorWheelLabels {
             brightness: self.brightness,
             quick_swatches: self.quick_swatches,
             reset: self.reset_slot,
-            copy_hex: self.copy_hex,
-            copied_hex: self.copied_hex,
+            hex_input: self.hex_input,
             low_contrast_key: "settings.hud.color.low_contrast_short",
         }
     }

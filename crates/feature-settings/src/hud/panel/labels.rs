@@ -196,8 +196,7 @@ pub(super) struct HudLabels {
     pub(super) color_contrast_low_badge: SharedString,
     pub(super) color_reset_all: SharedString,
     pub(super) color_reset_slot: SharedString,
-    pub(super) color_copy_hex: SharedString,
-    pub(super) color_copied_hex: SharedString,
+    pub(super) color_hex_input: SharedString,
     pub(super) color_brightness: SharedString,
     pub(super) color_quick_swatches: SharedString,
 
@@ -551,8 +550,7 @@ impl HudLabels {
             color_contrast_low_badge: t("settings.hud.color.contrast_low_badge"),
             color_reset_all: t("settings.hud.color.reset_all"),
             color_reset_slot: t("settings.hud.color.reset_slot"),
-            color_copy_hex: t("settings.hud.color.copy_hex"),
-            color_copied_hex: t("settings.hud.color.copied_hex"),
+            color_hex_input: t("settings.hud.color.hex_input"),
             color_brightness: t("settings.hud.color.brightness"),
             color_quick_swatches: t("settings.hud.color.quick_swatches"),
 
