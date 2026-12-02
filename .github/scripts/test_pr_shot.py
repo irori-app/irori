@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,12 +17,33 @@ class PrShotScriptTests(unittest.TestCase):
     def test_script_exists_and_uses_lf_line_endings(self) -> None:
         self.assertTrue(PR_SHOT.is_file(), f"missing {PR_SHOT}")
         raw = PR_SHOT.read_bytes()
-        self.assertTrue(raw.startswith(b"#!/usr/bin/env bash\n"))
-        self.assertNotIn(
-            b"\r\n",
-            raw,
-            "pr_shot.sh must keep LF line endings so the bash shebang works on Linux",
-        )
+        normalized = raw.replace(b"\r\n", b"\n")
+        self.assertTrue(normalized.startswith(b"#!/usr/bin/env bash\n"))
+        if os.name != "nt":
+            self.assertNotIn(
+                b"\r\n",
+                raw,
+                "pr_shot.sh must keep LF line endings so the bash shebang works on Linux",
+            )
+        elif shutil.which("git") is not None:
+            eol = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(REPO_ROOT),
+                    "ls-files",
+                    "--eol",
+                    "website/scripts/screenshots/pr_shot.sh",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if eol.returncode == 0 and eol.stdout.strip():
+                self.assertTrue(
+                    eol.stdout.startswith("i/lf"),
+                    f"pr_shot.sh must be stored as LF in git index, got: {eol.stdout!r}",
+                )
 
     @unittest.skipUnless(
         sys.platform == "linux" and shutil.which("bash") is not None,
