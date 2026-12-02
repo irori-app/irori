@@ -404,9 +404,16 @@ impl Backend {
                     InstallOutcome::Choose(prompt) => StoreInstallOutcome::NeedsFomod(prompt),
                 })
             }
-            StoreModAction::NexusBrowser { files_url, .. } => {
-                // Ensure `nxm://` handler is registered so "Mod Manager Download" hands off to Irori.
+            StoreModAction::NexusBrowser {
+                domain,
+                mod_id,
+                files_url,
+            } => {
+                // Ensure `nxm://` handler is registered so "Mod Manager Download" hands off to Irori,
+                // and watch `~/Downloads` on demand so "Slow / Manual download" also auto-imports.
                 let _ = self.handle_nxm_links().await;
+                self.watch_nexus_browser_download(id, domain, *mod_id, &card.name)
+                    .await;
                 Ok(StoreInstallOutcome::WaitingForNxm {
                     url: files_url.clone(),
                     mod_name: card.name.clone(),

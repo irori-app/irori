@@ -2900,7 +2900,7 @@
   "settings.ultrawide.mod_fixes.downloads": "{count} downloads",
   "settings.ultrawide.mod_fixes.installed_one": "Installed ultrawide mod: {name}",
   "settings.ultrawide.mod_fixes.installed_many": "Installed {name} (+{count} dependencies)",
-  "settings.ultrawide.mod_fixes.nexus_browser": "Opened {name} on Nexus Mods. Click Mod Manager Download to finish installing.",
+  "settings.ultrawide.mod_fixes.nexus_browser": "Opened {name} on Nexus Mods. Click Mod Manager Download or Slow download to finish installing.",
   "settings.ultrawide.mod_fixes.needs_fomod": "This mod uses a FOMOD installer. Complete setup in Stores > Mods.",
   "settings.ultrawide.mod_fixes.removed": "Removed ultrawide mod: {name}",
   "settings.ultrawide.install_local": "Install local archive…",

@@ -11,12 +11,82 @@
 //! addresses, logs or errors.
 
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
+use reqwest::StatusCode;
+use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const API: &str = "https://api.nexusmods.com";
+
+/// Minimum spacing between live Nexus Mods API calls to avoid burst limits.
+const MIN_REQUEST_GAP: Duration = Duration::from_millis(200);
+/// Default cooldown (seconds) when Nexus returns 429 or zero remaining quota
+/// without a `Retry-After` header.
+const DEFAULT_COOLDOWN_SECS: u64 = 60;
+const MAX_COOLDOWN_SECS: u64 = 3600;
+
+static REQUEST_PACING: tokio::sync::Mutex<Option<Instant>> = tokio::sync::Mutex::const_new(None);
+static COOLDOWN_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+fn unix_now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Inspect a Nexus Mods HTTP response for rate-limit exhaustion (`429` or
+/// `x-rl-hourly-remaining: 0` / `x-rl-daily-remaining: 0`) and return the
+/// cooldown duration in seconds when a cooldown should be entered.
+pub fn parse_rate_limit_delay(status: StatusCode, headers: &HeaderMap) -> Option<u64> {
+    let exhausted = ["x-rl-hourly-remaining", "x-rl-daily-remaining"]
+        .iter()
+        .any(|k| headers.get(*k).and_then(|v| v.to_str().ok()).map(str::trim) == Some("0"));
+    if status != StatusCode::TOO_MANY_REQUESTS && !exhausted {
+        return None;
+    }
+    let delay = headers
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(DEFAULT_COOLDOWN_SECS)
+        .clamp(1, MAX_COOLDOWN_SECS);
+    Some(delay)
+}
+
+async fn before_nexus_request(is_live_api: bool) -> Result<()> {
+    if !is_live_api {
+        return Ok(());
+    }
+    let now = unix_now_secs();
+    let until = COOLDOWN_UNTIL.load(Ordering::Relaxed);
+    if until > now {
+        let wait = until - now;
+        bail!("Nexus Mods rate limit active; try again in {wait}s");
+    }
+    let mut guard = REQUEST_PACING.lock().await;
+    if let Some(last) = *guard {
+        let remain = MIN_REQUEST_GAP.saturating_sub(last.elapsed());
+        if !remain.is_zero() {
+            tokio::time::sleep(remain).await;
+        }
+    }
+    *guard = Some(Instant::now());
+    Ok(())
+}
+
+fn observe_nexus_response(is_live_api: bool, status: StatusCode, headers: &HeaderMap) {
+    if !is_live_api {
+        return;
+    }
+    if let Some(delay) = parse_rate_limit_delay(status, headers) {
+        let until = unix_now_secs().saturating_add(delay);
+        COOLDOWN_UNTIL.fetch_max(until, Ordering::Relaxed);
+    }
+}
 
 /// The user's API key. `Debug` never prints it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,6 +358,8 @@ impl Client {
     }
 
     async fn get(&self, path: &str) -> Result<Value> {
+        let live = self.base == API;
+        before_nexus_request(live).await?;
         let response = irori_core::http::client()
             .get(format!("{}{path}", self.base))
             .header("apikey", &self.key.0)
@@ -298,6 +370,7 @@ impl Client {
             .await
             .map_err(|e| anyhow::anyhow!("Nexus Mods could not be reached: {}", e.without_url()))?;
         let status = response.status();
+        observe_nexus_response(live, status, response.headers());
         match status.as_u16() {
             200..=299 => {}
             401 => bail!("Nexus Mods refused the API key"),
@@ -332,6 +405,8 @@ impl Client {
     /// GraphQL API v2.
     pub async fn search(&self, domain: &str, query: &str, offset: u32) -> Result<SearchPage> {
         check_domain(domain)?;
+        let live = self.base == API;
+        before_nexus_request(live).await?;
         let response = irori_core::http::client()
             .post(format!("{}/v2/graphql", self.base))
             .header("apikey", &self.key.0)
@@ -342,6 +417,7 @@ impl Client {
             .await
             .map_err(|e| anyhow::anyhow!("Nexus Mods could not be reached: {}", e.without_url()))?;
         let status = response.status();
+        observe_nexus_response(live, status, response.headers());
         match status.as_u16() {
             200..=299 => {}
             401 => bail!("Nexus Mods refused the API key"),
@@ -458,4 +534,40 @@ pub fn parse_files(v: &Value) -> Vec<ModFile> {
     // Current files first, newest first.
     files.sort_by_key(|f| (!f.is_current(), std::cmp::Reverse(f.uploaded)));
     files
+}
+
+#[cfg(test)]
+mod rate_limit_tests {
+    use super::*;
+    use reqwest::header::HeaderValue;
+
+    #[test]
+    fn rate_limit_triggers_on_429_or_zero_quota_and_respects_retry_after() {
+        let mut h = HeaderMap::new();
+        assert_eq!(parse_rate_limit_delay(StatusCode::OK, &h), None);
+
+        h.insert("x-rl-hourly-remaining", HeaderValue::from_static("100"));
+        assert_eq!(parse_rate_limit_delay(StatusCode::OK, &h), None);
+
+        h.insert("x-rl-hourly-remaining", HeaderValue::from_static("0"));
+        assert_eq!(
+            parse_rate_limit_delay(StatusCode::OK, &h),
+            Some(DEFAULT_COOLDOWN_SECS)
+        );
+
+        let mut h2 = HeaderMap::new();
+        h2.insert("retry-after", HeaderValue::from_static("120"));
+        assert_eq!(
+            parse_rate_limit_delay(StatusCode::TOO_MANY_REQUESTS, &h2),
+            Some(120)
+        );
+
+        let mut h3 = HeaderMap::new();
+        h3.insert("x-rl-daily-remaining", HeaderValue::from_static("0"));
+        h3.insert("retry-after", HeaderValue::from_static("99999"));
+        assert_eq!(
+            parse_rate_limit_delay(StatusCode::OK, &h3),
+            Some(MAX_COOLDOWN_SECS)
+        );
+    }
 }

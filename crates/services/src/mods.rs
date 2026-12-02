@@ -952,6 +952,7 @@ impl Backend {
         progress: ModProgress,
     ) -> Result<InstallOutcome> {
         self.mod_game_idle(id)?;
+        crate::nexus_download_watch::cancel_watch(&link.domain, link.mod_id);
         let client = self.nexus_client().await?;
         let (info, files) = futures::try_join!(
             client.mod_info(&link.domain, link.mod_id),
@@ -1425,7 +1426,7 @@ struct SavedNexus {
     user: NexusUser,
 }
 
-fn new_entry(name: String, version: Option<String>, source: ModSource) -> ModEntry {
+pub(crate) fn new_entry(name: String, version: Option<String>, source: ModSource) -> ModEntry {
     ModEntry {
         id: String::new(),
         name,

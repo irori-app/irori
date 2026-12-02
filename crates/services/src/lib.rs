@@ -54,6 +54,7 @@ pub mod mods;
 mod network;
 pub mod news;
 pub mod news_feeds;
+mod nexus_download_watch;
 pub mod optiscaler;
 mod other_launchers;
 pub mod play_status;
