@@ -38,6 +38,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tomllib
 
 # What each type is for; AGENTS.md has the same table.
 TYPES = {
@@ -87,27 +88,51 @@ def branch_type(branch: str) -> str | None:
     return match["type"] if match else None
 
 
-def rs_added_from_numstat(output: str) -> int:
-    """Sum added lines across ``git diff --numstat`` entries."""
+def load_excluded_crates(repo_root: Path | None = None) -> tuple[str, ...]:
+    """Return ``[workspace].exclude`` prefixes from root ``Cargo.toml`` (vendored crates)."""
+    root = (repo_root or Path.cwd()).resolve()
+    cargo = root / "Cargo.toml"
+    if not cargo.is_file():
+        return ()
+    try:
+        manifest = tomllib.loads(cargo.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return ()
+    raw = manifest.get("workspace", {}).get("exclude", [])
+    return tuple(str(p).replace("\\", "/").rstrip("/") + "/" for p in raw if str(p).strip())
+
+
+def rs_added_from_numstat(output: str, excluded_prefixes: Iterable[str] = ()) -> int:
+    """Sum added lines across ``git diff --numstat`` entries, skipping vendored exclusions."""
+    prefixes = tuple(p.replace("\\", "/").rstrip("/") + "/" for p in excluded_prefixes if p)
     total = 0
     for line in output.splitlines():
         if not line.strip():
             continue
-        added = line.split("\t", 1)[0]
+        parts = line.split("\t", 2)
+        if len(parts) < 3:
+            added, path = parts[0], ""
+        else:
+            added, _, path = parts
+        norm_path = path.replace("\\", "/").lstrip("./")
+        if prefixes and any(norm_path.startswith(pref) for pref in prefixes):
+            continue
         if added.isdigit():
             total += int(added)
     return total
 
 
-def git_rs_added(base_sha: str, head_sha: str) -> int:
-    """Count added lines across ``*.rs`` files between two commits."""
+def git_rs_added(base_sha: str, head_sha: str, repo_root: Path | None = None) -> int:
+    """Count added lines across active ``*.rs`` files between two commits."""
+    root = (repo_root or Path.cwd()).resolve()
     proc = subprocess.run(
         ["git", "diff", "--numstat", f"{base_sha}...{head_sha}", "--", "*.rs"],
+        cwd=root,
         check=True,
         capture_output=True,
         text=True,
     )
-    return rs_added_from_numstat(proc.stdout)
+    return rs_added_from_numstat(proc.stdout, excluded_prefixes=load_excluded_crates(root))
 
 
 def check_large_rs_files(
@@ -149,10 +174,14 @@ def git_large_rs_warnings(
         capture_output=True,
         text=True,
     )
+    excluded = load_excluded_crates(root)
     counts: dict[str, int] = {}
     for rel in proc.stdout.splitlines():
         rel = rel.strip()
         if not rel:
+            continue
+        norm = rel.replace("\\", "/").lstrip("./")
+        if any(norm.startswith(pref) for pref in excluded):
             continue
         file_path = root / rel
         if file_path.is_file():

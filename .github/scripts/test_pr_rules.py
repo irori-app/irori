@@ -250,6 +250,21 @@ class PullRequestRules(unittest.TestCase):
             [],
         )
 
+    def test_rs_added_from_numstat_skips_excluded_vendored_crates(self):
+        numstat = "\n".join([
+            "45\t2\tcrates/core/src/lib.rs",
+            "6700\t0\tcrates/gpui-pre-linux/src/linux/wayland/client.rs",
+            "120\t5\tcrates/gpui-pre-windows/src/window.rs",
+            "30\t1\tcrates/services/src/lib.rs",
+        ])
+        self.assertEqual(
+            rs_added_from_numstat(
+                numstat,
+                excluded_prefixes=("crates/gpui-pre-linux", "crates/gpui-pre-windows"),
+            ),
+            75,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

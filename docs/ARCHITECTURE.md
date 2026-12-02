@@ -258,7 +258,8 @@ Key environment variables: `IRORI_HOME` (relocate config/data/cache), `IRORI_LOG
 - Concurrency: never block Tokio workers; use `tokio::fs`, `irori_core::process`, or `spawn_blocking`. Never hold `parking_lot` locks across `.await`.
 - Dependencies: declare shared crates in `[workspace.dependencies]` (`default-features = false` where practical), keep `Cargo.lock` committed (`--locked` in CI), and keep `deny.toml` (`cargo deny check` in CI) passing.
 - Platform code: isolate OS-specific logic in dedicated modules gated with `#[cfg(target_os = "...")]` and ensure every branch builds on Linux, macOS, and Windows.
-- Docs and naming: start modules with `//!`, document public items with `///`, explain *why* in comments, avoid TODOs without issues, and follow `irori-<area>` / `*View` / `*Event` / `open_*_dialog` / `init(cx)` naming.
+- Docs and naming: start modules with `//!`, document public items with `///`, avoid TODOs without issues, and follow `irori-<area>` / `*View` / `*Event` / `open_*_dialog` / `init(cx)` naming.
+- Comment hygiene: write comments only to explain *why* a non-obvious decision, OS quirk, protocol invariant, or `// SAFETY:` block exists. Never write comments that merely narrate the next line or record historical archaeology (`// moved from ...`, `// was ...`, `// Phase 2`, `// added for PR #...`); git history holds that context.
 - Workspace lints (`[workspace.lints.clippy]` in root `Cargo.toml`, inherited by all non-vendored crates via `[lints] workspace = true`): `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`, `large_futures = "warn"`, `needless_collect = "warn"`. Root `clippy.toml` sets `allow-unwrap-in-tests = true` and `allow-expect-in-tests = true`.
 
 ### Splitting large modules into submodules
