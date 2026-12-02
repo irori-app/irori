@@ -82,6 +82,7 @@ Implement [specific UI control or sheet] wired to Backend via `irori_ui::run`.
 - Grep `~/.cargo/registry/src/index.crates.io-*/gpui-component-0.8.0` to confirm component methods before use.
 - Wrap dialog follow-up window updates in `cx.defer`, and pass `cx` as the second argument to `window.push_notification(note, cx)`.
 - Use `cx.theme().*` tokens, `rem` sizing, `min_w_0()` + `truncate()` on text flex children, and `en.json` intent keys.
+- Design for `16:9`, `21:9`, `16:10`, `32:9`, and narrow (`960x600`/`960x1080`) viewports: fluid columns on grids/catalogs, `48–74 rem` max-width on forms/prose, zero card-in-card cages, zero button walls (one primary CTA + semantic mode/filter controls), and zero static decorative badges.
 - Preserve keyboard and gamepad navigation (`cx.propagate()` at list edges; never bind `F24`).
 </constraints>
 
@@ -158,19 +159,21 @@ Automated tests verify widget trees without proving visual balance, contrast, or
    IRORI_HOME="$(mktemp -d)" target/quick/irori
    # Headless Linux one-shot dark + light capture seeded with demo games:
    website/scripts/screenshots/pr_shot.sh target/quick/irori irori://library /tmp/pr-shots
+   # Multi-aspect matrix (16:9, 21:9, 16:10, 32:9, narrow, half-screen):
+   website/scripts/screenshots/pr_shot.sh --preset matrix target/quick/irori irori://library /tmp/pr-shots
    ```
-2. Capture screenshots of the modified view in both Irori Night (dark) and Irori Day (light), plus narrow window widths for German or Russian text expansion.
+2. Capture screenshots of the modified view in both Irori Night (dark) and Irori Day (light) across the affected aspect ratios (`16:9`, `21:9` ultrawide, `16:10` portable/laptop, `32:9` super-ultrawide, and narrow/half-screen tiling for German or Russian text expansion).
 3. Inspect screenshots with a multimodal model in two explicit steps:
    - First ask the model to transcribe every visible label, badge, button alignment, truncation ellipsis, and border boundary it sees in the image so you confirm it read the pixels accurately.
-   - Then ask it to check against `docs/UI_CONVENTIONS.md` (WCAG contrast, neutral chrome, Linux CSD shadow margin, overflow clipping).
+   - Then ask it to check against `docs/UI_CONVENTIONS.md` (WCAG contrast, neutral chrome, 3-step body typography, zero card-in-card or decorative badge clutter, ultrawide fluid vs readable max-width balance, Linux CSD shadow margin, and overflow clipping).
 
 ### Voice dictation paired with typed symbols
 
 System-wide speech-to-text tools speed up architectural descriptions and PR plain-language summaries, while speech recognizers routinely mangle Rust identifiers. Dictate high-level intent and user flows by voice, then type exact crate names, file paths, and identifiers (`GameSettingsOverrides`, `enviromentOptions`, `irori_ui::run`, `fs_guard::ensure_deletable`). If you bind a desktop push-to-talk shortcut, never use `F24` while testing Irori (`crates/feature-bigpicture/src/gamepad/pointer.rs` synthesizes `F24` to hide the pointer).
 
-## 6. Junior-analyst diff audit (9 silent LLM traps in Irori)
+## 6. Junior-analyst diff audit (10 silent LLM traps in Irori)
 
-Coding agents routinely make silent assumptions to finish quickly. Audit every generated diff against these nine traps before committing:
+Coding agents routinely make silent assumptions to finish quickly. Audit every generated diff against these ten traps before committing:
 
 1. Blocking work on the GPUI thread or inside `Render::render`: check that zero `std::fs`, SQLite, keyring, subprocess, `Regex::new`, or full-library sort/clone calls landed in UI callbacks or `render()`. Route async work through `irori_ui::run` or `backend.spawn_blocking`.
 2. Re-entrant window updates and premature library events: check that dialog callbacks use `cx.defer` before updating the same window, and check that UI code listens for `Event::LibraryUpdated` rather than `Event::LibraryChanged`.
@@ -181,3 +184,4 @@ Coding agents routinely make silent assumptions to finish quickly. Audit every g
 7. Machine-translated locale churn or broken `{placeholder}` names: check that code PRs cleanly update `crates/<crate>/locales/en.json` with matching `{placeholder}` variables and zero orphan keys in other catalogs rather than spraying unreviewed text across 18 languages.
 8. Cross-OS `#[cfg]` drift and stale doc paths: check that `#[cfg(target_os = "...")]` changes leave no unused imports or missing methods on Linux, macOS, or Windows, and run `python3 .github/scripts/check_agent_docs.py` whenever modules or crates move.
 9. Click-and-Play UX regression or silent unsafe automation: check that new flows pass the 1-Click UX Litmus Test in `AGENTS.md` (safe smart defaults instead of manual technical fields or multi-step wizards, expert controls behind progressive disclosure, plain-language errors with a direct 1-click recovery button) and never run destructive actions, external scripts, or heavy downloads silently.
+10. Aspect-ratio blindness and visual clutter regressions: check that UI diffs adapt cleanly across `16:9`, `21:9`, `16:10`, `32:9`, and narrow (`960x600`/`960x1080`) viewports (grids/catalogs flow across wide screens with compact auxiliary panes, forms/prose enforce `48–74 rem` max-widths, artwork preserves aspect ratio, and modals fit inside `style::visible_bounds`) with zero card-in-card cages, button walls, `ALL CAPS` eyebrows, static decorative chips, or arbitrary font-size proliferation.
