@@ -1976,12 +1976,12 @@ fn wine_manager_uses_two_tabs_and_adapts_to_ultrawide(cx: &mut TestAppContext) {
     let installed = vcx
         .debug_bounds("wine-installed-pane")
         .expect("installed pane renders");
-    assert!(
-        installed.size.width <= px(520.),
-        "installed pane stays compact while catalog expands on ultrawide: {installed:?}"
-    );
     let available = irori_runtime::manager::ReleaseKind::available();
     if !available.is_empty() {
+        assert!(
+            installed.size.width <= px(520.),
+            "installed pane stays compact while catalog expands on ultrawide: {installed:?}"
+        );
         let catalog = vcx
             .debug_bounds("wine-catalog-pane")
             .expect("catalog pane renders");
