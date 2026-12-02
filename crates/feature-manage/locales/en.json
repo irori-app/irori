@@ -1368,7 +1368,7 @@
   "manage.mod_store.nexus.key_placeholder": "Paste your Nexus Mods personal API key",
   "manage.mod_store.nexus.dialog_title": "Connect Nexus Mods",
   "manage.mod_store.nexus.connected_as": "Connected as {user} ({tier})",
-  "manage.mod_store.nexus.help": "Paste your personal API key from Nexus Mods settings to browse and download Nexus Mods inside Irori. Stored securely in your OS keyring.",
+  "manage.mod_store.nexus.help": "Open Nexus API keys, scroll to the very bottom to 'Personal API Key' (request one if needed), and paste it here. Stored securely in your OS keyring. Optional for free accounts; unlocks Nexus Premium 1-click downloads and 'Mod manager download' links.",
   "manage.mod_store.nexus.get_key": "Open Nexus API keys",
   "manage.mod_store.nexus.disconnect": "Disconnect",
   "manage.mod_store.nexus.connect": "Save & connect",
