@@ -3001,6 +3001,9 @@ exit 0
 
         // Drain events emitted during init/adopt.
         while events.try_recv().is_ok() {}
+        // Allow macOS FSEvents stream startup to settle before creating files.
+        #[cfg(target_os = "macos")]
+        tokio::time::sleep(Duration::from_millis(200)).await;
 
         // Simulate Ubisoft Connect creating its cache and writing `configurations`.
         let cfg = prefix
@@ -3029,7 +3032,7 @@ exit 0
         payload.extend_from_slice(&record);
         std::fs::write(&cfg, &payload).unwrap();
 
-        let matched = tokio::time::timeout(Duration::from_secs(6), async {
+        let matched = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 if let Ok(Event::LibraryChanged(Runner::Launchers)) = events.recv().await
                     && store

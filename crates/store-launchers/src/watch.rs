@@ -116,13 +116,29 @@ fn add_launcher_targets(
     }
 }
 
+/// Canonicalize an existing directory on Unix so watched keys match canonical
+/// paths reported by kernel backends (for example macOS FSEvents resolving
+/// `/var` to `/private/var`, or symlinked Wine prefixes). Windows paths keep
+/// their original form to avoid adding a `\\?\` verbatim prefix that does not
+/// match `ReadDirectoryChangesW` event paths.
+fn normalize_dir(dir: &Path) -> PathBuf {
+    #[cfg(unix)]
+    {
+        std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
+    }
+    #[cfg(not(unix))]
+    {
+        dir.to_path_buf()
+    }
+}
+
 /// Resolve `target` to the nearest existing ancestor directory to watch
 /// non-recursively, paired with the child name to match (or `None` when
 /// watching an existing directory for any child change).
 pub(crate) fn insert_target(map: &mut WatchMap, target: &Path, is_dir: bool) {
     if is_dir && target.is_dir() {
         // Watching all direct children of this directory supersedes name filters.
-        map.insert(target.to_path_buf(), None);
+        map.insert(normalize_dir(target), None);
         return;
     }
 
@@ -136,7 +152,7 @@ pub(crate) fn insert_target(map: &mut WatchMap, target: &Path, is_dir: bool) {
                 return;
             };
             let key = name.to_ascii_lowercase();
-            match map.entry(parent.to_path_buf()) {
+            match map.entry(normalize_dir(parent)) {
                 std::collections::btree_map::Entry::Vacant(v) => {
                     v.insert(Some(BTreeSet::from([key])));
                 }
@@ -158,21 +174,24 @@ pub(crate) fn is_relevant(event: &Event, map: &WatchMap) -> bool {
         return false;
     }
     event.paths.iter().any(|path| {
-        if let Some(filter) = path.parent().and_then(|parent| map.get(parent)) {
-            match filter {
-                None => return true,
-                Some(names) => {
-                    if path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| names.contains(&n.to_ascii_lowercase()))
-                    {
-                        return true;
+        if let Some(parent) = path.parent() {
+            let filter = map.get(parent).or_else(|| map.get(&normalize_dir(parent)));
+            if let Some(filter) = filter {
+                match filter {
+                    None => return true,
+                    Some(names) => {
+                        if path
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| names.contains(&n.to_ascii_lowercase()))
+                        {
+                            return true;
+                        }
                     }
                 }
             }
         }
-        map.contains_key(path)
+        map.contains_key(path) || map.contains_key(&normalize_dir(path))
     })
 }
 
@@ -212,7 +231,7 @@ mod tests {
         insert_target(&mut map, &target, false);
 
         assert_eq!(
-            map.get(&local),
+            map.get(&normalize_dir(&local)),
             Some(&Some(BTreeSet::from(["ubisoft game launcher".to_string()])))
         );
 
@@ -222,9 +241,35 @@ mod tests {
         let mut map = WatchMap::new();
         insert_target(&mut map, &target, false);
         assert_eq!(
-            map.get(cfg_dir),
+            map.get(&normalize_dir(cfg_dir)),
             Some(&Some(BTreeSet::from(["configurations".to_string()])))
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn matches_canonical_events_for_symlinked_watched_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real_root = tmp.path().join("real");
+        let real_local = real_root.join("AppData/Local");
+        std::fs::create_dir_all(&real_local).unwrap();
+        let link_root = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real_root, &link_root).unwrap();
+
+        let target = link_root
+            .join("AppData/Local/Ubisoft Game Launcher/cache/configuration/configurations");
+        let mut map = WatchMap::new();
+        insert_target(&mut map, &target, false);
+
+        let canonical_child = std::fs::canonicalize(&real_local)
+            .unwrap()
+            .join("Ubisoft Game Launcher");
+        let canonical_event = Event {
+            kind: EventKind::Create(notify::event::CreateKind::Folder),
+            paths: vec![canonical_child],
+            attrs: Default::default(),
+        };
+        assert!(is_relevant(&canonical_event, &map));
     }
 
     #[test]
