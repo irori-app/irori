@@ -41,6 +41,7 @@ Directory names and Cargo package names differ; always pass the package name to 
 | `crates/mods` | `irori-mods` | Per-game mod manager: storage, load order, overlay or link deployment/undeployment, conflicts, archives, FOMOD, Thunderstore, Nexus Mods |
 | `crates/reshade` | `irori-reshade` | Per-game graphics mods: PE header reader, API detection, ReShade `Compatibility.ini`, ReShade/RenoDX/OptiScaler downloads and journaled installs |
 | `crates/app-update` | `irori-app-update` | Application update checker, Linux terminal package-manager handoff, and staged self-updater (`#![forbid(unsafe_code)]`) |
+| `crates/ludusavi` | `irori-ludusavi` | Ludusavi CLI client, installer, mapping/name matching, restore planning, and undo snapshots (`#![forbid(unsafe_code)]`) |
 | `crates/extras` | `irori-extras` | Shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat metadata, known fixes, SteamGridDB, IGDB, VNDB, LaunchBox, deals, Heroic/Lutris/Bottles/Faugus/Playnite import planners |
 | `crates/services` | `irori-services` | `Backend` facade: library, settings, user data, download queue, launching, playtime, sync, backups, Sunshine, storage, audio, capture, Lutris script hosting |
 | `crates/ui` | `irori-ui` | Shared UI bridge, reactive models, navigation, art cache, themes, translucency, shared components, i18n |
@@ -70,6 +71,7 @@ irori-core                        (zero internal deps)
   |- irori-mods      (core, depot; no store or UI knowledge)
   |- irori-reshade   (core, runtime; no store or UI knowledge)
   |- irori-app-update (core, runtime; update checker, package-manager handoff, self-updater)
+  |- irori-ludusavi  (core, runtime; Ludusavi CLI client, mapping, restore, undo)
   |- protocol crates: irori-epic-api, irori-gog-api, irori-amazon-api, irori-itch-api,
   |                   irori-steam-api, irori-retroachievements-api, irori-xbox-api,
   |                   irori-msstore-api, irori-msixvc, irori-recomp-api
@@ -145,7 +147,7 @@ Read `crates/core/src/{store,events,paths,settings,process,launch}.rs` before mo
 - Metadata, enrichment, and deals: `Backend::extra_info` and `Backend::wiki_info` layer store pages, Steam links (`steam_link.rs`, `<cache>/steam-links.json`), Steam tags (`steam_tags.rs`, `iroriSteamTagLimit` 5 to 20), Steam reception (`steam_reception.rs`), PCGamingWiki bare facts (`pc_facts`), HowLongToBeat (`hltb`), opt-in IGDB (`igdb.rs`), opt-in VNDB (`vndb.rs`, filtered by content rating and `https://*.vndb.org`), age ratings (`store_facts.rs`), controller support, game modes (`game_mode::lenient`), user metadata overrides (`GameOverrides`), and global field rules (`field_rules.rs`). Store deals and giveaways live in `crates/extras/src/discounts/` (`free.rs`, `ggdeals.rs`, `regions.rs`, `search.rs`) and `crates/services/src/ggdeals.rs`.
 - Achievements (`achievements.rs`, `file_achievements/`): always read through `Backend::achievements` so totals and monotonic unlock history persist in `state/achievements.json`. Live session watching (`watch_achievements_while_playing`) follows GOG comet events (`Event::AchievementSignal`) or Steam `UserGameStats_*.bin` via `notify`, falling back to periodic polling only when no signal exists. Steam Achievement Sets carry `group`, `achievable`, and `completed_at`. Opt-in `iroriFileAchievements` reads DRM-free Steam-emulator saves (Goldberg, gbe_fork, CODEX, RUNE) using Steam's public schema.
 - Saves, snapshots, backups, and sync:
-  - Ludusavi (`ludusavi.rs`, `ludusavi/restore.rs`, `ludusavi/undo.rs`): external `--api` CLI (never bundled), per-prefix redirects via temporary config copies without modifying user Ludusavi config, undo snapshots in `<data>/save-restore-undo/<game>/`, optional in-session interval backups (`iroriLudusaviInterval`).
+  - Ludusavi (`crates/services/src/ludusavi.rs`, `irori-ludusavi` in `crates/ludusavi/src/{restore,undo}.rs`): external `--api` CLI (never bundled), per-prefix redirects via temporary config copies without modifying user Ludusavi config, undo snapshots in `<data>/save-restore-undo/<game>/`, optional in-session interval backups (`iroriLudusaviInterval`).
   - Save snapshots (`save_snapshots.rs`, `iroriSaveSnapshots` default 5, 1 GiB cap): automatic pre-sync backups in `<data>/save-snapshots/` with SHA-256 deduplication.
   - Config/library backups (`backup.rs`, `backup_paths.rs`, `backup_restore.rs`): JSON backups omitting store credentials and `iroriBackups`/`iroriSync`/`iroriSunshine`, with cross-machine path remapping and install reattachment.
   - Multi-device sync (`sync/`): folder, WebDAV, or user's `rclone` remote writing `Irori sync/<device id>.json` with hybrid-clock last-writer-wins registers (`sync/merge.rs`, `playtime_guard`, `iroriSync.playtimeOnly`, `playtime_adjust`) and optional cloud copies (`sync/copies.rs`). New synced user data requires a register and tests in `sync/merge_tests.rs`.

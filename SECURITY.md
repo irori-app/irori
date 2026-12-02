@@ -49,6 +49,7 @@ Store protocol parsers, cryptography wrappers, archive handlers, script interpre
 - `crates/gog-galaxy` (`crates/gog-galaxy/src/lib.rs`)
 - `crates/itch` (`crates/itch/src/lib.rs`)
 - `crates/launchers` (`crates/launchers/src/lib.rs`)
+- `crates/ludusavi` (`crates/ludusavi/src/lib.rs`)
 - `crates/msixvc` (`crates/msixvc/src/lib.rs`)
 - `crates/msstore` (`crates/msstore/src/lib.rs`)
 - `crates/recomp` (`crates/recomp/src/lib.rs`)
