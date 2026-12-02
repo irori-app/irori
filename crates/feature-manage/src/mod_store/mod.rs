@@ -75,6 +75,7 @@ impl SelectItem for GameChoice {
 }
 
 pub(crate) struct ModStoreSection {
+    installed_only: bool,
     games: Vec<Arc<GameInfo>>,
     game_select: Entity<SelectState<SearchableVec<GameChoice>>>,
     selected_game: Option<GameId>,
@@ -225,6 +226,7 @@ impl ModStoreSection {
         });
 
         let mut this = Self {
+            installed_only: true,
             games,
             game_select,
             selected_game,
@@ -311,12 +313,8 @@ impl ModStoreSection {
 
     pub(crate) fn select_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
         if !self.games.iter().any(|g| g.id() == id) {
-            self.games = backend(cx).moddable_games(true);
-            if !self.games.iter().any(|g| g.id() == id)
-                && let Some(game) = backend(cx).game(&id)
-            {
-                self.games.push(game);
-            }
+            self.installed_only = false;
+            self.games = backend(cx).moddable_games(false);
         }
         if self.selected_game.as_ref() == Some(&id) && !matches!(self.catalog, CatalogLoad::Idle) {
             return;
@@ -341,7 +339,7 @@ impl ModStoreSection {
     }
 
     fn refresh_games(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.games = backend(cx).moddable_games(true);
+        self.games = backend(cx).moddable_games(self.installed_only);
         if self
             .selected_game
             .as_ref()
@@ -879,6 +877,22 @@ impl ModStoreSection {
                 cx.notify();
             }));
 
+        let scope_toggle = CapsuleTabs::new("mod-store-scope")
+            .selected_index(usize::from(!self.installed_only))
+            .when(has_backdrop, CapsuleTabs::translucent)
+            .children([
+                CapsuleTab::new(t("manage.mod_store.installed_games_only"))
+                    .icon(IconName::HardDrive),
+                CapsuleTab::new(t("manage.mod_store.all_games")),
+            ])
+            .on_click(cx.listener(|this, ix: &usize, w, cx| {
+                let want_installed_only = *ix == 0;
+                if this.installed_only != want_installed_only {
+                    this.installed_only = want_installed_only;
+                    this.refresh_games(w, cx);
+                }
+            }));
+
         let scrim = theme.secondary;
         div()
             .relative()
@@ -957,7 +971,8 @@ impl ModStoreSection {
                                         )),
                                     ),
                                 )
-                            }),
+                            })
+                            .child(scope_toggle),
                     )
                     .child(
                         h_flex()

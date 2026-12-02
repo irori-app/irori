@@ -1377,6 +1377,8 @@
   "manage.mod_store.nexus.downloading_in_app": "Downloading {name} from Nexus Mods…",
   "manage.mod_store.nexus.download_failed": "The Nexus Mods download did not complete. Try again inside the Nexus window.",
   "manage.mod_store.nexus.use_slow_download_hint": "To install without a Nexus API key, click 'Manual download' then 'Slow download' inside the Nexus window.",
+  "manage.mod_store.installed_games_only": "Installed only",
+  "manage.mod_store.all_games": "All games",
   "manage.mod_store.tab.catalog": "Catalog",
   "manage.mod_store.tab.installed": "Installed ({count})",
   "manage.mod_store.tab.config": "Config editor",
