@@ -249,8 +249,6 @@
   "ui.category.colour.pink": "Rose",
   "ui.color_wheel.brightness": "Luminosité",
   "ui.color_wheel.quick_swatches": "Nuancier rapide",
-  "ui.color_wheel.copy_hex": "Copier le code hex",
-  "ui.color_wheel.copied_hex": "Copié",
   "ui.color_wheel.low_contrast_short": "Faible contraste ({ratio}:1)",
   "ui.play_status.plan_to_play": "À jouer",
   "ui.play_status.playing": "En cours",

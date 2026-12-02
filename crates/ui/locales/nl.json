@@ -249,8 +249,6 @@
   "ui.category.colour.pink": "Roze",
   "ui.color_wheel.brightness": "Helderheid",
   "ui.color_wheel.quick_swatches": "Snelle stalen",
-  "ui.color_wheel.copy_hex": "Hex kopiëren",
-  "ui.color_wheel.copied_hex": "Gekopieerd",
   "ui.color_wheel.low_contrast_short": "Laag contrast ({ratio}:1)",
   "ui.play_status.plan_to_play": "Gepland",
   "ui.play_status.playing": "Bezig",

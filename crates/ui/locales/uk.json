@@ -249,8 +249,6 @@
   "ui.category.colour.pink": "Рожевий",
   "ui.color_wheel.brightness": "Яскравість",
   "ui.color_wheel.quick_swatches": "Швидкі зразки",
-  "ui.color_wheel.copy_hex": "Копіювати hex",
-  "ui.color_wheel.copied_hex": "Скопійовано",
   "ui.color_wheel.low_contrast_short": "Низький контраст ({ratio}:1)",
   "ui.play_status.plan_to_play": "У планах",
   "ui.play_status.playing": "Граю",
