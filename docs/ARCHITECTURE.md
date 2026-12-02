@@ -38,15 +38,15 @@ Directory names and Cargo package names differ; always pass the package name to 
 | `crates/store-launchers` | `irori-launchers` | Battle.net, EA app, Ubisoft Connect, Rockstar, and Windows Xbox app (`Runner::Launchers`) plus optional Xbox account, opt-in through `iroriThirdPartyLaunchers` |
 | `crates/store-emulation` | `irori-emulation` | ROM library (`Runner::Emulation`): scanned folders played via emulators |
 | `crates/store-recomp` | `irori-recomp` | PC recompilations `Store` (`Runner::Recomp`): lazy disk-cached catalog, GitHub release downloads with SHA-256 verification, safe multi-format unpacking, BYOD ROM linking, and save-preserving uninstall |
-| `crates/mods` | `irori-mods` | Per-game mod manager: storage, load order, overlay or link deployment/undeployment, conflicts, archives, FOMOD, Thunderstore, Nexus Mods |
-| `crates/reshade` | `irori-reshade` | Per-game graphics mods: PE header reader, API detection, ReShade `Compatibility.ini`, ReShade/RenoDX/OptiScaler downloads and journaled installs |
+| `crates/mods` | `irori-mods` | Per-game mod manager: storage, load order, overlay or link deployment/undeployment, per-file exclusions, conflicts, profiles, visual config editor, archives, FOMOD, Thunderstore, GameBanana, Nexus Mods |
+| `crates/reshade` | `irori-reshade` | Per-game graphics mods: PE header reader, API detection, ReShade `Compatibility.ini`, ReShade/RenoDX/OptiScaler/Ultrawide (live sources, INI/HexPatch, proxy conflict avoidance) downloads and journaled installs |
 | `crates/extras` | `irori-extras` | Shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat metadata, known fixes, SteamGridDB, IGDB, VNDB, LaunchBox, deals, Heroic/Lutris/Bottles/Faugus/Playnite import planners |
-| `crates/services` | `irori-services` | `Backend` facade: library, settings, user data, download queue, launching, playtime, sync, backups, Sunshine, storage, audio, capture, Lutris script hosting |
-| `crates/ui` | `irori-ui` | Shared UI bridge, reactive models, navigation, art cache, themes, translucency, shared components, i18n |
+| `crates/services` | `irori-services` | `Backend` facade: library, settings, user data, download queue, launching, playtime, sync, backups, Sunshine, storage, audio, capture, Ultrawide/Steam launch composer, PC Mod Store, Lutris script hosting |
+| `crates/ui` | `irori-ui` | Shared UI bridge, reactive models, navigation, art cache, themes, translucency, shared components, Easy/Raw log viewer, i18n |
 | `crates/feature-library` | `irori-library` | Library grid/list/Focus, search, filters, categories, stats, Year in review, sideload dialogs, Lutris script installer |
-| `crates/feature-game` | `irori-game` | Game page and sheets (install, uninstall, logs, cloud saves, import, modify, mods, troubleshoot) |
-| `crates/feature-manage` | `irori-manage` | Downloads, Wine manager, Emulators, accounts and login, stores, onboarding, friends |
-| `crates/feature-settings` | `irori-settings` | App settings, game defaults, per-game overrides, ReShade/RenoDX/OptiScaler panels, logs, system info |
+| `crates/feature-game` | `irori-game` | Game page and sheets (install, uninstall, logs, cloud saves, import, modify, mods, ultrawide hero badge, troubleshoot) |
+| `crates/feature-manage` | `irori-manage` | Downloads, Wine manager, Emulators, accounts and login, stores (Accounts, Deals, News, Recomp, PC Mod Store), onboarding, friends |
+| `crates/feature-settings` | `irori-settings` | App settings, game defaults, per-game overrides, ReShade/RenoDX/OptiScaler/Ultrawide/Mods quick panels, logs, system info |
 | `crates/feature-bigpicture` | `irori-bigpicture` | Big Picture mode, controller input, and in-game overlay |
 | `crates/irori` | `irori` | Application shell and binary: window, sidebar, routing, command palette, quick launch, tray, single instance, CLI |
 | `crates/sign-in` | `irori-sign-in` | Standalone store sign-in and store browser window (Wry/Tao) |
