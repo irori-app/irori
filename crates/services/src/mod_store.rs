@@ -32,7 +32,9 @@ pub use irori_mods::{
 };
 
 use crate::Backend;
-use crate::mods::{InstallOutcome, ModProgress, VANILLA_LAUNCHES, lock_for, supports_mods};
+use crate::mods::{
+    InstallOutcome, ModProgress, VANILLA_LAUNCHES, lock_for, new_entry, supports_mods,
+};
 
 /// Outcome of clicking the standardized primary "Download" button on a PC Mod Store card.
 #[derive(Debug, Clone)]
@@ -467,6 +469,61 @@ impl Backend {
                 })
             }
         }
+    }
+
+    /// Install an archive captured directly by Irori's in-app Nexus companion
+    /// window (`irori-sign-in --store --download-dir`). Works even without a
+    /// Nexus Personal API key, and deletes the temporary staged archive afterward.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn install_nexus_downloaded_archive(
+        &self,
+        id: &GameId,
+        archive: PathBuf,
+        domain: String,
+        mod_id: u64,
+        mod_name: String,
+        version: Option<String>,
+        author: Option<String>,
+        summary: Option<String>,
+    ) -> Result<StoreInstallOutcome> {
+        crate::nexus_download_watch::cancel_watch(&domain, mod_id);
+        let mut entry = new_entry(
+            mod_name,
+            version,
+            ModSource::Nexus {
+                domain,
+                mod_id,
+                file_id: 0,
+            },
+        );
+        entry.author = author.filter(|s| !s.trim().is_empty());
+        entry.summary = summary.filter(|s| !s.trim().is_empty());
+        let outcome = self.install_from_file(id, &archive, entry, None).await;
+        let _ = tokio::fs::remove_file(&archive).await;
+        Ok(match outcome? {
+            InstallOutcome::Installed { name } => {
+                StoreInstallOutcome::Installed { names: vec![name] }
+            }
+            InstallOutcome::Choose(prompt) => StoreInstallOutcome::NeedsFomod(prompt),
+        })
+    }
+
+    /// Handle an `nxm://` link intercepted directly inside Irori's in-app Nexus
+    /// companion window.
+    pub async fn install_nexus_nxm_url(
+        &self,
+        id: &GameId,
+        nxm_url: &str,
+        progress: ModProgress,
+    ) -> Result<StoreInstallOutcome> {
+        let link = NxmLink::parse(nxm_url).context("invalid Nexus Mod Manager link")?;
+        let outcome = self.install_nexus(id, link, progress).await?;
+        Ok(match outcome {
+            InstallOutcome::Installed { name } => {
+                StoreInstallOutcome::Installed { names: vec![name] }
+            }
+            InstallOutcome::Choose(prompt) => StoreInstallOutcome::NeedsFomod(prompt),
+        })
     }
 
     /// Download and install a mod directly from GameBanana's public API v11.

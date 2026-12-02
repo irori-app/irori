@@ -11,10 +11,13 @@
 //! Irori to open the page in the browser. Closing the window exits with 0.
 //!
 //! Usage: irori-sign-in --store --url <url> [--title <window title>]
-//! [--profile <dir>] [--labels <json object>]
+//! [--profile <dir>] [--labels <json object>] [--download-dir <dir>]
+//! [--allow-hosts <csv>]
 
+use std::collections::HashMap;
 use std::io::{BufRead as _, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Map, Value};
@@ -86,10 +89,13 @@ struct Args {
     title: String,
     profile: Option<PathBuf>,
     labels: Map<String, Value>,
+    download_dir: Option<PathBuf>,
+    allow_hosts: Vec<String>,
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
-    let (mut url, mut title, mut profile, mut labels) = (None, None, None, Map::new());
+    let (mut url, mut title, mut profile, mut labels, mut download_dir, mut allow_hosts) =
+        (None, None, None, Map::new(), None, Vec::new());
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let value = |it: &mut dyn Iterator<Item = String>| {
@@ -103,6 +109,14 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
                 labels = serde_json::from_str(&value(&mut it)?)
                     .context("--labels must be a JSON object")?;
             }
+            "--download-dir" => download_dir = Some(PathBuf::from(value(&mut it)?)),
+            "--allow-hosts" => {
+                allow_hosts = value(&mut it)?
+                    .split(',')
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+            }
             other => bail!("unknown argument {other}"),
         }
     }
@@ -115,6 +129,8 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
         title: title.unwrap_or_else(|| "Store".into()),
         profile,
         labels,
+        download_dir,
+        allow_hosts,
     })
 }
 
@@ -123,14 +139,103 @@ fn is_web(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 
+/// Extract the lowercase ASCII host from an `https://` URL (rejecting embedded
+/// credentials or non-HTTPS schemes).
+fn https_host(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix("https://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    let host = authority.split(':').next()?;
+    (!host.is_empty()).then_some(host)
+}
+
+/// Check whether `url` is allowed to navigate inside a host-restricted window.
+fn navigation_allowed(url: &str, allow_hosts: &[String]) -> bool {
+    if allow_hosts.is_empty() {
+        return true;
+    }
+    if matches!(url, "about:blank" | "about:srcdoc")
+        || url.starts_with("blob:")
+        || url.starts_with("data:")
+    {
+        return true;
+    }
+    let Some(host) = https_host(url) else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    allow_hosts
+        .iter()
+        .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
+}
+
+/// Derive a safe single-segment filename inside `download_dir`, preventing
+/// path traversal and collisions with any existing file.
+fn safe_download_dest(download_dir: &Path, suggested: &Path, url: &str) -> PathBuf {
+    let raw_name = suggested
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            url.split(['?', '#'])
+                .next()?
+                .rsplit('/')
+                .next()
+                .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or("download.zip");
+    let clean: String = raw_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ' | '(' | ')') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = clean.trim().trim_matches('.');
+    let file_name = if trimmed.is_empty() {
+        "download.zip".to_string()
+    } else {
+        trimmed.to_string()
+    };
+    let direct = download_dir.join(&file_name);
+    if !direct.exists() {
+        return direct;
+    }
+    let stem = Path::new(&file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("download");
+    let ext = Path::new(&file_name).extension().and_then(|s| s.to_str());
+    let suffix = &uuid::Uuid::new_v4().simple().to_string()[..8];
+    match ext {
+        Some(ext) => download_dir.join(format!("{stem}-{suffix}.{ext}")),
+        None => download_dir.join(format!("{stem}-{suffix}")),
+    }
+}
+
+fn emit_json(value: Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{value}");
+    let _ = out.flush();
+}
+
 /// A command Irori sent on stdin.
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Open(String),
+    Close,
 }
 
 fn parse_command(line: &str) -> Option<Command> {
     let value: Value = serde_json::from_str(line).ok()?;
+    if value.get("close").and_then(Value::as_bool) == Some(true) {
+        return Some(Command::Close);
+    }
     let url = value.get("open")?.as_str()?;
     is_web(url).then(|| Command::Open(url.to_string()))
 }
@@ -146,6 +251,7 @@ enum StoreEvent {
     /// The page's address may have changed.
     Address,
     Open(String),
+    Close,
 }
 
 /// Toolbar buttons and the page's own requests; `trusted` is the toolbar,
@@ -243,7 +349,9 @@ fn run(args: Args) -> Result<()> {
 
     let page_events = event_loop.create_proxy();
     let loads = event_loop.create_proxy();
-    let page = WebViewBuilder::new_with_web_context(&mut context)
+    let allow_hosts = args.allow_hosts.clone();
+    let intercept_nxm = args.download_dir.is_some();
+    let mut page = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(&args.url)
         .with_initialization_script_for_main_only(page_script(), true)
         .with_ipc_handler(move |request| {
@@ -256,6 +364,55 @@ fn run(args: Args) -> Result<()> {
         })
         .with_new_window_req_handler(crate::popups::handler())
         .with_bounds(page_bounds);
+    if intercept_nxm || !allow_hosts.is_empty() {
+        page = page.with_navigation_handler(move |url| {
+            if intercept_nxm && url.starts_with("nxm://") {
+                emit_json(serde_json::json!({ "nxm": url }));
+                return false;
+            }
+            navigation_allowed(&url, &allow_hosts)
+        });
+    }
+    if let Some(download_dir) = args.download_dir.clone() {
+        let _ = std::fs::create_dir_all(&download_dir);
+        let active_downloads: Arc<Mutex<HashMap<String, PathBuf>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let started_map = Arc::clone(&active_downloads);
+        let completed_map = Arc::clone(&active_downloads);
+        page = page
+            .with_download_started_handler(move |url, dest| {
+                let _ = std::fs::create_dir_all(&download_dir);
+                let target = safe_download_dest(&download_dir, dest, &url);
+                let name = target
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                *dest = target.clone();
+                if let Ok(mut map) = started_map.lock() {
+                    map.insert(url, target);
+                }
+                emit_json(serde_json::json!({ "downloadStarted": name }));
+                true
+            })
+            .with_download_completed_handler(move |url, path, ok| {
+                let fallback = completed_map
+                    .lock()
+                    .ok()
+                    .and_then(|mut map| map.remove(&url));
+                let final_path = path.or(fallback);
+                if let Some(p) = final_path {
+                    emit_json(serde_json::json!({
+                        "downloaded": p.to_string_lossy(),
+                        "ok": ok,
+                    }));
+                } else {
+                    emit_json(serde_json::json!({
+                        "downloaded": Value::Null,
+                        "ok": false,
+                    }));
+                }
+            });
+    }
     #[cfg(target_os = "macos")]
     let page = match &args.profile {
         Some(profile) => {
@@ -313,12 +470,10 @@ fn handle(event: StoreEvent, window: &Window, toolbar: &WebView, page: &WebView,
             window.set_focus();
             page.load_url(&url)
         }
+        StoreEvent::Close => std::process::exit(0),
         StoreEvent::External => {
             if let Ok(url) = page.url() {
-                let line = serde_json::json!({ "external": url }).to_string();
-                let mut out = std::io::stdout().lock();
-                let _ = writeln!(out, "{line}");
-                let _ = out.flush();
+                emit_json(serde_json::json!({ "external": url }));
             }
             Ok(())
         }
@@ -369,9 +524,12 @@ fn listen_for_commands(proxy: EventLoopProxy<StoreEvent>) {
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };
-            if let Some(Command::Open(url)) = parse_command(&line)
-                && proxy.send_event(StoreEvent::Open(url)).is_err()
-            {
+            let event = match parse_command(&line) {
+                Some(Command::Open(url)) => StoreEvent::Open(url),
+                Some(Command::Close) => StoreEvent::Close,
+                None => continue,
+            };
+            if proxy.send_event(event).is_err() {
                 break;
             }
         }
@@ -418,7 +576,49 @@ mod tests {
         assert_eq!(parse_command(r#"{"open":"javascript:alert(1)"}"#), None);
         assert_eq!(parse_command(r#"{"open":"file:///etc/passwd"}"#), None);
         assert_eq!(parse_command("not json"), None);
-        assert_eq!(parse_command(r#"{"close":true}"#), None);
+        assert_eq!(parse_command(r#"{"close":true}"#), Some(Command::Close));
+        assert_eq!(parse_command(r#"{"close":false}"#), None);
+    }
+
+    #[test]
+    fn download_args_and_host_allowlist_work_safely() {
+        let parsed = args(&[
+            "--url",
+            "https://www.nexusmods.com/detroitbecomehuman/mods/39?tab=files",
+            "--download-dir",
+            "/tmp/nexus-dl",
+            "--allow-hosts",
+            "nexusmods.com,nexus-cdn.com,challenges.cloudflare.com",
+        ])
+        .unwrap();
+        assert_eq!(parsed.download_dir, Some(PathBuf::from("/tmp/nexus-dl")));
+        assert!(navigation_allowed(
+            "https://www.nexusmods.com/detroitbecomehuman/mods/39",
+            &parsed.allow_hosts
+        ));
+        assert!(navigation_allowed(
+            "https://cf-files.nexusmods.com/download/file.zip",
+            &parsed.allow_hosts
+        ));
+        assert!(navigation_allowed(
+            "https://challenges.cloudflare.com/turnstile/v0",
+            &parsed.allow_hosts
+        ));
+        assert!(navigation_allowed("about:blank", &parsed.allow_hosts));
+        assert!(!navigation_allowed(
+            "https://evil-nexusmods.com/phish",
+            &parsed.allow_hosts
+        ));
+        assert!(!navigation_allowed(
+            "http://www.nexusmods.com/insecure",
+            &parsed.allow_hosts
+        ));
+
+        let dir = Path::new("/tmp/irori-nonexistent-dl-dir");
+        assert_eq!(
+            safe_download_dest(dir, Path::new("../../evil.zip"), "https://x/y"),
+            dir.join("evil.zip")
+        );
     }
 
     #[test]

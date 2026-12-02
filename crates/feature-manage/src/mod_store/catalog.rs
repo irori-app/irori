@@ -312,11 +312,7 @@ impl ModStoreSection {
         } else {
             let btn = Button::new(ElementId::Name(format!("mod-dl-{ix}").into()))
                 .small()
-                .icon(if is_free_nexus {
-                    IconName::ExternalLink
-                } else {
-                    IconName::Download
-                })
+                .icon(IconName::Download)
                 .loading(is_downloading)
                 .disabled(running || any_busy)
                 .label(if is_free_nexus {
@@ -575,11 +571,7 @@ impl ModStoreSection {
                 footer = footer.child(
                     Button::new("mod-dialog-download")
                         .primary()
-                        .icon(if is_free_nexus {
-                            IconName::ExternalLink
-                        } else {
-                            IconName::Download
-                        })
+                        .icon(IconName::Download)
                         .label(if is_free_nexus {
                             t("manage.mod_store.get_on_nexus")
                         } else {

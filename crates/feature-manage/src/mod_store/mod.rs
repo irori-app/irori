@@ -5,6 +5,7 @@
 mod catalog;
 mod config;
 mod installed;
+mod nexus_window;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -492,8 +493,10 @@ impl ModStoreSection {
         let b = backend(cx).clone();
         let progress = ModProgress::default();
         let card_clone = card.clone();
+        let id_for_task = id.clone();
         let task = run(cx, async move {
-            b.install_store_mod_card(&id, &card_clone, progress).await
+            b.install_store_mod_card(&id_for_task, &card_clone, progress)
+                .await
         });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
@@ -522,7 +525,31 @@ impl ModStoreSection {
                         this.load_installed(window, cx);
                     }
                     Ok(StoreInstallOutcome::WaitingForNxm { url, mod_name }) => {
-                        if let Some(valid) = irori_ui::web_url(&url) {
+                        let opened_in_app =
+                            if let ModStoreAction::NexusBrowser { domain, mod_id, .. } =
+                                &card.action
+                            {
+                                let job = nexus_window::PendingNexusJob {
+                                    game_id: id.clone(),
+                                    domain: domain.clone(),
+                                    mod_id: *mod_id,
+                                    mod_name: card.name.clone(),
+                                    version: card.version.clone(),
+                                    author: (!card.author.is_empty()).then(|| card.author.clone()),
+                                    summary: (!card.summary.is_empty())
+                                        .then(|| card.summary.clone()),
+                                };
+                                nexus_window::open_nexus_mod_window(
+                                    job,
+                                    url.clone(),
+                                    cx.entity().downgrade(),
+                                    window,
+                                    cx,
+                                )
+                            } else {
+                                false
+                            };
+                        if !opened_in_app && let Some(valid) = irori_ui::web_url(&url) {
                             cx.open_url(&valid);
                         }
                         this.waiting_nxm = Some((mod_name, url));
