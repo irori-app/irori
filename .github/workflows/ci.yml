@@ -25,6 +25,7 @@ jobs:
     outputs:
       code_changed: ${{ steps.filter.outputs.code_changed }}
       packaging_changed: ${{ steps.filter.outputs.packaging_changed }}
+      cargo_scope_args: ${{ steps.filter.outputs.cargo_scope_args }}
     steps:
       - name: Checkout git history for path classification
         if: github.event_name == 'pull_request' || github.event_name == 'push'
@@ -40,8 +41,10 @@ jobs:
           if [ "${{ github.event_name }}" != "pull_request" ] && [ "${{ github.event_name }}" != "push" ]; then
             echo "code_changed=true" >> "$GITHUB_OUTPUT"
             echo "packaging_changed=true" >> "$GITHUB_OUTPUT"
+            echo "cargo_scope_args=--workspace" >> "$GITHUB_OUTPUT"
             echo "code_changed=true"
             echo "packaging_changed=true"
+            echo "cargo_scope_args=--workspace"
           else
             python3 .github/scripts/ci_changes.py
           fi
@@ -77,8 +80,6 @@ jobs:
         include:
           - os: ubuntu-24.04
             platform: linux
-          - os: macos-15
-            platform: macos
           - os: macos-15-intel
             platform: macos
           - os: windows-2022
@@ -100,10 +101,32 @@ jobs:
             libx11-xcb-dev libudev-dev libssl-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev xvfb xauth clang lld
           echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
+      - name: Exclude build directories from Windows Defender
+        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, (Join-Path $env:USERPROFILE '.cargo') -ErrorAction Stop
+            Add-MpPreference -ExclusionProcess 'cargo.exe', 'rustc.exe', 'rust-lld.exe', 'link.exe' -ErrorAction Stop
+          } catch {
+            Write-Host "Skipping Defender exclusions: $_"
+          }
       - if: needs.changes.outputs.code_changed == 'true'
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           components: clippy
+      - name: Configure rust-lld fast linker on Windows
+        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $sysroot = (rustc --print sysroot).Trim()
+          $hostTriple = (rustc -vV | Select-String '^host:').ToString().Split(':')[1].Trim()
+          $lld = Join-Path $sysroot "lib\rustlib\$hostTriple\bin\rust-lld.exe"
+          if (Test-Path -LiteralPath $lld) {
+            $envVar = 'CARGO_TARGET_' + ($hostTriple.ToUpper() -replace '-', '_') + '_LINKER'
+            "$envVar=$lld" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Host "Configured fast Windows linker: $envVar=$lld"
+          }
       - if: needs.changes.outputs.code_changed == 'true'
         uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2
         with:
@@ -122,17 +145,18 @@ jobs:
       - name: Packaging regression tests
         if: needs.changes.outputs.code_changed == 'true'
         run: python -m unittest discover -s packaging -p "test_*.py"
-      - if: needs.changes.outputs.code_changed == 'true'
-        run: cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings
+      - name: Clippy (${{ needs.changes.outputs.cargo_scope_args }})
+        if: needs.changes.outputs.code_changed == 'true'
+        run: cargo clippy --locked ${{ needs.changes.outputs.cargo_scope_args }} --all-targets --profile ci -- -D warnings
       - name: Tests (Linux display)
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
-        run: xvfb-run -a cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
+        run: xvfb-run -a cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci
       - name: Doc tests (Linux)
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
-        run: cargo test --doc --locked --workspace --profile ci
+        run: cargo test --doc --locked ${{ needs.changes.outputs.cargo_scope_args }} --profile ci
       - name: Tests
         if: needs.changes.outputs.code_changed == 'true' && runner.os != 'Linux'
-        run: cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
+        run: cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci
       - name: Build desktop and sign-in helper
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         run: cargo build --locked --profile ci -p irori -p irori-sign-in
@@ -193,6 +217,8 @@ jobs:
         include:
           - os: ubuntu-24.04-arm
             platform: linux
+          - os: macos-15
+            platform: macos
           - os: windows-11-arm
             platform: windows
     runs-on: ${{ matrix.os }}
@@ -201,6 +227,16 @@ jobs:
       - name: Rust and clang on Windows on Arm
         if: matrix.os == 'windows-11-arm'
         uses: ./.github/actions/windows-arm64-tools
+      - name: Exclude build directories from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, (Join-Path $env:USERPROFILE '.cargo') -ErrorAction Stop
+            Add-MpPreference -ExclusionProcess 'cargo.exe', 'rustc.exe', 'rust-lld.exe', 'link.exe' -ErrorAction Stop
+          } catch {
+            Write-Host "Skipping Defender exclusions: $_"
+          }
       - name: Linux system libraries and fast linker
         if: runner.os == 'Linux'
         run: |
@@ -213,6 +249,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           components: clippy
+      - name: Configure rust-lld fast linker on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $sysroot = (rustc --print sysroot).Trim()
+          $hostTriple = (rustc -vV | Select-String '^host:').ToString().Split(':')[1].Trim()
+          $lld = Join-Path $sysroot "lib\rustlib\$hostTriple\bin\rust-lld.exe"
+          if (Test-Path -LiteralPath $lld) {
+            $envVar = 'CARGO_TARGET_' + ($hostTriple.ToUpper() -replace '-', '_') + '_LINKER'
+            "$envVar=$lld" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Host "Configured fast Windows linker: $envVar=$lld"
+          }
       - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2
         with:
           tool: nextest
