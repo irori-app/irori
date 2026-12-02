@@ -9,10 +9,14 @@ import unittest
 from pr_rules import (
     LARGE_PR_LABEL,
     LARGE_RS_WARN_LINES,
+    NO_VISUAL_CHANGE_LABEL,
     RS_ADDED_MAX,
+    body_has_visual_attachment,
     check,
     check_body,
     check_large_rs_files,
+    check_ui_screenshots,
+    is_ui_path,
     main,
     rs_added_from_numstat,
 )
@@ -196,6 +200,52 @@ class PullRequestRules(unittest.TestCase):
         self.assertEqual(len(warnings), 1, warnings)
         self.assertIn("crates/core/src/big.rs", warnings[0])
         self.assertIn("irori-submodule-refactor", warnings[0])
+
+    def test_is_ui_path_classification(self):
+        self.assertTrue(is_ui_path("crates/ui/src/theme.rs"))
+        self.assertTrue(is_ui_path("crates/feature-library/src/view.rs"))
+        self.assertTrue(is_ui_path("crates/irori/src/shell.rs"))
+        self.assertTrue(is_ui_path("website/src/views/Home.astro"))
+        self.assertFalse(is_ui_path("crates/core/src/settings.rs"))
+        self.assertFalse(is_ui_path("crates/feature-library/locales/en.json"))
+        self.assertFalse(is_ui_path("docs/FEATURES.md"))
+
+    def test_body_has_visual_attachment_ignores_comments_and_code_fences(self):
+        self.assertFalse(body_has_visual_attachment(VALID_BODY))
+        commented = VALID_BODY + "\n<!-- ![dark](https://example.com/a.png) -->\n"
+        self.assertFalse(body_has_visual_attachment(commented))
+        fenced = VALID_BODY + "\n```markdown\n![dark](https://example.com/a.png)\n```\n"
+        self.assertFalse(body_has_visual_attachment(fenced))
+
+        self.assertTrue(body_has_visual_attachment(VALID_BODY + "\n![dark](https://example.com/a.png)\n"))
+        self.assertTrue(body_has_visual_attachment(VALID_BODY + '\n<img src="https://example.com/a.png">\n'))
+        self.assertTrue(
+            body_has_visual_attachment(
+                VALID_BODY + "\nhttps://github.com/user-attachments/assets/abc-123\n"
+            )
+        )
+
+    def test_ui_screenshot_advisory_warnings(self):
+        ui_files = ["crates/feature-library/src/filters_panel.rs"]
+        warnings = check_ui_screenshots(ui_files, VALID_BODY)
+        self.assertEqual(len(warnings), 1, warnings)
+        self.assertIn("crates/feature-library/src/filters_panel.rs", warnings[0])
+        self.assertIn(NO_VISUAL_CHANGE_LABEL, warnings[0])
+
+        # Silent when screenshot is present, PR is a draft, label opts out, or only non-UI files changed.
+        self.assertEqual(
+            check_ui_screenshots(ui_files, VALID_BODY + "\n![dark](https://example.com/dark.png)\n"),
+            [],
+        )
+        self.assertEqual(check_ui_screenshots(ui_files, VALID_BODY, draft=True), [])
+        self.assertEqual(
+            check_ui_screenshots(ui_files, VALID_BODY, labels=[NO_VISUAL_CHANGE_LABEL]),
+            [],
+        )
+        self.assertEqual(
+            check_ui_screenshots(["crates/feature-library/locales/en.json", "crates/core/src/lib.rs"], VALID_BODY),
+            [],
+        )
 
 
 if __name__ == "__main__":
