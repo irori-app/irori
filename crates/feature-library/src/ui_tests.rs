@@ -4657,3 +4657,218 @@ fn scrolling_up_at_top_in_list_view_keeps_toolbar_above_column_headers(cx: &mut 
         "toolbar overlapped column headers after downward overscroll: toolbar={bottom_toolbar:?} header={bottom_header:?}"
     );
 }
+
+#[gpui_kit::test]
+fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut TestAppContext) {
+    use gpui_kit::{ScrollDelta, ScrollWheelEvent, TouchPhase, point};
+    use irori_core::LibraryTopSection;
+
+    let games: Vec<Arc<GameInfo>> = (1..=24)
+        .map(|i| {
+            Arc::new(
+                GameInfo {
+                    runner: Some(Runner::Gog),
+                    app_name: i.to_string(),
+                    title: format!("Library Game {i:02}"),
+                    is_installed: i <= 6,
+                    installable: true,
+                    ..Default::default()
+                }
+                .finalize(),
+            )
+        })
+        .collect();
+    let _backend = start_with_games(cx, games);
+    cx.update(|cx| {
+        let m = models(cx).clone();
+        m.settings.update(cx, |s, cx| {
+            let app = Arc::make_mut(&mut s.app);
+            app.library_top_section = LibraryTopSection::RecentlyPlayed;
+            app.ui.library_quick_controls = true;
+            cx.notify();
+        });
+        m.library.update(cx, |l, cx| {
+            let mut u = (*l.user).clone();
+            u.recent = (1..=3)
+                .map(|i| GameId::new(Runner::Gog, i.to_string()).key())
+                .collect();
+            u.favourites = (1..=3)
+                .map(|i| GameId::new(Runner::Gog, i.to_string()).key())
+                .collect();
+            l.user = Arc::new(u);
+            cx.notify();
+        });
+    });
+
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(720.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    cx.update(|cx| view.update(cx, |v, cx| v.set_auto_layout_for_test(false, cx)));
+
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    let bounds_of = |cx: &mut TestAppContext, selector: &'static str| {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.debug_bounds(selector)
+            .unwrap_or_else(|| panic!("expected {selector} to be rendered"))
+    };
+
+    // 1. Continue playing at scroll 0: heading flush at top, actions aligned
+    //    inside heading row, banners immediately underneath.
+    settle(cx);
+    let heading = bounds_of(cx, "library-top-heading");
+    let actions = bounds_of(cx, "library-header-actions");
+    let first_card = bounds_of(cx, "top-card:gog:1");
+    let resting_toolbar = bounds_of(cx, "library-list-toolbar");
+    assert!(
+        heading.top() <= px(1.),
+        "expected no empty header band above Continue playing heading, got {heading:?}"
+    );
+    assert!(
+        actions.top() >= heading.top() - px(0.5) && actions.bottom() <= heading.bottom() + px(0.5),
+        "expected actions inside Continue playing heading row: heading={heading:?} actions={actions:?}"
+    );
+    assert!(
+        first_card.top() >= heading.bottom() - px(0.5)
+            && first_card.top() - heading.bottom() <= px(8.),
+        "expected banners immediately below Continue playing heading: heading={heading:?} card={first_card:?}"
+    );
+
+    // 2. Scroll past the Continue playing row: the sticky toolbar pins at the
+    //    very top and carries Refresh / Add game without changing height.
+    let wheel_pos = resting_toolbar.center();
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: wheel_pos,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-500.))),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    settle(cx);
+    let stuck_toolbar = bounds_of(cx, "library-list-toolbar");
+    let stuck_actions = bounds_of(cx, "library-header-actions");
+    assert!(
+        stuck_toolbar.top() <= px(1.),
+        "expected pinned toolbar at top edge with no empty band above: {stuck_toolbar:?}"
+    );
+    assert!(
+        (stuck_toolbar.size.height - resting_toolbar.size.height).abs() <= px(1.),
+        "pinning actions changed toolbar height: resting={resting_toolbar:?} stuck={stuck_toolbar:?}"
+    );
+    assert!(
+        stuck_actions.top() >= stuck_toolbar.top() - px(0.5)
+            && stuck_actions.bottom() <= stuck_toolbar.bottom() + px(0.5),
+        "expected actions inside pinned toolbar when scrolled: toolbar={stuck_toolbar:?} actions={stuck_actions:?}"
+    );
+
+    // 3. Scroll back to top: actions return to the Continue playing heading.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        vcx.simulate_event(ScrollWheelEvent {
+            position: wheel_pos,
+            delta: ScrollDelta::Pixels(point(px(0.), px(600.))),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        });
+    }
+    settle(cx);
+    let returned_heading = bounds_of(cx, "library-top-heading");
+    let returned_actions = bounds_of(cx, "library-header-actions");
+    assert!(
+        returned_actions.top() >= returned_heading.top() - px(0.5)
+            && returned_actions.bottom() <= returned_heading.bottom() + px(0.5),
+        "expected actions back inside top heading after scrolling up: heading={returned_heading:?} actions={returned_actions:?}"
+    );
+
+    // 4. Favorites top section aligns identically without an empty header band.
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            Arc::make_mut(&mut s.app).library_top_section = LibraryTopSection::Favourites;
+            cx.notify();
+        });
+    });
+    settle(cx);
+    let fav_heading = bounds_of(cx, "library-top-heading");
+    let fav_actions = bounds_of(cx, "library-header-actions");
+    assert!(
+        fav_heading.top() <= px(1.),
+        "expected no empty header band above Favorites heading, got {fav_heading:?}"
+    );
+    assert!(
+        fav_actions.top() >= fav_heading.top() - px(0.5)
+            && fav_actions.bottom() <= fav_heading.bottom() + px(0.5),
+        "expected actions inside Favorites heading row: heading={fav_heading:?} actions={fav_actions:?}"
+    );
+    assert!(
+        (fav_actions.right() - actions.right()).abs() <= px(1.),
+        "expected Favorites header actions pinned to right edge even with few cards: continue={actions:?} fav={fav_actions:?}"
+    );
+
+    // 5. Continue playing with view tabs disabled still aligns actions with the
+    //    top section heading without an extra header band.
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            let app = Arc::make_mut(&mut s.app);
+            app.library_top_section = LibraryTopSection::RecentlyPlayed;
+            app.ui.library_quick_controls = false;
+            cx.notify();
+        });
+    });
+    settle(cx);
+    let no_tabs_heading = bounds_of(cx, "library-top-heading");
+    let no_tabs_actions = bounds_of(cx, "library-header-actions");
+    assert!(
+        no_tabs_heading.top() <= px(1.),
+        "expected no empty header band when tabs are off, got {no_tabs_heading:?}"
+    );
+    assert!(
+        no_tabs_actions.top() >= no_tabs_heading.top() - px(0.5)
+            && no_tabs_actions.bottom() <= no_tabs_heading.bottom() + px(0.5),
+        "expected actions inside top heading when tabs are off: heading={no_tabs_heading:?} actions={no_tabs_actions:?}"
+    );
+
+    // 6. Top section disabled keeps the standard compact header layout.
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            let app = Arc::make_mut(&mut s.app);
+            app.library_top_section = LibraryTopSection::Disabled;
+            app.ui.library_quick_controls = true;
+            cx.notify();
+        });
+    });
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("library-top-heading").is_none());
+    }
+    let disabled_actions = bounds_of(cx, "library-header-actions");
+    assert!(
+        disabled_actions.top() <= px(24.),
+        "expected header actions in top tabs row when top section is off: {disabled_actions:?}"
+    );
+}
