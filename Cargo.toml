@@ -138,6 +138,42 @@ opt-level = 3
 panic = "abort"
 strip = true
 
+# Optimize cold, non-rendering / non-streaming dependencies for size so release
+# binaries stay lean without slowing down GPUI rendering, image decoding,
+# decompression, or download throughput (which stay at `opt-level = 3`).
+[profile.release.package.zbus]
+opt-level = "s"
+[profile.release.package.zbus_names]
+opt-level = "s"
+[profile.release.package.zvariant]
+opt-level = "s"
+[profile.release.package.ashpd]
+opt-level = "s"
+[profile.release.package.ksni]
+opt-level = "s"
+[profile.release.package.zbus-secret-service-keyring-store]
+opt-level = "s"
+[profile.release.package.plist]
+opt-level = "s"
+[profile.release.package.serde_yaml_ng]
+opt-level = "s"
+[profile.release.package.rusqlite]
+opt-level = "s"
+[profile.release.package.libsqlite3-sys]
+opt-level = "s"
+[profile.release.package.prost]
+opt-level = "s"
+[profile.release.package.rsa]
+opt-level = "s"
+[profile.release.package.quick-xml]
+opt-level = "s"
+[profile.release.package.resvg]
+opt-level = "s"
+[profile.release.package.usvg]
+opt-level = "s"
+[profile.release.package.tiny-skia]
+opt-level = "s"
+
 [profile.dev]
 opt-level = 1
 
