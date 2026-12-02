@@ -26,6 +26,9 @@ pub const CODEBERG_LYALL_REPOS_URL: &str =
 /// Official GitHub API endpoint for `ThirteenAG/WidescreenFixesPack` releases.
 pub const THIRTEENAG_RELEASES_URL: &str =
     "https://api.github.com/repos/ThirteenAG/WidescreenFixesPack/releases?per_page=100";
+/// Official GitHub API endpoint for `RoseTheFlower/UltrawideIndex` releases.
+pub const ROSE_RELEASES_URL: &str =
+    "https://api.github.com/repos/RoseTheFlower/UltrawideIndex/releases?per_page=100";
 
 /// Minimum TTL before revalidating cached upstream catalog responses (15 minutes).
 pub const CATALOG_TTL: Duration = Duration::from_secs(15 * 60);
@@ -39,6 +42,7 @@ pub struct UltrawideEndpoints {
     pub community_catalog: Option<String>,
     pub lyall_repos: Option<String>,
     pub thirteenag_releases: Option<String>,
+    pub rose_releases: Option<String>,
 }
 
 impl UltrawideEndpoints {
@@ -48,6 +52,7 @@ impl UltrawideEndpoints {
             community_catalog: (!trimmed.is_empty()).then(|| trimmed.to_string()),
             lyall_repos: Some(CODEBERG_LYALL_REPOS_URL.into()),
             thirteenag_releases: Some(THIRTEENAG_RELEASES_URL.into()),
+            rose_releases: Some(ROSE_RELEASES_URL.into()),
         }
     }
 }
@@ -176,6 +181,13 @@ pub async fn fetch_live_catalog(
         match fetch_cached_json(url, "thirteenag-releases").await {
             Ok(text) => live.extend(parse_thirteenag_releases(&text)),
             Err(e) => warnings.push(format!("ThirteenAG feed unavailable: {e:#}")),
+        }
+    }
+
+    if let Some(url) = &endpoints.rose_releases {
+        match fetch_cached_json(url, "rose-ultrawide-releases").await {
+            Ok(text) => live.extend(parse_thirteenag_releases(&text)),
+            Err(e) => warnings.push(format!("UltrawideIndex feed unavailable: {e:#}")),
         }
     }
 

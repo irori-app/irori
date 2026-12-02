@@ -14,6 +14,29 @@ pub const API_BASE: &str = "https://gamebanana.com/apiv11";
 const MAX_API_BYTES: usize = 4 << 20;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Edition suffixes commonly appended by storefronts (Steam, Epic, GOG) that
+/// GameBanana omits from its canonical game title.
+const EDITION_SUFFIXES: &[&str] = &[
+    "intergrade",
+    "definitive edition",
+    "enhanced edition",
+    "enhanced",
+    "game of the year edition",
+    "game of the year",
+    "goty edition",
+    "goty",
+    "complete edition",
+    "director's cut",
+    "directors cut",
+    "remastered",
+    "windows edition",
+    "special edition",
+    "anniversary edition",
+    "deluxe edition",
+    "ultimate edition",
+    "royal edition",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GameBananaGame {
@@ -82,28 +105,90 @@ async fn get_json(url: &str) -> Result<Value> {
     if bytes.len() > MAX_API_BYTES {
         bail!("GameBanana response exceeded size limit");
     }
-    serde_json::from_slice(&bytes).context("parsing GameBanana JSON")
+    let json: Value = serde_json::from_slice(&bytes).context("parsing GameBanana JSON")?;
+    if let Some(code) = json.get("_sErrorCode").and_then(Value::as_str) {
+        let msg = json
+            .get("_sErrorMessage")
+            .and_then(Value::as_str)
+            .unwrap_or(code);
+        bail!("GameBanana API error ({code}): {msg}");
+    }
+    Ok(json)
 }
 
-/// Match a game title to its GameBanana game id via `/Util/Game/NameMatch`.
+/// Clean trademark symbols and produce canonical search candidates (full clean
+/// title, plus edition-stripped title when an edition suffix is present).
+pub(crate) fn title_candidates(title: &str) -> Vec<String> {
+    let cleaned: String = title
+        .chars()
+        .filter(|&c| !matches!(c, '™' | '®' | '©'))
+        .collect();
+    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cleaned.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![cleaned.clone()];
+    let lower = cleaned.to_ascii_lowercase();
+    for suffix in EDITION_SUFFIXES {
+        if let Some(rest) = lower.strip_suffix(suffix) {
+            let trimmed = rest.trim_end_matches(|c: char| {
+                c.is_whitespace() || matches!(c, ':' | '-' | '–' | '—')
+            });
+            if trimmed.len() >= 3 {
+                let candidate = cleaned[..trimmed.len()].trim().to_string();
+                if !candidate.is_empty() && !out.iter().any(|x| x.eq_ignore_ascii_case(&candidate))
+                {
+                    out.push(candidate);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Match a game title to its GameBanana game id, trying `/Util/Game/NameMatch`
+/// first and falling back to `/Util/Search/Results` with cleaned title variants.
 pub async fn search_game(base: &str, title: &str) -> Result<Option<GameBananaGame>> {
-    let trimmed = title.trim();
-    if trimmed.is_empty() {
+    let candidates = title_candidates(title);
+    if candidates.is_empty() {
         return Ok(None);
     }
-    let mut url = url::Url::parse(&format!(
-        "{}/Util/Game/NameMatch",
-        base.trim_end_matches('/')
-    ))?;
-    url.query_pairs_mut()
-        .append_pair("_sName", trimmed)
-        .append_pair("_nPerpage", "10")
-        .append_pair("_nPage", "1");
-    let json = get_json(url.as_str()).await?;
-    Ok(parse_game_match(&json, trimmed))
+    let base = base.trim_end_matches('/');
+
+    for cand in &candidates {
+        let mut url = url::Url::parse(&format!("{base}/Util/Game/NameMatch"))?;
+        url.query_pairs_mut()
+            .append_pair("_sName", cand)
+            .append_pair("_nPerpage", "10")
+            .append_pair("_nPage", "1");
+        if let Ok(json) = get_json(url.as_str()).await
+            && let Some(found) = parse_game_match(&json, cand)
+        {
+            return Ok(Some(found));
+        }
+    }
+
+    for cand in &candidates {
+        let mut url = url::Url::parse(&format!("{base}/Util/Search/Results"))?;
+        url.query_pairs_mut()
+            .append_pair("_nPage", "1")
+            .append_pair("_nPerpage", "10")
+            .append_pair("_sModelName", "Game")
+            .append_pair("_sSearchString", cand);
+        if let Ok(json) = get_json(url.as_str()).await
+            && let Some(found) = parse_game_match(&json, cand)
+        {
+            return Ok(Some(found));
+        }
+    }
+
+    Ok(None)
 }
 
-/// List or search mods for a GameBanana `game_id` via `/Game/{id}/Subfeed`.
+/// List or search mods for a GameBanana `game_id`.
+///
+/// Uses `/Game/{id}/Subfeed` with valid `_sSort` values (`default`, `new`,
+/// `updated`) for browsing, and `/Util/Search/Results` for keyword searches.
 pub async fn list_mods(
     base: &str,
     game_id: u64,
@@ -111,28 +196,33 @@ pub async fn list_mods(
     sort: crate::provider::ModSort,
     page: u32,
 ) -> Result<GameBananaPage> {
+    let base = base.trim_end_matches('/');
     let page = page.max(1);
-    let sort_param = match sort {
-        crate::provider::ModSort::Popular | crate::provider::ModSort::Downloads => {
-            "Generic_MostDownloaded"
-        }
-        crate::provider::ModSort::Updated => "Generic_Newest",
-        crate::provider::ModSort::Endorsements => "Generic_MostLiked",
-    };
-    let mut url = url::Url::parse(&format!(
-        "{}/Game/{game_id}/Subfeed",
-        base.trim_end_matches('/')
-    ))?;
-    {
-        let mut pairs = url.query_pairs_mut();
-        pairs
+    let trimmed = query.trim();
+
+    if !trimmed.is_empty() {
+        let mut url = url::Url::parse(&format!("{base}/Util/Search/Results"))?;
+        url.query_pairs_mut()
             .append_pair("_nPage", &page.to_string())
-            .append_pair("_sSort", sort_param)
-            .append_pair("_csvModelInclusions", "Mod");
-        if !query.trim().is_empty() {
-            pairs.append_pair("_sName", query.trim());
-        }
+            .append_pair("_nPerpage", "15")
+            .append_pair("_sModelName", "Mod")
+            .append_pair("_idGameRow", &game_id.to_string())
+            .append_pair("_sSearchString", trimmed);
+        let json = get_json(url.as_str()).await?;
+        return Ok(parse_subfeed(&json, game_id));
     }
+
+    let sort_param = match sort {
+        crate::provider::ModSort::Updated => "updated",
+        crate::provider::ModSort::Popular
+        | crate::provider::ModSort::Downloads
+        | crate::provider::ModSort::Endorsements => "default",
+    };
+    let mut url = url::Url::parse(&format!("{base}/Game/{game_id}/Subfeed"))?;
+    url.query_pairs_mut()
+        .append_pair("_nPage", &page.to_string())
+        .append_pair("_sSort", sort_param)
+        .append_pair("_csvModelInclusions", "Mod");
     let json = get_json(url.as_str()).await?;
     Ok(parse_subfeed(&json, game_id))
 }
@@ -151,12 +241,25 @@ fn fold(s: &str) -> String {
         .collect()
 }
 
+fn trailing_number(s: &str) -> Option<&str> {
+    let trimmed = s.trim_end();
+    let idx = trimmed
+        .rfind(|c: char| !c.is_ascii_digit())
+        .map_or(0, |i| i + 1);
+    let digits = &trimmed[idx..];
+    (!digits.is_empty()).then_some(digits)
+}
+
 pub(crate) fn parse_game_match(json: &Value, target_title: &str) -> Option<GameBananaGame> {
     let records = json
         .get("_aRecords")
         .and_then(Value::as_array)
         .or_else(|| json.as_array())?;
     let target_folded = fold(target_title);
+    if target_folded.is_empty() {
+        return None;
+    }
+    let target_num = trailing_number(&target_folded);
     let mut best: Option<(u32, GameBananaGame)> = None;
     for rec in records {
         let Some(id) = rec.get("_idRow").and_then(Value::as_u64) else {
@@ -171,12 +274,26 @@ pub(crate) fn parse_game_match(json: &Value, target_title: &str) -> Option<GameB
             .filter(|s| !s.is_empty())
             .map(ToString::to_string);
         let folded = fold(name);
+        if folded.is_empty() {
+            continue;
+        }
+        // Never match a sequel to its predecessor or another sequel (e.g. "Dead Island 2" != "Dead Island").
+        if target_num != trailing_number(&folded) {
+            continue;
+        }
         let score = if folded == target_folded {
             300
-        } else if folded.contains(&target_folded) || target_folded.contains(&folded) {
-            200
+        } else if folded.starts_with(&target_folded) || target_folded.starts_with(&folded) {
+            // Only allow prefix match when lengths are reasonably close (avoids "Doom" matching "Doom Eternal").
+            let min_len = folded.len().min(target_folded.len());
+            let max_len = folded.len().max(target_folded.len());
+            if min_len * 100 / max_len >= 70 {
+                200
+            } else {
+                continue;
+            }
         } else {
-            100
+            continue;
         };
         let game = GameBananaGame {
             id,
@@ -248,8 +365,16 @@ pub(crate) fn parse_subfeed(json: &Value, game_id: u64) -> GameBananaPage {
             .get("_sDescription")
             .or_else(|| rec.get("_sText"))
             .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                rec.get("_aRootCategory")
+                    .and_then(|c| c.get("_sName"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
             .unwrap_or("")
-            .trim()
             .to_string();
         let page_url = rec
             .get("_sProfileUrl")
@@ -265,6 +390,7 @@ pub(crate) fn parse_subfeed(json: &Value, game_id: u64) -> GameBananaPage {
         let likes = rec.get("_nLikeCount").and_then(Value::as_u64).unwrap_or(0);
         let updated_at = rec
             .get("_tsDateUpdated")
+            .or_else(|| rec.get("_tsDateModified"))
             .or_else(|| rec.get("_tsDateAdded"))
             .and_then(Value::as_i64)
             .map(|ts| ts.to_string());
@@ -383,17 +509,31 @@ mod tests {
         let game = parse_game_match(&match_json, "Hollow Knight").unwrap();
         assert_eq!(game.id, 7569);
 
+        // Sequel mismatch must NOT falsely match predecessor.
+        let sequel_json = serde_json::json!({
+            "_aRecords": [
+                {"_idRow": 1244, "_sName": "Dead Island"}
+            ]
+        });
+        assert!(parse_game_match(&sequel_json, "Dead Island 2").is_none());
+
+        // Edition suffixes & trademarks normalize cleanly.
+        let cands = title_candidates("FINAL FANTASY VII REMAKE INTERGRADE");
+        assert!(cands.iter().any(|c| c == "FINAL FANTASY VII REMAKE"));
+        let tm_cands = title_candidates("Middle-earth™: Shadow of War™");
+        assert_eq!(tm_cands[0], "Middle-earth: Shadow of War");
+
         let subfeed = serde_json::json!({
             "_aMetadata": {"_nRecordCount": 25, "_bIsComplete": false},
             "_aRecords": [{
                 "_idRow": 42001,
                 "_sName": "Custom Knight Skin",
                 "_sVersion": "1.2.0",
-                "_sDescription": "High-res skin pack",
+                "_aRootCategory": {"_sName": "Skins"},
                 "_sProfileUrl": "https://gamebanana.com/mods/42001",
-                "_nDownloadCount": 9000,
+                "_nViewCount": 9000,
                 "_nLikeCount": 420,
-                "_tsDateUpdated": 1700000000,
+                "_tsDateModified": 1700000000,
                 "_aSubmitter": {"_sName": "Modder"},
                 "_aPreviewMedia": {"_aImages": [{"_sBaseUrl": "https://images.gamebanana.com/img/ss/mods", "_sFile530": "abc.jpg"}]}
             }]
@@ -402,6 +542,7 @@ mod tests {
         assert_eq!(page.total, 25);
         assert!(page.has_more);
         assert_eq!(page.mods.len(), 1);
+        assert_eq!(page.mods[0].summary, "Skins");
         assert_eq!(
             page.mods[0].icon_url.as_deref(),
             Some("https://images.gamebanana.com/img/ss/mods/abc.jpg")

@@ -86,7 +86,7 @@ impl LogViewer {
     /// Easy-mode summary strip collapsing Irori's launch header and Wine
     /// `fixme:` noise while keeping 1-click access to the full header.
     pub(super) fn render_easy_summary(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.options.game_id.is_none() || self.view_mode != LogViewMode::Easy {
+        if self.view_mode != LogViewMode::Easy {
             return None;
         }
         if self.launch_summary.header_lines == 0 && self.hidden_noise_count == 0 {

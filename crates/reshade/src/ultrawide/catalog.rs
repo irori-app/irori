@@ -175,8 +175,13 @@ pub fn match_and_rank(
 
     let mut out: Vec<UltrawideFixCandidate> = Vec::new();
 
-    // 1. Community JSON catalog entries
-    for entry in &catalog.entries {
+    // 1. Community JSON catalog entries + curated built-in verified recipes
+    let builtins = builtin_catalog_entries();
+    let all_catalog_entries = catalog.entries.iter().chain(builtins.iter());
+    for entry in all_catalog_entries {
+        if out.iter().any(|c| c.id == entry.id) {
+            continue;
+        }
         let Some(strategy) = entry.strategy.clone() else {
             continue;
         };
@@ -220,9 +225,12 @@ pub fn match_and_rank(
     for live in live_candidates {
         let cand_fold = fold_title(&live.name);
         let stripped = cand_fold
-            .trim_end_matches("fix")
+            .trim_end_matches("ultrawideandwider")
             .trim_end_matches("widescreenfix")
+            .trim_end_matches("ultrawidefix")
             .trim_end_matches("ultrawide")
+            .trim_end_matches("widescreen")
+            .trim_end_matches("fix")
             .to_string();
         if stripped.len() < 4 || folded_title.len() < 4 {
             continue;
@@ -284,4 +292,120 @@ pub fn match_and_rank(
             .then_with(|| a.name.cmp(&b.name))
     });
     out
+}
+
+fn hex_16_9_recipe(
+    id: &str,
+    title: &str,
+    steam_id: &str,
+    exe: &str,
+    notes: &str,
+) -> UltrawideCatalogEntry {
+    UltrawideCatalogEntry {
+        id: id.into(),
+        title: title.into(),
+        version: "built-in".into(),
+        homepage: None,
+        notes: Some(notes.into()),
+        steam_app_ids: vec![steam_id.into()],
+        gog_ids: Vec::new(),
+        titles: vec![title.into()],
+        exes: vec![exe.into()],
+        strategy: Some(FixStrategy::HexPatch(HexPatchSpec {
+            target_file: exe.into(),
+            find_pattern: "39 8E E3 3F".into(),
+            replace_pattern: "{aspect_f32_le}".into(),
+            expected_matches: None,
+        })),
+    }
+}
+
+/// Curated built-in recipes for popular PC games that require a verified
+/// executable aspect-ratio HexPatch or Unreal Engine INI tweak and do not have
+/// standalone Lyall/ThirteenAG archive releases.
+pub fn builtin_catalog_entries() -> Vec<UltrawideCatalogEntry> {
+    vec![
+        hex_16_9_recipe(
+            "builtin-detroit-become-human",
+            "Detroit: Become Human",
+            "1222140",
+            "DetroitBecomeHuman.exe",
+            "Removes 16:9 pillarboxing by updating the hardcoded 16:9 aspect float in DetroitBecomeHuman.exe for your monitor resolution. Original binary is backed up for 1-click revert.",
+        ),
+        UltrawideCatalogEntry {
+            id: "builtin-ff7-remake-intergrade".into(),
+            title: "FINAL FANTASY VII REMAKE INTERGRADE".into(),
+            version: "built-in".into(),
+            homepage: None,
+            notes: Some(
+                "Applies Unreal Engine MaintainYFOV in Engine.ini so 21:9/32:9 monitors expand horizontally."
+                    .into(),
+            ),
+            steam_app_ids: vec!["1462040".into()],
+            gog_ids: Vec::new(),
+            titles: vec![
+                "FINAL FANTASY VII REMAKE INTERGRADE".into(),
+                "Final Fantasy VII Remake".into(),
+            ],
+            exes: vec!["ff7remake_.exe".into()],
+            strategy: Some(FixStrategy::ConfigIniPatch {
+                config_path: String::new(),
+                ini_patches: vec![IniPatch {
+                    file: String::new(),
+                    section: "/Script/Engine.LocalPlayer".into(),
+                    key: "AspectRatioAxisConstraint".into(),
+                    value: "AspectRatio_MaintainYFOV".into(),
+                }],
+            }),
+        },
+        hex_16_9_recipe(
+            "builtin-nier-automata",
+            "NieR:Automata",
+            "524220",
+            "NieRAutomata.exe",
+            "Updates the 16:9 aspect float in NieRAutomata.exe for 21:9/32:9 monitors with automatic .irori-original backup.",
+        ),
+        hex_16_9_recipe(
+            "builtin-mgsv-tpp",
+            "METAL GEAR SOLID V: THE PHANTOM PAIN",
+            "287700",
+            "mgsvtpp.exe",
+            "Updates the 16:9 aspect float in mgsvtpp.exe for ultrawide displays with automatic backup.",
+        ),
+        hex_16_9_recipe(
+            "builtin-sekiro",
+            "Sekiro: Shadows Die Twice",
+            "814380",
+            "sekiro.exe",
+            "Updates the 16:9 aspect float in sekiro.exe for ultrawide displays with automatic backup.",
+        ),
+        hex_16_9_recipe(
+            "builtin-dark-souls-3",
+            "DARK SOULS III",
+            "374320",
+            "DarkSoulsIII.exe",
+            "Updates the 16:9 aspect float in DarkSoulsIII.exe for ultrawide displays with automatic backup.",
+        ),
+        hex_16_9_recipe(
+            "builtin-re2",
+            "Resident Evil 2",
+            "883710",
+            "re2.exe",
+            "Removes 16:9 cutscene/gameplay aspect lock in re2.exe with automatic backup.",
+        ),
+        hex_16_9_recipe(
+            "builtin-re3",
+            "Resident Evil 3",
+            "952060",
+            "re3.exe",
+            "Removes 16:9 aspect lock in re3.exe with automatic backup.",
+        ),
+        hex_16_9_recipe(
+            "builtin-re-village",
+            "Resident Evil Village",
+            "1196590",
+            "re8.exe",
+            "Removes 16:9 aspect lock in re8.exe with automatic backup.",
+        ),
+    ]
 }

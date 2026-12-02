@@ -99,12 +99,45 @@ impl ModStoreSection {
                 }
 
                 if page.cards.is_empty() {
+                    let needs_nexus = self.nexus_user.is_none();
                     col = col.child(
-                        div()
+                        v_flex()
+                            .w_full()
+                            .gap_2p5()
                             .p_6()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(t("manage.mod_store.empty_catalog")),
+                            .rounded(theme.radius)
+                            .bg(theme.secondary)
+                            .border_1()
+                            .border_color(theme.border)
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme.foreground)
+                                    .child(t("manage.mod_store.empty_catalog")),
+                            )
+                            .when(needs_nexus, |box_el| {
+                                box_el.child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            Button::new("mod-store-empty-connect-nexus")
+                                                .primary()
+                                                .small()
+                                                .icon(IconName::Link)
+                                                .label(t("manage.mod_store.nexus.connect_btn"))
+                                                .on_click(cx.listener(|this, _, w, cx| {
+                                                    this.open_nexus_connect_dialog(w, cx);
+                                                })),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.muted_foreground)
+                                                .child(t("manage.mod_store.empty_nexus_hint")),
+                                        ),
+                                )
+                            }),
                     );
                 } else {
                     let cards_el: Vec<AnyElement> = page

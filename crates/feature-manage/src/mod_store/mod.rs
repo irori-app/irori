@@ -12,17 +12,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::IndexPath;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Task, Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Task, Window, div, rems,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_services::{
@@ -51,9 +53,28 @@ pub(super) enum CatalogLoad {
     Failed(SharedString),
 }
 
+#[derive(Debug, Clone)]
+struct GameChoice {
+    id: GameId,
+    title: SharedString,
+}
+
+impl SelectItem for GameChoice {
+    type Value = GameId;
+
+    fn title(&self) -> SharedString {
+        self.title.clone()
+    }
+
+    fn value(&self) -> &Self::Value {
+        &self.id
+    }
+}
+
 pub(crate) struct ModStoreSection {
     installed_only: bool,
     games: Vec<Arc<GameInfo>>,
+    game_select: Entity<SelectState<Vec<GameChoice>>>,
     selected_game: Option<GameId>,
     sub_view: ModStoreSubView,
     provider: StoreModProviderKind,
@@ -104,8 +125,27 @@ impl ModStoreSection {
         });
         let config_raw_input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(6, 20));
 
+        let games = backend(cx).moddable_games(true);
+        let selected_game = initial_game.or_else(|| games.first().map(|g| g.id()));
+        let choices = Self::build_game_choices(&games);
+        let initial_ix = selected_game
+            .as_ref()
+            .and_then(|id| choices.iter().position(|c| &c.id == id))
+            .map(|r| IndexPath::default().row(r));
+        let game_select =
+            cx.new(|cx| SelectState::new(choices, initial_ix, window, cx).searchable(true));
+
         let m = models(cx).clone();
         let subs = vec![
+            cx.subscribe_in(
+                &game_select,
+                window,
+                |this, _, e: &SelectEvent<Vec<GameChoice>>, w, cx| {
+                    if let SelectEvent::Confirm(Some(gid)) = e {
+                        this.select_game(gid.clone(), w, cx);
+                    }
+                },
+            ),
             cx.subscribe_in(
                 &search_input,
                 window,
@@ -164,12 +204,10 @@ impl ModStoreSection {
             }
         });
 
-        let games = backend(cx).moddable_games(true);
-        let selected_game = initial_game.or_else(|| games.first().map(|g| g.id()));
-
         let mut this = Self {
             installed_only: true,
             games,
+            game_select,
             selected_game,
             sub_view: ModStoreSubView::Catalog,
             provider: StoreModProviderKind::All,
@@ -208,6 +246,29 @@ impl ModStoreSection {
         this
     }
 
+    fn build_game_choices(games: &[Arc<GameInfo>]) -> Vec<GameChoice> {
+        games
+            .iter()
+            .map(|g| GameChoice {
+                id: g.id(),
+                title: SharedString::from(g.title.clone()),
+            })
+            .collect()
+    }
+
+    fn sync_game_select(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let choices = Self::build_game_choices(&self.games);
+        let selected_ix = self
+            .selected_game
+            .as_ref()
+            .and_then(|id| choices.iter().position(|c| &c.id == id))
+            .map(|r| IndexPath::default().row(r));
+        self.game_select.update(cx, |s, cx| {
+            s.set_items(choices, window, cx);
+            s.set_selected_index(selected_ix, window, cx);
+        });
+    }
+
     pub(crate) fn select_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
         if !self.games.iter().any(|g| g.id() == id) {
             self.installed_only = false;
@@ -217,6 +278,7 @@ impl ModStoreSection {
             return;
         }
         self.selected_game = Some(id);
+        self.sync_game_select(window, cx);
         self.updates.clear();
         self.expanded_conflict_mod = None;
         self.expanded_mod_files.clear();
@@ -245,7 +307,9 @@ impl ModStoreSection {
             && let Some(first) = self.games.first().map(|g| g.id())
         {
             self.select_game(first, window, cx);
+            return;
         }
+        self.sync_game_select(window, cx);
         cx.notify();
     }
 
@@ -461,7 +525,7 @@ impl ModStoreSection {
         window.push_notification(note, cx);
     }
 
-    fn open_nexus_connect_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_nexus_connect_dialog(&self, window: &mut Window, cx: &mut Context<Self>) {
         let key_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("manage.mod_store.nexus.key_placeholder"))
@@ -713,31 +777,28 @@ impl ModStoreSection {
                     ),
             )
             .when(!self.games.is_empty(), |col| {
-                let pills = self.games.iter().take(12).enumerate().map(|(ix, g)| {
-                    let gid = g.id();
-                    let active = self.selected_game.as_ref() == Some(&gid);
-                    Button::new(ElementId::Name(format!("mod-store-game-{ix}").into()))
-                        .xsmall()
-                        .when(active, |b| b.primary())
-                        .when(!active, |b| b.ghost())
-                        .label(SharedString::from(g.title.clone()))
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            this.select_game(gid.clone(), w, cx);
-                        }))
-                });
+                let count = self.games.len().to_string();
                 col.child(
                     h_flex()
                         .w_full()
-                        .flex_wrap()
                         .items_center()
-                        .gap_1()
-                        .px_2()
-                        .py_1p5()
-                        .rounded(theme.radius)
-                        .bg(theme.secondary)
-                        .border_1()
-                        .border_color(theme.border)
-                        .children(pills),
+                        .gap_2p5()
+                        .child(
+                            div().w(rems(22.0)).child(
+                                Select::new(&self.game_select)
+                                    .small()
+                                    .placeholder(t("manage.mod_store.select_game_placeholder")),
+                            ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(t_args(
+                                    "manage.mod_store.games_count",
+                                    &[("count", count.as_str())],
+                                )),
+                        ),
                 )
             })
             .into_any_element()

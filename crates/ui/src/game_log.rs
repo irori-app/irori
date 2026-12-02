@@ -468,9 +468,27 @@ pub fn extract_launch_summary(lines: &[ParsedLine]) -> LaunchSummary {
     }
 }
 
-/// Whether `line` is noisy Wine `fixme:` output that Easy mode suppresses.
+/// Whether `line` is noisy Wine `fixme:` or verbose internal startup output
+/// that Easy mode suppresses while preserving warnings, errors, and high-level events.
 pub fn is_wine_noise(line: &ParsedLine) -> bool {
-    line.module.starts_with("wine:") && line.message.starts_with("fixme:")
+    if line.module.starts_with("wine:") && line.message.starts_with("fixme:") {
+        return true;
+    }
+    if line.level == LineLevel::Info {
+        let m = line.module.as_ref();
+        let msg = line.message.trim();
+        if msg.is_empty()
+            || msg == "Caused by:"
+            || msg == "No HttpClient available)"
+            || m.starts_with("wgpu_hal::")
+            || m.starts_with("gpui_linux::")
+            || m.starts_with("gpui_component::")
+            || (m.starts_with("gpui_wgpu::") && !msg.starts_with("Selected GPU"))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Parameters for [`build_rows_with_mode`].

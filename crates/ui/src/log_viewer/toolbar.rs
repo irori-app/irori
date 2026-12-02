@@ -385,32 +385,30 @@ impl LogViewer {
             .when(!self.modules.is_empty(), |r| {
                 r.child(self.render_modules_popover(mod_label, cx))
             })
-            .when(self.options.game_id.is_some(), |r| {
+            .child({
                 let easy = self.view_mode == LogViewMode::Easy;
-                r.child(
-                    ButtonGroup::new("lv-view-mode")
-                        .outline()
-                        .small()
-                        .child(
-                            Button::new("lv-mode-easy")
-                                .label(t("ui.logs.mode_easy"))
-                                .tooltip(t("ui.logs.mode_easy_tooltip"))
-                                .selected(easy),
-                        )
-                        .child(
-                            Button::new("lv-mode-raw")
-                                .label(t("ui.logs.mode_raw"))
-                                .tooltip(t("ui.logs.mode_raw_tooltip"))
-                                .selected(!easy),
-                        )
-                        .on_click(cx.listener(|this, ix: &Vec<usize>, _, cx| {
-                            let mode = match ix.first() {
-                                Some(1) => LogViewMode::Raw,
-                                _ => LogViewMode::Easy,
-                            };
-                            this.set_view_mode(mode, cx);
-                        })),
-                )
+                ButtonGroup::new("lv-view-mode")
+                    .outline()
+                    .small()
+                    .child(
+                        Button::new("lv-mode-easy")
+                            .label(t("ui.logs.mode_easy"))
+                            .tooltip(t("ui.logs.mode_easy_tooltip"))
+                            .selected(easy),
+                    )
+                    .child(
+                        Button::new("lv-mode-raw")
+                            .label(t("ui.logs.mode_raw"))
+                            .tooltip(t("ui.logs.mode_raw_tooltip"))
+                            .selected(!easy),
+                    )
+                    .on_click(cx.listener(|this, ix: &Vec<usize>, _, cx| {
+                        let mode = match ix.first() {
+                            Some(1) => LogViewMode::Raw,
+                            _ => LogViewMode::Easy,
+                        };
+                        this.set_view_mode(mode, cx);
+                    }))
             })
             .child(div().flex_1())
             .child(if disable_logs {

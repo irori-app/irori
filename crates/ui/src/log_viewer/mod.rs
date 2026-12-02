@@ -174,11 +174,7 @@ impl LogViewer {
                 cx.notify();
             }
         });
-        let initial_mode = if options.game_id.is_some() {
-            LogViewMode::Easy
-        } else {
-            LogViewMode::Raw
-        };
+        let initial_mode = LogViewMode::Easy;
         Self {
             path,
             upload_name,
@@ -289,11 +285,7 @@ impl LogViewer {
         self.path = path;
         self.upload_name = upload_name;
         self.options.game_id = game_id;
-        self.view_mode = if self.options.game_id.is_some() {
-            LogViewMode::Easy
-        } else {
-            LogViewMode::Raw
-        };
+        self.view_mode = LogViewMode::Easy;
         self.launch_summary = LaunchSummary::default();
         self.hidden_noise_count = 0;
         self.show_launch_header = false;
