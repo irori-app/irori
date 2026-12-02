@@ -1040,6 +1040,7 @@
   "manage.wine.action.set_default": "设为默认",
   "manage.wine.action.more": "更多操作",
   "manage.wine.latest_hint": "保持为最新的 {source} 发行版。支持就地更新并保存上一版本以便回滚。",
+  "manage.wine.rollback_saved": "已保存上一版本以便回滚",
   "manage.wine.prefixes.view_unused": "查看未使用 ({count})",
   "manage.onboarding.welcome.description_linux": "一个快速统一的游戏库，汇集你的各大商店、Steam 游戏、模拟器和独立 PC 游戏，并支持 Proton 与 Wine 自动配置。只需简单几步即可开始使用。",
   "manage.onboarding.welcome.description_macos": "一个快速统一的游戏库，汇集你的各大商店、Steam 游戏、模拟器和本地 PC 游戏，并支持 Wine 与 CrossOver。只需简单几步即可开始使用。",

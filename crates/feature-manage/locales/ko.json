@@ -1040,6 +1040,7 @@
   "manage.wine.action.set_default": "기본값으로 설정",
   "manage.wine.action.more": "추가 작업",
   "manage.wine.latest_hint": "최신 {source} 릴리스를 유지합니다. 제자리에서 업데이트하며 롤백을 위해 이전 빌드를 저장합니다.",
+  "manage.wine.rollback_saved": "롤백을 위해 이전 빌드가 저장됨",
   "manage.wine.prefixes.view_unused": "미사용 보기 ({count})",
   "manage.onboarding.welcome.description_linux": "자동 Proton 및 Wine 설정과 함께 스토어, Steam 게임, 에뮬레이터, 독립 실행형 PC 게임을 위한 하나의 빠른 라이브러리입니다. 몇 가지 간단한 단계만 거치면 준비가 완료됩니다.",
   "manage.onboarding.welcome.description_macos": "Wine 및 CrossOver 지원과 함께 스토어, Steam 게임, 에뮬레이터, 로컬 PC 게임을 위한 하나의 빠른 라이브러리입니다. 몇 가지 간단한 단계만 거치면 준비가 완료됩니다.",

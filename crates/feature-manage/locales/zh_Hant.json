@@ -1040,6 +1040,7 @@
   "manage.wine.action.set_default": "設為預設",
   "manage.wine.action.more": "更多操作",
   "manage.wine.latest_hint": "保持使用最新的 {source} 發行版。支援就地更新並保留前一個版本以便還原。",
+  "manage.wine.rollback_saved": "已儲存先前版本以便還原",
   "manage.wine.prefixes.view_unused": "檢視未使用 ({count})",
   "manage.onboarding.welcome.description_linux": "一個快速的整合收藏庫，彙整各大商店、Steam 遊戲、模擬器與單機 PC 遊戲，並支援自動設定 Proton 與 Wine。只需幾個簡單步驟即可開始。",
   "manage.onboarding.welcome.description_macos": "一個快速的整合收藏庫，彙整各大商店、Steam 遊戲、模擬器與本機 PC 遊戲，並支援 Wine 與 CrossOver。只需幾個簡單步驟即可開始。",

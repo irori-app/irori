@@ -26,8 +26,8 @@ use irori_ui::wine_installs::{cancel_install, release_key, start_install};
 
 use super::installed::{OriginFilter, WineOrigin, kind_label, shorten_home};
 use super::ui::{
-    PillTone, choice_pill, eid, ellipsis_menu, muted_xs, pane_shell, pill, section_band,
-    view_menu_item,
+    PillTone, capsule_card, choice_pill, eid, ellipsis_menu, muted_color, muted_xs, pane_shell,
+    pill, section_heading, view_menu_item,
 };
 use super::{SystemState, WineManagerView, release_is_default, render_op};
 use crate::common::{backend_op, plain_tooltip};
@@ -178,6 +178,7 @@ impl WineManagerView {
             "wine-installed-pane",
             "wine-installed-scroll",
             header,
+            None,
             self.render_installed_body(&app, cx),
             cx,
         )
@@ -188,7 +189,7 @@ impl WineManagerView {
         app: &irori_core::AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (muted, border) = (cx.theme().muted_foreground, cx.theme().border);
+        let muted = muted_color(cx);
         let default_bin = app.game.wine_version.bin.as_str();
         let share_steam = cfg!(target_os = "linux") && app.download_proton_to_steam;
         let previous: Vec<String> = models(cx)
@@ -273,75 +274,87 @@ impl WineManagerView {
                 .child(t("manage.wine.installed.no_match"))
                 .into_any_element();
         }
-        let mut col = v_flex().w_full();
+        let mut col = v_flex().w_full().p_3().gap_3();
         if !f_managed.is_empty() {
-            col = col.child(section_band(
+            let mut managed_group = v_flex().w_full().gap_2().child(section_heading(
                 t("manage.wine.installed.section_managed"),
                 f_managed.len(),
                 cx,
             ));
-            for (ix, r) in f_managed.iter().enumerate() {
+            for r in &f_managed {
                 let has_rb = previous.iter().any(|p| p == &r.version);
-                col =
-                    col.child(self.render_managed_row(ix, r, default_bin, share_steam, has_rb, cx));
+                managed_group = managed_group.child(self.render_managed_row(
+                    r,
+                    default_bin,
+                    share_steam,
+                    has_rb,
+                    cx,
+                ));
             }
+            col = col.child(managed_group);
         }
         if !orphans.is_empty() {
-            col = col.child(section_band(
+            let mut orphan_group = v_flex().w_full().gap_2().child(section_heading(
                 t("manage.updates.section.previous"),
                 orphans.len(),
                 cx,
             ));
             for ver in orphans {
                 let (target, sel) = (ver.clone(), ver.clone());
-                col = col.child(
-                    h_flex()
+                orphan_group = orphan_group.child(
+                    capsule_card(false, cx)
                         .debug_selector(move || format!("rollback-{sel}"))
-                        .w_full()
-                        .gap_3()
-                        .px_4()
-                        .py_2p5()
-                        .border_t_1()
-                        .border_color(border)
-                        .items_center()
                         .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
+                            h_flex()
+                                .w_full()
+                                .gap_3()
+                                .items_center()
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .truncate()
-                                        .child(ver.clone()),
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_0p5()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_semibold()
+                                                .truncate()
+                                                .child(ver.clone()),
+                                        )
+                                        .child(muted_xs(t("manage.updates.previous_detail"), cx)),
                                 )
-                                .child(muted_xs(t("manage.updates.previous_detail"), cx)),
-                        )
-                        .child(
-                            Button::new(eid("go-back", &ver))
-                                .small()
-                                .outline()
-                                .icon(IconName::Undo2)
-                                .label(t("manage.updates.go_back"))
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.confirm_go_back(target.clone(), w, cx)
-                                })),
+                                .child(
+                                    Button::new(eid("go-back", &ver))
+                                        .small()
+                                        .outline()
+                                        .icon(IconName::Undo2)
+                                        .label(t("manage.updates.go_back"))
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            this.confirm_go_back(target.clone(), w, cx)
+                                        })),
+                                ),
                         ),
                 );
             }
+            col = col.child(orphan_group);
         }
         if !f_detected.is_empty() {
             let total: usize = f_detected.iter().map(|(_, l)| l.len()).sum();
-            col = col.child(section_band(
+            let mut detected_group = v_flex().w_full().gap_2().child(section_heading(
                 t("manage.wine.installed.section_detected"),
                 total,
                 cx,
             ));
             for (o, list) in f_detected {
-                col =
-                    col.child(self.render_origin_group(o, list, default_bin, query.is_empty(), cx));
+                detected_group = detected_group.child(self.render_origin_group(
+                    o,
+                    list,
+                    default_bin,
+                    query.is_empty(),
+                    cx,
+                ));
             }
+            col = col.child(detected_group);
         }
         col.into_any_element()
     }
@@ -354,7 +367,7 @@ impl WineManagerView {
         can_collapse: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (muted, border) = (cx.theme().muted_foreground, cx.theme().border);
+        let muted = muted_color(cx);
         let collapsed = can_collapse && self.collapsed_origins.contains(&origin);
         let icon = match origin {
             WineOrigin::Steam => StoreLogo::Steam.icon().text_color(muted),
@@ -370,12 +383,12 @@ impl WineManagerView {
         } else {
             IconName::ChevronDown
         };
-        let mut grp = v_flex().w_full().border_t_1().border_color(border).child(
+        let mut grp = v_flex().w_full().gap_1p5().child(
             h_flex()
                 .id(eid("origin-group", format!("{origin:?}")))
                 .w_full()
-                .px_4()
-                .py_2()
+                .px_1()
+                .py_1()
                 .gap_2()
                 .items_center()
                 .cursor_pointer()
@@ -399,23 +412,24 @@ impl WineManagerView {
                 .child(muted_xs(list.len().to_string(), cx)),
         );
         if !collapsed {
+            let mut items = v_flex().w_full().gap_2();
             for (ix, w) in list.into_iter().enumerate() {
-                grp = grp.child(self.render_detected_row(origin, ix, w, default_bin, cx));
+                items = items.child(self.render_detected_row(origin, ix, w, default_bin, cx));
             }
+            grp = grp.child(items);
         }
         grp.into_any_element()
     }
 
     fn render_managed_row(
         &self,
-        ix: usize,
         release: &Release,
         default_bin: &str,
         share_steam: bool,
         has_rb: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (border, info) = (cx.theme().border, cx.theme().info);
+        let info = cx.theme().info;
         let key = release_key(release);
         let op = self.ops.read(cx).running.get(&key).map(|op| op.snapshot());
         let is_default = release_is_default(release, default_bin);
@@ -569,31 +583,41 @@ impl WineManagerView {
             .min_w_0()
             .gap_1()
             .child(head)
-            .when(!meta.is_empty(), |c| c.child(muted_xs(meta, cx)))
-            .when(has_rb && op.is_none(), |c| {
-                c.child(
-                    div()
-                        .text_xs()
-                        .text_color(info)
-                        .truncate()
-                        .child(t("manage.updates.previous_detail")),
-                )
-            })
-            .children(op.as_ref().map(|live| render_op(live, cx)));
+            .when(!meta.is_empty(), |c| c.child(muted_xs(meta, cx)));
         let sel_ver = release.version.clone();
-        h_flex()
+        let border = cx.theme().border;
+        capsule_card(is_default, cx)
             .id(eid("managed-row", &key))
-            .w_full()
-            .gap_3()
-            .px_4()
-            .py_3()
-            .items_start()
             .when(has_rb, |r| {
                 r.debug_selector(move || format!("rollback-{sel_ver}"))
             })
-            .when(ix > 0, |r| r.border_t_1().border_color(border))
-            .child(left)
-            .child(actions)
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2p5()
+                    .items_start()
+                    .child(left)
+                    .child(actions),
+            )
+            .when(has_rb && op.is_none(), |c| {
+                c.child(
+                    h_flex()
+                        .pt_2()
+                        .border_t_1()
+                        .border_color(border)
+                        .gap_1p5()
+                        .items_center()
+                        .child(Icon::new(IconName::Clock).xsmall().text_color(info))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(info)
+                                .truncate()
+                                .child(t("manage.wine.rollback_saved")),
+                        ),
+                )
+            })
+            .children(op.as_ref().map(|live| render_op(live, cx)))
             .into_any_element()
     }
 
@@ -622,7 +646,7 @@ impl WineManagerView {
             .child(
                 div()
                     .text_xs()
-                    .font_medium()
+                    .font_semibold()
                     .truncate()
                     .child(w.name.clone()),
             )
@@ -660,24 +684,22 @@ impl WineManagerView {
                 )
             },
         );
-        h_flex()
-            .w_full()
-            .gap_3()
-            .pl_8()
-            .pr_4()
-            .py_2p5()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .items_center()
+        capsule_card(is_default, cx)
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(head)
-                    .child(path_el),
+                h_flex()
+                    .w_full()
+                    .gap_2p5()
+                    .items_center()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(head)
+                            .child(path_el),
+                    )
+                    .child(menu),
             )
-            .child(menu)
             .into_any_element()
     }
 }
