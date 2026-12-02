@@ -177,6 +177,7 @@ mod offline_tests {
             prefix,
             container_dir,
             installer,
+            log_file: None,
             snapshot: Arc::new(snapshot),
         }
     }

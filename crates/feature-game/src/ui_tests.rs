@@ -528,15 +528,24 @@ fn offline_installer_detection_shows_manual_choose_and_auto_imports(cx: &mut Tes
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("run-offline-installer").is_some());
 
-    // Zero folders detected -> manual fallback with Locate folder… and Scan again.
+    // Non-zero exit + zero folders -> error alert with Open log, Locate folder…, and Scan again.
     cx.update_window(handle, |_, window, cx| {
         sheet.update(cx, |s, cx| {
-            s.apply_offline_detection_for_test(tmp.path().to_path_buf(), Vec::new(), window, cx);
+            s.apply_offline_detection_for_test(
+                tmp.path().to_path_buf(),
+                Vec::new(),
+                Some(tmp.path().join("setup.log")),
+                Some("installer exited with code 1 (Operation not permitted)".into()),
+                window,
+                cx,
+            );
         });
     })
     .expect("window");
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("offline-installer-manual").is_some());
+    assert!(vcx.debug_bounds("offline-installer-failed-exit").is_some());
+    assert!(vcx.debug_bounds("offline-installer-open-log").is_some());
     assert!(vcx.debug_bounds("offline-installer-locate").is_some());
     assert!(vcx.debug_bounds("offline-installer-scan-again").is_some());
 
@@ -546,6 +555,8 @@ fn offline_installer_detection_shows_manual_choose_and_auto_imports(cx: &mut Tes
             s.apply_offline_detection_for_test(
                 tmp.path().to_path_buf(),
                 vec![first.clone(), second.clone()],
+                None,
+                None,
                 window,
                 cx,
             );
@@ -555,12 +566,14 @@ fn offline_installer_detection_shows_manual_choose_and_auto_imports(cx: &mut Tes
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("offline-installer-choose").is_some());
 
-    // Exactly one folder detected -> auto-imports and closes the dialog.
+    // Exactly one folder detected (even after a benign non-zero exit like 3010) -> auto-imports.
     cx.update_window(handle, |_, window, cx| {
         sheet.update(cx, |s, cx| {
             s.apply_offline_detection_for_test(
                 tmp.path().to_path_buf(),
                 vec![first.clone()],
+                None,
+                Some("installer exited with code 3010".into()),
                 window,
                 cx,
             );

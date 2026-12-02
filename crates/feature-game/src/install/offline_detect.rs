@@ -26,6 +26,7 @@ pub(super) struct OfflineRun {
     pub(super) prefix: PathBuf,
     pub(super) container_dir: Option<PathBuf>,
     pub(super) installer: PathBuf,
+    pub(super) log_file: Option<PathBuf>,
     pub(super) snapshot: Arc<OfflineSnapshot>,
 }
 
