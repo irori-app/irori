@@ -20,7 +20,7 @@ use gpui_kit::{
     StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems,
 };
 use irori_services::{ModStoreAction, ModStoreCard, StoreModProviderKind, format_compact_count};
-use irori_ui::components::{art_img, physical_width};
+use irori_ui::components::{CapsuleTab, CapsuleTabs, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 
 use crate::common::card;
@@ -32,48 +32,36 @@ impl ModStoreSection {
         let theme = cx.theme();
         let has_query = !self.query.trim().is_empty();
 
-        let search_box = h_flex()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .w(rems(20.0))
-                    .child(Input::new(&self.search_input).small()),
-            )
-            .when(has_query, |row| {
-                row.child(
-                    Button::new("mod-store-clear-search")
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::X)
-                        .label(t("manage.mod_store.clear_search"))
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.apply_quick_query("", w, cx);
-                        })),
+        let search_box = div().w(rems(24.0)).child(
+            Input::new(&self.search_input)
+                .prefix(
+                    Icon::new(IconName::Search)
+                        .small()
+                        .text_color(theme.muted_foreground),
                 )
-            });
+                .cleanable(true)
+                .rounded_full(),
+        );
 
-        let provider_group = h_flex()
-            .items_center()
-            .p_0p5()
-            .gap_0p5()
-            .rounded(theme.radius)
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(theme.border)
-            .children(StoreModProviderKind::FILTERS.iter().copied().map(|prov| {
-                let active = self.provider == prov;
-                Button::new(ElementId::Name(format!("mod-prov-{prov:?}").into()))
-                    .xsmall()
-                    .when(active, |b| b.outline())
-                    .when(!active, |b| b.ghost())
-                    .label(prov.label())
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        if this.provider != prov {
-                            this.provider = prov;
-                            this.load_catalog(1, false, w, cx);
-                        }
-                    }))
+        let selected_prov_ix = StoreModProviderKind::FILTERS
+            .iter()
+            .position(|&p| p == self.provider)
+            .unwrap_or(0);
+        let provider_group = CapsuleTabs::new("mod-store-providers")
+            .selected_index(selected_prov_ix)
+            .children(
+                StoreModProviderKind::FILTERS
+                    .iter()
+                    .copied()
+                    .map(|prov| CapsuleTab::new(prov.label())),
+            )
+            .on_click(cx.listener(|this, ix: &usize, w, cx| {
+                if let Some(&prov) = StoreModProviderKind::FILTERS.get(*ix)
+                    && this.provider != prov
+                {
+                    this.provider = prov;
+                    this.load_catalog(1, false, w, cx);
+                }
             }));
 
         let results_summary = match &self.catalog {

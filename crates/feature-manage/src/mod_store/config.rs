@@ -19,6 +19,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, Window, div, rems,
 };
 use irori_services::{ModConfigDocument, ModConfigValue};
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, run};
 
@@ -289,6 +290,7 @@ impl ModStoreSection {
                     .to_string();
                 Button::new(ElementId::Name(format!("mod-cfg-file-{ix}").into()))
                     .xsmall()
+                    .rounded(gpui_kit::px(999.0))
                     .icon(IconName::FileText)
                     .when(active, |b| b.outline())
                     .when(!active, |b| b.ghost())
@@ -425,37 +427,21 @@ impl ModStoreSection {
                         )
                     })
                     .child(
-                        h_flex()
-                            .p_0p5()
-                            .gap_0p5()
-                            .rounded(theme.radius)
-                            .bg(theme.background.opacity(0.5))
-                            .border_1()
-                            .border_color(theme.border)
-                            .child(
-                                Button::new("mod-cfg-visual")
-                                    .xsmall()
-                                    .icon(IconName::SlidersHorizontal)
-                                    .when(!self.config_raw_mode, |b| b.outline())
-                                    .when(self.config_raw_mode, |b| b.ghost())
-                                    .label(t("manage.mod_store.config.visual"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.config_raw_mode = false;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("mod-cfg-raw")
-                                    .xsmall()
-                                    .icon(IconName::Terminal)
-                                    .when(self.config_raw_mode, |b| b.outline())
-                                    .when(!self.config_raw_mode, |b| b.ghost())
-                                    .label(t("manage.mod_store.config.raw"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.config_raw_mode = true;
-                                        cx.notify();
-                                    })),
-                            ),
+                        CapsuleTabs::new("mod-cfg-mode")
+                            .selected_index(usize::from(self.config_raw_mode))
+                            .children([
+                                CapsuleTab::new(t("manage.mod_store.config.visual"))
+                                    .icon(IconName::SlidersHorizontal),
+                                CapsuleTab::new(t("manage.mod_store.config.raw"))
+                                    .icon(IconName::Terminal),
+                            ])
+                            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                                let raw = *ix == 1;
+                                if this.config_raw_mode != raw {
+                                    this.config_raw_mode = raw;
+                                    cx.notify();
+                                }
+                            })),
                     ),
             );
         col = col.child(header);
@@ -647,28 +633,17 @@ impl ModStoreSection {
             .justify_between()
             .gap_3()
             .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .w(rems(20.0))
-                            .child(Input::new(&self.config_search).small()),
-                    )
-                    .when(!needle.is_empty(), |row| {
-                        row.child(
-                            Button::new("mod-cfg-clear-search")
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::X)
-                                .label(t("manage.mod_store.clear_search"))
-                                .on_click(cx.listener(|this, _, w, cx| {
-                                    this.config_search
-                                        .update(cx, |s, cx| s.set_value(String::new(), w, cx));
-                                    cx.notify();
-                                })),
+                div().w(rems(22.0)).child(
+                    Input::new(&self.config_search)
+                        .small()
+                        .prefix(
+                            Icon::new(IconName::Search)
+                                .small()
+                                .text_color(theme.muted_foreground),
                         )
-                    }),
+                        .cleanable(true)
+                        .rounded_full(),
+                ),
             )
             .child(
                 h_flex()

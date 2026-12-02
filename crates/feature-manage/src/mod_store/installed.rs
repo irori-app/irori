@@ -381,19 +381,21 @@ impl ModStoreSection {
             .flex_wrap()
             .items_center()
             .gap_0p5()
-            .p_0p5()
-            .rounded(theme.radius)
+            .p_1()
+            .rounded_full()
             .bg(theme.background.opacity(0.5))
             .border_1()
             .border_color(theme.border);
         if view.list.profiles.is_empty() {
             prof_pills = prof_pills.child(
                 div()
-                    .px_2()
+                    .px_2p5()
                     .py_0p5()
+                    .rounded_full()
+                    .bg(theme.foreground)
                     .text_xs()
                     .font_medium()
-                    .text_color(theme.foreground)
+                    .text_color(theme.background)
                     .child(t("manage.mod_store.default_profile")),
             );
         } else {
@@ -403,6 +405,7 @@ impl ModStoreSection {
                 prof_pills = prof_pills.child(
                     Button::new(ElementId::Name(format!("mod-prof-{ix}").into()))
                         .xsmall()
+                        .rounded(gpui_kit::px(999.0))
                         .when(active, |b| b.outline())
                         .when(!active, |b| b.ghost())
                         .disabled(running)
@@ -423,6 +426,7 @@ impl ModStoreSection {
                 Button::new("mod-prof-add-toggle")
                     .ghost()
                     .xsmall()
+                    .rounded(gpui_kit::px(999.0))
                     .icon(IconName::Plus)
                     .disabled(running)
                     .label(t("manage.mod_store.new_profile"))
@@ -443,6 +447,7 @@ impl ModStoreSection {
                 Button::new("mod-install-file")
                     .outline()
                     .small()
+                    .rounded(gpui_kit::px(999.0))
                     .icon(IconName::Plus)
                     .disabled(running)
                     .label(t("manage.mod_store.install_from_file"))
@@ -454,6 +459,7 @@ impl ModStoreSection {
                 Button::new("mod-play-vanilla")
                     .outline()
                     .small()
+                    .rounded(gpui_kit::px(999.0))
                     .icon(IconName::Play)
                     .disabled(running)
                     .label(t("manage.mod_store.play_vanilla"))
@@ -477,6 +483,7 @@ impl ModStoreSection {
                 Button::new("mod-check-updates")
                     .outline()
                     .small()
+                    .rounded(gpui_kit::px(999.0))
                     .icon(IconName::RefreshCw)
                     .loading(self.checking_updates)
                     .disabled(self.checking_updates)

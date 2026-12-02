@@ -862,40 +862,20 @@ impl ModStoreSection {
             }));
 
         let count = self.games.len().to_string();
-        let scope_toggle = h_flex()
-            .items_center()
-            .p_0p5()
-            .rounded(theme.radius)
-            .bg(theme.background.opacity(0.6))
-            .border_1()
-            .border_color(theme.border)
-            .child(
-                Button::new("mod-store-scope-installed")
-                    .xsmall()
-                    .when(self.installed_only, |b| b.outline())
-                    .when(!self.installed_only, |b| b.ghost())
-                    .icon(IconName::HardDrive)
-                    .label(t("manage.mod_store.installed_games_only"))
-                    .on_click(cx.listener(|this, _, w, cx| {
-                        if !this.installed_only {
-                            this.installed_only = true;
-                            this.refresh_games(w, cx);
-                        }
-                    })),
-            )
-            .child(
-                Button::new("mod-store-scope-all")
-                    .xsmall()
-                    .when(!self.installed_only, |b| b.outline())
-                    .when(self.installed_only, |b| b.ghost())
-                    .label(t("manage.mod_store.all_games"))
-                    .on_click(cx.listener(|this, _, w, cx| {
-                        if this.installed_only {
-                            this.installed_only = false;
-                            this.refresh_games(w, cx);
-                        }
-                    })),
-            );
+        let scope_toggle = CapsuleTabs::new("mod-store-scope")
+            .selected_index(usize::from(!self.installed_only))
+            .children([
+                CapsuleTab::new(t("manage.mod_store.installed_games_only"))
+                    .icon(IconName::HardDrive),
+                CapsuleTab::new(t("manage.mod_store.all_games")),
+            ])
+            .on_click(cx.listener(|this, ix: &usize, w, cx| {
+                let want_installed_only = *ix == 0;
+                if this.installed_only != want_installed_only {
+                    this.installed_only = want_installed_only;
+                    this.refresh_games(w, cx);
+                }
+            }));
 
         h_flex()
             .w_full()
@@ -971,6 +951,7 @@ impl ModStoreSection {
                         Button::new("mod-store-connect-nexus")
                             .small()
                             .outline()
+                            .rounded(gpui_kit::px(999.0))
                             .icon(if self.nexus_user.is_some() {
                                 IconName::Check
                             } else {
