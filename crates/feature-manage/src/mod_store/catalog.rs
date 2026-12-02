@@ -113,17 +113,73 @@ impl ModStoreSection {
 
         let mut col = v_flex().w_full().gap_3().child(controls_row);
 
+        let vp_w: f32 = window.viewport_size().width.into();
+        let cols = if vp_w >= 1550.0 {
+            4
+        } else if vp_w >= 1080.0 {
+            3
+        } else if vp_w >= 700.0 {
+            2
+        } else {
+            1
+        };
+
         match &self.catalog {
             CatalogLoad::Idle | CatalogLoad::Loading => {
+                let skeleton_count = (cols as usize) * 2;
+                let pulse = theme.muted.opacity(0.65);
+                let pulse_soft = theme.muted.opacity(0.4);
+                let sk_radius = theme.radius;
+                let skeletons = (0..skeleton_count).map(|_| {
+                    card(cx)
+                        .w_full()
+                        .gap_3()
+                        .child(
+                            div()
+                                .w_full()
+                                .h(rems(9.0))
+                                .rounded(sk_radius)
+                                .bg(pulse_soft),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_1p5()
+                                .child(div().w(rems(12.0)).h(rems(0.95)).rounded_sm().bg(pulse))
+                                .child(
+                                    div().w(rems(7.5)).h(rems(0.75)).rounded_sm().bg(pulse_soft),
+                                ),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_1()
+                                .child(div().w_full().h(rems(0.7)).rounded_sm().bg(pulse_soft))
+                                .child(
+                                    div().w(rems(14.0)).h(rems(0.7)).rounded_sm().bg(pulse_soft),
+                                ),
+                        )
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .pt_1()
+                                .child(div().w(rems(5.5)).h(rems(0.8)).rounded_sm().bg(pulse_soft))
+                                .child(
+                                    div()
+                                        .w(rems(6.5))
+                                        .h(rems(1.75))
+                                        .rounded(sk_radius)
+                                        .bg(pulse),
+                                ),
+                        )
+                });
                 col = col.child(
-                    h_flex()
-                        .p_6()
-                        .gap_2()
-                        .items_center()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(Icon::new(IconName::Loader).small())
-                        .child(t("manage.mod_store.loading")),
+                    div()
+                        .w_full()
+                        .grid()
+                        .grid_cols(cols)
+                        .gap_3p5()
+                        .children(skeletons),
                 );
             }
             CatalogLoad::Failed(err) => {
@@ -194,16 +250,6 @@ impl ModStoreSection {
                             }),
                     );
                 } else {
-                    let vp_w: f32 = window.viewport_size().width.into();
-                    let cols = if vp_w >= 1550.0 {
-                        4
-                    } else if vp_w >= 1080.0 {
-                        3
-                    } else if vp_w >= 700.0 {
-                        2
-                    } else {
-                        1
-                    };
                     let cards_el: Vec<AnyElement> = page
                         .cards
                         .iter()

@@ -140,6 +140,7 @@ pub use irori_extras::news_feeds::{
     ArticleContent, CustomFeed, FeedArticle, FeedFetchResult, NewsFeedsConfig, PRESET_FEEDS,
     validate_feed_url,
 };
+pub use irori_mods::fomod as mod_fomod;
 pub use irori_steam_api::{
     NewsKind, ReleaseFeedKind, SteamNewsItem, StoreHit as SteamHit, StoreReleaseItem,
 };

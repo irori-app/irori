@@ -58,7 +58,7 @@ impl ModStoreSection {
         .detach();
     }
 
-    fn open_config_file(
+    pub(super) fn open_config_file(
         &mut self,
         path: PathBuf,
         label: String,

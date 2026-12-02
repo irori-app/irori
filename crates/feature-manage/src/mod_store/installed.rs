@@ -1,13 +1,15 @@
 //! Installed mods view inside `Stores > Mods`: Mod Profiles (Default, custom,
-//! Play Vanilla, Export/Import JSON), load-order controls, per-file conflict
-//! exclusion checkboxes, 1-click update checks, and dependency-checked removal
-//! with Undo toast.
+//! Play Vanilla, Export/Import JSON), local archive installer (`+ Install from
+//! file` with FOMOD wizard), load-order controls, per-file conflict exclusion
+//! checkboxes, per-mod Config Editor shortcut, 1-click update checks, and
+//! dependency-checked removal with Undo toast.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::Input;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
@@ -18,13 +20,13 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, ElementId, IntoElement as _, ParentElement as _,
-    SharedString, Styled as _, Window, div, rems,
+    PathPromptOptions, SharedString, Styled as _, Window, div, rems,
 };
-use irori_services::{StoreModEntry, StoreModSource};
+use irori_services::{InstallOutcome, ModConfigFileSummary, StoreModEntry, StoreModSource};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, run};
 
-use super::ModStoreSection;
+use super::{ModStoreSection, ModStoreSubView};
 
 impl ModStoreSection {
     pub(super) fn create_profile_from_input(
@@ -75,7 +77,60 @@ impl ModStoreSection {
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             let _ = this.update_in(cx, |this, w, cx| match res {
-                Ok(()) => this.load_installed(w, cx),
+                Ok(()) => {
+                    this.load_installed(w, cx);
+                    this.load_configs(w, cx);
+                }
+                Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
+            });
+        })
+        .detach();
+    }
+
+    fn install_from_local_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_game.clone() else {
+            return;
+        };
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t("manage.mod_store.pick_archive")),
+        });
+        let section = cx.entity().downgrade();
+        cx.spawn_in(window, async move |this, cx| {
+            let path = match rx.await {
+                Ok(Ok(Some(mut paths))) => paths.pop(),
+                _ => None,
+            };
+            let Some(path) = path else {
+                return;
+            };
+            let install_task = cx
+                .update(|_, cx| {
+                    let b = backend(cx).clone();
+                    run(cx, async move { b.install_mod_archive(&id, path).await })
+                })
+                .ok();
+            let Some(install_task) = install_task else {
+                return;
+            };
+            let res = install_task.await;
+            let _ = this.update_in(cx, |this, w, cx| match res {
+                Ok(InstallOutcome::Installed { name }) => {
+                    w.push_notification(
+                        Notification::success(t_args(
+                            "manage.mod_store.installed_one",
+                            &[("name", name.as_str())],
+                        )),
+                        cx,
+                    );
+                    this.load_installed(w, cx);
+                    this.load_configs(w, cx);
+                }
+                Ok(InstallOutcome::Choose(prompt)) => {
+                    super::fomod::open_fomod_dialog(prompt, section.clone(), w, cx);
+                }
                 Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
             });
         })
@@ -204,6 +259,13 @@ impl ModStoreSection {
         .detach();
     }
 
+    fn config_file_for_mod(&self, mod_name: &str) -> Option<&ModConfigFileSummary> {
+        let prefix = format!("{mod_name}/");
+        self.config_files
+            .iter()
+            .find(|f| f.label.starts_with(&prefix))
+    }
+
     pub(super) fn request_remove_mod(
         &mut self,
         mod_id: String,
@@ -284,6 +346,7 @@ impl ModStoreSection {
                 Ok(undo) => {
                     Self::push_undo_remove_toast(undo, w, cx);
                     this.load_installed(w, cx);
+                    this.load_configs(w, cx);
                 }
                 Err(e) => w.push_notification(Notification::error(format!("{e:#}")), cx),
             });
@@ -300,24 +363,37 @@ impl ModStoreSection {
         let running = self.is_selected_running(cx);
         let Some(view) = &self.mods_view else {
             return div()
-                .p_4()
+                .w_full()
+                .max_w(rems(68.0))
+                .mx_auto()
+                .p_6()
+                .rounded(theme.radius)
+                .bg(theme.secondary)
+                .border_1()
+                .border_color(theme.border)
                 .text_sm()
                 .text_color(theme.muted_foreground)
                 .child(t("manage.mod_store.loading"))
                 .into_any_element();
         };
 
-        let mut profile_bar = h_flex()
-            .w_full()
+        let mut prof_pills = h_flex()
             .flex_wrap()
             .items_center()
-            .justify_between()
-            .gap_2();
-        let mut prof_pills = h_flex().flex_wrap().items_center().gap_1p5();
+            .gap_0p5()
+            .p_0p5()
+            .rounded(theme.radius)
+            .bg(theme.background.opacity(0.5))
+            .border_1()
+            .border_color(theme.border);
         if view.list.profiles.is_empty() {
             prof_pills = prof_pills.child(
-                Tag::secondary()
-                    .xsmall()
+                div()
+                    .px_2()
+                    .py_0p5()
+                    .text_xs()
+                    .font_medium()
+                    .text_color(theme.foreground)
                     .child(t("manage.mod_store.default_profile")),
             );
         } else {
@@ -327,8 +403,8 @@ impl ModStoreSection {
                 prof_pills = prof_pills.child(
                     Button::new(ElementId::Name(format!("mod-prof-{ix}").into()))
                         .xsmall()
-                        .when(active, |b| b.primary())
-                        .when(!active, |b| b.outline())
+                        .when(active, |b| b.outline())
+                        .when(!active, |b| b.ghost())
                         .disabled(running)
                         .label(SharedString::from(prof.name.clone()))
                         .on_click(cx.listener(move |this, _, w, cx| {
@@ -337,24 +413,43 @@ impl ModStoreSection {
                 );
             }
         }
-        prof_pills = prof_pills.child(
-            Button::new("mod-prof-add-toggle")
-                .ghost()
-                .xsmall()
-                .icon(IconName::Plus)
-                .disabled(running)
-                .label(t("manage.mod_store.new_profile"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.show_new_profile = !this.show_new_profile;
-                    cx.notify();
-                })),
-        );
+
+        let left_profiles = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1p5()
+            .child(prof_pills)
+            .child(
+                Button::new("mod-prof-add-toggle")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Plus)
+                    .disabled(running)
+                    .label(t("manage.mod_store.new_profile"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.show_new_profile = !this.show_new_profile;
+                        cx.notify();
+                    })),
+            );
 
         let game_id_vanilla = self.selected_game.clone();
+        let sec_export = cx.entity().downgrade();
+        let sec_import = cx.entity().downgrade();
         let actions = h_flex()
             .flex_wrap()
             .items_center()
             .gap_1p5()
+            .child(
+                Button::new("mod-install-file")
+                    .outline()
+                    .small()
+                    .icon(IconName::Plus)
+                    .disabled(running)
+                    .label(t("manage.mod_store.install_from_file"))
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.install_from_local_file(w, cx);
+                    })),
+            )
             .child(
                 Button::new("mod-play-vanilla")
                     .outline()
@@ -389,35 +484,73 @@ impl ModStoreSection {
                     .on_click(cx.listener(|this, _, w, cx| this.check_updates(w, cx))),
             )
             .child(
-                Button::new("mod-export-prof")
+                Button::new("mod-profile-more")
                     .ghost()
                     .small()
-                    .icon(IconName::Copy)
-                    .label(t("manage.mod_store.export_profile"))
-                    .on_click(cx.listener(|this, _, w, cx| this.export_profile_clipboard(w, cx))),
-            )
-            .child(
-                Button::new("mod-import-prof")
-                    .ghost()
-                    .small()
-                    .icon(IconName::ClipboardPaste)
-                    .disabled(running)
-                    .label(t("manage.mod_store.import_profile"))
-                    .on_click(cx.listener(|this, _, w, cx| this.import_profile_clipboard(w, cx))),
+                    .icon(IconName::Ellipsis)
+                    .accessibility_label(t("manage.mod_store.more_actions"))
+                    .dropdown_menu(move |menu, _, _| {
+                        let sec_e = sec_export.clone();
+                        let sec_i = sec_import.clone();
+                        menu.item(
+                            PopupMenuItem::new(t("manage.mod_store.export_profile"))
+                                .icon(IconName::Copy)
+                                .on_click(move |_, w, cx| {
+                                    let _ = sec_e.update(cx, |this, cx| {
+                                        this.export_profile_clipboard(w, cx);
+                                    });
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(t("manage.mod_store.import_profile"))
+                                .icon(IconName::ClipboardPaste)
+                                .disabled(running)
+                                .on_click(move |_, w, cx| {
+                                    let _ = sec_i.update(cx, |this, cx| {
+                                        this.import_profile_clipboard(w, cx);
+                                    });
+                                }),
+                        )
+                    }),
             );
 
-        profile_bar = profile_bar.child(prof_pills).child(actions);
+        let profile_bar = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .px_4()
+            .py_3()
+            .rounded(theme.radius)
+            .bg(theme.secondary)
+            .border_1()
+            .border_color(theme.border)
+            .child(left_profiles)
+            .child(actions);
 
-        let mut col = v_flex().w_full().gap_3().child(profile_bar);
+        let mut col = v_flex()
+            .w_full()
+            .max_w(rems(68.0))
+            .mx_auto()
+            .gap_4()
+            .pb_6()
+            .child(profile_bar);
 
         if self.show_new_profile {
             col = col.child(
                 h_flex()
                     .gap_2()
                     .items_center()
+                    .px_4()
+                    .py_2p5()
+                    .rounded(theme.radius)
+                    .bg(theme.secondary)
+                    .border_1()
+                    .border_color(theme.border)
                     .child(
                         div()
-                            .w(rems(16.0))
+                            .w(rems(18.0))
                             .child(Input::new(&self.new_profile_input).small()),
                     )
                     .child(
@@ -428,6 +561,16 @@ impl ModStoreSection {
                             .on_click(cx.listener(|this, _, w, cx| {
                                 this.create_profile_from_input(w, cx);
                             })),
+                    )
+                    .child(
+                        Button::new("mod-prof-create-cancel")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::X)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_new_profile = false;
+                                cx.notify();
+                            })),
                     ),
             );
         }
@@ -435,17 +578,41 @@ impl ModStoreSection {
         if view.list.mods.is_empty() {
             return col
                 .child(
-                    div()
+                    v_flex()
+                        .w_full()
+                        .items_start()
+                        .gap_3()
                         .p_6()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(t("manage.mod_store.no_installed_mods")),
+                        .rounded(theme.radius)
+                        .bg(theme.secondary)
+                        .border_1()
+                        .border_color(theme.border)
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(t("manage.mod_store.no_installed_mods")),
+                        )
+                        .child(
+                            Button::new("mod-empty-install-file")
+                                .outline()
+                                .small()
+                                .icon(IconName::Plus)
+                                .disabled(running)
+                                .label(t("manage.mod_store.install_from_file"))
+                                .on_click(cx.listener(|this, _, w, cx| {
+                                    this.install_from_local_file(w, cx);
+                                })),
+                        ),
                 )
                 .into_any_element();
         }
 
         let total = view.list.mods.len();
         let all_ids: Vec<String> = view.list.mods.iter().map(|m| m.id.clone()).collect();
+        let list_radius = theme.radius;
+        let list_bg = theme.secondary;
+        let list_border = theme.border;
         let rows: Vec<AnyElement> = view
             .list
             .mods
@@ -454,8 +621,17 @@ impl ModStoreSection {
             .map(|(ix, entry)| self.render_installed_row(ix, total, &all_ids, entry, view, cx))
             .collect();
 
-        col.child(v_flex().w_full().gap_2().children(rows))
-            .into_any_element()
+        col.child(
+            v_flex()
+                .w_full()
+                .rounded(list_radius)
+                .bg(list_bg)
+                .border_1()
+                .border_color(list_border)
+                .overflow_hidden()
+                .children(rows),
+        )
+        .into_any_element()
     }
 
     fn render_installed_row(
@@ -480,6 +656,9 @@ impl ModStoreSection {
             .cloned()
             .unwrap_or_default();
         let update_info = self.updates.get(&entry.id).cloned();
+        let mod_config = self
+            .config_file_for_mod(&entry.name)
+            .map(|f| (f.path.clone(), f.label.clone()));
 
         let id_toggle = mod_id.clone();
         let id_up = mod_id.clone();
@@ -491,24 +670,24 @@ impl ModStoreSection {
 
         let mut card = v_flex()
             .w_full()
-            .p_3()
+            .px_4()
+            .py_3()
             .gap_2()
-            .rounded(theme.radius)
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(theme.border)
+            .when(ix > 0, |r| {
+                r.border_t_1().border_color(theme.border.opacity(0.5))
+            })
             .child(
                 h_flex()
                     .w_full()
                     .items_center()
                     .justify_between()
-                    .gap_3()
+                    .gap_4()
                     .child(
                         h_flex()
                             .flex_1()
                             .min_w_0()
                             .items_center()
-                            .gap_2p5()
+                            .gap_3()
                             .child(
                                 Switch::new(ElementId::Name(format!("mod-en-{ix}").into()))
                                     .checked(entry.enabled)
@@ -527,6 +706,7 @@ impl ModStoreSection {
                                             if task.await.is_ok() {
                                                 let _ = this.update_in(cx, |this, w, cx| {
                                                     this.load_installed(w, cx);
+                                                    this.load_configs(w, cx);
                                                 });
                                             }
                                         })
@@ -539,6 +719,7 @@ impl ModStoreSection {
                                     .gap_0p5()
                                     .child(
                                         h_flex()
+                                            .flex_wrap()
                                             .items_center()
                                             .gap_1p5()
                                             .child(
@@ -586,8 +767,28 @@ impl ModStoreSection {
                     )
                     .child(
                         h_flex()
+                            .flex_shrink_0()
                             .items_center()
                             .gap_1()
+                            .when_some(mod_config, |row, (cfg_path, cfg_label)| {
+                                row.child(
+                                    Button::new(ElementId::Name(format!("mod-cfg-{ix}").into()))
+                                        .outline()
+                                        .xsmall()
+                                        .icon(IconName::SlidersHorizontal)
+                                        .label(t("manage.mod_store.config_btn"))
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            this.sub_view = ModStoreSubView::Config;
+                                            this.open_config_file(
+                                                cfg_path.clone(),
+                                                cfg_label.clone(),
+                                                w,
+                                                cx,
+                                            );
+                                            cx.notify();
+                                        })),
+                                )
+                            })
                             .child(
                                 Button::new(ElementId::Name(format!("mod-files-{ix}").into()))
                                     .ghost()
@@ -721,7 +922,7 @@ impl ModStoreSection {
                     .gap_1()
                     .pt_2()
                     .border_t_1()
-                    .border_color(theme.border)
+                    .border_color(theme.border.opacity(0.5))
                     .child(
                         div()
                             .text_xs()

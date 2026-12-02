@@ -4,6 +4,7 @@
 
 mod catalog;
 mod config;
+mod fomod;
 mod installed;
 mod nexus_window;
 
@@ -87,6 +88,7 @@ pub(crate) struct ModStoreSection {
     loading_more: bool,
     downloading_card_id: Option<String>,
     waiting_nxm: Option<(String, String)>,
+    nexus_download_progress: Option<nexus_window::NexusDownloadStatus>,
     nexus_user: Option<StoreNexusUser>,
     mods_view: Option<ModsView>,
     updates: HashMap<String, StoreModUpdateInfo>,
@@ -129,8 +131,9 @@ impl ModStoreSection {
         let config_raw_input = cx.new(|cx| EditorState::new(window, cx).soft_wrap(true));
 
         let games = backend(cx).moddable_games(true);
-        let selected_game = initial_game.or_else(|| games.first().map(|g| g.id()));
-        let choices = Self::build_game_choices(&games);
+        let mod_counts = backend(cx).installed_mod_counts(&games);
+        let choices = Self::build_game_choices(&games, &mod_counts);
+        let selected_game = initial_game.or_else(|| choices.first().map(|c| c.id.clone()));
         let initial_ix = selected_game
             .as_ref()
             .and_then(|id| choices.iter().position(|c| &c.id == id))
@@ -205,8 +208,10 @@ impl ModStoreSection {
                 match rx.recv().await {
                     Ok(Event::ModsChanged(changed)) => {
                         let _ = this.update_in(cx, |this, w, cx| {
+                            this.sync_game_select(w, cx);
                             if this.selected_game.as_ref() == Some(&changed) {
                                 this.waiting_nxm = None;
+                                this.nexus_download_progress = None;
                                 this.load_installed(w, cx);
                                 this.load_configs(w, cx);
                             }
@@ -234,6 +239,7 @@ impl ModStoreSection {
             loading_more: false,
             downloading_card_id: None,
             waiting_nxm: None,
+            nexus_download_progress: None,
             nexus_user: None,
             mods_view: None,
             updates: HashMap::new(),
@@ -258,23 +264,41 @@ impl ModStoreSection {
         this.load_nexus_user(window, cx);
         if this.selected_game.is_some() {
             this.load_installed(window, cx);
+            this.load_configs(window, cx);
             this.load_catalog(1, false, window, cx);
         }
         this
     }
 
-    fn build_game_choices(games: &[Arc<GameInfo>]) -> Vec<GameChoice> {
-        games
-            .iter()
-            .map(|g| GameChoice {
-                id: g.id(),
-                title: SharedString::from(g.title.clone()),
+    fn build_game_choices(
+        games: &[Arc<GameInfo>],
+        mod_counts: &HashMap<GameId, usize>,
+    ) -> Vec<GameChoice> {
+        let mut sorted: Vec<&Arc<GameInfo>> = games.iter().collect();
+        sorted.sort_by(|a, b| {
+            let ca = mod_counts.get(&a.id()).copied().unwrap_or(0);
+            let cb = mod_counts.get(&b.id()).copied().unwrap_or(0);
+            cb.cmp(&ca)
+                .then_with(|| b.is_installed.cmp(&a.is_installed))
+                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+        });
+        sorted
+            .into_iter()
+            .map(|g| {
+                let id = g.id();
+                let title = match mod_counts.get(&id).copied().unwrap_or(0) {
+                    0 => SharedString::from(g.title.clone()),
+                    1 => SharedString::from(format!("{} (1 mod)", g.title)),
+                    n => SharedString::from(format!("{} ({n} mods)", g.title)),
+                };
+                GameChoice { id, title }
             })
             .collect()
     }
 
     fn sync_game_select(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let choices = Self::build_game_choices(&self.games);
+        let mod_counts = backend(cx).installed_mod_counts(&self.games);
+        let choices = Self::build_game_choices(&self.games, &mod_counts);
         let selected_ix = self
             .selected_game
             .as_ref()
@@ -302,10 +326,8 @@ impl ModStoreSection {
         self.selected_config = None;
         self.config_doc = None;
         self.load_installed(window, cx);
+        self.load_configs(window, cx);
         self.load_catalog(1, false, window, cx);
-        if self.sub_view == ModStoreSubView::Config {
-            self.load_configs(window, cx);
-        }
         cx.notify();
     }
 
@@ -571,11 +593,7 @@ impl ModStoreSection {
                         cx.notify();
                     }
                     Ok(StoreInstallOutcome::NeedsFomod(prompt)) => {
-                        backend(cx).cancel_fomod(prompt.token);
-                        window.push_notification(
-                            Notification::info(t("manage.mod_store.fomod_hint")),
-                            cx,
-                        );
+                        fomod::open_fomod_dialog(prompt, cx.entity().downgrade(), window, cx);
                         cx.notify();
                     }
                     Err(e) => {
@@ -663,32 +681,46 @@ impl ModStoreSection {
                             ))
                         })
                         .child(
+                            v_flex()
+                                .w_full()
+                                .gap_1p5()
+                                .p_3()
+                                .rounded(theme.radius)
+                                .bg(theme.secondary)
+                                .border_1()
+                                .border_color(theme.border)
+                                .child(
+                                    Button::new("mod-store-nexus-auto-connect")
+                                        .primary()
+                                        .w_full()
+                                        .icon(IconName::Link)
+                                        .label(t("manage.mod_store.nexus.auto_connect"))
+                                        .on_click(move |_, window, cx| {
+                                            if !nexus_window::open_nexus_key_capture(
+                                                NEXUS_KEY_PAGE.to_string(),
+                                                sec_for_keys.clone(),
+                                                window,
+                                                cx,
+                                            ) && let Some(u) = irori_ui::web_url(NEXUS_KEY_PAGE)
+                                            {
+                                                cx.open_url(&u);
+                                            }
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child(t("manage.mod_store.nexus.auto_connect_hint")),
+                                ),
+                        )
+                        .child(
                             div()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
-                                .child(t("manage.mod_store.nexus.help")),
+                                .child(t("manage.mod_store.nexus.manual_divider")),
                         )
                         .child(Input::new(&key_input).small())
-                        .child(
-                            h_flex().gap_2().child(
-                                Button::new("mod-store-nexus-open-keys")
-                                    .ghost()
-                                    .small()
-                                    .icon(IconName::ExternalLink)
-                                    .label(t("manage.mod_store.nexus.get_key"))
-                                    .on_click(move |_, window, cx| {
-                                        if !nexus_window::open_nexus_page(
-                                            NEXUS_KEY_PAGE.to_string(),
-                                            sec_for_keys.clone(),
-                                            window,
-                                            cx,
-                                        ) && let Some(u) = irori_ui::web_url(NEXUS_KEY_PAGE)
-                                        {
-                                            cx.open_url(&u);
-                                        }
-                                    }),
-                            ),
-                        )
                         .child(
                             DialogFooter::new()
                                 .when(current_user.is_some(), |f| {
@@ -969,7 +1001,71 @@ impl Render for ModStoreSection {
             ));
         }
 
-        if let Some((mod_name, _)) = &self.waiting_nxm {
+        if let Some(prog) = &self.nexus_download_progress {
+            let pct = prog.percent.min(100);
+            let mb = |b: u64| format!("{:.1} MB", b as f64 / (1024.0 * 1024.0));
+            let detail = if prog.total > 0 {
+                format!("{pct}% · {} / {}", mb(prog.received), mb(prog.total))
+            } else if prog.received > 0 {
+                mb(prog.received)
+            } else {
+                format!("{pct}%")
+            };
+            let fill = (pct.max(4) as f32) / 100.0;
+            root = root.child(
+                v_flex()
+                    .w_full()
+                    .gap_2()
+                    .px_3p5()
+                    .py_2p5()
+                    .rounded(cx.theme().radius)
+                    .bg(cx.theme().secondary)
+                    .border_1()
+                    .border_color(cx.theme().primary.opacity(0.45))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                h_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .items_center()
+                                    .gap_2()
+                                    .text_xs()
+                                    .child(Icon::new(IconName::Download).xsmall())
+                                    .child(div().truncate().child(t_args(
+                                        "manage.mod_store.nexus.downloading_in_app",
+                                        &[("name", prog.name.as_str())],
+                                    ))),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .font_family(cx.theme().mono_font_family.clone())
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(detail),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .h(rems(0.3))
+                            .rounded_full()
+                            .bg(cx.theme().muted)
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(gpui_kit::relative(fill))
+                                    .bg(cx.theme().primary),
+                            ),
+                    ),
+            );
+        } else if let Some((mod_name, _)) = &self.waiting_nxm {
             root = root.child(
                 h_flex()
                     .w_full()

@@ -18,6 +18,8 @@ use std::collections::HashMap;
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+#[cfg(target_os = "linux")]
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::{Map, Value};
@@ -91,11 +93,19 @@ struct Args {
     labels: Map<String, Value>,
     download_dir: Option<PathBuf>,
     allow_hosts: Vec<String>,
+    capture_nexus_key: bool,
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
-    let (mut url, mut title, mut profile, mut labels, mut download_dir, mut allow_hosts) =
-        (None, None, None, Map::new(), None, Vec::new());
+    let (
+        mut url,
+        mut title,
+        mut profile,
+        mut labels,
+        mut download_dir,
+        mut allow_hosts,
+        mut capture_nexus_key,
+    ) = (None, None, None, Map::new(), None, Vec::new(), false);
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let value = |it: &mut dyn Iterator<Item = String>| {
@@ -117,6 +127,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
                     .filter(|s| !s.is_empty())
                     .collect();
             }
+            "--capture-nexus-key" => capture_nexus_key = true,
             other => bail!("unknown argument {other}"),
         }
     }
@@ -131,6 +142,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
         labels,
         download_dir,
         allow_hosts,
+        capture_nexus_key,
     })
 }
 
@@ -233,7 +245,10 @@ fn emit_json(value: Value) {
 /// A command Irori sent on stdin.
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
-    Open(String),
+    Open {
+        url: String,
+        capture_nexus_key: bool,
+    },
     Close,
 }
 
@@ -243,7 +258,14 @@ fn parse_command(line: &str) -> Option<Command> {
         return Some(Command::Close);
     }
     let url = value.get("open")?.as_str()?;
-    is_web(url).then(|| Command::Open(url.to_string()))
+    let capture_nexus_key = value
+        .get("captureNexusKey")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    is_web(url).then(|| Command::Open {
+        url: url.to_string(),
+        capture_nexus_key,
+    })
 }
 
 /// What the toolbar, the page and Irori asked of the window.
@@ -256,13 +278,31 @@ enum StoreEvent {
     External,
     /// The page's address may have changed.
     Address,
-    Open(String),
+    /// The main page finished loading.
+    PageFinished,
+    Open {
+        url: String,
+        capture_nexus_key: bool,
+    },
+    DownloadStatus {
+        text: String,
+        percent: u8,
+    },
+    DownloadDone,
+    NexusApiKey(String),
     Close,
 }
 
 /// Toolbar buttons and the page's own requests; `trusted` is the toolbar,
 /// the only one that may open the browser or go home.
 fn parse_request(message: &str, trusted: bool) -> Option<StoreEvent> {
+    if !trusted && let Some(raw_key) = message.strip_prefix("nexus_key:") {
+        let key = raw_key.trim();
+        if looks_like_nexus_api_key(key) {
+            return Some(StoreEvent::NexusApiKey(key.to_string()));
+        }
+        return None;
+    }
     Some(match message {
         "back" => StoreEvent::Back,
         "forward" => StoreEvent::Forward,
@@ -272,6 +312,98 @@ fn parse_request(message: &str, trusted: bool) -> Option<StoreEvent> {
         "external" if trusted => StoreEvent::External,
         _ => return None,
     })
+}
+
+fn looks_like_nexus_api_key(key: &str) -> bool {
+    key.len() >= 24
+        && key.len() <= 256
+        && !key.starts_with("http")
+        && key.bytes().all(|b| b.is_ascii_graphic())
+}
+
+fn is_nexus_api_keys_page(url: &str) -> bool {
+    let Some(host) = https_host(url) else {
+        return false;
+    };
+    let host_ok = host.eq_ignore_ascii_case("www.nexusmods.com")
+        || host.eq_ignore_ascii_case("next.nexusmods.com")
+        || host.eq_ignore_ascii_case("nexusmods.com");
+    host_ok && url.to_ascii_lowercase().contains("/settings/api-keys")
+}
+
+/// Helper script injected only on `nexusmods.com/settings/api-keys` when
+/// Irori is waiting to capture the user's Personal API Key: scrolls directly
+/// to the "Personal API Key" section and watches it via `MutationObserver`
+/// so an existing or freshly requested key connects automatically in 1 click.
+const NEXUS_KEY_CAPTURE_JS: &str = r#"(() => {
+  if (window.__iroriKeyWatcher) return;
+  window.__iroriKeyWatcher = true;
+  let sent = false;
+  let scrolled = false;
+  const looksLikeKey = (s) => {
+    if (!s || typeof s !== "string") return false;
+    const t = s.trim();
+    return t.length >= 28 && t.length <= 256 && !/\s/.test(t) && !t.startsWith("http");
+  };
+  const findPersonalSection = () => {
+    const candidates = document.querySelectorAll("h1,h2,h3,h4,h5,p,span,div,label");
+    for (const el of candidates) {
+      if (el.children.length > 2) continue;
+      const txt = (el.textContent || "").trim().toLowerCase();
+      if (txt === "personal api key") {
+        let box = el.closest("section,article,form") || el.parentElement;
+        while (box && box.parentElement && !box.querySelector("input,textarea,[data-clipboard-text],button")) {
+          box = box.parentElement;
+        }
+        return box || el;
+      }
+    }
+    return null;
+  };
+  const scan = () => {
+    if (sent) return;
+    const sec = findPersonalSection();
+    if (!sec) return;
+    if (!scrolled) {
+      scrolled = true;
+      try {
+        sec.scrollIntoView({ behavior: "smooth", block: "center" });
+        sec.style.outline = "2px solid #f0be5b";
+        sec.style.outlineOffset = "6px";
+        sec.style.borderRadius = "8px";
+      } catch (_) {}
+    }
+    const fields = sec.querySelectorAll("input, textarea, [data-clipboard-text]");
+    for (const f of fields) {
+      const val = f.getAttribute("data-clipboard-text") || f.value || f.textContent || "";
+      if (looksLikeKey(val)) {
+        sent = true;
+        try { window.ipc.postMessage("nexus_key:" + val.trim()); } catch (_) {}
+        return;
+      }
+    }
+  };
+  scan();
+  const obs = new MutationObserver(() => scan());
+  if (document.body) {
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+  }
+})();"#;
+
+#[cfg(target_os = "linux")]
+fn format_download_status(name: &str, received: u64, total: u64, percent: u8) -> String {
+    let fmt_mb = |bytes: u64| format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0));
+    if total > 0 {
+        format!(
+            "Downloading {name} · {percent}% ({} / {})",
+            fmt_mb(received),
+            fmt_mb(total)
+        )
+    } else if received > 0 {
+        format!("Downloading {name} · {}", fmt_mb(received))
+    } else {
+        format!("Downloading {name}...")
+    }
 }
 
 /// The toolbar, with its labels set from `labels` (as data, never markup).
@@ -355,6 +487,10 @@ fn run(args: Args) -> Result<()> {
 
     let page_events = event_loop.create_proxy();
     let loads = event_loop.create_proxy();
+    let dl_start_events = event_loop.create_proxy();
+    let dl_done_events = event_loop.create_proxy();
+    #[cfg(target_os = "linux")]
+    let dl_progress_events = event_loop.create_proxy();
     let allow_hosts = args.allow_hosts.clone();
     let intercept_nxm = args.download_dir.is_some();
     let mut page = WebViewBuilder::new_with_web_context(&mut context)
@@ -365,8 +501,11 @@ fn run(args: Args) -> Result<()> {
                 let _ = page_events.send_event(event);
             }
         })
-        .with_on_page_load_handler(move |_, _| {
+        .with_on_page_load_handler(move |load_event, _| {
             let _ = loads.send_event(StoreEvent::Address);
+            if matches!(load_event, wry::PageLoadEvent::Finished) {
+                let _ = loads.send_event(StoreEvent::PageFinished);
+            }
         })
         .with_new_window_req_handler(crate::popups::handler())
         .with_bounds(page_bounds);
@@ -410,6 +549,10 @@ fn run(args: Args) -> Result<()> {
                     map.insert(url, target);
                 }
                 emit_json(serde_json::json!({ "downloadStarted": name }));
+                let _ = dl_start_events.send_event(StoreEvent::DownloadStatus {
+                    text: format!("Downloading {name}..."),
+                    percent: 4,
+                });
                 true
             })
             .with_download_completed_handler(move |url, path, ok| {
@@ -432,6 +575,7 @@ fn run(args: Args) -> Result<()> {
                     "irori-sign-in: download completed ok={ok} path={:?} ({url})",
                     final_path
                 );
+                let _ = dl_done_events.send_event(StoreEvent::DownloadDone);
                 if let Some(p) = final_path {
                     emit_json(serde_json::json!({
                         "downloaded": p.to_string_lossy(),
@@ -522,9 +666,63 @@ fn run(args: Args) -> Result<()> {
                 false
             });
             if let Some(ctx) = wv.context() {
-                ctx.connect_download_started(|_, dl| {
-                    dl.connect_failed(|_, err| {
+                ctx.connect_download_started(move |_, dl| {
+                    let last_emit = std::rc::Rc::new(std::cell::Cell::new(
+                        Instant::now() - Duration::from_secs(1),
+                    ));
+                    let progress_tx = dl_progress_events.clone();
+                    let fail_tx = dl_progress_events.clone();
+                    let fin_tx = dl_progress_events.clone();
+                    dl.connect_received_data(move |dl, _| {
+                        let now = Instant::now();
+                        let received = dl.received_data_length();
+                        let total = dl.response().map(|r| r.content_length()).unwrap_or(0);
+                        let est = dl.estimated_progress();
+                        let percent =
+                            if let Some(pct) = received.saturating_mul(100).checked_div(total) {
+                                pct.min(100) as u8
+                            } else if est > 0.0 {
+                                ((est * 100.0).round().clamp(0.0, 100.0)) as u8
+                            } else {
+                                0
+                            };
+                        if percent < 100
+                            && now.duration_since(last_emit.get()) < Duration::from_millis(150)
+                        {
+                            return;
+                        }
+                        last_emit.set(now);
+                        let name = dl
+                            .destination()
+                            .and_then(|d| {
+                                Path::new(d.as_str())
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                            })
+                            .or_else(|| {
+                                dl.response()
+                                    .and_then(|r| r.suggested_filename())
+                                    .map(|s| s.to_string())
+                            })
+                            .unwrap_or_else(|| "mod archive".to_string());
+                        emit_json(serde_json::json!({
+                            "downloadProgress": {
+                                "name": name,
+                                "received": received,
+                                "total": total,
+                                "percent": percent,
+                            }
+                        }));
+                        let text = format_download_status(&name, received, total, percent);
+                        let _ =
+                            progress_tx.send_event(StoreEvent::DownloadStatus { text, percent });
+                    });
+                    dl.connect_failed(move |_, err| {
                         eprintln!("irori-sign-in: WebKit download error: {err}");
+                        let _ = fail_tx.send_event(StoreEvent::DownloadDone);
+                    });
+                    dl.connect_finished(move |_| {
+                        let _ = fin_tx.send_event(StoreEvent::DownloadDone);
                     });
                 });
             }
@@ -533,10 +731,18 @@ fn run(args: Args) -> Result<()> {
 
     listen_for_commands(event_loop.create_proxy());
     let home = args.url;
+    let mut capture_nexus_key = args.capture_nexus_key;
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
-            Event::UserEvent(event) => handle(event, &window, &toolbar, &page, &home),
+            Event::UserEvent(event) => handle(
+                event,
+                &window,
+                &toolbar,
+                &page,
+                &home,
+                &mut capture_nexus_key,
+            ),
             Event::WindowEvent {
                 event: WindowEvent::Resized(_),
                 ..
@@ -554,13 +760,24 @@ fn run(args: Args) -> Result<()> {
     })
 }
 
-fn handle(event: StoreEvent, window: &Window, toolbar: &WebView, page: &WebView, home: &str) {
+fn handle(
+    event: StoreEvent,
+    window: &Window,
+    toolbar: &WebView,
+    page: &WebView,
+    home: &str,
+    capture_nexus_key: &mut bool,
+) {
     let result = match event {
         StoreEvent::Back => page.evaluate_script("history.back()"),
         StoreEvent::Forward => page.evaluate_script("history.forward()"),
         StoreEvent::Reload => page.reload(),
         StoreEvent::Home => page.load_url(home),
-        StoreEvent::Open(url) => {
+        StoreEvent::Open {
+            url,
+            capture_nexus_key: arm,
+        } => {
+            *capture_nexus_key = arm;
             window.set_focus();
             page.load_url(&url)
         }
@@ -575,6 +792,25 @@ fn handle(event: StoreEvent, window: &Window, toolbar: &WebView, page: &WebView,
             let url = Value::String(url).to_string();
             toolbar.evaluate_script(&format!("irori.setAddress({url})"))
         }),
+        StoreEvent::PageFinished => {
+            if *capture_nexus_key && page.url().is_ok_and(|u| is_nexus_api_keys_page(&u)) {
+                page.evaluate_script(NEXUS_KEY_CAPTURE_JS)
+            } else {
+                Ok(())
+            }
+        }
+        StoreEvent::DownloadStatus { text, percent } => {
+            let text_js = Value::String(text).to_string();
+            toolbar.evaluate_script(&format!("irori.setDownload({text_js}, {percent})"))
+        }
+        StoreEvent::DownloadDone => toolbar.evaluate_script("irori.setDownload('', 0)"),
+        StoreEvent::NexusApiKey(key) => {
+            if *capture_nexus_key && page.url().is_ok_and(|u| is_nexus_api_keys_page(&u)) {
+                *capture_nexus_key = false;
+                emit_json(serde_json::json!({ "nexusApiKey": key }));
+            }
+            Ok(())
+        }
     };
     if let Err(e) = result {
         eprintln!("irori-sign-in: {e}");
@@ -619,7 +855,13 @@ fn listen_for_commands(proxy: EventLoopProxy<StoreEvent>) {
         for line in std::io::stdin().lock().lines() {
             let Ok(line) = line else { break };
             let event = match parse_command(&line) {
-                Some(Command::Open(url)) => StoreEvent::Open(url),
+                Some(Command::Open {
+                    url,
+                    capture_nexus_key,
+                }) => StoreEvent::Open {
+                    url,
+                    capture_nexus_key,
+                },
                 Some(Command::Close) => StoreEvent::Close,
                 None => continue,
             };
@@ -665,8 +907,32 @@ mod tests {
     fn commands_open_only_web_pages() {
         assert_eq!(
             parse_command(r#"{"open":"https://store.epicgames.com/p/hades"}"#),
-            Some(Command::Open("https://store.epicgames.com/p/hades".into()))
+            Some(Command::Open {
+                url: "https://store.epicgames.com/p/hades".into(),
+                capture_nexus_key: false,
+            })
         );
+        assert_eq!(
+            parse_command(
+                r#"{"open":"https://www.nexusmods.com/settings/api-keys","captureNexusKey":true}"#
+            ),
+            Some(Command::Open {
+                url: "https://www.nexusmods.com/settings/api-keys".into(),
+                capture_nexus_key: true,
+            })
+        );
+        assert!(is_nexus_api_keys_page(
+            "https://www.nexusmods.com/settings/api-keys"
+        ));
+        assert!(!is_nexus_api_keys_page(
+            "https://evil-nexusmods.com/settings/api-keys"
+        ));
+        assert!(matches!(
+            parse_request("nexus_key:abcdefghijklmnopqrstuvwxyz012345", false),
+            Some(StoreEvent::NexusApiKey(_))
+        ));
+        assert!(parse_request("nexus_key:short", false).is_none());
+        assert!(parse_request("nexus_key:https://evil.example/key1234567890", false).is_none());
         assert_eq!(parse_command(r#"{"open":"javascript:alert(1)"}"#), None);
         assert_eq!(parse_command(r#"{"open":"file:///etc/passwd"}"#), None);
         assert_eq!(parse_command("not json"), None);

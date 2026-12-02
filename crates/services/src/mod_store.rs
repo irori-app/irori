@@ -3,8 +3,10 @@
 //! and 1-click download flow, plus Mod Profiles, visual Config Editor, per-file
 //! conflict exclusions, 1-click updates, and soft-remove Undo.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::CancellationToken;
@@ -79,6 +81,57 @@ impl Backend {
                 .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
         });
         games
+    }
+
+    /// Count installed mods for each game that already has a mod library on disk.
+    /// Skips games without a `mods.json` file so scanning 1000+ games stays sub-millisecond.
+    pub fn installed_mod_counts(&self, games: &[Arc<GameInfo>]) -> HashMap<GameId, usize> {
+        let mut out = HashMap::new();
+        for g in games {
+            let id = g.id();
+            let lib = ModLibrary::for_game(&id);
+            if lib.root().join("mods.json").is_file()
+                && let Ok(list) = lib.load()
+                && !list.mods.is_empty()
+            {
+                out.insert(id, list.mods.len());
+            }
+        }
+        out
+    }
+
+    /// Best-effort lookup for a single-main-file Nexus mod so free users land
+    /// directly on `?tab=files&file_id=<id>` (straight to Slow download) instead
+    /// of hunting through the Files list first. Falls back to `fallback_url`
+    /// whenever there are multiple main files, no API key, or a timeout.
+    async fn resolve_single_main_nexus_file_url(
+        &self,
+        domain: &str,
+        mod_id: u64,
+        fallback_url: &str,
+    ) -> String {
+        let Ok(Ok((_, files))) =
+            tokio::time::timeout(Duration::from_secs(3), self.nexus_mod(domain, mod_id)).await
+        else {
+            return fallback_url.to_string();
+        };
+        let main_files: Vec<_> = files
+            .iter()
+            .filter(|f| f.category.eq_ignore_ascii_case("MAIN"))
+            .collect();
+        let chosen = if main_files.len() == 1 {
+            Some(main_files[0].file_id)
+        } else if main_files.is_empty() && files.len() == 1 {
+            Some(files[0].file_id)
+        } else {
+            None
+        };
+        match chosen {
+            Some(fid) => {
+                format!("https://www.nexusmods.com/{domain}/mods/{mod_id}?tab=files&file_id={fid}")
+            }
+            None => fallback_url.to_string(),
+        }
     }
 
     /// Unified paginated search across Thunderstore, GameBanana, and Nexus Mods.
@@ -463,8 +516,11 @@ impl Backend {
                 let _ = self.handle_nxm_links().await;
                 self.watch_nexus_browser_download(id, domain, *mod_id, &card.name)
                     .await;
+                let direct_url = self
+                    .resolve_single_main_nexus_file_url(domain, *mod_id, files_url)
+                    .await;
                 Ok(StoreInstallOutcome::WaitingForNxm {
-                    url: files_url.clone(),
+                    url: direct_url,
                     mod_name: card.name.clone(),
                 })
             }

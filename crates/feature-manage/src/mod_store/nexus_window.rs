@@ -1,10 +1,9 @@
 //! In-app Nexus Mods companion window backed by `irori-sign-in --store`.
 //!
-//! Keeps free Nexus Mods downloads completely inside Irori (no external browser
-//! needed, persistent Nexus login cookies, and works even without a Personal
-//! API key): `irori-sign-in` intercepts both `nxm://` clicks and "Slow / Manual
-//! download" archives via `wry 0.53` download handlers and streams events back
-//! to Irori over stdout JSON lines for automatic installation.
+//! Keeps free Nexus Mods downloads and 1-click API key setup inside Irori:
+//! `irori-sign-in` intercepts `nxm://` clicks, "Slow / Manual download"
+//! archives (streaming live byte progress), and Personal API Key auto-capture
+//! on `nexusmods.com/settings/api-keys`.
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -40,9 +39,21 @@ pub(super) struct PendingNexusJob {
     pub summary: Option<String>,
 }
 
+/// Live download progress reported by the in-app Nexus window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct NexusDownloadStatus {
+    pub name: String,
+    pub received: u64,
+    pub total: u64,
+    pub percent: u8,
+}
+
 #[derive(Debug)]
 enum WindowCommand {
-    Open(String),
+    Open {
+        url: String,
+        capture_nexus_key: bool,
+    },
     Close,
 }
 
@@ -51,7 +62,9 @@ enum HelperEvent {
     External(String),
     Nxm(String),
     DownloadStarted(String),
+    DownloadProgress(NexusDownloadStatus),
     Downloaded { path: Option<PathBuf>, ok: bool },
+    NexusApiKey(String),
 }
 
 #[derive(Default)]
@@ -64,8 +77,6 @@ impl Global for NexusModWindowState {}
 
 /// Open (or reuse) Irori's in-app Nexus Mods companion window at `url` for a
 /// mod download (`job` attaches metadata so downloaded archives auto-install).
-/// Returns `false` when the `irori-sign-in` helper binary is not installed, so
-/// the caller can degrade gracefully to the system browser.
 pub(super) fn open_nexus_mod_window(
     job: PendingNexusJob,
     url: String,
@@ -73,24 +84,35 @@ pub(super) fn open_nexus_mod_window(
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
-    open_window_inner(Some(job), url, section, window, cx)
+    open_window_inner(Some(job), url, false, section, window, cx)
 }
 
 /// Open (or reuse) Irori's in-app Nexus Mods companion window at a Nexus web
-/// page (such as API keys settings or a mod overview page), sharing the same
-/// persistent Nexus login session without leaving Irori.
+/// page (such as a mod overview page), sharing the persistent Nexus session.
 pub(super) fn open_nexus_page(
     url: String,
     section: WeakEntity<ModStoreSection>,
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
-    open_window_inner(None, url, section, window, cx)
+    open_window_inner(None, url, false, section, window, cx)
+}
+
+/// Open (or reuse) Irori's in-app Nexus Mods window on the API keys settings
+/// page with automatic scrolling & Personal API Key capture enabled.
+pub(super) fn open_nexus_key_capture(
+    url: String,
+    section: WeakEntity<ModStoreSection>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    open_window_inner(None, url, true, section, window, cx)
 }
 
 fn open_window_inner(
     job: Option<PendingNexusJob>,
     url: String,
+    capture_nexus_key: bool,
     section: WeakEntity<ModStoreSection>,
     window: &mut Window,
     cx: &mut App,
@@ -106,7 +128,13 @@ fn open_window_inner(
             *guard = Some(job);
         }
         if let Some(tx) = &state.commands {
-            if tx.unbounded_send(WindowCommand::Open(url.clone())).is_ok() {
+            if tx
+                .unbounded_send(WindowCommand::Open {
+                    url: url.clone(),
+                    capture_nexus_key,
+                })
+                .is_ok()
+            {
                 return true;
             }
             state.commands = None;
@@ -122,7 +150,7 @@ fn open_window_inner(
     let cmd_tx_close = cmd_tx.clone();
     cx.global_mut::<NexusModWindowState>().commands = Some(cmd_tx);
     let (evt_tx, mut evt_rx) = mpsc::unbounded();
-    let args = window_args(url);
+    let args = window_args(url, capture_nexus_key);
     let b = irori_ui::backend(cx).clone();
     let task = irori_ui::run(
         cx,
@@ -138,6 +166,15 @@ fn open_window_inner(
                     }
                     HelperEvent::DownloadStarted(file_name) => {
                         let _ = cx.update(|window, cx| {
+                            let _ = section.update(cx, |s, cx| {
+                                s.nexus_download_progress = Some(NexusDownloadStatus {
+                                    name: file_name.clone(),
+                                    received: 0,
+                                    total: 0,
+                                    percent: 0,
+                                });
+                                cx.notify();
+                            });
                             window.push_notification(
                                 Notification::info(t_args(
                                     "manage.mod_store.nexus.downloading_in_app",
@@ -147,7 +184,54 @@ fn open_window_inner(
                             );
                         });
                     }
+                    HelperEvent::DownloadProgress(progress) => {
+                        let _ = cx.update(|_, cx| {
+                            let _ = section.update(cx, |s, cx| {
+                                s.nexus_download_progress = Some(progress);
+                                cx.notify();
+                            });
+                        });
+                    }
+                    HelperEvent::NexusApiKey(key) => {
+                        let b_key = b.clone();
+                        let save_task = cx
+                            .update(|_, cx| {
+                                irori_ui::run(cx, async move { b_key.set_nexus_key(key).await })
+                            })
+                            .ok();
+                        let Some(save_task) = save_task else {
+                            continue;
+                        };
+                        let res = save_task.await;
+                        let _ = cx.update(|window, cx| match res {
+                            Ok(user) => {
+                                let _ = cmd_tx_close.unbounded_send(WindowCommand::Close);
+                                window.close_dialog(cx);
+                                window.push_notification(
+                                    Notification::success(t_args(
+                                        "manage.mod_store.nexus.saved",
+                                        &[("user", user.name.as_str())],
+                                    )),
+                                    cx,
+                                );
+                                let _ = section.update(cx, |s, cx| {
+                                    s.nexus_user = Some(user);
+                                    s.load_catalog(1, false, window, cx);
+                                    cx.notify();
+                                });
+                            }
+                            Err(e) => {
+                                window.push_notification(Notification::error(format!("{e:#}")), cx);
+                            }
+                        });
+                    }
                     HelperEvent::Downloaded { path, ok } => {
+                        let _ = cx.update(|_, cx| {
+                            let _ = section.update(cx, |s, cx| {
+                                s.nexus_download_progress = None;
+                                cx.notify();
+                            });
+                        });
                         if !ok {
                             let _ = cx.update(|window, cx| {
                                 window.push_notification(
@@ -276,6 +360,7 @@ fn open_window_inner(
                 state.commands = None;
                 let _ = section.update(cx, |s, cx| {
                     s.waiting_nxm = None;
+                    s.nexus_download_progress = None;
                     cx.notify();
                 });
                 if let Err(e) = result {
@@ -326,13 +411,13 @@ fn handle_install_result(
             let _ = section.update(cx, |s, cx| {
                 s.waiting_nxm = None;
                 s.load_installed(window, cx);
+                s.load_configs(window, cx);
                 cx.notify();
             });
         }
         Ok(StoreInstallOutcome::NeedsFomod(prompt)) => {
             let _ = cmd_tx.unbounded_send(WindowCommand::Close);
-            irori_ui::backend(cx).cancel_fomod(prompt.token);
-            window.push_notification(Notification::info(t("manage.mod_store.fomod_hint")), cx);
+            super::fomod::open_fomod_dialog(prompt, section.clone(), window, cx);
             let _ = section.update(cx, |s, cx| {
                 s.waiting_nxm = None;
                 cx.notify();
@@ -368,11 +453,11 @@ fn labels() -> Map<String, Value> {
     .collect()
 }
 
-fn window_args(url: String) -> Vec<String> {
+fn window_args(url: String, capture_nexus_key: bool) -> Vec<String> {
     let paths = Paths::get();
     let profile = paths.data.join("store-window").join("nexusmods");
     let dl_dir = paths.data.join("mods").join(".nexus-downloads");
-    vec![
+    let mut args = vec![
         "--url".into(),
         url,
         "--title".into(),
@@ -383,7 +468,11 @@ fn window_args(url: String) -> Vec<String> {
         dl_dir.to_string_lossy().into_owned(),
         "--labels".into(),
         Value::Object(labels()).to_string(),
-    ]
+    ];
+    if capture_nexus_key {
+        args.push("--capture-nexus-key".into());
+    }
+    args
 }
 
 async fn run_helper(
@@ -441,8 +530,11 @@ async fn run_helper(
                 _ => break,
             },
             cmd = commands.next(), if sending => match cmd {
-                Some(WindowCommand::Open(url)) => {
-                    let line = format!("{}\n", serde_json::json!({ "open": url }));
+                Some(WindowCommand::Open { url, capture_nexus_key }) => {
+                    let line = format!(
+                        "{}\n",
+                        serde_json::json!({ "open": url, "captureNexusKey": capture_nexus_key })
+                    );
                     let _ = stdin.write_all(line.as_bytes()).await;
                     let _ = stdin.flush().await;
                 }
@@ -477,8 +569,33 @@ fn parse_helper_event(line: &str) -> Option<HelperEvent> {
     {
         return Some(HelperEvent::Nxm(nxm.to_string()));
     }
+    if let Some(key) = value.get("nexusApiKey").and_then(Value::as_str)
+        && !key.trim().is_empty()
+    {
+        return Some(HelperEvent::NexusApiKey(key.trim().to_string()));
+    }
     if let Some(started) = value.get("downloadStarted").and_then(Value::as_str) {
         return Some(HelperEvent::DownloadStarted(started.to_string()));
+    }
+    if let Some(prog) = value.get("downloadProgress").and_then(Value::as_object) {
+        let name = prog
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("mod archive")
+            .to_string();
+        let received = prog.get("received").and_then(Value::as_u64).unwrap_or(0);
+        let total = prog.get("total").and_then(Value::as_u64).unwrap_or(0);
+        let percent = prog
+            .get("percent")
+            .and_then(Value::as_u64)
+            .map(|p| p.min(100) as u8)
+            .unwrap_or(0);
+        return Some(HelperEvent::DownloadProgress(NexusDownloadStatus {
+            name,
+            received,
+            total,
+            percent,
+        }));
     }
     if value.get("downloaded").is_some() {
         let path = value
@@ -507,6 +624,23 @@ mod tests {
         assert_eq!(
             parse_helper_event(r#"{"downloadStarted":"MyMod.zip"}"#),
             Some(HelperEvent::DownloadStarted("MyMod.zip".into()))
+        );
+        assert_eq!(
+            parse_helper_event(
+                r#"{"downloadProgress":{"name":"MyMod.zip","received":1024,"total":2048,"percent":50}}"#
+            ),
+            Some(HelperEvent::DownloadProgress(NexusDownloadStatus {
+                name: "MyMod.zip".into(),
+                received: 1024,
+                total: 2048,
+                percent: 50,
+            }))
+        );
+        assert_eq!(
+            parse_helper_event(r#"{"nexusApiKey":"secret_personal_key_1234567890"}"#),
+            Some(HelperEvent::NexusApiKey(
+                "secret_personal_key_1234567890".into()
+            ))
         );
         assert_eq!(
             parse_helper_event(r#"{"downloaded":"/tmp/MyMod.zip","ok":true}"#),
