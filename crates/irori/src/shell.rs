@@ -347,27 +347,10 @@ impl AppShell {
         let Some(path) = crate::crash::take_pending(cx) else {
             return;
         };
-        let click_path = path.clone();
-        let action_path = path;
-        let note = Notification::warning(t("shell.notice.crashed_last_time_message"))
-            .title(t("shell.notice.crashed_last_time"))
-            .id::<LastCrashNote>()
-            .autohide(false)
-            .on_click(move |_, window, cx| {
-                irori_settings::open_crash_report_sheet(click_path.clone(), window, cx);
-                window.remove_notification::<LastCrashNote>(cx);
-            })
-            .action(move |_, _, cx| {
-                let action_path = action_path.clone();
-                Button::new("crash-review-report")
-                    .small()
-                    .primary()
-                    .label(t("shell.notice.crashed_review_action"))
-                    .on_click(cx.listener(move |note, _, window, cx| {
-                        irori_settings::open_crash_report_sheet(action_path.clone(), window, cx);
-                        note.dismiss(window, cx);
-                    }))
-            });
+        let note = last_crash_notification(
+            path,
+            std::rc::Rc::new(irori_settings::open_crash_report_sheet),
+        );
         window.push_notification(note, cx);
     }
 
@@ -399,6 +382,7 @@ impl AppShell {
                         .ghost()
                         .label(t("shell.notice.manage_rollback"))
                         .on_click(cx.listener(|note, _, window, cx| {
+                            cx.stop_propagation();
                             nav::navigate(Route::WineManager, cx);
                             note.dismiss(window, cx);
                         }))
@@ -411,15 +395,16 @@ impl AppShell {
                     .id::<PowerCountdownNote>()
                     .autohide(false)
                     .on_click(|_, _, cx| nav::navigate(Route::Downloads, cx))
-                    .action(|_, _, _| {
+                    .action(|_, _, cx| {
                         Button::new("power-countdown-keep-on")
                             .small()
                             .primary()
                             .label(t("shell.notice.keep_on"))
-                            .on_click(|_, window, cx| {
+                            .on_click(cx.listener(|note, _, window, cx| {
+                                cx.stop_propagation();
                                 irori_manage::keep_on(cx);
-                                window.remove_notification::<PowerCountdownNote>(cx);
-                            })
+                                note.dismiss(window, cx);
+                            }))
                     });
             }
             window.push_notification(note, cx);
@@ -836,6 +821,39 @@ impl AppShell {
 /// taken away when the countdown ends.
 struct PowerCountdownNote;
 struct LastCrashNote;
+
+type OpenCrashSheet = std::rc::Rc<dyn Fn(std::path::PathBuf, &mut Window, &mut App)>;
+
+/// Build the startup crash-report toast. `Notification::on_click` already
+/// dismisses the toast inside its entity update, so callers must not invoke
+/// `window.remove_notification` there (re-entrant read of `Notification`), and
+/// the action button must stop propagation so the sheet opens once.
+fn last_crash_notification(path: std::path::PathBuf, open_sheet: OpenCrashSheet) -> Notification {
+    let click_path = path.clone();
+    let click_open = open_sheet.clone();
+    let action_path = path;
+    Notification::warning(t("shell.notice.crashed_last_time_message"))
+        .title(t("shell.notice.crashed_last_time"))
+        .id::<LastCrashNote>()
+        .autohide(false)
+        .on_click(move |_, window, cx| {
+            click_open(click_path.clone(), window, cx);
+        })
+        .action(move |_, _, cx| {
+            let action_path = action_path.clone();
+            let action_open = open_sheet.clone();
+            Button::new("crash-review-report")
+                .small()
+                .primary()
+                .label(t("shell.notice.crashed_review_action"))
+                .debug_selector(|| "crash-review-report".into())
+                .on_click(cx.listener(move |note, _, window, cx| {
+                    cx.stop_propagation();
+                    action_open(action_path.clone(), window, cx);
+                    note.dismiss(window, cx);
+                }))
+        })
+}
 
 /// The notice the backend raises when a finished queue starts counting down
 /// (not the ones saying the computer was left on).
@@ -2202,5 +2220,99 @@ pub(crate) mod title_bar_tests {
                 "{name} pill lacks vertical clearance in title bar: top={top_gap:.1}px bottom={bottom_gap:.1}px ({pill:?} in {bar:?})"
             );
         }
+    }
+
+    #[gpui_kit::test]
+    fn crash_notification_review_action_and_body_click_do_not_panic_or_double_open(
+        cx: &mut TestAppContext,
+    ) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct EmptyBody;
+        impl Render for EmptyBody {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full()
+            }
+        }
+
+        let _tour_guard = lock_tour_test();
+        let _ = start(cx);
+        let window = cx.open_window(size(px(1000.), px(700.)), |window, cx| {
+            let body = cx.new(|_| EmptyBody);
+            gpui_kit::component::Root::new(body, window, cx)
+        });
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+
+        let opens = Arc::new(AtomicUsize::new(0));
+        let path = std::path::PathBuf::from("crash-test.txt");
+
+        // 1. Clicking "Review & report" must not panic and must open the sheet once.
+        let opens_action = opens.clone();
+        vcx.update(|window, cx| {
+            let note = last_crash_notification(
+                path.clone(),
+                std::rc::Rc::new(move |_, _, _| {
+                    opens_action.fetch_add(1, Ordering::SeqCst);
+                }),
+            );
+            window.push_notification(note, cx);
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.background_executor
+            .advance_clock(Duration::from_millis(500));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+
+        let action_btn = vcx
+            .debug_bounds("crash-review-report")
+            .expect("Review & report button rendered");
+        vcx.simulate_click(action_btn.center(), gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(
+            opens.load(Ordering::SeqCst),
+            1,
+            "clicking Review & report must open the crash sheet exactly once"
+        );
+
+        vcx.background_executor
+            .advance_clock(Duration::from_millis(400));
+        vcx.run_until_parked();
+
+        // 2. Clicking the notification body must also dismiss cleanly without panic.
+        let opens_body = opens.clone();
+        vcx.update(|window, cx| {
+            let note = last_crash_notification(
+                path.clone(),
+                std::rc::Rc::new(move |_, _, _| {
+                    opens_body.fetch_add(1, Ordering::SeqCst);
+                }),
+            );
+            window.push_notification(note, cx);
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.background_executor
+            .advance_clock(Duration::from_millis(500));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+
+        let action_btn = vcx
+            .debug_bounds("crash-review-report")
+            .expect("Review & report button rendered for body click");
+        let body_point = gpui_kit::point(action_btn.left() - px(40.), action_btn.center().y);
+        vcx.simulate_click(body_point, gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(
+            opens.load(Ordering::SeqCst),
+            2,
+            "clicking the crash notification body must open the crash sheet once"
+        );
     }
 }

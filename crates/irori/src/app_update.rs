@@ -223,6 +223,7 @@ impl Announced {
                                 Some(_) if can_run_in_terminal => button
                                     .label(t("shell.app_update.update_in_terminal"))
                                     .on_click(cx.listener(move |note, _, window, cx| {
+                                        cx.stop_propagation();
                                         installing_click.store(true, Ordering::Relaxed);
                                         run_update_in_terminal(window, cx);
                                         note.dismiss(window, cx);
@@ -230,6 +231,7 @@ impl Announced {
                                 Some(command) => button
                                     .label(t("shell.app_update.copy_command"))
                                     .on_click(cx.listener(move |note, _, window, cx| {
+                                        cx.stop_propagation();
                                         cx.write_to_clipboard(ClipboardItem::new_string(
                                             command.into(),
                                         ));
@@ -238,6 +240,7 @@ impl Announced {
                                 None if installable => button
                                     .label(t("shell.app_update.install"))
                                     .on_click(cx.listener(move |note, _, window, cx| {
+                                        cx.stop_propagation();
                                         installing_click.store(true, Ordering::Relaxed);
                                         install_update(cx);
                                         irori_ui::navigate(irori_ui::Route::Downloads, cx);
@@ -245,6 +248,7 @@ impl Announced {
                                     })),
                                 None => button.label(t("shell.app_update.download")).on_click(
                                     cx.listener(move |note, _, window, cx| {
+                                        cx.stop_propagation();
                                         cx.open_url(&url);
                                         note.dismiss(window, cx);
                                     }),
@@ -280,6 +284,7 @@ impl Announced {
                                 .loading(restarting)
                                 .disabled(restarting)
                                 .on_click(cx.listener(|_, _, window, cx| {
+                                    cx.stop_propagation();
                                     restart_into_update(window, cx).detach();
                                 }))
                         });
@@ -303,6 +308,7 @@ impl Announced {
                                 .primary()
                                 .label(t("shell.app_update.try_again"))
                                 .on_click(cx.listener(|note, _, window, cx| {
+                                    cx.stop_propagation();
                                     install_update(cx);
                                     note.dismiss(window, cx);
                                 }))
@@ -327,6 +333,7 @@ impl Announced {
                                 .outline()
                                 .label(t("shell.app_update.release_notes"))
                                 .on_click(cx.listener(move |note, _, window, cx| {
+                                    cx.stop_propagation();
                                     cx.open_url(&url);
                                     note.dismiss(window, cx);
                                 }))
