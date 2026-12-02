@@ -1430,9 +1430,17 @@ fn games_link_to_steam_by_exact_title_or_the_users_choice() {
         Some("https://store.steampowered.com/app/620/".into()),
     );
     assert_eq!(b.settings.game(&hades).steam_app_id, "620");
+    assert_eq!(
+        b.settings
+            .game_string_override(&hades, crate::steam_link::LINK_KEY)
+            .as_deref(),
+        Some("620")
+    );
     assert_eq!(b.steam_link(&game(&hades)), SteamLink::Chosen(620));
+    assert_eq!(b.owned_steam_app_ids().get(&620), Some(&hades));
     b.set_steam_link(&hades, Some(crate::STEAM_NONE.into()));
     assert_eq!(b.steam_link(&game(&hades)), SteamLink::NoneChosen);
+    assert!(!b.owned_steam_app_ids().contains_key(&620));
     assert_eq!(
         rt.block_on(b.link_by_title(std::slice::from_ref(&hades)))
             .skipped,
@@ -1441,7 +1449,13 @@ fn games_link_to_steam_by_exact_title_or_the_users_choice() {
     );
     b.set_steam_link(&hades, None);
     assert_eq!(b.settings.game(&hades).steam_app_id, "");
+    assert_eq!(
+        b.settings
+            .game_string_override(&hades, crate::steam_link::LINK_KEY),
+        None
+    );
     assert_eq!(b.steam_link(&game(&hades)), SteamLink::Title(1145360));
+    assert_eq!(b.owned_steam_app_ids().get(&1145360), Some(&hades));
 
     // A pasted id or store address names its app.
     let found = rt.block_on(b.search_steam("steam://store/620")).unwrap();

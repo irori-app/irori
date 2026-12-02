@@ -1,14 +1,16 @@
 use std::collections::HashSet;
 
 use irori_core::{GameId, Runner};
-use irori_services::{FeedArticle, GameNewsEntry, NewsKind, SteamNewsItem, StoreReleaseItem};
+use irori_services::{
+    FeedArticle, GameNewsEntry, NewsKind, ReleasesSnapshot, SteamNewsItem, StoreReleaseItem,
+};
 
 use super::gaming_news::{
     GAMING_INITIAL_PAGE, GAMING_PAGE_STEP, GamingNewsState, filter_articles, next_page_count,
     should_load_more,
 };
 use super::my_games::{TimeBucket, filter_entries, group_rows};
-use super::releases::{PlatformFilter, filter_releases};
+use super::releases::{PlatformFilter, ReleasesState, filter_releases, row_major_art_urls};
 use super::{MAX_NEWS_IMAGE_CACHE, NEWS_IMAGE_CACHE_CAPACITY, image_cache_capacity_for};
 
 fn sample_entry(
@@ -391,4 +393,82 @@ fn news_image_cache_capacity_grows_above_64_for_all_sources_without_unbounded_gr
     assert_eq!(image_cache_capacity_for(68), 84);
     assert_eq!(image_cache_capacity_for(130), 146);
     assert_eq!(image_cache_capacity_for(400), MAX_NEWS_IMAGE_CACHE);
+}
+
+#[test]
+fn releases_derived_cache_reuses_unchanged_inputs_and_orders_art_row_major() {
+    use chrono::NaiveDate;
+
+    let today = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+    let ts = |y, m, d| {
+        NaiveDate::from_ymd_opt(y, m, d)
+            .unwrap()
+            .and_hms_opt(17, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp() as u64
+    };
+    let make = |appid: u32, name: &str, d: u32, linux: bool| StoreReleaseItem {
+        appid,
+        name: name.into(),
+        release_date: Some(ts(2026, 12, d)),
+        header_image: Some(format!("https://cdn.example/{appid}.jpg")),
+        windows: true,
+        linux,
+        genres: vec!["Action".into()],
+        ..Default::default()
+    };
+
+    let snap = ReleasesSnapshot {
+        new_this_week: vec![
+            make(1, "Tue Top", 1, true),
+            make(2, "Tue Second", 1, false),
+            make(3, "Tue Third", 1, true),
+        ],
+        coming_soon: vec![
+            make(4, "Thu Top", 3, true),
+            make(5, "Thu Second", 3, true),
+            make(6, "Fri Top", 4, true),
+        ],
+        offline: false,
+        rate_limited: false,
+    };
+
+    let mut state = ReleasesState::default();
+    state.apply_snapshot(snap.clone());
+    assert_eq!(state.top_genres, vec!["Action"]);
+
+    // First ensure_derived builds once; repeated calls with identical inputs reuse the cache.
+    state.ensure_derived(today);
+    assert_eq!(state.derived().rebuilds, 1);
+    assert_eq!(state.derived().visible_total, 6);
+
+    state.ensure_derived(today);
+    assert_eq!(state.derived().rebuilds, 1);
+
+    // Re-applying an identical snapshot (e.g. fresh cache return) does not invalidate derived state.
+    state.apply_snapshot(snap);
+    state.ensure_derived(today);
+    assert_eq!(state.derived().rebuilds, 1);
+
+    // Row-major art order puts every column's top card (Tue 1, Thu 4, Fri 6)
+    // before lower rows (Tue 2, Thu 5) and off-screen bottom rows (Tue 3).
+    let urls: Vec<&str> = row_major_art_urls(&state.derived().days, &state.combined).collect();
+    assert_eq!(
+        urls,
+        vec![
+            "https://cdn.example/1.jpg",
+            "https://cdn.example/4.jpg",
+            "https://cdn.example/6.jpg",
+            "https://cdn.example/2.jpg",
+            "https://cdn.example/5.jpg",
+            "https://cdn.example/3.jpg",
+        ]
+    );
+
+    // Changing a filter invalidates and rebuilds once.
+    state.platform = PlatformFilter::Linux;
+    state.ensure_derived(today);
+    assert_eq!(state.derived().rebuilds, 2);
+    assert_eq!(state.derived().visible_total, 5);
 }

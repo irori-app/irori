@@ -332,6 +332,26 @@ impl Backend {
         None
     }
 
+    /// Map every owned library game's resolved Steam app ID to its [`GameId`].
+    /// Intended for background threads (`spawn_blocking`) so views never read
+    /// per-game settings or scan the whole library on the UI thread.
+    pub fn owned_steam_app_ids(&self) -> HashMap<u32, GameId> {
+        let lib = self.library();
+        let mut map = HashMap::with_capacity(lib.games.len());
+        for game in &lib.games {
+            if game.runner() == Runner::Steam {
+                if let Ok(app_id) = game.app_name.parse::<u32>()
+                    && app_id > 0
+                {
+                    map.entry(app_id).or_insert_with(|| game.id());
+                }
+            } else if let Some((app_id, _)) = self.resolved_steam_app_id(game) {
+                map.entry(app_id).or_insert_with(|| game.id());
+            }
+        }
+        map
+    }
+
     /// Resolve a non-Steam game's Steam app ID via GamesDB store ID on demand.
     async fn resolve_via_gamesdb(&self, game: &GameInfo, now: u64) -> Option<u32> {
         if !gamesdb_supported(game.runner()) || self.working_offline() || self.isolated {

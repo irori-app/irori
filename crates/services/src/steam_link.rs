@@ -474,7 +474,11 @@ impl Backend {
     /// form) counts before the kept copy follows it.
     pub fn steam_link(&self, game: &GameInfo) -> SteamLink {
         if game.runner() != Runner::Steam {
-            match parse_choice(&self.settings.game(&game.id()).steam_app_id) {
+            let choice = self
+                .settings
+                .game_string_override(&game.id(), LINK_KEY)
+                .unwrap_or_else(|| self.settings.app().game.steam_app_id.clone());
+            match parse_choice(&choice) {
                 Some(Some(app)) => return SteamLink::Chosen(app),
                 Some(None) => return SteamLink::NoneChosen,
                 None => {}
