@@ -44,6 +44,7 @@ flowchart TD
         AppUpdate["irori-app-update (crates/app-update)"]
         Ludusavi["irori-ludusavi (crates/ludusavi)"]
         Sunshine["irori-sunshine (crates/sunshine)"]
+        WebDownloads["irori-web-downloads (crates/web-downloads)"]
         Extras["irori-extras (crates/extras)"]
     end
 
@@ -94,6 +95,7 @@ flowchart TD
     Runtime --> AppUpdate
     Runtime --> Ludusavi
     Runtime --> Sunshine
+    Runtime --> WebDownloads
 
     Core --> Stores
     Secrets --> Stores

@@ -22,7 +22,6 @@ use super::aria2::{
 };
 use super::aria2_download;
 use super::model::DownloadSource;
-use super::post_process::missing_rar_tool_note;
 use super::torrent_meta::{self, classify_source, format_select_file, parse_torrent};
 
 fn bencode_bytes(data: &[u8]) -> Vec<u8> {
@@ -613,26 +612,6 @@ fn managed_aria2_version_marker_flags_outdated_installs_for_update() {
             ..
         }
     ));
-}
-
-#[test]
-fn missing_rar_tool_note_surfaces_install_hint_when_available() {
-    assert_eq!(
-        missing_rar_tool_note(Some("sudo apt install 7zip")),
-        "Requires manual extraction · Install 7-Zip: sudo apt install 7zip"
-    );
-    assert_eq!(
-        missing_rar_tool_note(Some("brew install sevenzip")),
-        "Requires manual extraction · Install 7-Zip: brew install sevenzip"
-    );
-    assert_eq!(
-        missing_rar_tool_note(None),
-        "Requires manual extraction · Install 7-Zip or unrar"
-    );
-    assert_eq!(
-        missing_rar_tool_note(Some("   ")),
-        "Requires manual extraction · Install 7-Zip or unrar"
-    );
 }
 
 #[test]

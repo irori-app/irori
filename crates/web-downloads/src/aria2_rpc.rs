@@ -21,7 +21,7 @@ const RPC_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Push notifications sent by `aria2c` over WebSocket JSON-RPC.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Aria2Event {
+pub enum Aria2Event {
     DownloadStart { gid: String },
     DownloadPause { gid: String },
     DownloadStop { gid: String },
@@ -32,7 +32,7 @@ pub(crate) enum Aria2Event {
 
 /// One file reported by `aria2.tellStatus`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Aria2FileStatus {
+pub struct Aria2FileStatus {
     pub path: PathBuf,
     pub selected: bool,
     pub length: u64,
@@ -41,7 +41,7 @@ pub(crate) struct Aria2FileStatus {
 
 /// Snapshot returned by `aria2.tellStatus`.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Aria2TaskStatus {
+pub struct Aria2TaskStatus {
     pub status: String,
     pub total_length: u64,
     pub completed_length: u64,
@@ -62,7 +62,7 @@ struct OutboundRpc {
 }
 
 /// Connected WebSocket JSON-RPC client for a running `aria2c` instance.
-pub(crate) struct Aria2Client {
+pub struct Aria2Client {
     tx: mpsc::Sender<OutboundRpc>,
     events: broadcast::Sender<Aria2Event>,
     alive: Arc<AtomicBool>,
@@ -71,7 +71,7 @@ pub(crate) struct Aria2Client {
 
 impl Aria2Client {
     /// Connect to an `aria2c` WebSocket JSON-RPC endpoint (`ws://127.0.0.1:<port>/jsonrpc`).
-    pub(crate) async fn connect(ws_url: &str, secret: String) -> Result<Self> {
+    pub async fn connect(ws_url: &str, secret: String) -> Result<Self> {
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_WS_BYTES))
             .max_frame_size(Some(MAX_WS_BYTES));
@@ -152,15 +152,15 @@ impl Aria2Client {
         })
     }
 
-    pub(crate) fn is_alive(&self) -> bool {
+    pub fn is_alive(&self) -> bool {
         self.alive.load(Ordering::Acquire) && !self.tx.is_closed()
     }
 
-    pub(crate) fn subscribe(&self) -> broadcast::Receiver<Aria2Event> {
+    pub fn subscribe(&self) -> broadcast::Receiver<Aria2Event> {
         self.events.subscribe()
     }
 
-    pub(crate) async fn call(&self, method: &str, params: Vec<Value>) -> Result<Value> {
+    pub async fn call(&self, method: &str, params: Vec<Value>) -> Result<Value> {
         let _seq = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (reply_tx, reply_rx) = oneshot::channel();
         self.tx
@@ -177,7 +177,7 @@ impl Aria2Client {
             .map_err(|_| anyhow::anyhow!("aria2 RPC closed before answering '{method}'"))?
     }
 
-    pub(crate) async fn get_version(&self) -> Result<String> {
+    pub async fn get_version(&self) -> Result<String> {
         let val = self.call("aria2.getVersion", Vec::new()).await?;
         Ok(val
             .get("version")
@@ -186,11 +186,7 @@ impl Aria2Client {
             .to_string())
     }
 
-    pub(crate) async fn add_uri(
-        &self,
-        uris: &[&str],
-        options: Map<String, Value>,
-    ) -> Result<String> {
+    pub async fn add_uri(&self, uris: &[&str], options: Map<String, Value>) -> Result<String> {
         let uri_list = Value::Array(
             uris.iter()
                 .map(|u| Value::String((*u).to_string()))
@@ -204,7 +200,7 @@ impl Aria2Client {
             .context("aria2.addUri did not return a GID")
     }
 
-    pub(crate) async fn add_torrent(
+    pub async fn add_torrent(
         &self,
         torrent_bytes: &[u8],
         options: Map<String, Value>,
@@ -225,14 +221,14 @@ impl Aria2Client {
             .context("aria2.addTorrent did not return a GID")
     }
 
-    pub(crate) async fn tell_status(&self, gid: &str) -> Result<Aria2TaskStatus> {
+    pub async fn tell_status(&self, gid: &str) -> Result<Aria2TaskStatus> {
         let val = self
             .call("aria2.tellStatus", vec![Value::String(gid.to_string())])
             .await?;
         Ok(parse_task_status(&val))
     }
 
-    pub(crate) async fn change_option(&self, gid: &str, options: Map<String, Value>) -> Result<()> {
+    pub async fn change_option(&self, gid: &str, options: Map<String, Value>) -> Result<()> {
         let _ = self
             .call(
                 "aria2.changeOption",
@@ -242,7 +238,7 @@ impl Aria2Client {
         Ok(())
     }
 
-    pub(crate) async fn change_global_download_limit(&self, bytes_per_sec: u64) -> Result<()> {
+    pub async fn change_global_download_limit(&self, bytes_per_sec: u64) -> Result<()> {
         let mut opts = Map::new();
         opts.insert(
             "max-overall-download-limit".into(),
@@ -255,7 +251,7 @@ impl Aria2Client {
     }
 
     /// Immediately stop a download/seeding GID and purge its result from aria2.
-    pub(crate) async fn stop_and_purge(&self, gid: &str) {
+    pub async fn stop_and_purge(&self, gid: &str) {
         if self
             .call("aria2.forceRemove", vec![Value::String(gid.to_string())])
             .await
@@ -273,7 +269,7 @@ impl Aria2Client {
             .await;
     }
 
-    pub(crate) async fn remove_download_result(&self, gid: &str) {
+    pub async fn remove_download_result(&self, gid: &str) {
         let _ = self
             .call(
                 "aria2.removeDownloadResult",
@@ -282,7 +278,7 @@ impl Aria2Client {
             .await;
     }
 
-    pub(crate) async fn force_shutdown(&self) -> Result<()> {
+    pub async fn force_shutdown(&self) -> Result<()> {
         let _ = self.call("aria2.forceShutdown", Vec::new()).await?;
         Ok(())
     }

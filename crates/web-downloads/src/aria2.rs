@@ -16,7 +16,7 @@ use tokio::process::Child;
 use tokio::sync::{Mutex, broadcast};
 
 pub use super::aria2_download::discover_aria2;
-pub(crate) use super::aria2_rpc::{Aria2Client, Aria2Event, Aria2TaskStatus};
+pub use super::aria2_rpc::{Aria2Client, Aria2Event, Aria2TaskStatus};
 use super::model::{Aria2Status, TorrentPreview};
 use super::torrent_meta;
 
@@ -34,7 +34,7 @@ const PROGRESS_POLL: Duration = Duration::from_millis(500);
 
 /// Outcome of a BitTorrent download run through `aria2c`.
 #[derive(Debug, Clone)]
-pub(crate) enum BtRunOutcome {
+pub enum BtRunOutcome {
     Done {
         output_path: PathBuf,
         total_bytes: u64,
@@ -46,7 +46,7 @@ pub(crate) enum BtRunOutcome {
 
 /// Progress update emitted while a BitTorrent download runs.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct BtProgress {
+pub struct BtProgress {
     pub gid: String,
     pub fetching_metadata: bool,
     pub title: Option<String>,
@@ -60,7 +60,7 @@ pub(crate) struct BtProgress {
 
 /// Resolve the saved file or common top-level directory from `tellStatus` when
 /// concrete payload metadata is known (never returning the bare download root).
-pub(crate) fn resolve_bt_output_path_opt(status: &Aria2TaskStatus, dest: &Path) -> Option<PathBuf> {
+pub fn resolve_bt_output_path_opt(status: &Aria2TaskStatus, dest: &Path) -> Option<PathBuf> {
     let selected: Vec<&PathBuf> = status
         .files
         .iter()
@@ -96,7 +96,7 @@ pub(crate) fn resolve_bt_output_path_opt(status: &Aria2TaskStatus, dest: &Path) 
 }
 
 /// Resolve the saved file or common top-level directory from `tellStatus`.
-pub(crate) fn resolve_bt_output_path(status: &Aria2TaskStatus, dest: &Path) -> PathBuf {
+pub fn resolve_bt_output_path(status: &Aria2TaskStatus, dest: &Path) -> PathBuf {
     resolve_bt_output_path_opt(status, dest).unwrap_or_else(|| {
         if status.dir.as_os_str().is_empty() {
             dest.to_path_buf()
@@ -108,7 +108,7 @@ pub(crate) fn resolve_bt_output_path(status: &Aria2TaskStatus, dest: &Path) -> P
 
 /// Fetch a `magnet:` link's `.torrent` metadata via BEP-9 without downloading
 /// the payload, so the UI can display file checkboxes before enqueuing.
-pub(crate) async fn fetch_magnet_metadata_with_client(
+pub async fn fetch_magnet_metadata_with_client(
     client: &Aria2Client,
     magnet_uri: &str,
     scratch_dir: &Path,
@@ -212,7 +212,7 @@ async fn read_saved_torrent_from_dir(dir: &Path) -> Result<TorrentPreview> {
 /// handling `followedBy` GID transitions and immediate zero-seeding removal on
 /// `aria2.onBtDownloadComplete` / `complete`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn run_bt_download_with_client(
+pub async fn run_bt_download_with_client(
     client: &Aria2Client,
     torrent_bytes: Option<&[u8]>,
     magnet_uri: Option<&str>,
@@ -378,7 +378,7 @@ impl Drop for RunningAria2 {
 
 /// Lease guard keeping the on-demand `aria2c` daemon alive while active BT tasks
 /// or metadata previews run, and scheduling idle shutdown once all leases drop.
-pub(crate) struct Aria2Lease {
+pub struct Aria2Lease {
     supervisor: Arc<Aria2Supervisor>,
     pub client: Arc<Aria2Client>,
 }
@@ -393,23 +393,23 @@ impl Drop for Aria2Lease {
 
 /// On-demand supervisor owning the local `aria2c` daemon.
 #[derive(Default)]
-pub(crate) struct Aria2Supervisor {
+pub struct Aria2Supervisor {
     running: Mutex<Option<RunningAria2>>,
     leases: AtomicUsize,
     idle_cancel: parking_lot::Mutex<Option<CancellationToken>>,
 }
 
 impl Aria2Supervisor {
-    pub(crate) fn new() -> Arc<Self> {
+    pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
     }
 
-    pub(crate) fn has_active_leases(&self) -> bool {
+    pub fn has_active_leases(&self) -> bool {
         self.leases.load(Ordering::Acquire) > 0
     }
 
     /// Acquire a live `aria2c` client, launching the daemon lazily if needed.
-    pub(crate) async fn acquire(
+    pub async fn acquire(
         self: &Arc<Self>,
         custom_path: &str,
         limit_bytes_per_sec: u64,
@@ -456,7 +456,7 @@ impl Aria2Supervisor {
     }
 
     /// Push an updated download bandwidth cap to `aria2c` if currently running.
-    pub(crate) async fn set_global_download_limit(&self, bytes_per_sec: u64) {
+    pub async fn set_global_download_limit(&self, bytes_per_sec: u64) {
         let client = {
             let guard = self.running.lock().await;
             guard.as_ref().map(|r| r.client.clone())
@@ -470,7 +470,7 @@ impl Aria2Supervisor {
     }
 
     /// Shut down `aria2c` immediately (called on app quit, offline mode, or opt-out).
-    pub(crate) async fn shutdown(&self) {
+    pub async fn shutdown(&self) {
         if let Some(timer) = self.idle_cancel.lock().take() {
             timer.cancel();
         }
@@ -511,7 +511,7 @@ impl Aria2Supervisor {
 }
 
 /// Build the `aria2.conf` content with loopback RPC secret and zero-seed defaults.
-pub(crate) fn build_aria2_conf(
+pub fn build_aria2_conf(
     port: u16,
     secret: &str,
     cache_dir: &Path,
@@ -546,12 +546,7 @@ pub(crate) fn build_aria2_conf(
 
 /// Build the `CommandSpec` to spawn `aria2c` natively or on a Flatpak host.
 /// The RPC secret is never placed in `argv`; only `--conf-path` is passed.
-pub(crate) fn build_spawn_spec(
-    program: &Path,
-    conf_path: &Path,
-    on_host: bool,
-    pid: u32,
-) -> CommandSpec {
+pub fn build_spawn_spec(program: &Path, conf_path: &Path, on_host: bool, pid: u32) -> CommandSpec {
     let spec = CommandSpec::new(program)
         .arg(format!("--conf-path={}", conf_path.display()))
         .console(ConsoleWindow::Hidden);
