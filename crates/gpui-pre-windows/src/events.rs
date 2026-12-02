@@ -339,13 +339,12 @@ impl WindowsWindowInner {
             callback();
         }
         unsafe {
-            PostMessageW(
-                Some(self.platform_window_handle),
+            SendMessageW(
+                self.platform_window_handle,
                 WM_GPUI_CLOSE_ONE_WINDOW,
-                WPARAM(self.validation_number),
-                LPARAM(handle.0 as isize),
-            )
-            .log_err();
+                Some(WPARAM(self.validation_number)),
+                Some(LPARAM(handle.0 as isize)),
+            );
         }
         Some(0)
     }
@@ -876,6 +875,18 @@ impl WindowsWindowInner {
         self.state
             .direct_manipulation
             .set_scale_factor(new_scale_factor);
+
+        let monitor = unsafe { MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST) };
+        if !monitor.is_invalid()
+            && let Some(new_display) =
+                WindowsDisplay::new(WindowsDisplay::display_id_for_monitor(monitor))
+        {
+            self.set_display(new_display);
+        }
+
+        if self.state.in_initial_placement.get() {
+            return Some(0);
+        }
 
         if is_maximized {
             // Get the monitor and its work area at the new DPI
