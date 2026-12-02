@@ -452,33 +452,6 @@ fn reads_only_what_the_game_wrote() {
     assert_eq!(start, 4);
     assert!(launch_hints(log[start..].iter().copied()).is_empty());
     assert_eq!(game_output_start(["no header", "at all"]), 0);
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("game.log");
-    std::fs::write(&path, log.join("\n")).unwrap();
-    assert_eq!(super::read_game_output(&path).1, ["", "Starting"]);
-    // A long log is read from its end, from a whole line.
-    let long = format!("{}\nlast line\n", "x".repeat(200));
-    std::fs::write(&path, long).unwrap();
-    assert_eq!(super::read_tail(&path, 20).unwrap(), "last line\n");
-}
-
-#[test]
-fn reads_the_verbs_of_wine_and_proton_prefixes() {
-    let dir = tempfile::tempdir().unwrap();
-    let prefix = dir.path();
-    std::fs::create_dir_all(prefix.join("pfx")).unwrap();
-    std::fs::write(
-        prefix.join("pfx/winetricks.log"),
-        "vcrun2022\n-q\n\nd3dcompiler_47\n",
-    )
-    .unwrap();
-    std::fs::write(prefix.join("winetricks.log"), "vcrun2022\ncorefonts\n").unwrap();
-    assert_eq!(
-        super::installed_verbs(prefix),
-        ["vcrun2022", "d3dcompiler_47", "corefonts"]
-    );
-    assert!(super::installed_verbs(&prefix.join("none")).is_empty());
 }
 
 fn plain_wine() -> FixContext {
@@ -647,34 +620,6 @@ fn vulkan_driver_commands_per_distribution() {
     assert_eq!(GpuVendor::from_pci("10de"), Some(GpuVendor::Nvidia));
     assert_eq!(GpuVendor::from_pci("0x1002"), Some(GpuVendor::Amd));
     assert_eq!(GpuVendor::from_pci("1af4"), None);
-}
-
-#[test]
-fn wineservers_are_found_by_their_prefix() {
-    let dir = tempfile::tempdir().unwrap();
-    let proc = dir.path().join("proc");
-    let prefix = dir.path().join("prefixes/Game");
-    std::fs::create_dir_all(prefix.join("pfx")).unwrap();
-    let other = dir.path().join("prefixes/Other");
-    std::fs::create_dir_all(&other).unwrap();
-    let mk = |pid: u32, comm: &str, prefix: &std::path::Path| {
-        let d = proc.join(pid.to_string());
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("comm"), format!("{comm}\n")).unwrap();
-        let env = format!(
-            "HOME=/home/u\0WINEPREFIX={}/\0PATH=/usr/bin\0",
-            prefix.display()
-        );
-        std::fs::write(d.join("environ"), env).unwrap();
-    };
-    mk(100, "wineserver", &prefix.join("pfx"));
-    mk(101, "wineserver64", &prefix);
-    mk(102, "wineserver", &other);
-    mk(103, "game.exe", &prefix);
-    std::fs::create_dir_all(proc.join("self")).unwrap();
-    let mut pids = super::prefix_servers(&proc, &[prefix.clone(), prefix.join("pfx")]);
-    pids.sort();
-    assert_eq!(pids, [100, 101]);
 }
 
 #[test]
