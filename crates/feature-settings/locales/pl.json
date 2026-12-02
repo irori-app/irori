@@ -2829,5 +2829,21 @@
   "settings.tray_icon.hint.off": "Brak ikony w obszarze powiadomień. Zamknięcie okna kończy działanie Irori.",
   "settings.tray_icon.hint.show": "Pokazuje kolorową ikonę Irori w obszarze powiadomień systemu.",
   "settings.tray_icon.hint.generic": "Pokazuje ogólną ikonę gier z motywu pulpitu zamiast logo Irori.",
-  "settings.tray_icon.hint.silhouette": "Pokazuje płaską monochromatyczną sylwetkę Irori w obszarze powiadomień systemu."
+  "settings.tray_icon.hint.silhouette": "Pokazuje płaską monochromatyczną sylwetkę Irori w obszarze powiadomień systemu.",
+  "settings.logs.copy_report": "Kopiuj raport",
+  "settings.logs.copy_report_tip": "Skopiuj oczyszczony raport diagnostyczny z informacjami o systemie i wykrytymi problemami",
+  "settings.game.section.mods": "Mody",
+  "settings.mods_quick.loading": "Ładowanie zainstalowanych modów…",
+  "settings.mods_quick.failed": "Nie udało się wczytać zainstalowanych modów",
+  "settings.mods_quick.running_lock": "Zamknij grę przed przełączaniem modów lub zmianą profilu.",
+  "settings.mods_quick.default_profile": "Domyślny",
+  "settings.mods_quick.play_vanilla": "Graj w Vanilla",
+  "settings.mods_quick.browse_store": "Przeglądaj sklep z modami",
+  "settings.mods_quick.profiles_label": "Profil modów",
+  "settings.mods_quick.profiles_help": "Przełączaj aktywne zestawy modów i kolejność ładowania jednym kliknięciem lub przyciskiem kontrolera.",
+  "settings.mods_quick.actions_label": "Szybkie akcje",
+  "settings.mods_quick.actions_help": "Uruchom raz bez modów lub otwórz pełny sklep z modami PC.",
+  "settings.mods_quick.empty": "Dla tej gry nie zainstalowano jeszcze żadnych modów.",
+  "settings.mods_quick.mod_meta": "v{version} · pliki: {files}",
+  "settings.mods_quick.mod_files_only": "Pliki: {files}"
 }

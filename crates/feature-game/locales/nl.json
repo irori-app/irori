@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "Promo",
   "game.news.open_original": "Origineel openen",
   "game.news.collapse": "Inklappen",
-  "game.news.read_more": "Meer lezen"
+  "game.news.read_more": "Meer lezen",
+  "game.hero.last_crash_fix": "Laatste crash: oplossen",
+  "game.launch_problem.command_copied": "Opdracht gekopieerd. Voer deze uit in een terminal en probeer het opnieuw.",
+  "game.launch_problem.fix.native_lib": "Installatieopdracht voor ontbrekende bibliotheek kopiëren",
+  "game.launch_problem.fix.protontricks": "Installatieopdracht voor protontricks kopiëren",
+  "game.launch_problem.fix.redist_url": "{name} downloaden",
+  "game.launch_problem.hint.missing_native_libs": "Ontbrekende systeembibliotheken: {libs}",
+  "game.mods.browse_store": "Mod-winkel verkennen"
 }

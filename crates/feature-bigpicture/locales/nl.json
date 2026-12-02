@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "Cloudopslag",
   "bigpicture.page.compat_supported": "Ondersteund",
   "bigpicture.page.compat_rating": "Beoordelingsscore",
-  "bigpicture.page.compat_cache_note": "Open deze game op de desktop om ProtonDB- en Steam Deck-beoordelingen te vernieuwen."
+  "bigpicture.page.compat_cache_note": "Open deze game op de desktop om ProtonDB- en Steam Deck-beoordelingen te vernieuwen.",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · Vanilla",
+  "bigpicture.page.mods": "Mods",
+  "bigpicture.page.mods_vanilla": "Vanilla",
+  "bigpicture.page.mods_active_one": "1 actief",
+  "bigpicture.page.mods_active_other": "{count} actief"
 }

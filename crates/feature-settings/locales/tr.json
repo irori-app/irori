@@ -2829,5 +2829,21 @@
   "settings.tray_icon.hint.off": "Bildirim alanında simge gösterilmez. Pencereyi kapatmak Irori’den çıkar.",
   "settings.tray_icon.hint.show": "Irori’nin renkli simgesini sistem bildirim alanında gösterir.",
   "settings.tray_icon.hint.generic": "Irori logosu yerine masaüstü temanızın genel oyun simgesini gösterir.",
-  "settings.tray_icon.hint.silhouette": "Sistem bildirim alanında düz tek renkli bir Irori silueti gösterir."
+  "settings.tray_icon.hint.silhouette": "Sistem bildirim alanında düz tek renkli bir Irori silueti gösterir.",
+  "settings.logs.copy_report": "Raporu kopyala",
+  "settings.logs.copy_report_tip": "Sistem bilgileri ve algılanan sorunları içeren temizlenmiş bir tanılama raporu kopyala",
+  "settings.game.section.mods": "Modlar",
+  "settings.mods_quick.loading": "Kurulu modlar yükleniyor…",
+  "settings.mods_quick.failed": "Kurulu modlar yüklenemedi",
+  "settings.mods_quick.running_lock": "Modları açıp kapatmadan veya profil değiştirmeden önce oyunu kapatın.",
+  "settings.mods_quick.default_profile": "Varsayılan",
+  "settings.mods_quick.play_vanilla": "Vanilla Oyna",
+  "settings.mods_quick.browse_store": "Mod Mağazasına Göz At",
+  "settings.mods_quick.profiles_label": "Mod profili",
+  "settings.mods_quick.profiles_help": "Tek tıkla veya oyun kumandası düğmesiyle etkin mod setlerini ve yükleme sırasını değiştirin.",
+  "settings.mods_quick.actions_label": "Hızlı işlemler",
+  "settings.mods_quick.actions_help": "Modsuz olarak bir kez başlatın veya tam PC Mod Mağazasını açın.",
+  "settings.mods_quick.empty": "Bu oyun için henüz kurulu mod yok.",
+  "settings.mods_quick.mod_meta": "v{version} · {files} dosya",
+  "settings.mods_quick.mod_files_only": "{files} dosya"
 }

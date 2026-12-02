@@ -2829,5 +2829,21 @@
   "settings.tray_icon.hint.off": "通知領域にアイコンを表示しません。ウィンドウを閉じると Irori を終了します。",
   "settings.tray_icon.hint.show": "システム通知領域に Irori のカラーアイコンを表示します。",
   "settings.tray_icon.hint.generic": "Irori のロゴの代わりにデスクトップテーマの汎用ゲームアイコンを表示します。",
-  "settings.tray_icon.hint.silhouette": "システム通知領域に単色の Irori シルエットを表示します。"
+  "settings.tray_icon.hint.silhouette": "システム通知領域に単色の Irori シルエットを表示します。",
+  "settings.logs.copy_report": "レポートをコピー",
+  "settings.logs.copy_report_tip": "システム情報と検出された問題を含む匿名化診断レポートをコピー",
+  "settings.game.section.mods": "MOD",
+  "settings.mods_quick.loading": "インストール済みMODを読み込み中…",
+  "settings.mods_quick.failed": "インストール済みMODを読み込めませんでした",
+  "settings.mods_quick.running_lock": "MODの切り替えやプロファイル変更の前にゲームを終了してください。",
+  "settings.mods_quick.default_profile": "デフォルト",
+  "settings.mods_quick.play_vanilla": "バニラでプレイ",
+  "settings.mods_quick.browse_store": "MODストアを見る",
+  "settings.mods_quick.profiles_label": "MODプロファイル",
+  "settings.mods_quick.profiles_help": "ワンクリックまたはコントローラーボタンで有効なMODセットと読み込み順を切り替えます。",
+  "settings.mods_quick.actions_label": "クイック操作",
+  "settings.mods_quick.actions_help": "MODなしで一度だけ起動するか、PC MODストア全体を開きます。",
+  "settings.mods_quick.empty": "このゲームにはまだMODがインストールされていません。",
+  "settings.mods_quick.mod_meta": "v{version} · {files}ファイル",
+  "settings.mods_quick.mod_files_only": "{files}ファイル"
 }

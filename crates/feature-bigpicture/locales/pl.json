@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "Zapisy w chmurze",
   "bigpicture.page.compat_supported": "Obsługiwane",
   "bigpicture.page.compat_rating": "Ocena recenzji",
-  "bigpicture.page.compat_cache_note": "Otwórz tę grę w trybie pulpitu, aby odświeżyć oceny ProtonDB i Steam Deck."
+  "bigpicture.page.compat_cache_note": "Otwórz tę grę w trybie pulpitu, aby odświeżyć oceny ProtonDB i Steam Deck.",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · Vanilla",
+  "bigpicture.page.mods": "Mody",
+  "bigpicture.page.mods_vanilla": "Vanilla",
+  "bigpicture.page.mods_active_one": "1 aktywny",
+  "bigpicture.page.mods_active_other": "{count} aktywnych"
 }

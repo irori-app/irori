@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "プロモーション",
   "game.news.open_original": "元の記事を開く",
   "game.news.collapse": "折りたたむ",
-  "game.news.read_more": "続きを読む"
+  "game.news.read_more": "続きを読む",
+  "game.hero.last_crash_fix": "前回のクラッシュ: 修復",
+  "game.launch_problem.command_copied": "コマンドをコピーしました。ターミナルで実行してから再試行してください。",
+  "game.launch_problem.fix.native_lib": "不足ライブラリのインストールコマンドをコピー",
+  "game.launch_problem.fix.protontricks": "protontricksインストールコマンドをコピー",
+  "game.launch_problem.fix.redist_url": "{name} をダウンロード",
+  "game.launch_problem.hint.missing_native_libs": "システムライブラリが不足しています: {libs}",
+  "game.mods.browse_store": "MODストアを見る"
 }

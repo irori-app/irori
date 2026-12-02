@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "Guardado en la nube",
   "bigpicture.page.compat_supported": "Compatible",
   "bigpicture.page.compat_rating": "Puntuación de reseñas",
-  "bigpicture.page.compat_cache_note": "Abre este juego en el escritorio para actualizar las valoraciones de ProtonDB y Steam Deck."
+  "bigpicture.page.compat_cache_note": "Abre este juego en el escritorio para actualizar las valoraciones de ProtonDB y Steam Deck.",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · Vanilla",
+  "bigpicture.page.mods": "Mods",
+  "bigpicture.page.mods_vanilla": "Vanilla",
+  "bigpicture.page.mods_active_one": "1 activo",
+  "bigpicture.page.mods_active_other": "{count} activos"
 }

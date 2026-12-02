@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "Tanıtım",
   "game.news.open_original": "Orijinalini aç",
   "game.news.collapse": "Daralt",
-  "game.news.read_more": "Devamını oku"
+  "game.news.read_more": "Devamını oku",
+  "game.hero.last_crash_fix": "Son çökme: düzelt",
+  "game.launch_problem.command_copied": "Komut kopyalandı. Terminalde çalıştırıp tekrar deneyin.",
+  "game.launch_problem.fix.native_lib": "Eksik kitaplık kurulum komutunu kopyala",
+  "game.launch_problem.fix.protontricks": "protontricks kurulum komutunu kopyala",
+  "game.launch_problem.fix.redist_url": "{name} indir",
+  "game.launch_problem.hint.missing_native_libs": "Eksik sistem kitaplıkları: {libs}",
+  "game.mods.browse_store": "Mod Mağazasına Göz At"
 }

@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "Акція",
   "game.news.open_original": "Відкрити оригінал",
   "game.news.collapse": "Згорнути",
-  "game.news.read_more": "Читати далі"
+  "game.news.read_more": "Читати далі",
+  "game.hero.last_crash_fix": "Останній збій: виправити",
+  "game.launch_problem.command_copied": "Команду скопійовано. Виконайте її в терміналі та спробуйте знову.",
+  "game.launch_problem.fix.native_lib": "Копіювати команду встановлення бібліотек",
+  "game.launch_problem.fix.protontricks": "Копіювати команду встановлення protontricks",
+  "game.launch_problem.fix.redist_url": "Завантажити {name}",
+  "game.launch_problem.hint.missing_native_libs": "Відсутні системні бібліотеки: {libs}",
+  "game.mods.browse_store": "Відкрити каталог модів"
 }

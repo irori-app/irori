@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "Cloudové ukládání",
   "bigpicture.page.compat_supported": "Podporováno",
   "bigpicture.page.compat_rating": "Hodnocení recenzí",
-  "bigpicture.page.compat_cache_note": "Otevřete tuto hru v desktopovém režimu pro obnovení hodnocení ProtonDB a Steam Deck."
+  "bigpicture.page.compat_cache_note": "Otevřete tuto hru v desktopovém režimu pro obnovení hodnocení ProtonDB a Steam Deck.",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · Vanilla",
+  "bigpicture.page.mods": "Módy",
+  "bigpicture.page.mods_vanilla": "Vanilla",
+  "bigpicture.page.mods_active_one": "1 aktivní",
+  "bigpicture.page.mods_active_other": "{count} aktivních"
 }

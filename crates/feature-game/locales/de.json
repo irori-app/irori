@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "Aktion",
   "game.news.open_original": "Original öffnen",
   "game.news.collapse": "Einklappen",
-  "game.news.read_more": "Mehr lesen"
+  "game.news.read_more": "Mehr lesen",
+  "game.hero.last_crash_fix": "Letzter Absturz: beheben",
+  "game.launch_problem.command_copied": "Befehl kopiert. Führe ihn in einem Terminal aus und versuche es erneut.",
+  "game.launch_problem.fix.native_lib": "Installationsbefehl für fehlende Bibliotheken kopieren",
+  "game.launch_problem.fix.protontricks": "protontricks-Installationsbefehl kopieren",
+  "game.launch_problem.fix.redist_url": "{name} herunterladen",
+  "game.launch_problem.hint.missing_native_libs": "Fehlende Systembibliotheken: {libs}",
+  "game.mods.browse_store": "Mod-Store durchsuchen"
 }

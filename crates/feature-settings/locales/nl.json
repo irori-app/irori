@@ -2829,5 +2829,21 @@
   "settings.tray_icon.hint.off": "Geen pictogram in het systeemvak. Het venster sluiten sluit Irori af.",
   "settings.tray_icon.hint.show": "Toont het gekleurde Irori-pictogram in het systeemvak.",
   "settings.tray_icon.hint.generic": "Toont het algemene gamespictogram van je bureaubladthema in plaats van het Irori-logo.",
-  "settings.tray_icon.hint.silhouette": "Toont een vlak monochroom Irori-silhouet in het systeemvak."
+  "settings.tray_icon.hint.silhouette": "Toont een vlak monochroom Irori-silhouet in het systeemvak.",
+  "settings.logs.copy_report": "Rapport kopiëren",
+  "settings.logs.copy_report_tip": "Kopieer een opgeschoond diagnoserapport met systeeminformatie en gedetecteerde problemen",
+  "settings.game.section.mods": "Mods",
+  "settings.mods_quick.loading": "Geïnstalleerde mods laden…",
+  "settings.mods_quick.failed": "Kan geïnstalleerde mods niet laden",
+  "settings.mods_quick.running_lock": "Sluit de game voordat je mods in- of uitschakelt of van profiel wisselt.",
+  "settings.mods_quick.default_profile": "Standaard",
+  "settings.mods_quick.play_vanilla": "Vanilla spelen",
+  "settings.mods_quick.browse_store": "Mod-winkel verkennen",
+  "settings.mods_quick.profiles_label": "Modprofiel",
+  "settings.mods_quick.profiles_help": "Wissel van actieve modset en laadvolgorde met één klik of controllerknop.",
+  "settings.mods_quick.actions_label": "Snelle acties",
+  "settings.mods_quick.actions_help": "Start eenmaal zonder mods of open de volledige PC Mod-winkel.",
+  "settings.mods_quick.empty": "Nog geen mods geïnstalleerd voor deze game.",
+  "settings.mods_quick.mod_meta": "v{version} · {files} bestand(en)",
+  "settings.mods_quick.mod_files_only": "{files} bestand(en)"
 }

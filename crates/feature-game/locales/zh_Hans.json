@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "促销",
   "game.news.open_original": "打开原文",
   "game.news.collapse": "收起",
-  "game.news.read_more": "展开全文"
+  "game.news.read_more": "展开全文",
+  "game.hero.last_crash_fix": "上次崩溃：修复",
+  "game.launch_problem.command_copied": "已复制命令。请在终端中运行后重试。",
+  "game.launch_problem.fix.native_lib": "复制缺失库安装命令",
+  "game.launch_problem.fix.protontricks": "复制 protontricks 安装命令",
+  "game.launch_problem.fix.redist_url": "下载 {name}",
+  "game.launch_problem.hint.missing_native_libs": "缺少系统库：{libs}",
+  "game.mods.browse_store": "浏览模组商店"
 }

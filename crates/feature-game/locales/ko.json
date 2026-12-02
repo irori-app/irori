@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "프로모션",
   "game.news.open_original": "원본 열기",
   "game.news.collapse": "접기",
-  "game.news.read_more": "더 보기"
+  "game.news.read_more": "더 보기",
+  "game.hero.last_crash_fix": "최근 충돌: 해결",
+  "game.launch_problem.command_copied": "명령을 복사했습니다. 터미널에서 실행한 뒤 다시 시도하세요.",
+  "game.launch_problem.fix.native_lib": "누락된 라이브러리 설치 명령 복사",
+  "game.launch_problem.fix.protontricks": "protontricks 설치 명령 복사",
+  "game.launch_problem.fix.redist_url": "{name} 다운로드",
+  "game.launch_problem.hint.missing_native_libs": "시스템 라이브러리가 누락되었습니다: {libs}",
+  "game.mods.browse_store": "모드 스토어 둘러보기"
 }

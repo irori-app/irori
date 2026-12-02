@@ -2829,5 +2829,21 @@
   "settings.tray_icon.hint.off": "Žádná ikona v oznamovací oblasti. Zavření okna ukončí Irori.",
   "settings.tray_icon.hint.show": "Zobrazuje barevnou ikonu Irori v oznamovací oblasti systému.",
   "settings.tray_icon.hint.generic": "Zobrazuje obecnou ikonu her motivu plochy místo loga Irori.",
-  "settings.tray_icon.hint.silhouette": "Zobrazuje plochou jednobarevnou siluetu Irori v oznamovací oblasti systému."
+  "settings.tray_icon.hint.silhouette": "Zobrazuje plochou jednobarevnou siluetu Irori v oznamovací oblasti systému.",
+  "settings.logs.copy_report": "Kopírovat hlášení",
+  "settings.logs.copy_report_tip": "Zkopíruje očištěné diagnostické hlášení se systémovými informacemi a zjištěnými problémy",
+  "settings.game.section.mods": "Módy",
+  "settings.mods_quick.loading": "Načítání nainstalovaných módů…",
+  "settings.mods_quick.failed": "Nepodařilo se načíst nainstalované módy",
+  "settings.mods_quick.running_lock": "Před přepínáním módů nebo změnou profilu zavřete hru.",
+  "settings.mods_quick.default_profile": "Výchozí",
+  "settings.mods_quick.play_vanilla": "Hrát Vanilla",
+  "settings.mods_quick.browse_store": "Procházet obchod s módy",
+  "settings.mods_quick.profiles_label": "Profil módů",
+  "settings.mods_quick.profiles_help": "Přepínejte aktivní sady módů a pořadí načítání jedním kliknutím nebo tlačítkem ovladače.",
+  "settings.mods_quick.actions_label": "Rychlé akce",
+  "settings.mods_quick.actions_help": "Spusťte hru jednou bez módů nebo otevřete plný obchod s PC módy.",
+  "settings.mods_quick.empty": "Pro tuto hru zatím nejsou nainstalované žádné módy.",
+  "settings.mods_quick.mod_meta": "v{version} · soubory: {files}",
+  "settings.mods_quick.mod_files_only": "Soubory: {files}"
 }

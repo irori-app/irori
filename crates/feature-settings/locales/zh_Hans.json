@@ -2829,5 +2829,21 @@
   "settings.tray_icon.hint.off": "不在通知区域显示图标。关闭窗口将退出 Irori。",
   "settings.tray_icon.hint.show": "在系统通知区域中显示 Irori 彩色图标。",
   "settings.tray_icon.hint.generic": "使用桌面主题的通用游戏图标代替 Irori 徽标。",
-  "settings.tray_icon.hint.silhouette": "在系统通知区域中显示单色 Irori 剪影。"
+  "settings.tray_icon.hint.silhouette": "在系统通知区域中显示单色 Irori 剪影。",
+  "settings.logs.copy_report": "复制报告",
+  "settings.logs.copy_report_tip": "复制包含系统信息和已检测问题的脱敏诊断报告",
+  "settings.game.section.mods": "模组",
+  "settings.mods_quick.loading": "正在加载已安装的模组…",
+  "settings.mods_quick.failed": "无法加载已安装的模组",
+  "settings.mods_quick.running_lock": "请在切换模组或更改配置方案前先关闭游戏。",
+  "settings.mods_quick.default_profile": "默认",
+  "settings.mods_quick.play_vanilla": "游玩原版",
+  "settings.mods_quick.browse_store": "浏览模组商店",
+  "settings.mods_quick.profiles_label": "模组方案",
+  "settings.mods_quick.profiles_help": "一键或使用手柄按钮切换已启用的模组集合和加载顺序。",
+  "settings.mods_quick.actions_label": "快捷操作",
+  "settings.mods_quick.actions_help": "临时以无模组模式启动一次，或打开完整的 PC 模组商店。",
+  "settings.mods_quick.empty": "该游戏尚未安装模组。",
+  "settings.mods_quick.mod_meta": "v{version} · {files} 个文件",
+  "settings.mods_quick.mod_files_only": "{files} 个文件"
 }

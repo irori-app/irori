@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "クラウドセーブ",
   "bigpicture.page.compat_supported": "対応",
   "bigpicture.page.compat_rating": "レビュースコア",
-  "bigpicture.page.compat_cache_note": "デスクトップでこのゲームを開くと、ProtonDB と Steam Deck の評価が更新されます。"
+  "bigpicture.page.compat_cache_note": "デスクトップでこのゲームを開くと、ProtonDB と Steam Deck の評価が更新されます。",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · バニラ",
+  "bigpicture.page.mods": "MOD",
+  "bigpicture.page.mods_vanilla": "バニラ",
+  "bigpicture.page.mods_active_one": "1個有効",
+  "bigpicture.page.mods_active_other": "{count}個有効"
 }

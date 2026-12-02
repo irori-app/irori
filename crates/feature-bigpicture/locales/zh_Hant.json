@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "雲端存檔",
   "bigpicture.page.compat_supported": "支援",
   "bigpicture.page.compat_rating": "評價分數",
-  "bigpicture.page.compat_cache_note": "在桌面開啟此遊戲以重新整理 ProtonDB 與 Steam Deck 評級。"
+  "bigpicture.page.compat_cache_note": "在桌面開啟此遊戲以重新整理 ProtonDB 與 Steam Deck 評級。",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · 原版",
+  "bigpicture.page.mods": "模組",
+  "bigpicture.page.mods_vanilla": "原版",
+  "bigpicture.page.mods_active_one": "1 個已啟用",
+  "bigpicture.page.mods_active_other": "{count} 個已啟用"
 }

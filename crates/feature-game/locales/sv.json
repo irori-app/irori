@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "Kampanj",
   "game.news.open_original": "Öppna original",
   "game.news.collapse": "Fäll ihop",
-  "game.news.read_more": "Läs mer"
+  "game.news.read_more": "Läs mer",
+  "game.hero.last_crash_fix": "Senaste krasch: åtgärda",
+  "game.launch_problem.command_copied": "Kommandot kopierades. Kör det i en terminal och försök igen.",
+  "game.launch_problem.fix.native_lib": "Kopiera installationskommando för saknat bibliotek",
+  "game.launch_problem.fix.protontricks": "Kopiera installationskommando för protontricks",
+  "game.launch_problem.fix.redist_url": "Ladda ner {name}",
+  "game.launch_problem.hint.missing_native_libs": "Saknade systembibliotek: {libs}",
+  "game.mods.browse_store": "Bläddra i Mod-butiken"
 }

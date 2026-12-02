@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "Promo",
   "game.news.open_original": "Ouvrir l’original",
   "game.news.collapse": "Réduire",
-  "game.news.read_more": "Lire la suite"
+  "game.news.read_more": "Lire la suite",
+  "game.hero.last_crash_fix": "Dernier plantage : corriger",
+  "game.launch_problem.command_copied": "Commande copiée. Exécutez-la dans un terminal, puis réessayez.",
+  "game.launch_problem.fix.native_lib": "Copier la commande d'installation des bibliothèques manquantes",
+  "game.launch_problem.fix.protontricks": "Copier la commande d'installation protontricks",
+  "game.launch_problem.fix.redist_url": "Télécharger {name}",
+  "game.launch_problem.hint.missing_native_libs": "Bibliothèques système manquantes : {libs}",
+  "game.mods.browse_store": "Parcourir la boutique de Mods"
 }

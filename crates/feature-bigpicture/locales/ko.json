@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "클라우드 저장",
   "bigpicture.page.compat_supported": "지원됨",
   "bigpicture.page.compat_rating": "리뷰 점수",
-  "bigpicture.page.compat_cache_note": "데스크톱에서 이 게임을 열어 ProtonDB 및 Steam Deck 등급을 새로고침하세요."
+  "bigpicture.page.compat_cache_note": "데스크톱에서 이 게임을 열어 ProtonDB 및 Steam Deck 등급을 새로고침하세요.",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · 바닐라",
+  "bigpicture.page.mods": "모드",
+  "bigpicture.page.mods_vanilla": "바닐라",
+  "bigpicture.page.mods_active_one": "1개 활성",
+  "bigpicture.page.mods_active_other": "{count}개 활성"
 }
