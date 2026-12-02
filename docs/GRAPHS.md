@@ -43,6 +43,7 @@ flowchart TD
         Reshade["irori-reshade (crates/reshade)"]
         AppUpdate["irori-app-update (crates/app-update)"]
         Ludusavi["irori-ludusavi (crates/ludusavi)"]
+        Sunshine["irori-sunshine (crates/sunshine)"]
         Extras["irori-extras (crates/extras)"]
     end
 
@@ -92,6 +93,7 @@ flowchart TD
     Runtime --> Reshade
     Runtime --> AppUpdate
     Runtime --> Ludusavi
+    Runtime --> Sunshine
 
     Core --> Stores
     Secrets --> Stores

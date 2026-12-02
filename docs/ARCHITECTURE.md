@@ -42,6 +42,7 @@ Directory names and Cargo package names differ; always pass the package name to 
 | `crates/reshade` | `irori-reshade` | Per-game graphics mods: PE header reader, API detection, ReShade `Compatibility.ini`, ReShade/RenoDX/OptiScaler downloads and journaled installs |
 | `crates/app-update` | `irori-app-update` | Application update checker, Linux terminal package-manager handoff, and staged self-updater (`#![forbid(unsafe_code)]`) |
 | `crates/ludusavi` | `irori-ludusavi` | Ludusavi CLI client, installer, mapping/name matching, restore planning, and undo snapshots (`#![forbid(unsafe_code)]`) |
+| `crates/sunshine` | `irori-sunshine` | Sunshine/Apollo host detection, TOFU-pinned TLS client, cover formatting, and app sync planning (`#![forbid(unsafe_code)]`) |
 | `crates/extras` | `irori-extras` | Shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat metadata, known fixes, SteamGridDB, IGDB, VNDB, LaunchBox, deals, Heroic/Lutris/Bottles/Faugus/Playnite import planners |
 | `crates/services` | `irori-services` | `Backend` facade: library, settings, user data, download queue, launching, playtime, sync, backups, Sunshine, storage, audio, capture, Lutris script hosting |
 | `crates/ui` | `irori-ui` | Shared UI bridge, reactive models, navigation, art cache, themes, translucency, shared components, i18n |
@@ -72,6 +73,7 @@ irori-core                        (zero internal deps)
   |- irori-reshade   (core, runtime; no store or UI knowledge)
   |- irori-app-update (core, runtime; update checker, package-manager handoff, self-updater)
   |- irori-ludusavi  (core, runtime; Ludusavi CLI client, mapping, restore, undo)
+  |- irori-sunshine  (core, runtime; Sunshine/Apollo host detection, TOFU TLS client, sync plan)
   |- protocol crates: irori-epic-api, irori-gog-api, irori-amazon-api, irori-itch-api,
   |                   irori-steam-api, irori-retroachievements-api, irori-xbox-api,
   |                   irori-msstore-api, irori-msixvc, irori-recomp-api
