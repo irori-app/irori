@@ -19,18 +19,14 @@
 //! with a live Library preview panel on the right for cover/banner art, and
 //! Add stays in the dialog's footer.
 
-use std::cell::Cell;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::list::ListItem;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
@@ -40,16 +36,12 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, App, AppContext as _, BoxShadow, Context, ElementId, Entity,
-    Focusable as _, Hsla, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    Subscription, Task, Window, div, point, px, rems, transparent_black,
+    Focusable as _, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription,
+    Task, Window, div, point, px, rems, transparent_black,
 };
-use irori_core::process::CancellationToken;
-use irori_core::{EnvVar, GameId, GameInfo, GameMode, Runner, Store as _};
+use irori_core::{GameId, GameMode, Runner, Store as _};
 use irori_extras::shortcuts::{self, ShortcutTargets};
-use irori_sideload::scan::{
-    DetectionOutcome, InstalledCandidate, PrefixSnapshot, detect_installed_executables,
-};
 use irori_sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
@@ -58,7 +50,7 @@ use irori_ui::wine_choice::{WineChoice, WineSetup};
 use irori_ui::{Route, backend, navigate};
 
 use super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent};
-use super::{dialog_width, optional_text, pick_path, text};
+use super::{optional_text, pick_path, text};
 
 const PLATFORMS: &[SideloadPlatform] = if cfg!(target_os = "macos") {
     &[
@@ -76,143 +68,25 @@ const PLATFORMS: &[SideloadPlatform] = if cfg!(target_os = "macos") {
     ]
 };
 
-/// Name of an app type choice.
-fn platform_label(platform: SideloadPlatform) -> SharedString {
-    match platform {
-        SideloadPlatform::Windows => t("library.sideload.platform.pc_windows"),
-        SideloadPlatform::Linux => t("library.sideload.platform.pc_linux"),
-        SideloadPlatform::Mac => t("library.sideload.platform.pc_mac"),
-        SideloadPlatform::Browser => t("library.sideload.platform.web"),
-    }
-}
+mod helpers;
+mod installer;
+mod openers;
+#[cfg(test)]
+mod tests;
 
-fn platform_icon(platform: SideloadPlatform) -> IconName {
-    match platform {
-        SideloadPlatform::Browser => IconName::Globe,
-        SideloadPlatform::Linux => IconName::SquareTerminal,
-        SideloadPlatform::Windows | SideloadPlatform::Mac => IconName::AppWindow,
-    }
-}
-
-fn env_placeholder(platform: SideloadPlatform) -> SharedString {
-    if platform == SideloadPlatform::Windows {
-        t("library.sideload.placeholder.env_vars_windows")
-    } else {
-        t("library.sideload.placeholder.env_vars_native")
-    }
-}
-
-fn active_accent(cx: &App) -> Hsla {
-    let theme = cx.theme();
-    legible(theme.primary, &[theme.background], TEXT_CONTRAST, cx)
-}
-
-/// Which artwork slot currently has its inline URL/path input open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ArtUrlTarget {
-    Cover,
-    Background,
-}
-
-const FIND_ONLINE_FLASH_DURATION: Duration = Duration::from_millis(1300);
-
-/// Smooth two-pulse curve in `0.0..=1.0` (peaks at `0.25` and `0.75`, `0.0` at `1.0`).
-fn double_flash_strength(t: f32) -> f32 {
-    (t.clamp(0.0, 1.0) * std::f32::consts::TAU).sin().powi(2)
-}
-
-/// Parse space- or newline-separated `KEY=VALUE` environment variable pairs.
-pub(crate) fn parse_env_vars(raw: &str) -> Result<Vec<EnvVar>, SharedString> {
-    let mut out: Vec<EnvVar> = Vec::new();
-    for token in irori_core::process::split_args(raw) {
-        let Some((key, value)) = token.split_once('=') else {
-            return Err(t_args(
-                "library.sideload.error.invalid_env_var",
-                &[("token", &token)],
-            ));
-        };
-        let valid_key = !key.is_empty()
-            && !key.starts_with(|c: char| c.is_ascii_digit())
-            && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        if !valid_key {
-            return Err(t_args(
-                "library.sideload.error.invalid_env_var",
-                &[("token", &token)],
-            ));
-        }
-        out.retain(|existing| existing.key != key);
-        out.push(EnvVar {
-            key: key.to_string(),
-            value: value.to_string(),
-        });
-    }
-    Ok(out)
-}
-
-/// Format environment variables into a single editable line of `KEY=VALUE` pairs.
-pub(crate) fn format_env_vars(vars: &[EnvVar]) -> String {
-    vars.iter()
-        .filter(|v| !v.key.trim().is_empty())
-        .map(|v| {
-            let needs_quotes = v.value.chars().any(char::is_whitespace)
-                || v.value.contains('"')
-                || v.value.contains('\'');
-            if needs_quotes {
-                let escaped = v.value.replace('\\', "\\\\").replace('"', "\\\"");
-                format!("{}=\"{escaped}\"", v.key)
-            } else {
-                format!("{}={}", v.key, v.value)
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// Title suggested from an executable's file name (`/x/Hollow_Knight.exe` →
-/// `Hollow Knight`), or from its parent folder when the executable has a
-/// generic installer name (`/x/Void Reaver [FitGirl Repack]/setup.exe` →
-/// `Void Reaver`).
-pub fn title_from_executable(path: &Path) -> Option<String> {
-    let stem = path.file_stem()?.to_str()?;
-    let lower = stem.trim().to_ascii_lowercase();
-    let generic = matches!(
-        lower.as_str(),
-        "setup" | "install" | "installer" | "autorun"
-    );
-    let raw = if generic {
-        path.parent()
-            .and_then(|p| p.file_name())
-            .and_then(|n| n.to_str())
-            .filter(|n| !n.trim().is_empty())
-            .unwrap_or(stem)
-    } else {
-        stem
-    };
-    let stripped = strip_bracket_tags(raw);
-    let source = if stripped.trim().is_empty() {
-        raw
-    } else {
-        &stripped
-    };
-    let title = source.replace(['_', '.'], " ");
-    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!title.is_empty()).then_some(title)
-}
-
-/// Remove `[FitGirl Repack]`-style bracketed tags from a folder name.
-fn strip_bracket_tags(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut depth = 0usize;
-    for ch in s.chars() {
-        match ch {
-            '[' => depth += 1,
-            ']' => depth = depth.saturating_sub(1),
-            _ if depth == 0 => out.push(ch),
-            _ => {}
-        }
-    }
-    out
-}
+#[cfg(test)]
+pub(crate) use helpers::InstallerRun;
+use helpers::{
+    ArtUrlTarget, FIND_ONLINE_FLASH_DURATION, InstallerState, active_accent, double_flash_strength,
+    env_placeholder, platform_icon, platform_label,
+};
+pub use helpers::{SaveMode, save_mode, title_from_executable};
+pub(crate) use helpers::{format_env_vars, parse_env_vars};
+use openers::new_app_prefix;
+pub(crate) use openers::{open_add_dropped_file_dialog, open_edit_app_dialog};
+pub use openers::{
+    open_add_game_dialog, open_play_as_pc_game_dialog, open_sideload_dialog_for_path,
+};
 
 /// The add/edit form.
 pub struct SideloadDialog {
@@ -279,69 +153,6 @@ pub struct SideloadDialog {
     picker: Option<Entity<ArtPicker>>,
     _picker_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
-}
-
-/// Prefix and baseline snapshot for an installer started from this dialog.
-#[derive(Debug, Clone)]
-pub(crate) struct InstallerRun {
-    pub(crate) prefix: PathBuf,
-    pub(crate) snapshot: Arc<PrefixSnapshot>,
-    pub(crate) installer: PathBuf,
-    pub(crate) extra_dir: Option<PathBuf>,
-}
-
-/// Progress of "Run installer…".
-#[derive(Debug, Clone)]
-enum InstallerState {
-    Idle,
-    /// Preparing the prefix and starting the setup program.
-    Starting,
-    /// The installer is running; Irori waits for it to exit and then scans.
-    Running {
-        run: InstallerRun,
-        cancel: CancellationToken,
-    },
-    /// One executable was auto-filled (or chosen by the user from a list).
-    Picked {
-        run: InstallerRun,
-        picked: InstalledCandidate,
-        alternatives: Vec<InstalledCandidate>,
-    },
-    /// Multiple executables were found; ask the user to choose one.
-    Choose {
-        run: InstallerRun,
-        candidates: Vec<InstalledCandidate>,
-    },
-    /// No executable was detected; show the manual Browse… guidance.
-    Manual {
-        run: InstallerRun,
-    },
-}
-
-impl InstallerState {
-    fn is_busy(&self) -> bool {
-        matches!(self, Self::Starting | Self::Running { .. })
-    }
-}
-
-/// How saving the form applies to the sideload store.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SaveMode {
-    /// Add a new app.
-    Add,
-    /// Turn the entry created for an installer into the new app.
-    Finish(String),
-    /// Change an existing app.
-    Edit(String),
-}
-
-/// Pick the save mode from the dialog's state.
-pub fn save_mode(editing: Option<&str>, provisional: Option<&str>) -> SaveMode {
-    match (editing, provisional) {
-        (Some(name), _) => SaveMode::Edit(name.to_string()),
-        (None, Some(name)) => SaveMode::Finish(name.to_string()),
-        (None, None) => SaveMode::Add,
-    }
 }
 
 impl SideloadDialog {
@@ -592,13 +403,13 @@ impl SideloadDialog {
 
     /// The Wine choice to apply to the app, when it is a Windows program
     /// played through Wine.
-    fn wine_setup(&self, cx: &App) -> Option<WineSetup> {
+    pub(super) fn wine_setup(&self, cx: &App) -> Option<WineSetup> {
         (self.platform == SideloadPlatform::Windows)
             .then(|| self.wine.as_ref().map(|w| w.read(cx).setup(cx)))
             .flatten()
     }
 
-    fn dialog_title(&self, cx: &App) -> SharedString {
+    pub(super) fn dialog_title(&self, cx: &App) -> SharedString {
         match (&self.picker, &self.editing) {
             (Some(p), _) => p.read(cx).kind().title(),
             (None, Some(_)) => t("library.sideload.title.edit"),
@@ -706,7 +517,7 @@ impl SideloadDialog {
     }
 
     /// Remove the entry created for an installer when the app was not saved.
-    fn discard_provisional(&mut self, cx: &mut App) {
+    pub(super) fn discard_provisional(&mut self, cx: &mut App) {
         if let InstallerState::Running { cancel, .. } = &self.installer {
             cancel.cancel();
         }
@@ -755,313 +566,6 @@ impl SideloadDialog {
         cx.notify();
     }
 
-    /// Pick a Windows installer and run it in the app's prefix.
-    fn run_installer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.installer.is_busy() {
-            return;
-        }
-        let picked = pick_path(false, t("library.sideload.picker.run_installer"), cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let Some(installer) = picked.await else {
-                return;
-            };
-            this.update_in(cx, |this, window, cx| {
-                this.start_installer(installer, window, cx)
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn start_installer(&mut self, installer: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let current_title = text(&self.title, cx);
-        if (current_title.is_empty()
-            || matches!(
-                current_title.to_ascii_lowercase().as_str(),
-                "setup" | "install" | "installer"
-            ))
-            && let Some(suggested) = title_from_executable(&installer)
-        {
-            self.title
-                .update(cx, |s, cx| s.set_value(suggested, window, cx));
-        }
-        if text(&self.title, cx).is_empty() {
-            self.error = Some(t("library.sideload.error.title_first"));
-            cx.notify();
-            return;
-        }
-        let Some(store) = crate::sideload_store(cx) else {
-            self.error = Some(t("library.sideload.error.unavailable"));
-            cx.notify();
-            return;
-        };
-        let existing = self.editing.clone().or_else(|| self.provisional.clone());
-        let mut app = self.collect(cx);
-        let extra_dir = app.install_folder.clone();
-        app.platform = SideloadPlatform::Windows;
-        if app.executable.is_none() {
-            app.executable = Some(installer.clone());
-        }
-        let setup = self.wine.as_ref().map(|w| w.read(cx).setup(cx));
-        self.installer = InstallerState::Starting;
-        self.error = None;
-        cx.notify();
-
-        let b = backend(cx);
-        let extra_for_snap = extra_dir.clone();
-        let prep = irori_ui::run(cx, async move {
-            let (id, created) = match existing {
-                Some(name) => (GameId::new(Runner::Sideload, name.as_str()), None),
-                None => {
-                    let id = store.add_app(app).await?;
-                    (id.clone(), Some(id.app_name.to_string()))
-                }
-            };
-            let game = store.game(&id.app_name).ok_or_else(|| {
-                anyhow::anyhow!(t("library.sideload.error.not_found").to_string())
-            })?;
-            // The installer runs with the build and in the prefix chosen.
-            if let Some(setup) = &setup {
-                setup.apply(&b, &id, &game);
-            }
-            let custom_prefix = setup
-                .as_ref()
-                .map(|s| s.prefix.trim())
-                .filter(|p| !p.is_empty());
-            let prefix = match custom_prefix {
-                Some(p) => irori_core::paths::expand_home(p),
-                None => irori_runtime::default_prefix(&b.settings.app(), &game),
-            };
-            if created.is_some() {
-                b.settings.set_game_value(
-                    &id,
-                    "winePrefix",
-                    Some(serde_json::Value::String(
-                        prefix.to_string_lossy().into_owned(),
-                    )),
-                );
-            }
-            let snap_prefix = prefix.clone();
-            let snapshot = b
-                .spawn_blocking(move || {
-                    PrefixSnapshot::capture(&snap_prefix, extra_for_snap.as_deref())
-                })
-                .await?;
-            Ok((id, created, prefix, Arc::new(snapshot)))
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let prepared = prep.await;
-            let Some((run_info, cancel, run_task)) = this
-                .update_in(cx, |this, window, cx| match prepared {
-                    Ok((id, created, prefix, snapshot)) => {
-                        if created.is_some() {
-                            this.provisional = created;
-                        }
-                        // The prefix is pinned now; saving keeps it.
-                        if let Some(wine) = &this.wine {
-                            wine.update(cx, |w, cx| w.set_prefix(&prefix, window, cx));
-                        }
-                        let cancel = CancellationToken::new();
-                        let run_info = InstallerRun {
-                            prefix,
-                            snapshot,
-                            installer: installer.clone(),
-                            extra_dir: extra_dir.clone(),
-                        };
-                        this.installer = InstallerState::Running {
-                            run: run_info.clone(),
-                            cancel: cancel.clone(),
-                        };
-                        let b = backend(cx);
-                        let installer_for_run = installer.clone();
-                        let cancel_for_run = cancel.clone();
-                        let run_task = irori_ui::run(cx, async move {
-                            b.run_installer_in_prefix(&id, &installer_for_run, cancel_for_run)
-                                .await
-                        });
-                        cx.notify();
-                        Some((run_info, cancel, run_task))
-                    }
-                    Err(e) => {
-                        this.installer = InstallerState::Idle;
-                        this.error = Some(installer_error(&e));
-                        cx.notify();
-                        None
-                    }
-                })
-                .ok()
-                .flatten()
-            else {
-                return;
-            };
-
-            let run = run_task.await;
-
-            this.update_in(cx, |this, window, cx| {
-                if cancel.is_cancelled() {
-                    return;
-                }
-                match run {
-                    Ok(_) => {
-                        this.scan_prefix_after_installer(run_info, window, cx);
-                    }
-                    Err(e) => {
-                        this.installer = InstallerState::Idle;
-                        this.error = Some(installer_error(&e));
-                        cx.notify();
-                    }
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// Scan the prefix now for executables installed since `snapshot`.
-    fn scan_prefix_after_installer(
-        &mut self,
-        run_info: InstallerRun,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let title = text(&self.title, cx);
-        let scan_info = run_info.clone();
-        let scan = backend(cx).spawn_blocking(move || {
-            detect_installed_executables(
-                &scan_info.prefix,
-                &title,
-                &scan_info.installer,
-                scan_info.extra_dir.as_deref(),
-                &scan_info.snapshot,
-            )
-        });
-        let task = irori_ui::run(cx, async move { Ok(scan.await?) });
-        cx.spawn_in(window, async move |this, cx| {
-            let outcome = task.await.unwrap_or(DetectionOutcome::None);
-            this.update_in(cx, |this, window, cx| {
-                this.apply_detection(run_info, outcome, window, cx);
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// Apply the outcome of a post-installer scan to the form.
-    pub(crate) fn apply_detection(
-        &mut self,
-        run: InstallerRun,
-        outcome: DetectionOutcome,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match outcome {
-            DetectionOutcome::Picked(picked) => {
-                self.apply_candidate(&picked, window, cx);
-                self.installer = InstallerState::Picked {
-                    run,
-                    picked,
-                    alternatives: Vec::new(),
-                };
-            }
-            DetectionOutcome::Ambiguous(candidates) => {
-                self.installer = InstallerState::Choose { run, candidates };
-            }
-            DetectionOutcome::None => {
-                self.installer = InstallerState::Manual { run };
-            }
-        }
-        cx.notify();
-    }
-
-    /// Fill the form from a detected or user-chosen installed executable.
-    fn apply_candidate(
-        &mut self,
-        candidate: &InstalledCandidate,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let exe = candidate.executable.to_string_lossy().into_owned();
-        self.executable
-            .update(cx, |s, cx| s.set_value(exe, window, cx));
-        if text(&self.arguments, cx).is_empty() && !candidate.args.is_empty() {
-            let args = candidate.args.clone();
-            self.arguments
-                .update(cx, |s, cx| s.set_value(args, window, cx));
-        }
-        if text(&self.install_folder, cx).is_empty()
-            && let Some(folder) = &candidate.install_folder
-        {
-            let folder = folder.to_string_lossy().into_owned();
-            self.install_folder
-                .update(cx, |s, cx| s.set_value(folder, window, cx));
-        }
-        self.error = None;
-    }
-
-    /// Choose candidate `ix` from [`InstallerState::Choose`].
-    pub(crate) fn choose_installer_candidate(
-        &mut self,
-        ix: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let InstallerState::Choose { run, candidates } = &self.installer else {
-            return;
-        };
-        let Some(picked) = candidates.get(ix).cloned() else {
-            return;
-        };
-        let (run, alternatives) = (run.clone(), candidates.clone());
-        self.apply_candidate(&picked, window, cx);
-        self.installer = InstallerState::Picked {
-            run,
-            picked,
-            alternatives,
-        };
-        cx.notify();
-    }
-
-    /// Re-open the candidate list when more than one executable was found.
-    fn reopen_candidate_chooser(&mut self, cx: &mut Context<Self>) {
-        if let InstallerState::Picked {
-            run, alternatives, ..
-        } = &self.installer
-            && alternatives.len() > 1
-        {
-            self.installer = InstallerState::Choose {
-                run: run.clone(),
-                candidates: alternatives.clone(),
-            };
-            cx.notify();
-        }
-    }
-
-    /// Stop waiting for the installer process and scan immediately.
-    fn scan_installer_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let run = match &self.installer {
-            InstallerState::Running { run, cancel } => {
-                cancel.cancel();
-                Some(run.clone())
-            }
-            InstallerState::Manual { run } | InstallerState::Choose { run, .. } => {
-                Some(run.clone())
-            }
-            _ => None,
-        };
-        if let Some(run) = run {
-            self.scan_prefix_after_installer(run, window, cx);
-        }
-    }
-
-    /// Stop waiting for the installer process and fall back to manual Browse….
-    fn stop_waiting_installer(&mut self, cx: &mut Context<Self>) {
-        if let InstallerState::Running { run, cancel } = &self.installer {
-            cancel.cancel();
-            self.installer = InstallerState::Manual { run: run.clone() };
-            cx.notify();
-        }
-    }
-
     pub(crate) fn collect(&self, cx: &App) -> SideloadApp {
         let path = |input: &Entity<InputState>| optional_text(input, cx).map(PathBuf::from);
         SideloadApp {
@@ -1092,7 +596,7 @@ impl SideloadDialog {
         }
     }
 
-    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.saving {
             return;
         }
@@ -1533,7 +1037,7 @@ impl SideloadDialog {
     }
 
     /// Plain-language readiness hint for the footer bar.
-    fn readiness_hint(&self, cx: &App) -> (SharedString, bool) {
+    pub(super) fn readiness_hint(&self, cx: &App) -> (SharedString, bool) {
         if text(&self.title, cx).is_empty() {
             return (t("library.sideload.hint.enter_title"), false);
         }
@@ -2480,176 +1984,6 @@ impl SideloadDialog {
     pub(crate) fn picker_for_test(&self) -> Option<Entity<ArtPicker>> {
         self.picker.clone()
     }
-
-    /// Status banner or executable selector shown below the Executable row
-    /// while or after running a Windows installer.
-    fn render_installer_state(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let muted = cx.theme().muted_foreground;
-        match &self.installer {
-            InstallerState::Idle | InstallerState::Starting => None,
-            InstallerState::Running { .. } => Some(
-                v_flex()
-                    .gap_2()
-                    .child(
-                        Alert::info(
-                            "sideload-installer-running",
-                            t("library.sideload.installer_running.body"),
-                        )
-                        .title(t("library.sideload.installer_running.title")),
-                    )
-                    .child(
-                        h_flex()
-                            .justify_end()
-                            .gap_2()
-                            .child(
-                                Button::new("sideload-installer-stop")
-                                    .small()
-                                    .ghost()
-                                    .label(t("library.sideload.installer_running.stop"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.stop_waiting_installer(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("sideload-installer-scan-now")
-                                    .small()
-                                    .outline()
-                                    .label(t("library.sideload.installer_running.scan_now"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.scan_installer_now(window, cx);
-                                    })),
-                            ),
-                    )
-                    .into_any_element(),
-            ),
-            InstallerState::Picked {
-                run,
-                picked,
-                alternatives,
-            } => {
-                let program = candidate_display(&picked.executable, &run.prefix);
-                let has_more = alternatives.len() > 1;
-                Some(
-                    v_flex()
-                        .gap_2()
-                        .child(
-                            Alert::info(
-                                "sideload-installer-picked",
-                                t_args(
-                                    "library.sideload.installer_picked.body",
-                                    &[("program", &program)],
-                                ),
-                            )
-                            .title(t("library.sideload.installer_picked.title")),
-                        )
-                        .when(has_more, |d| {
-                            d.child(
-                                h_flex().justify_end().child(
-                                    Button::new("sideload-installer-change")
-                                        .small()
-                                        .ghost()
-                                        .label(t("library.sideload.installer_picked.change"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.reopen_candidate_chooser(cx);
-                                        })),
-                                ),
-                            )
-                        })
-                        .into_any_element(),
-                )
-            }
-            InstallerState::Choose { run, candidates } => {
-                let rows = candidates.iter().enumerate().map(|(ix, c)| {
-                    let name = c
-                        .executable
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| c.executable.display().to_string());
-                    let detail = candidate_display(&c.executable, &run.prefix);
-                    ListItem::new(ElementId::Name(
-                        format!("sideload-installer-candidate-{ix}").into(),
-                    ))
-                    .py_2()
-                    .accessibility_label(name.clone())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.choose_installer_candidate(ix, window, cx);
-                    }))
-                    .child(
-                        v_flex()
-                            .w_full()
-                            .min_w_0()
-                            .child(div().text_sm().font_medium().truncate().child(name))
-                            .child(div().text_xs().text_color(muted).truncate().child(detail)),
-                    )
-                });
-                Some(
-                    v_flex()
-                        .id("sideload-installer-choose")
-                        .gap_2()
-                        .child(
-                            Alert::info(
-                                "sideload-installer-choose-alert",
-                                t("library.sideload.installer_choose.body"),
-                            )
-                            .title(t("library.sideload.installer_choose.title")),
-                        )
-                        .child(
-                            v_flex()
-                                .id("sideload-installer-candidates")
-                                .max_h_48()
-                                .overflow_y_scroll()
-                                .gap_1()
-                                .children(rows),
-                        )
-                        .into_any_element(),
-                )
-            }
-            InstallerState::Manual { run } => {
-                let prefix_str = run.prefix.to_string_lossy().into_owned();
-                Some(
-                    v_flex()
-                        .gap_2()
-                        .child(
-                            Alert::info(
-                                "sideload-installer-started",
-                                t_args(
-                                    "library.sideload.installer_started.body",
-                                    &[("prefix", &prefix_str)],
-                                ),
-                            )
-                            .title(t("library.sideload.installer_started.title")),
-                        )
-                        .child(
-                            h_flex().justify_end().child(
-                                Button::new("sideload-installer-scan-again")
-                                    .small()
-                                    .outline()
-                                    .label(t("library.sideload.installer_scan_again"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.scan_installer_now(window, cx);
-                                    })),
-                            ),
-                        )
-                        .into_any_element(),
-                )
-            }
-        }
-    }
-}
-
-/// Human-friendly path of an installed executable, relative to the prefix's
-/// `drive_c` when inside it.
-fn candidate_display(executable: &Path, prefix: &Path) -> String {
-    for base in [
-        prefix.join("pfx/drive_c"),
-        prefix.join("drive_c"),
-        prefix.to_path_buf(),
-    ] {
-        if let Ok(rel) = executable.strip_prefix(&base) {
-            return rel.display().to_string();
-        }
-    }
-    executable.display().to_string()
 }
 
 impl Render for SideloadDialog {
@@ -2835,442 +2169,5 @@ impl Render for SideloadDialog {
             .gap_3p5()
             .children(hints)
             .child(body)
-    }
-}
-
-/// The dialog's footer: the error, readiness hint, Cancel and Add (or Save),
-/// outside the scrolling form so they never move out of sight.
-pub struct SideloadFooter {
-    dialog: Entity<SideloadDialog>,
-    _observe: Subscription,
-}
-
-impl SideloadFooter {
-    fn new(dialog: Entity<SideloadDialog>, cx: &mut Context<Self>) -> Self {
-        let observe = cx.observe(&dialog, |_, _, cx| cx.notify());
-        Self {
-            dialog,
-            _observe: observe,
-        }
-    }
-}
-
-impl Render for SideloadFooter {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = self.dialog.read(cx);
-        if state.picker.is_some() {
-            return v_flex().id("sideload-footer");
-        }
-        let adding = state.editing.is_none();
-        let browser = state.platform == SideloadPlatform::Browser;
-        let saving = state.saving;
-        let error = state.error.clone();
-        let (hint, ready) = state.readiness_hint(cx);
-        let dialog = self.dialog.clone();
-
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let ready_fg = legible(theme.success, &[theme.background], TEXT_CONTRAST, cx);
-
-        let submit_label = if !adding {
-            t("library.common.save")
-        } else if browser {
-            t("library.sideload.add_web_app")
-        } else {
-            t("library.sideload.add_game")
-        };
-
-        v_flex()
-            .id("sideload-footer")
-            .w_full()
-            .gap_3()
-            .when_some(error, |this, e| {
-                this.child(Alert::error("sideload-error", e))
-            })
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_1p5()
-                            .text_xs()
-                            .text_color(if ready { ready_fg } else { muted })
-                            .when(ready, |row| {
-                                row.child(Icon::new(IconName::Check).xsmall().flex_shrink_0())
-                            })
-                            .child(div().min_w_0().truncate().child(hint)),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .gap_2()
-                            .child(
-                                Button::new("sideload-cancel")
-                                    .ghost()
-                                    .label(t("library.common.cancel"))
-                                    .on_click(|_, window, cx| window.close_dialog(cx)),
-                            )
-                            .child(
-                                Button::new("sideload-save")
-                                    .primary()
-                                    .label(submit_label)
-                                    .loading(saving)
-                                    .disabled(saving)
-                                    .on_click(move |_, window, cx| {
-                                        dialog.update(cx, |d, cx| d.save(window, cx));
-                                    }),
-                            ),
-                    ),
-            )
-    }
-}
-
-/// Where a new app called `title` gets its prefix by default.
-fn new_app_prefix(title: &str, cx: &App) -> PathBuf {
-    let game = irori_core::GameInfo {
-        title: title.to_string(),
-        ..Default::default()
-    };
-    irori_runtime::default_prefix(&backend(cx).settings.app(), &game)
-}
-
-/// Error line for an installer that could not be started.
-fn installer_error(error: &anyhow::Error) -> SharedString {
-    t_args(
-        "library.sideload.error.installer",
-        &[("error", &format!("{error:#}"))],
-    )
-}
-
-fn open(editing: Option<String>, prefill: Option<SideloadApp>, window: &mut Window, cx: &mut App) {
-    let view = cx.new(|cx| {
-        cx.on_release(|this: &mut SideloadDialog, cx| this.discard_provisional(cx))
-            .detach();
-        SideloadDialog::with_app(editing, prefill, window, cx)
-    });
-    show(view, window, cx);
-}
-
-fn show(view: Entity<SideloadDialog>, window: &mut Window, cx: &mut App) {
-    let footer = cx.new(|cx| SideloadFooter::new(view.clone(), cx));
-    let visible_w = visible_size(window).width;
-    let max_w = (visible_w - window.rem_size() * 3.).max(dialog_width(window, 26.));
-    let width = dialog_width(window, 52.).min(max_w);
-    let focus = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
-        if focus.replace(false) {
-            let input = view.read(cx).title.clone();
-            input.focus_handle(cx).focus(window, cx);
-        }
-        let title = view.read(cx).dialog_title(cx);
-        dialog
-            .title(title)
-            .w(width)
-            .child(view.clone())
-            .footer(footer.clone())
-    });
-}
-
-/// Open the "Add game" dialog for an app that is not from a store.
-pub fn open_add_game_dialog(window: &mut Window, cx: &mut App) {
-    open(None, None, window, cx);
-}
-
-/// Open the "Add game" dialog pre-filled for a downloaded file or folder.
-pub fn open_sideload_dialog_for_path(path: PathBuf, window: &mut Window, cx: &mut App) {
-    let found = irori_ui::backend(cx).spawn_blocking({
-        let path = path.clone();
-        move || {
-            let is_dir = path.is_dir();
-            let game = irori_sideload::scan::scan_extracted_game(&path)
-                .or_else(|| irori_sideload::scan::game_of_file(&path));
-            (is_dir, game)
-        }
-    });
-    let task = irori_ui::run(cx, async move { Ok(found.await?) });
-    window
-        .spawn(cx, async move |cx| {
-            let (is_dir, found) = task.await.ok().unwrap_or((false, None));
-            let _ = cx.update(|window, cx| {
-                let prefill = match found {
-                    Some(game) => dropped_app(&path, Some(game)),
-                    None if is_dir => SideloadApp {
-                        title: title_from_executable(&path).unwrap_or_default(),
-                        install_folder: Some(path),
-                        ..Default::default()
-                    },
-                    None => dropped_app(&path, None),
-                };
-                open(None, Some(prefill), window, cx);
-            });
-        })
-        .detach();
-}
-
-/// Open the "Add game" dialog filled in for a file dropped on the library:
-/// the game it starts when it is a program, desktop entry, shortcut or app
-/// bundle, else just the file (a ROM, which the dialog offers to the ROM
-/// library).
-pub(crate) fn open_add_dropped_file_dialog(file: PathBuf, window: &mut Window, cx: &mut App) {
-    let found = irori_ui::backend(cx).spawn_blocking({
-        let file = file.clone();
-        move || irori_sideload::scan::game_of_file(&file)
-    });
-    let task = irori_ui::run(cx, async move { Ok(found.await?) });
-    window
-        .spawn(cx, async move |cx| {
-            let found = task.await.ok().flatten();
-            let _ = cx.update(|window, cx| {
-                open(None, Some(dropped_app(&file, found)), window, cx);
-            });
-        })
-        .detach();
-}
-
-/// The new app a dropped file fills the form with.
-fn dropped_app(file: &Path, found: Option<irori_sideload::scan::FoundGame>) -> SideloadApp {
-    match found {
-        Some(game) => SideloadApp {
-            cover_art: game
-                .icon
-                .as_ref()
-                .filter(|p| super::is_picture(p))
-                .map(|p| p.display().to_string()),
-            title: game.title,
-            executable: Some(game.executable),
-            platform: game.platform,
-            install_folder: game.install_folder,
-            launcher_args: game.args,
-            ..Default::default()
-        },
-        None => SideloadApp {
-            title: title_from_executable(file).unwrap_or_default(),
-            executable: Some(file.to_path_buf()),
-            ..Default::default()
-        },
-    }
-}
-
-/// Open the "Add game" dialog filled in from a ROM library entry, to play
-/// its file as a PC game instead (a Windows or native program the scan took
-/// for a ROM). Saving moves what the user keeps about the entry (favourite,
-/// categories, playtime, title and art, status, rating, notes) to the new
-/// app and takes the entry out of the ROM library; the file stays.
-pub fn open_play_as_pc_game_dialog(id: &GameId, window: &mut Window, cx: &mut App) {
-    let Some(game) = backend(cx).game(id) else {
-        return;
-    };
-    let prefill = rom_as_app(&game);
-    let rom = id.clone();
-    let view = cx.new(|cx| {
-        cx.on_release(|this: &mut SideloadDialog, cx| this.discard_provisional(cx))
-            .detach();
-        let mut dialog = SideloadDialog::with_app(None, Some(prefill), window, cx);
-        dialog.replaces = Some(rom);
-        dialog
-    });
-    show(view, window, cx);
-}
-
-/// The app a ROM entry becomes: its file as the program, Windows for a
-/// Windows program and this system's own otherwise, its title and art.
-fn rom_as_app(game: &GameInfo) -> SideloadApp {
-    let file = game
-        .install
-        .as_ref()
-        .map(|i| i.executable.trim())
-        .filter(|e| !e.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| game.install_path());
-    let windows = file.as_deref().is_some_and(|f| {
-        f.extension().is_some_and(|e| {
-            ["exe", "bat", "cmd", "msi", "lnk"]
-                .iter()
-                .any(|w| e.eq_ignore_ascii_case(w))
-        })
-    });
-    let platform = match irori_core::HostPlatform::current() {
-        _ if windows => SideloadPlatform::Windows,
-        irori_core::HostPlatform::Mac => SideloadPlatform::Mac,
-        irori_core::HostPlatform::Windows => SideloadPlatform::Windows,
-        irori_core::HostPlatform::Linux => SideloadPlatform::Linux,
-    };
-    SideloadApp {
-        title: game.title.clone(),
-        executable: file,
-        platform,
-        cover_art: game.art_cover.clone(),
-        background_art: game.art_background.clone(),
-        ..Default::default()
-    }
-}
-
-/// Open the edit dialog of a manually added app.
-pub(crate) fn open_edit_app_dialog(app_name: String, window: &mut Window, cx: &mut App) {
-    open(Some(app_name), None, window, cx);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn save_modes() {
-        assert_eq!(save_mode(None, None), SaveMode::Add);
-        assert_eq!(save_mode(None, Some("p")), SaveMode::Finish("p".into()));
-        assert_eq!(save_mode(Some("e"), Some("p")), SaveMode::Edit("e".into()));
-    }
-
-    #[test]
-    fn a_dropped_file_fills_in_the_form() {
-        use irori_sideload::scan::{FoundGame, FoundKind};
-        let rom = dropped_app(Path::new("/roms/Super_Mario.sfc"), None);
-        assert_eq!(rom.title, "Super Mario");
-        assert_eq!(
-            rom.executable.as_deref(),
-            Some(Path::new("/roms/Super_Mario.sfc"))
-        );
-        let entry = dropped_app(
-            Path::new("/apps/tux.desktop"),
-            Some(FoundGame {
-                title: "SuperTux".into(),
-                executable: "/usr/games/supertux2".into(),
-                platform: SideloadPlatform::Linux,
-                args: "--fullscreen".into(),
-                install_folder: None,
-                icon: Some("/icons/tux.png".into()),
-                kind: FoundKind::DesktopEntry,
-                others: Vec::new(),
-            }),
-        );
-        assert_eq!(entry.title, "SuperTux");
-        assert_eq!(
-            entry.executable.as_deref(),
-            Some(Path::new("/usr/games/supertux2"))
-        );
-        assert_eq!(entry.platform, SideloadPlatform::Linux);
-        assert_eq!(entry.launcher_args, "--fullscreen");
-        assert_eq!(entry.cover_art.as_deref(), Some("/icons/tux.png"));
-    }
-
-    #[test]
-    fn a_rom_entry_becomes_an_added_program() {
-        let rom = |file: &str| GameInfo {
-            runner: Some(Runner::Emulation),
-            app_name: "abc".into(),
-            title: "Doom".into(),
-            art_cover: Some("https://example.com/doom.png".into()),
-            is_installed: true,
-            install: Some(irori_core::InstalledInfo {
-                install_path: "/roms/dos".into(),
-                executable: file.into(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let app = rom_as_app(&rom("/roms/dos/DOOM.EXE"));
-        assert_eq!(app.title, "Doom");
-        assert_eq!(app.executable, Some(PathBuf::from("/roms/dos/DOOM.EXE")));
-        assert_eq!(app.platform, SideloadPlatform::Windows);
-        assert_eq!(
-            app.cover_art.as_deref(),
-            Some("https://example.com/doom.png")
-        );
-        let native = rom_as_app(&rom("/roms/linux/game.x86_64"));
-        assert_eq!(
-            native.platform,
-            match irori_core::HostPlatform::current() {
-                irori_core::HostPlatform::Mac => SideloadPlatform::Mac,
-                irori_core::HostPlatform::Windows => SideloadPlatform::Windows,
-                irori_core::HostPlatform::Linux => SideloadPlatform::Linux,
-            }
-        );
-    }
-
-    #[test]
-    fn suggests_titles() {
-        assert_eq!(
-            title_from_executable(Path::new("/games/Hollow_Knight.exe")).as_deref(),
-            Some("Hollow Knight")
-        );
-        assert_eq!(
-            title_from_executable(Path::new("/opt/celeste/Celeste.bin.x86_64")).as_deref(),
-            Some("Celeste bin")
-        );
-        assert_eq!(
-            title_from_executable(Path::new(
-                "/home/edward/Downloads/Void Reaver [FitGirl Repack]/setup.exe"
-            ))
-            .as_deref(),
-            Some("Void Reaver")
-        );
-        assert_eq!(title_from_executable(Path::new("/")), None);
-    }
-
-    #[test]
-    fn env_vars_parse_and_format_round_trip() {
-        let parsed = parse_env_vars("PROTON_ENABLE_NVAPI=1 DXVK_HUD=\"fps,frametimes\" MANGOHUD=1")
-            .expect("valid env pairs");
-        assert_eq!(
-            parsed,
-            vec![
-                EnvVar {
-                    key: "PROTON_ENABLE_NVAPI".into(),
-                    value: "1".into(),
-                },
-                EnvVar {
-                    key: "DXVK_HUD".into(),
-                    value: "fps,frametimes".into(),
-                },
-                EnvVar {
-                    key: "MANGOHUD".into(),
-                    value: "1".into(),
-                },
-            ]
-        );
-        let formatted = format_env_vars(&[
-            EnvVar {
-                key: "A".into(),
-                value: "1".into(),
-            },
-            EnvVar {
-                key: "GAME_TITLE".into(),
-                value: "Hollow Knight".into(),
-            },
-        ]);
-        assert_eq!(formatted, "A=1 GAME_TITLE=\"Hollow Knight\"");
-        assert_eq!(
-            parse_env_vars(&formatted).expect("round-trip parses"),
-            vec![
-                EnvVar {
-                    key: "A".into(),
-                    value: "1".into(),
-                },
-                EnvVar {
-                    key: "GAME_TITLE".into(),
-                    value: "Hollow Knight".into(),
-                },
-            ]
-        );
-        assert!(parse_env_vars("   ").expect("empty parses").is_empty());
-        assert!(parse_env_vars("NOT_A_PAIR").is_err());
-        assert!(parse_env_vars("1BAD=value").is_err());
-        assert!(parse_env_vars("=value").is_err());
-    }
-
-    #[test]
-    fn double_flash_curve_peaks_twice_and_settles_at_zero() {
-        assert!(double_flash_strength(0.0) < 0.01);
-        assert!((double_flash_strength(0.25) - 1.0).abs() < 1e-5);
-        assert!(double_flash_strength(0.5) < 0.01);
-        assert!((double_flash_strength(0.75) - 1.0).abs() < 1e-5);
-        assert!(double_flash_strength(1.0) < 0.01);
     }
 }
