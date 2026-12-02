@@ -40,6 +40,7 @@ Directory names and Cargo package names differ; always pass the package name to 
 | `crates/store-recomp` | `irori-recomp` | PC recompilations `Store` (`Runner::Recomp`): lazy disk-cached catalog, GitHub release downloads with SHA-256 verification, safe multi-format unpacking, BYOD ROM linking, and save-preserving uninstall |
 | `crates/mods` | `irori-mods` | Per-game mod manager: storage, load order, overlay or link deployment/undeployment, conflicts, archives, FOMOD, Thunderstore, Nexus Mods |
 | `crates/reshade` | `irori-reshade` | Per-game graphics mods: PE header reader, API detection, ReShade `Compatibility.ini`, ReShade/RenoDX/OptiScaler downloads and journaled installs |
+| `crates/app-update` | `irori-app-update` | Application update checker, Linux terminal package-manager handoff, and staged self-updater (`#![forbid(unsafe_code)]`) |
 | `crates/extras` | `irori-extras` | Shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat metadata, known fixes, SteamGridDB, IGDB, VNDB, LaunchBox, deals, Heroic/Lutris/Bottles/Faugus/Playnite import planners |
 | `crates/services` | `irori-services` | `Backend` facade: library, settings, user data, download queue, launching, playtime, sync, backups, Sunshine, storage, audio, capture, Lutris script hosting |
 | `crates/ui` | `irori-ui` | Shared UI bridge, reactive models, navigation, art cache, themes, translucency, shared components, i18n |
@@ -68,6 +69,7 @@ irori-core                        (zero internal deps)
   |- irori-scripts   (core, runtime, depot; no store or UI knowledge)
   |- irori-mods      (core, depot; no store or UI knowledge)
   |- irori-reshade   (core, runtime; no store or UI knowledge)
+  |- irori-app-update (core, runtime; update checker, package-manager handoff, self-updater)
   |- protocol crates: irori-epic-api, irori-gog-api, irori-amazon-api, irori-itch-api,
   |                   irori-steam-api, irori-retroachievements-api, irori-xbox-api,
   |                   irori-msstore-api, irori-msixvc, irori-recomp-api

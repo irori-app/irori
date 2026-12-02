@@ -13,7 +13,7 @@
 //! themselves turn the check off by setting `IRORI_UPDATE_EXPLANATION` when
 //! building (or in the environment); its text is shown instead of checking.
 
-pub(crate) mod terminal;
+pub mod terminal;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -167,7 +167,7 @@ impl InstallKind {
 
 /// Detect the Linux distribution's package manager from `/etc/os-release`
 /// (with a fallback to checking package manager binaries under `/usr/bin`).
-pub(crate) fn detect_system_package_manager(
+pub fn detect_system_package_manager(
     os_release: Option<&str>,
     has_bin: impl Fn(&str) -> bool,
 ) -> Option<SystemPackageManager> {
@@ -447,7 +447,7 @@ struct Saved {
     last_run_version: Option<String>,
 }
 
-pub(crate) struct AppUpdater {
+pub struct AppUpdater {
     endpoint: String,
     file: PathBuf,
     current: String,
@@ -468,7 +468,7 @@ pub(crate) struct AppUpdater {
 impl AppUpdater {
     /// `app` is true for the app window: only it records the version that
     /// ran, so a command without a window doesn't swallow the "updated" note.
-    pub(crate) fn load(app: bool) -> Self {
+    pub fn load(app: bool) -> Self {
         let kind = InstallKind::detect();
         let layout = (kind == InstallKind::Manual)
             .then(crate::self_update::detect)
@@ -534,7 +534,7 @@ impl AppUpdater {
         }
     }
 
-    pub(crate) fn run_in_terminal(&self) -> Result<()> {
+    pub fn run_in_terminal(&self) -> Result<()> {
         let command = self
             .kind
             .update_command()
@@ -542,19 +542,19 @@ impl AppUpdater {
         terminal::launch_update(command)
     }
 
-    pub(crate) fn layout(&self) -> Option<&crate::self_update::Layout> {
+    pub fn layout(&self) -> Option<&crate::self_update::Layout> {
         self.layout.as_ref()
     }
 
-    pub(crate) fn staged_record(&self) -> &Path {
+    pub fn staged_record(&self) -> &Path {
         &self.staged
     }
 
-    pub(crate) fn current(&self) -> &str {
+    pub fn current(&self) -> &str {
         &self.current
     }
 
-    pub(crate) fn try_begin_install(&self) -> bool {
+    pub fn try_begin_install(&self) -> bool {
         let mut guard = self.install.write();
         if matches!(*guard, SelfInstall::Downloading { .. }) {
             return false;
@@ -563,25 +563,25 @@ impl AppUpdater {
         true
     }
 
-    pub(crate) fn try_begin_restart(&self) -> bool {
+    pub fn try_begin_restart(&self) -> bool {
         self.restarting
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
     }
 
-    pub(crate) fn finish_restart_failed(&self) {
+    pub fn finish_restart_failed(&self) {
         self.restarting.store(false, Ordering::Release);
     }
 
-    pub(crate) fn set_install(&self, state: SelfInstall) {
+    pub fn set_install(&self, state: SelfInstall) {
         *self.install.write() = state;
     }
 
-    pub(crate) fn kind(&self) -> &InstallKind {
+    pub fn kind(&self) -> &InstallKind {
         &self.kind
     }
 
-    pub(crate) fn status(&self, enabled: bool) -> AppUpdateStatus {
+    pub fn status(&self, enabled: bool) -> AppUpdateStatus {
         let saved = self.saved.read();
         let available = self
             .kind
@@ -615,16 +615,16 @@ impl AppUpdater {
     }
 
     /// The last check is older than a day.
-    pub(crate) fn due(&self, now: u64) -> bool {
+    pub fn due(&self, now: u64) -> bool {
         now.saturating_sub(self.saved.read().checked_at) >= CHECK_EVERY
     }
 
-    pub(crate) fn set_checking(&self, checking: bool) {
+    pub fn set_checking(&self, checking: bool) {
         self.checking.store(checking, Ordering::Relaxed);
     }
 
     /// Ask GitHub for the newest release and save the answer.
-    pub(crate) async fn check(&self, check: irori_core::github_releases::CheckKind) -> Result<()> {
+    pub async fn check(&self, check: irori_core::github_releases::CheckKind) -> Result<()> {
         let has_cached = self.saved.read().latest.is_some();
         let fetched = fetch(&self.endpoint, has_cached, check).await?;
         let mut saved = self.saved.read().clone();
@@ -640,7 +640,7 @@ impl AppUpdater {
     }
 
     /// Stop announcing `version`.
-    pub(crate) fn dismiss(&self, version: &str) {
+    pub fn dismiss(&self, version: &str) {
         let mut saved = self.saved.read().clone();
         if saved.dismissed.as_deref() == Some(version) {
             return;

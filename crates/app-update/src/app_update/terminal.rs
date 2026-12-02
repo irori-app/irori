@@ -113,7 +113,7 @@ pub(crate) fn pick_terminal(
 }
 
 /// Detect whether a usable system terminal exists for running update commands.
-pub(crate) fn has_terminal() -> bool {
+pub fn has_terminal() -> bool {
     #[cfg(target_os = "linux")]
     {
         detect_linux_terminal().is_some()
@@ -125,7 +125,7 @@ pub(crate) fn has_terminal() -> bool {
 }
 
 /// Launch `command` in a detached system terminal window.
-pub(crate) fn launch_command(
+pub fn launch_command(
     heading: &str,
     command: &str,
     success_message: &str,

@@ -5102,6 +5102,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-app-update"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "flate2",
+ "hex",
+ "irori-core",
+ "irori-depot",
+ "irori-runtime",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sysinfo 0.39.6",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "which 8.0.6",
+ "zip",
+]
+
+[[package]]
 name = "irori-bigpicture"
 version = "1.4.1"
 dependencies = [
@@ -5832,6 +5857,7 @@ dependencies = [
  "fuzzy-matcher",
  "hex",
  "image",
+ "irori-app-update",
  "irori-core",
  "irori-depot",
  "irori-engines",
