@@ -17,7 +17,7 @@ use gpui_kit::component::IndexPath;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
+use gpui_kit::component::input::{EditorState, Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
@@ -100,9 +100,11 @@ pub(crate) struct ModStoreSection {
     selected_config: Option<PathBuf>,
     config_doc: Option<ModConfigDocument>,
     config_raw_mode: bool,
+    config_raw_dirty: bool,
     config_search: Entity<InputState>,
-    config_raw_input: Entity<TextareaState>,
+    config_raw_input: Entity<EditorState>,
     config_entry_inputs: HashMap<(String, String), Entity<InputState>>,
+    config_entry_subs: Vec<Subscription>,
     _search_debounce: Option<Task<()>>,
     _events: Task<()>,
     _subs: Vec<Subscription>,
@@ -124,7 +126,7 @@ impl ModStoreSection {
         let config_search = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t("manage.mod_store.config.search_placeholder"))
         });
-        let config_raw_input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(6, 20));
+        let config_raw_input = cx.new(|cx| EditorState::new(window, cx).soft_wrap(true));
 
         let games = backend(cx).moddable_games(true);
         let selected_game = initial_game.or_else(|| games.first().map(|g| g.id()));
@@ -177,6 +179,17 @@ impl ModStoreSection {
             cx.subscribe(&config_search, |_, _, e: &InputEvent, cx| {
                 if matches!(e, InputEvent::Change) {
                     cx.notify();
+                }
+            }),
+            cx.subscribe(&config_raw_input, |this, state, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::Change) {
+                    let dirty = this.config_doc.as_ref().is_some_and(|doc| {
+                        state.read(cx).value().as_ref() != doc.raw_text.as_str()
+                    });
+                    if dirty != this.config_raw_dirty {
+                        this.config_raw_dirty = dirty;
+                        cx.notify();
+                    }
                 }
             }),
             cx.observe_in(&m.library, window, |this, _, w, cx| {
@@ -232,9 +245,11 @@ impl ModStoreSection {
             selected_config: None,
             config_doc: None,
             config_raw_mode: false,
+            config_raw_dirty: false,
             config_search,
             config_raw_input,
             config_entry_inputs: HashMap::new(),
+            config_entry_subs: Vec::new(),
             _search_debounce: None,
             _events: events,
             _subs: subs,

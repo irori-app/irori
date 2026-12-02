@@ -288,37 +288,239 @@ pub fn reset_config_file(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// Humanize camelCase / snake_case / PascalCase config keys (`bEnableShadows` -> `Enable shadows`).
+/// Humanize camelCase / snake_case / PascalCase config keys (`bEnableShadows` -> `Enable shadows`,
+/// `auto_dlaa_min` -> `Auto DLAA min`).
 pub fn humanize_key(key: &str) -> String {
     let stripped = key
         .strip_prefix("b_")
         .or_else(|| key.strip_prefix("f_"))
         .or_else(|| key.strip_prefix("i_"))
+        .or_else(|| {
+            // Hungarian prefix like `bEnableShadows` -> `EnableShadows`
+            let mut chars = key.chars();
+            let first = chars.next()?;
+            let second = chars.next()?;
+            if matches!(first, 'b' | 'f' | 'i') && second.is_uppercase() {
+                Some(&key[1..])
+            } else {
+                None
+            }
+        })
         .unwrap_or(key);
-    let mut out = String::with_capacity(stripped.len() + 4);
+
+    let mut words: Vec<String> = Vec::new();
+    let mut cur = String::new();
     let mut prev_lower = false;
     for ch in stripped.chars() {
-        if ch == '_' || ch == '-' || ch == '.' {
-            if !out.ends_with(' ') && !out.is_empty() {
-                out.push(' ');
+        if ch == '_' || ch == '-' || ch == '.' || ch.is_whitespace() {
+            if !cur.is_empty() {
+                words.push(std::mem::take(&mut cur));
             }
             prev_lower = false;
         } else if ch.is_uppercase() && prev_lower {
-            out.push(' ');
-            out.push(ch.to_ascii_lowercase());
+            if !cur.is_empty() {
+                words.push(std::mem::take(&mut cur));
+            }
+            cur.push(ch);
             prev_lower = false;
         } else {
-            if out.is_empty() {
-                for up in ch.to_uppercase() {
-                    out.push(up);
-                }
-            } else {
-                out.push(ch);
-            }
+            cur.push(ch);
             prev_lower = ch.is_lowercase();
         }
     }
-    if out.is_empty() { key.to_string() } else { out }
+    if !cur.is_empty() {
+        words.push(cur);
+    }
+    if words.is_empty() {
+        return key.to_string();
+    }
+
+    let mut out = String::with_capacity(stripped.len() + 4);
+    for (ix, word) in words.iter().enumerate() {
+        if ix > 0 {
+            out.push(' ');
+        }
+        let lower = word.to_ascii_lowercase();
+        if is_known_acronym(&lower) {
+            out.push_str(&lower.to_ascii_uppercase());
+        } else if ix == 0 {
+            let mut chars = lower.chars();
+            if let Some(first) = chars.next() {
+                for up in first.to_uppercase() {
+                    out.push(up);
+                }
+                out.push_str(chars.as_str());
+            }
+        } else {
+            out.push_str(&lower);
+        }
+    }
+    out
+}
+
+fn is_known_acronym(lower: &str) -> bool {
+    matches!(
+        lower,
+        "dlss"
+            | "dlaa"
+            | "fsr"
+            | "xess"
+            | "taa"
+            | "fxaa"
+            | "msaa"
+            | "smaa"
+            | "ssao"
+            | "hbao"
+            | "hdr"
+            | "sdr"
+            | "fov"
+            | "fps"
+            | "dof"
+            | "hud"
+            | "ui"
+            | "gpu"
+            | "cpu"
+            | "rtx"
+            | "vrr"
+            | "vsync"
+            | "fg"
+            | "api"
+            | "vram"
+            | "lod"
+            | "ao"
+            | "aa"
+            | "rt"
+            | "gi"
+    )
+}
+
+enum CommentBanner {
+    Section(String),
+    Divider,
+    Text,
+}
+
+fn is_banner_char(c: char) -> bool {
+    matches!(c, '-' | '=' | '*' | '#' | '~' | '_')
+}
+
+fn classify_comment_line(comment: &str) -> CommentBanner {
+    let trimmed = comment.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .chars()
+            .all(|c| is_banner_char(c) || c.is_whitespace())
+    {
+        return CommentBanner::Divider;
+    }
+    let leading_banner = trimmed.chars().take_while(|&c| is_banner_char(c)).count();
+    if leading_banner >= 3 {
+        let inner = trimmed
+            .trim_matches(|c: char| is_banner_char(c) || c.is_whitespace())
+            .trim();
+        if !inner.is_empty()
+            && inner.len() <= 64
+            && !inner.contains('=')
+            && !inner.contains(':')
+            && inner.chars().any(char::is_alphanumeric)
+        {
+            return CommentBanner::Section(inner.to_string());
+        }
+    }
+    CommentBanner::Text
+}
+
+/// Split an INI/CFG/TOML right-hand side into `(value_part, Option<trailing_with_ws>)`.
+///
+/// Only recognizes `#`, `;`, or `//` outside quotes when at the start of `rhs` or
+/// immediately preceded by ASCII whitespace, so hex colors (`#FF00AA`), URLs
+/// (`https://example.com`), and semicolon-delimited paths (`a;b`) stay intact.
+fn split_inline_comment(rhs: &str) -> (&str, Option<&str>) {
+    let bytes = rhs.as_bytes();
+    let mut in_double = false;
+    let mut in_single = false;
+    let mut escaped = false;
+    let mut seen_value = false;
+    let mut i = 0;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+            seen_value = true;
+            i += 1;
+            continue;
+        }
+        if in_double {
+            if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_double = false;
+            }
+            seen_value = true;
+            i += 1;
+            continue;
+        }
+        if in_single {
+            if b == b'\'' {
+                in_single = false;
+            }
+            seen_value = true;
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' => {
+                in_double = true;
+                seen_value = true;
+            }
+            b'\'' => {
+                in_single = true;
+                seen_value = true;
+            }
+            b'#' | b';' => {
+                let followed_by_ws = i + 1 >= bytes.len() || bytes[i + 1].is_ascii_whitespace();
+                let preceded_by_ws = i > 0 && bytes[i - 1].is_ascii_whitespace();
+                if (seen_value && preceded_by_ws) || (!seen_value && followed_by_ws) {
+                    let mut ws_start = i;
+                    while ws_start > 0 && bytes[ws_start - 1].is_ascii_whitespace() {
+                        ws_start -= 1;
+                    }
+                    return (&rhs[..ws_start], Some(&rhs[ws_start..]));
+                }
+                seen_value = true;
+            }
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'/' => {
+                let preceded_by_ws = i > 0 && bytes[i - 1].is_ascii_whitespace();
+                if !seen_value || preceded_by_ws {
+                    let mut ws_start = i;
+                    while ws_start > 0 && bytes[ws_start - 1].is_ascii_whitespace() {
+                        ws_start -= 1;
+                    }
+                    return (&rhs[..ws_start], Some(&rhs[ws_start..]));
+                }
+                seen_value = true;
+            }
+            _ => {
+                if !b.is_ascii_whitespace() {
+                    seen_value = true;
+                }
+            }
+        }
+        i += 1;
+    }
+    (rhs, None)
+}
+
+fn clean_inline_comment(raw_trailing: &str) -> Option<&str> {
+    let t = raw_trailing.trim_start();
+    let body = t
+        .strip_prefix('#')
+        .or_else(|| t.strip_prefix(';'))
+        .or_else(|| t.strip_prefix("//"))
+        .unwrap_or(t)
+        .trim();
+    (!body.is_empty()).then_some(body)
 }
 
 fn infer_value(raw: &str, is_toml: bool) -> ConfigValue {
@@ -361,9 +563,24 @@ fn parse_ini_like_sections(raw: &str, is_toml: bool) -> Vec<ConfigSection> {
             .or_else(|| trimmed.strip_prefix(';'))
             .or_else(|| trimmed.strip_prefix("//"))
         {
-            let c = comment.trim();
-            if !c.is_empty() {
-                pending_comment.push(c.to_string());
+            match classify_comment_line(comment) {
+                CommentBanner::Section(title) => {
+                    if !current_entries.is_empty() {
+                        sections.push(ConfigSection {
+                            name: current_name,
+                            entries: std::mem::take(&mut current_entries),
+                        });
+                    }
+                    current_name = title;
+                    pending_comment.clear();
+                }
+                CommentBanner::Divider => {}
+                CommentBanner::Text => {
+                    let c = comment.trim();
+                    if !c.is_empty() {
+                        pending_comment.push(c.to_string());
+                    }
+                }
             }
             continue;
         }
@@ -381,12 +598,19 @@ fn parse_ini_like_sections(raw: &str, is_toml: bool) -> Vec<ConfigSection> {
         if let Some((k, v)) = trimmed.split_once('=') {
             let key = k.trim();
             if !key.is_empty() {
-                let comment = (!pending_comment.is_empty()).then(|| pending_comment.join(" "));
-                pending_comment.clear();
+                let (val_part, trailing) = split_inline_comment(v);
+                let inline_text = trailing.and_then(clean_inline_comment);
+                let mut comment_parts = std::mem::take(&mut pending_comment);
+                if let Some(inline) = inline_text
+                    && !comment_parts.iter().any(|p| p == inline)
+                {
+                    comment_parts.push(inline.to_string());
+                }
+                let comment = (!comment_parts.is_empty()).then(|| comment_parts.join(" "));
                 current_entries.push(ConfigEntry {
                     key: key.to_string(),
                     label: humanize_key(key),
-                    value: infer_value(v, is_toml),
+                    value: infer_value(val_part, is_toml),
                     comment,
                 });
             }
@@ -430,6 +654,17 @@ fn update_ini_like_key(
 
     for line in raw.lines() {
         let trimmed = line.trim();
+        if let Some(comment) = trimmed
+            .strip_prefix('#')
+            .or_else(|| trimmed.strip_prefix(';'))
+            .or_else(|| trimmed.strip_prefix("//"))
+        {
+            if let CommentBanner::Section(title) = classify_comment_line(comment) {
+                current_section = title;
+            }
+            out.push(line.to_string());
+            continue;
+        }
         if trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() >= 2 {
             current_section = trimmed[1..trimmed.len() - 1].trim().to_string();
             out.push(line.to_string());
@@ -437,13 +672,17 @@ fn update_ini_like_key(
         }
         if !replaced
             && current_section == target_section
-            && !trimmed.starts_with('#')
-            && !trimmed.starts_with(';')
-            && !trimmed.starts_with("//")
-            && let Some((lhs, _)) = line.split_once('=')
+            && let Some((lhs, rhs)) = line.split_once('=')
             && lhs.trim() == target_key
         {
-            out.push(format!("{lhs}= {formatted}"));
+            let (_, trailing) = split_inline_comment(rhs);
+            let trailing_str = trailing.unwrap_or("");
+            let sep = if lhs.ends_with(' ') || rhs.starts_with(' ') || rhs.starts_with('\t') {
+                "= "
+            } else {
+                "="
+            };
+            out.push(format!("{lhs}{sep}{formatted}{trailing_str}"));
             replaced = true;
             continue;
         }
@@ -596,5 +835,92 @@ mod tests {
         let doc2 = read_config(&path, "settings.json".into()).unwrap();
         let audio = doc2.sections.iter().find(|s| s.name == "audio").unwrap();
         assert_eq!(audio.entries[0].value, ConfigValue::Float(0.5));
+    }
+
+    #[test]
+    fn cfg_splits_inline_comments_promotes_banners_and_preserves_comments_on_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dbh_layer.cfg");
+        let original = "\
+# dbh_layer.cfg - settings for DBH DLSS.
+# ----------------
+
+# -------- Target --------
+target_exe=DetroitBecomeHuman.exe   # Executable the mod is active in.
+
+# -------- DLSS Super Resolution --------
+dlss=1   # Start state of DLSS upscaling: 1 = on, 0 = off.
+auto_dlaa_min=0.83   # Thresholds for DLAA.
+# Manual model presets, used only when dlss_preset=manual.
+dlss_preset_dlaa=auto   # DLSS model preset for the DLAA mode.
+tint_color=#FF00AA
+homepage=https://example.com/mod
+";
+        std::fs::write(&path, original).unwrap();
+
+        let doc = read_config(&path, "dbh_layer.cfg".into()).unwrap();
+        assert_eq!(doc.sections.len(), 2);
+        assert_eq!(doc.sections[0].name, "Target");
+        assert_eq!(doc.sections[0].entries.len(), 1);
+        assert_eq!(
+            doc.sections[0].entries[0].value,
+            ConfigValue::Text("DetroitBecomeHuman.exe".into())
+        );
+        assert_eq!(
+            doc.sections[0].entries[0].comment.as_deref(),
+            Some("Executable the mod is active in.")
+        );
+
+        let dlss_sec = &doc.sections[1];
+        assert_eq!(dlss_sec.name, "DLSS Super Resolution");
+        assert_eq!(dlss_sec.entries[0].label, "DLSS");
+        assert_eq!(dlss_sec.entries[0].value, ConfigValue::Integer(1));
+        assert_eq!(
+            dlss_sec.entries[0].comment.as_deref(),
+            Some("Start state of DLSS upscaling: 1 = on, 0 = off.")
+        );
+        assert_eq!(dlss_sec.entries[1].label, "Auto DLAA min");
+        assert_eq!(dlss_sec.entries[1].value, ConfigValue::Float(0.83));
+        assert_eq!(dlss_sec.entries[2].label, "DLSS preset DLAA");
+        assert_eq!(
+            dlss_sec.entries[2].comment.as_deref(),
+            Some(
+                "Manual model presets, used only when dlss_preset=manual. DLSS model preset for the DLAA mode."
+            )
+        );
+        // Hex colors and URLs without leading whitespace before # or // stay intact.
+        assert_eq!(
+            dlss_sec.entries[3].value,
+            ConfigValue::Text("#FF00AA".into())
+        );
+        assert_eq!(
+            dlss_sec.entries[4].value,
+            ConfigValue::Text("https://example.com/mod".into())
+        );
+
+        save_config_key(
+            &path,
+            "DLSS Super Resolution",
+            "dlss",
+            &ConfigValue::Integer(0),
+        )
+        .unwrap();
+        let after = std::fs::read_to_string(&path).unwrap();
+        assert!(after.contains("dlss=0   # Start state of DLSS upscaling: 1 = on, 0 = off."));
+        assert!(!after.contains("[DLSS Super Resolution]"));
+
+        assert!(reset_config_key(&path, "DLSS Super Resolution", "dlss").unwrap());
+        let after_reset = std::fs::read_to_string(&path).unwrap();
+        assert!(after_reset.contains("dlss=1   # Start state of DLSS upscaling: 1 = on, 0 = off."));
+    }
+
+    #[test]
+    fn humanize_key_preserves_technical_acronyms() {
+        assert_eq!(humanize_key("dlss"), "DLSS");
+        assert_eq!(humanize_key("auto_dlaa_min"), "Auto DLAA min");
+        assert_eq!(humanize_key("taa_skip"), "TAA skip");
+        assert_eq!(humanize_key("dof_off"), "DOF off");
+        assert_eq!(humanize_key("bEnableShadows"), "Enable shadows");
+        assert_eq!(humanize_key("MaxFps"), "Max FPS");
     }
 }

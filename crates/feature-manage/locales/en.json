@@ -1437,5 +1437,15 @@
   "manage.mod_store.config.raw": "Raw",
   "manage.mod_store.config.reset_all": "Reset file",
   "manage.mod_store.config.save_raw": "Save raw text",
-  "manage.mod_store.config.reset_key": "Reset key to default"
+  "manage.mod_store.config.reset_key": "Reset key to default",
+  "manage.mod_store.config.open_folder": "Open folder",
+  "manage.mod_store.config.copy": "Copy",
+  "manage.mod_store.config.copied": "Config copied to clipboard",
+  "manage.mod_store.config.discard": "Discard",
+  "manage.mod_store.config.unsaved": "Unsaved changes",
+  "manage.mod_store.config.autosave_hint": "Edits save automatically on Enter or focus leave.",
+  "manage.mod_store.config.no_match": "No config keys match your filter.",
+  "manage.mod_store.config.entries_count": "{count} settings",
+  "manage.mod_store.config.entries_filtered": "{shown} of {total} settings",
+  "manage.mod_store.config.lines_count": "{count} lines"
 }
