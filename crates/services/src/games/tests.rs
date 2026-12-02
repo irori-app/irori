@@ -1,4 +1,6 @@
 use super::lifecycle::{remove_prefix_dir, titles_in_prefix};
+#[cfg(unix)]
+use super::move_install::copy_dir;
 use super::move_install::{Moved, holds_files, move_dir};
 use super::windows_elevate::{
     ERROR_ELEVATION_REQUIRED, format_shell_execute_parameters, is_elevation_required,
