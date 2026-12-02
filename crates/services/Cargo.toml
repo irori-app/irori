@@ -19,6 +19,7 @@ irori-scripts.workspace = true
 irori-mods.workspace = true
 irori-reshade.workspace = true
 irori-app-update.workspace = true
+irori-ludusavi.workspace = true
 # Steam's public achievement schema, for achievements games keep in their own
 # files (`file_achievements`).
 irori-steam-api.workspace = true
@@ -36,7 +37,6 @@ notify.workspace = true
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_yaml_ng.workspace = true
 parking_lot.workspace = true
 tracing.workspace = true
 discord-rich-presence = "1.1"
@@ -55,11 +55,8 @@ sha2.workspace = true
 # handshake. ring, as reqwest's rustls already uses, so no second provider.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 hex.workspace = true
-# The ffmpeg build downloaded on Windows comes as a zip, as do Irori's own
-# Windows and macOS packages; the Linux one is a tarball (`self_update`).
+# The ffmpeg build downloaded on Windows comes as a zip.
 zip.workspace = true
-flate2.workspace = true
-tar.workspace = true
 uuid.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 

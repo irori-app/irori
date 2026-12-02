@@ -42,6 +42,7 @@ flowchart TD
         Mods["irori-mods (crates/mods)"]
         Reshade["irori-reshade (crates/reshade)"]
         AppUpdate["irori-app-update (crates/app-update)"]
+        Ludusavi["irori-ludusavi (crates/ludusavi)"]
         Extras["irori-extras (crates/extras)"]
     end
 
@@ -90,6 +91,7 @@ flowchart TD
     Runtime --> Scripts
     Runtime --> Reshade
     Runtime --> AppUpdate
+    Runtime --> Ludusavi
 
     Core --> Stores
     Secrets --> Stores
