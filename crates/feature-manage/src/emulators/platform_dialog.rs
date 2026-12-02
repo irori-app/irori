@@ -405,10 +405,12 @@ impl PlatformDialog {
                     if inst {
                         p.push(t("manage.emulators.tag.installed").to_string());
                     } else if !st.is_installed() {
-                        p.push(
-                            size.map(|s| format!("RetroArch · {s}"))
-                                .unwrap_or_else(|| "RetroArch".into()),
-                        );
+                        p.push(t("manage.emulators.platform.core_auto_retroarch").to_string());
+                        if let Some(s) = size {
+                            p.push(s);
+                        }
+                    } else {
+                        p.push(t("manage.emulators.platform.core_hint").to_string());
                     }
                     if !c.license.is_empty() {
                         p.push(
@@ -427,6 +429,9 @@ impl PlatformDialog {
             return not_downloadable_text(m, host).to_string();
         }
         let mut p = Vec::new();
+        if !m.custom {
+            p.push(t("manage.emulators.platform.standalone_hint").to_string());
+        }
         if let Some(s) = size {
             p.push(s);
         } else if m.installable_via_flatpak(host, has_fp) {
@@ -700,7 +705,7 @@ fn render_row_tags(
     }
     if m.experimental {
         row = row.child(
-            Tag::warning()
+            Tag::secondary()
                 .xsmall()
                 .child(t("manage.emulators.tag.experimental")),
         );

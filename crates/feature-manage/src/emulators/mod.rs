@@ -24,6 +24,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
@@ -32,8 +33,9 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, rems, rgb,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Pixels, Rems,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
+    div, px, relative, rems, rgb,
 };
 use irori_engines::bios::{FileState, SystemBios, SystemState};
 use irori_engines::releases::{self, Release};
@@ -43,7 +45,7 @@ use irori_ui::components::{EmptyState, SystemLogo};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
-use crate::common::{card_grid, card_grid_columns, plain_tooltip, with_grid_arrows};
+use crate::common::{card_grid, card_grid_columns, notify_error, plain_tooltip, with_grid_arrows};
 use crate::format;
 pub use configure::open_engine_settings;
 pub use custom::open_custom_engine_dialog;
@@ -143,7 +145,7 @@ impl MakerFilter {
             Self::Sega => SharedString::new_static("Sega"),
             Self::Microsoft => SharedString::new_static("Microsoft"),
             Self::PcAndArcade => t("manage.emulators.filter.pc_arcade"),
-            Self::Ready => t("manage.emulators.platform.ready"),
+            Self::Ready => t("manage.emulators.filter.installed"),
         }
     }
 
@@ -155,8 +157,29 @@ impl MakerFilter {
             Self::Sega => "maker-filter-sega",
             Self::Microsoft => "maker-filter-microsoft",
             Self::PcAndArcade => "maker-filter-pc-arcade",
-            Self::Ready => "maker-filter-ready",
+            Self::Ready => "maker-filter-installed",
         }
+    }
+}
+
+/// Short display title for platform cards so long console names do not clip mid-word.
+fn platform_display_name(sys: &systems::System) -> SharedString {
+    if sys.id == "nes" {
+        SharedString::new_static("Nintendo (NES)")
+    } else {
+        sys.name.clone().into()
+    }
+}
+
+/// Balanced logo bounding box per console artwork aspect ratio.
+fn platform_logo_box(id: &str) -> (Rems, Rems) {
+    match id {
+        "psx" | "dreamcast" | "switch" | "xbox" | "gamegear" | "pce" | "dos" | "win3x"
+        | "scummvm" => (rems(5.5), rems(3.75)),
+        "ps2" | "ps3" | "ps4" | "ps5" | "psp" | "psvita" | "gba" | "nds" | "3ds" | "n64"
+        | "snes" | "gamecube" | "gb" | "gbc" | "genesis" | "nes" | "wiiu" | "sms" | "segacd"
+        | "arcade" | "doom" => (rems(10.0), rems(3.5)),
+        _ => (rems(8.25), rems(3.75)),
     }
 }
 
@@ -442,6 +465,70 @@ impl EmulatorsView {
         None
     }
 
+    /// Whether any installed standalone emulator for `sys_id` has a newer managed release.
+    fn system_has_update(&self, sys_id: &str, statuses: &[EngineStatus]) -> bool {
+        irori_engines::choices_for(sys_id).iter().any(|c| {
+            c.core.is_none()
+                && statuses.iter().any(|st| {
+                    st.manifest.id == c.engine
+                        && st.is_installed()
+                        && self.latest_update(st).is_some()
+                })
+        })
+    }
+
+    /// Start parallel updates for every outdated managed emulator.
+    fn update_all_engines(&self, cx: &mut Context<Self>) {
+        let Some(statuses) = &self.statuses else {
+            return;
+        };
+        for st in statuses {
+            if let Some(rel) = self.latest_update(st) {
+                start_install(
+                    InstallTarget::Engine {
+                        id: st.manifest.id.clone(),
+                        release: Some(rel),
+                        make_default: true,
+                    },
+                    cx,
+                );
+            }
+        }
+    }
+
+    /// Open a native folder picker to set the shared BIOS folder.
+    fn pick_bios_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let prompt = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(t("manage.emulators.bios.choose")),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = prompt.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update_in(cx, |_, window, cx| {
+                let b = backend(cx);
+                let task = irori_ui::run(cx, async move { b.set_bios_folder(path).await });
+                cx.spawn_in(window, async move |this, cx| {
+                    let res = task.await;
+                    let _ = this.update_in(cx, |this, window, cx| match res {
+                        Ok(_) => this.load(window, cx),
+                        Err(e) => {
+                            notify_error(t("manage.emulators.folders.scan_failed"), &e, window, cx)
+                        }
+                    });
+                })
+                .detach();
+            });
+        })
+        .detach();
+    }
+
     fn ordered_systems(
         &self,
         statuses: &[EngineStatus],
@@ -468,7 +555,7 @@ impl EmulatorsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (border, radius, bg, group_box, primary, muted, foreground, secondary) = (
+        let (border, radius, bg, group_box, primary, muted, foreground, secondary, info) = (
             theme.border,
             theme.radius_lg,
             theme.background,
@@ -477,9 +564,11 @@ impl EmulatorsView {
             theme.muted_foreground,
             theme.foreground,
             theme.secondary,
+            theme.info,
         );
         let (games, chosen, ready, bios_warn) = self.system_standing(&sys.id, statuses, cx);
         let needs_att = system_needs_attention(games, ready, bios_warn);
+        let has_update = ready && self.system_has_update(&sys.id, statuses);
         let dl_pct = self.system_download_percent(&sys.id, cx);
         let choices = irori_engines::choices_for(&sys.id);
         let all_experimental = !choices.is_empty()
@@ -494,8 +583,9 @@ impl EmulatorsView {
         let stage_tint = accent.opacity(0.11);
         let top_bar = accent.opacity(0.8);
 
-        let badge: Option<AnyElement> = if let Some(pct) = dl_pct {
-            Some(
+        let mut badges: Vec<AnyElement> = Vec::new();
+        if let Some(pct) = dl_pct {
+            badges.push(
                 Tag::primary()
                     .xsmall()
                     .child(t_args(
@@ -503,49 +593,77 @@ impl EmulatorsView {
                         &[("percent", &format!("{pct:.0}"))],
                     ))
                     .into_any_element(),
-            )
-        } else if needs_att {
-            Some(needed_games_tag(games))
-        } else if ready {
-            Some(
-                Tag::success()
-                    .xsmall()
-                    .child(t("manage.emulators.platform.ready"))
-                    .into_any_element(),
-            )
-        } else if all_experimental {
-            Some(
-                Tag::warning()
-                    .xsmall()
-                    .child(t("manage.emulators.tag.experimental"))
-                    .into_any_element(),
-            )
+            );
         } else {
-            None
-        };
+            if has_update {
+                badges.push(
+                    div()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(theme.radius)
+                        .bg(info.opacity(0.14))
+                        .border_1()
+                        .border_color(info.opacity(0.36))
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(info)
+                        .child(t("manage.emulators.platform.update"))
+                        .into_any_element(),
+                );
+            }
+            if needs_att {
+                let att_label = if bios_warn && ready {
+                    t("manage.emulators.platform.missing_bios")
+                } else {
+                    t("manage.emulators.systems.needs_emulator")
+                };
+                badges.push(Tag::warning().xsmall().child(att_label).into_any_element());
+            } else if ready {
+                badges.push(
+                    Tag::success()
+                        .xsmall()
+                        .child(t("manage.emulators.tag.installed"))
+                        .into_any_element(),
+                );
+            } else if all_experimental {
+                badges.push(
+                    Tag::secondary()
+                        .xsmall()
+                        .child(t("manage.emulators.tag.experimental"))
+                        .into_any_element(),
+                );
+            }
+        }
 
-        let subtitle = if ready {
-            let eng_name = chosen
+        let subtitle = if let Some(pct) = dl_pct {
+            t_args(
+                "manage.emulators.platform.downloading",
+                &[("percent", &format!("{pct:.0}"))],
+            )
+            .to_string()
+        } else {
+            let lead = chosen
                 .as_ref()
                 .or_else(|| choices.first())
                 .map(choice_name)
                 .unwrap_or_default();
-            if games > 0 {
-                format!("{eng_name} · {}", games_label(games))
+            let extra = choices.len().saturating_sub(1);
+            let base = if extra > 0 && !lead.is_empty() {
+                format!("{lead} +{extra}")
             } else {
-                eng_name
+                lead
+            };
+            if games > 0 && !base.is_empty() {
+                format!("{base} · {}", games_label(games))
+            } else if games > 0 {
+                games_label(games).to_string()
+            } else {
+                base
             }
-        } else if choices.len() > 1 {
-            t_args(
-                "manage.emulators.platform.launchers_other",
-                &[("count", &choices.len().to_string())],
-            )
-            .to_string()
-        } else {
-            choices.first().map(choice_name).unwrap_or_default()
         };
 
-        let logo = SystemLogo::of(&sys.id, rems(8.5), rems(3.75))
+        let (logo_w, logo_h) = platform_logo_box(&sys.id);
+        let logo = SystemLogo::of(&sys.id, logo_w, logo_h)
             .map(|l| l.into_any_element())
             .unwrap_or_else(|| system_monogram(&sys.short, false, cx).into_any_element());
 
@@ -576,7 +694,7 @@ impl EmulatorsView {
                 div()
                     .relative()
                     .w_full()
-                    .h(rems(7.25))
+                    .h(rems(7.0))
                     .px_4()
                     .py_3()
                     .bg(stage_tint)
@@ -584,8 +702,16 @@ impl EmulatorsView {
                     .items_center()
                     .justify_center()
                     .child(logo)
-                    .when_some(badge, |stage, tag| {
-                        stage.child(div().absolute().top_2().right_2().child(tag))
+                    .when(!badges.is_empty(), |stage| {
+                        stage.child(
+                            h_flex()
+                                .absolute()
+                                .top_2()
+                                .right_2()
+                                .gap_1()
+                                .items_center()
+                                .children(badges),
+                        )
                     }),
             )
             .child(
@@ -610,17 +736,34 @@ impl EmulatorsView {
                                     .font_semibold()
                                     .text_color(foreground)
                                     .truncate()
-                                    .child(sys.name.clone()),
+                                    .child(platform_display_name(sys)),
                             )
-                            .child(div().text_xs().text_color(muted).truncate().child(subtitle)),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(if dl_pct.is_some() { primary } else { muted })
+                                    .when(dl_pct.is_some(), |d| d.font_medium())
+                                    .truncate()
+                                    .child(subtitle),
+                            ),
                     )
                     .child(
-                        Icon::new(IconName::ExternalLink)
+                        Icon::new(IconName::ChevronRight)
                             .xsmall()
                             .text_color(muted)
                             .flex_shrink_0(),
                     ),
             )
+            .when_some(dl_pct, |card, pct| {
+                card.child(
+                    div().w_full().h(px(3.)).bg(secondary).child(
+                        div()
+                            .h_full()
+                            .w(relative((pct / 100.).clamp(0.05, 1.0)))
+                            .bg(primary),
+                    ),
+                )
+            })
             .into_any_element()
     }
 }
@@ -636,17 +779,34 @@ impl Render for EmulatorsView {
         }
 
         let theme = cx.theme();
-        let (border, radius_lg, radius, group_box, primary, primary_fg, muted, success) = (
+        let (
+            border,
+            radius_lg,
+            radius,
+            group_box,
+            secondary,
+            primary,
+            primary_fg,
+            muted,
+            success,
+            warning,
+            info,
+        ) = (
             theme.border,
             theme.radius_lg,
             theme.radius,
             theme.group_box,
+            theme.secondary,
             theme.primary,
             theme.primary_foreground,
             theme.muted_foreground,
             theme.success,
+            theme.warning,
+            theme.info,
         );
 
+        let host = Host::current();
+        let has_fp = irori_engines::flatpak::is_available();
         let installed_engines = self
             .statuses
             .as_ref()
@@ -683,21 +843,36 @@ impl Render for EmulatorsView {
                 .filter(|sys| self.system_standing(&sys.id, statuses, cx).2)
                 .count()
         });
-        let systems_attention = self.statuses.as_ref().map_or(0, |statuses| {
-            systems::all()
-                .iter()
-                .filter(|sys| {
-                    let (count, _, ready, bios_warn) = self.system_standing(&sys.id, statuses, cx);
-                    system_needs_attention(count, ready, bios_warn)
-                })
-                .count()
-        });
-        let needs_setup =
-            installed_engines == 0 || models(cx).settings.read(cx).app.rom_folders.is_empty();
+        let (mut missing_emulators, mut missing_bios_count, mut systems_attention) =
+            (Vec::<(EngineRef, bool)>::new(), 0usize, 0usize);
+        if let Some(statuses) = self.statuses.as_ref() {
+            for sys in systems::all() {
+                let (count, chosen, ready, bios_warn) = self.system_standing(&sys.id, statuses, cx);
+                if system_needs_attention(count, ready, bios_warn) {
+                    systems_attention += 1;
+                }
+                if count > 0 && bios_warn {
+                    missing_bios_count += 1;
+                }
+                if count > 0
+                    && !ready
+                    && self.system_download_percent(&sys.id, cx).is_none()
+                    && let Some(choice) =
+                        chosen.or_else(|| irori_engines::choices_for(&sys.id).into_iter().next())
+                    && let Some(st) = statuses.iter().find(|s| s.manifest.id == choice.engine)
+                    && (can_install_engine(&st.manifest, host, has_fp)
+                        || (choice.core.is_some() && st.is_installed()))
+                    && !missing_emulators.iter().any(|(c, _)| c == &choice)
+                {
+                    missing_emulators.push((choice, st.is_installed()));
+                }
+            }
+        }
+        let compact_hero = installed_engines > 0;
         let retro_connected = self.retro.read(cx).account().is_some();
         let retro_entity = self.retro.clone();
 
-        // Hero Banner Card (inspired by visual platform showcase)
+        // Adaptive Hero: full onboarding banner on first use, compact 1-line bar once configured.
         let hero = v_flex()
             .w_full()
             .overflow_hidden()
@@ -705,11 +880,14 @@ impl Render for EmulatorsView {
             .bg(group_box)
             .border_1()
             .border_color(border)
-            .child(div().w_full().h(px(2.)).bg(primary.opacity(0.85)))
+            .when(!compact_hero, |h| {
+                h.child(div().w_full().h(px(2.)).bg(primary.opacity(0.85)))
+            })
             .child(
                 h_flex()
                     .w_full()
-                    .p_5()
+                    .when(compact_hero, |r| r.px_4().py_3())
+                    .when(!compact_hero, |r| r.p_5())
                     .gap_4()
                     .flex_wrap()
                     .items_center()
@@ -717,12 +895,12 @@ impl Render for EmulatorsView {
                     .child(
                         h_flex()
                             .flex_1()
-                            .min_w(rems(18.))
-                            .gap_4()
+                            .min_w(rems(16.))
+                            .gap_3()
                             .items_center()
                             .child(
                                 div()
-                                    .size(rems(3.0))
+                                    .size(if compact_hero { rems(2.25) } else { rems(3.0) })
                                     .rounded(radius)
                                     .bg(primary)
                                     .flex()
@@ -731,7 +909,7 @@ impl Render for EmulatorsView {
                                     .flex_shrink_0()
                                     .child(
                                         Icon::new(IconName::Gamepad2)
-                                            .size(rems(1.4))
+                                            .size(if compact_hero { rems(1.1) } else { rems(1.4) })
                                             .text_color(primary_fg),
                                     ),
                             )
@@ -739,14 +917,16 @@ impl Render for EmulatorsView {
                                 v_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_bold()
-                                            .text_color(primary)
-                                            .child(t("manage.emulators.hero.eyebrow")),
-                                    )
+                                    .gap_0p5()
+                                    .when(!compact_hero, |col| {
+                                        col.child(
+                                            div()
+                                                .text_xs()
+                                                .font_bold()
+                                                .text_color(primary)
+                                                .child(t("manage.emulators.hero.eyebrow")),
+                                        )
+                                    })
                                     .child(
                                         h_flex()
                                             .gap_2p5()
@@ -754,7 +934,8 @@ impl Render for EmulatorsView {
                                             .items_center()
                                             .child(
                                                 div()
-                                                    .text_xl()
+                                                    .when(compact_hero, |d| d.text_lg())
+                                                    .when(!compact_hero, |d| d.text_xl())
                                                     .font_bold()
                                                     .child(t("manage.emulators.title")),
                                             )
@@ -766,12 +947,14 @@ impl Render for EmulatorsView {
                                                 ],
                                             ))),
                                     )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .child(t("manage.emulators.description")),
-                                    ),
+                                    .when(!compact_hero, |col| {
+                                        col.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(muted)
+                                                .child(t("manage.emulators.description")),
+                                        )
+                                    }),
                             ),
                     )
                     .child(
@@ -779,19 +962,35 @@ impl Render for EmulatorsView {
                             .gap_2()
                             .flex_wrap()
                             .items_center()
-                            .child(
-                                Button::new("setup-emulation")
-                                    .icon(IconName::WandSparkles)
-                                    .label(t("manage.setup.open"))
-                                    .map(|b| {
-                                        if needs_setup {
-                                            b.primary()
-                                        } else {
-                                            b.outline()
-                                        }
-                                    })
-                                    .on_click(|_, window, cx| open_emulation_setup(window, cx)),
-                            )
+                            .when(updates_count > 0, |row| {
+                                row.child(
+                                    Button::new("emulators-update-all")
+                                        .debug_selector(|| "emulators-update-all".into())
+                                        .small()
+                                        .icon(IconName::RefreshCw)
+                                        .bg(info.opacity(0.14))
+                                        .border_1()
+                                        .border_color(info.opacity(0.38))
+                                        .text_color(info)
+                                        .label(t_args(
+                                            "manage.emulators.hero.update_all",
+                                            &[("count", &updates_count.to_string())],
+                                        ))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.update_all_engines(cx);
+                                        })),
+                                )
+                            })
+                            .when(!compact_hero, |row| {
+                                row.child(
+                                    Button::new("setup-emulation")
+                                        .primary()
+                                        .small()
+                                        .icon(IconName::WandSparkles)
+                                        .label(t("manage.setup.open"))
+                                        .on_click(|_, window, cx| open_emulation_setup(window, cx)),
+                                )
+                            })
                             .child(
                                 Button::new("manage-retroarch-cores")
                                     .debug_selector(|| "manage-retroarch-cores".into())
@@ -832,32 +1031,163 @@ impl Render for EmulatorsView {
                                     }),
                             )
                             .child(
-                                Button::new("emulators-roms-btn")
-                                    .debug_selector(|| "emulators-roms-btn".into())
+                                Button::new("emulators-more-btn")
+                                    .debug_selector(|| "emulators-more-btn".into())
                                     .outline()
                                     .small()
-                                    .icon(IconName::FolderSearch)
-                                    .label(t("manage.emulators.systems.find_roms"))
-                                    .on_click(|_, window, cx| {
-                                        found::open_rom_sources_dialog(window, cx)
+                                    .compact()
+                                    .icon(IconName::Ellipsis)
+                                    .accessibility_label(t("manage.emulators.more"))
+                                    .dropdown_menu(move |mut menu, _, _| {
+                                        if compact_hero {
+                                            menu = menu.item(
+                                                PopupMenuItem::new(t("manage.setup.open"))
+                                                    .icon(IconName::WandSparkles)
+                                                    .on_click(|_, window, cx| {
+                                                        open_emulation_setup(window, cx)
+                                                    }),
+                                            );
+                                        }
+                                        menu.item(
+                                            PopupMenuItem::new(t(
+                                                "manage.emulators.systems.find_roms",
+                                            ))
+                                            .icon(IconName::FolderSearch)
+                                            .on_click(|_, window, cx| {
+                                                found::open_rom_sources_dialog(window, cx)
+                                            }),
+                                        )
+                                        .item(
+                                            PopupMenuItem::new(t("manage.emulators.custom.add"))
+                                                .icon(IconName::Plus)
+                                                .on_click(|_, window, cx| {
+                                                    open_custom_engine_dialog(None, window, cx)
+                                                }),
+                                        )
                                     }),
-                            )
-                            .child(
-                                Button::new("emulators-add-custom-btn")
-                                    .debug_selector(|| "emulators-add-custom-btn".into())
-                                    .ghost()
-                                    .small()
-                                    .icon(IconName::Plus)
-                                    .label(t("manage.emulators.custom.add"))
-                                    .on_click(|_, window, cx| {
-                                        open_custom_engine_dialog(None, window, cx)
-                                    }),
-                            )
-                            .when(updates_count > 0, |r| {
-                                r.child(Tag::warning().xsmall().child(updates_count.to_string()))
-                            }),
+                            ),
                     ),
             );
+
+        // Actionable attention strip when library games need emulators or BIOS files.
+        let attention_strip: Option<AnyElement> =
+            if !missing_emulators.is_empty() || missing_bios_count > 0 {
+                let mut parts: Vec<String> = Vec::new();
+                let emu_n = missing_emulators.len();
+                if emu_n == 1 {
+                    parts.push(t("manage.emulators.attention.missing_emulators_one").to_string());
+                } else if emu_n > 1 {
+                    parts.push(
+                        t_args(
+                            "manage.emulators.attention.missing_emulators_other",
+                            &[("count", &emu_n.to_string())],
+                        )
+                        .to_string(),
+                    );
+                }
+                if missing_bios_count == 1 {
+                    parts.push(t("manage.emulators.attention.missing_bios_one").to_string());
+                } else if missing_bios_count > 1 {
+                    parts.push(
+                        t_args(
+                            "manage.emulators.attention.missing_bios_other",
+                            &[("count", &missing_bios_count.to_string())],
+                        )
+                        .to_string(),
+                    );
+                }
+                let to_install = missing_emulators;
+                Some(
+                    h_flex()
+                        .w_full()
+                        .px_4()
+                        .py_2p5()
+                        .gap_3()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .rounded(radius_lg)
+                        .bg(warning.opacity(0.12))
+                        .border_1()
+                        .border_color(warning.opacity(0.35))
+                        .child(
+                            h_flex()
+                                .flex_1()
+                                .min_w(rems(16.))
+                                .gap_2()
+                                .items_center()
+                                .child(
+                                    Icon::new(IconName::TriangleAlert)
+                                        .small()
+                                        .text_color(warning),
+                                )
+                                .child(div().text_xs().font_medium().child(parts.join(" · "))),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .when(!to_install.is_empty(), |row| {
+                                    let count = to_install.len();
+                                    row.child(
+                                        Button::new("emulators-install-missing")
+                                            .primary()
+                                            .small()
+                                            .icon(IconName::Download)
+                                            .label(t_args(
+                                                "manage.emulators.attention.install_missing",
+                                                &[("count", &count.to_string())],
+                                            ))
+                                            .on_click(move |_, _, cx| {
+                                                for (choice, eng_inst) in &to_install {
+                                                    let target = match choice.core.as_deref() {
+                                                        Some(core) if *eng_inst => {
+                                                            InstallTarget::Core {
+                                                                id: core.to_string(),
+                                                            }
+                                                        }
+                                                        Some(_) => InstallTarget::Engine {
+                                                            id: choice.engine.clone(),
+                                                            release: None,
+                                                            make_default: true,
+                                                        },
+                                                        None => install_engine_target(
+                                                            choice.engine.clone(),
+                                                        ),
+                                                    };
+                                                    start_install(target, cx);
+                                                    if let Some(core) = choice.core.as_deref()
+                                                        && !*eng_inst
+                                                    {
+                                                        start_install(
+                                                            InstallTarget::Core {
+                                                                id: core.to_string(),
+                                                            },
+                                                            cx,
+                                                        );
+                                                    }
+                                                }
+                                            }),
+                                    )
+                                })
+                                .when(missing_bios_count > 0, |row| {
+                                    row.child(
+                                        Button::new("emulators-choose-bios-strip")
+                                            .outline()
+                                            .small()
+                                            .icon(IconName::FolderOpen)
+                                            .label(t("manage.emulators.bios.choose"))
+                                            .on_click(cx.listener(|this, _, w, cx| {
+                                                this.pick_bios_folder(w, cx)
+                                            })),
+                                    )
+                                }),
+                        )
+                        .into_any_element(),
+                )
+            } else {
+                None
+            };
 
         // Unified Search & Manufacturer Filter Bar
         let filter_bar = h_flex()
@@ -911,26 +1241,55 @@ impl Render for EmulatorsView {
             .child(h_flex().gap_1p5().flex_wrap().items_center().children(
                 MakerFilter::ALL.into_iter().map(|filter| {
                     let active = self.maker_filter == filter && !self.attention_only;
-                    Button::new(filter.id())
+                    let show_count = filter == MakerFilter::Ready;
+                    div()
+                        .id(ElementId::Name(filter.id().into()))
                         .debug_selector(move || filter.id().into())
-                        .small()
-                        .label(filter.label())
-                        .map(|b| {
-                            if active {
-                                b.secondary().border_color(primary)
-                            } else {
-                                b.ghost()
-                            }
+                        .cursor_pointer()
+                        .px_2p5()
+                        .py_1()
+                        .rounded(radius)
+                        .border_1()
+                        .text_xs()
+                        .when(active, |d| {
+                            d.bg(primary.opacity(0.14))
+                                .border_color(primary.opacity(0.45))
+                                .text_color(primary)
+                                .font_semibold()
+                        })
+                        .when(!active, |d| {
+                            d.border_color(gpui_kit::transparent_black())
+                                .text_color(muted)
+                                .font_medium()
+                                .hover(move |s| s.bg(secondary))
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.maker_filter = filter;
                             this.attention_only = false;
                             cx.notify();
                         }))
+                        .child(
+                            h_flex()
+                                .gap_1p5()
+                                .items_center()
+                                .child(filter.label())
+                                .when(show_count, |r| {
+                                    r.child(
+                                        div()
+                                            .px_1p5()
+                                            .rounded_full()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .bg(if active { primary } else { secondary })
+                                            .text_color(if active { primary_fg } else { muted })
+                                            .child(ready_systems.to_string()),
+                                    )
+                                }),
+                        )
                 }),
             ));
 
-        // Platform Showcase Grid
+        // Platform Showcase Grid (splits into Your platforms + All platforms when configured)
         let grid_body: AnyElement = match self.statuses.as_ref() {
             None => h_flex()
                 .w_full()
@@ -968,18 +1327,93 @@ impl Render for EmulatorsView {
                     EmptyState::new(IconName::SearchX, t("manage.emulators.platform.empty"))
                         .into_any_element()
                 } else {
+                    let should_split = self.maker_filter == MakerFilter::All
+                        && !self.attention_only
+                        && query.is_empty();
+                    let (yours, rest): (
+                        Vec<&'static systems::System>,
+                        Vec<&'static systems::System>,
+                    ) = if should_split {
+                        visible.iter().copied().partition(|sys| {
+                            let (games, _, ready, _) = self.system_standing(&sys.id, statuses, cx);
+                            ready
+                                || games > 0
+                                || self.system_download_percent(&sys.id, cx).is_some()
+                        })
+                    } else {
+                        (Vec::new(), visible)
+                    };
+
+                    let total_cards = yours.len() + rest.len();
                     self.card_handles
-                        .resize_with(visible.len(), || cx.focus_handle());
-                    let handles = self.card_handles.clone();
+                        .resize_with(total_cards, || cx.focus_handle());
                     let cols =
                         card_grid_columns(&self.grid_width, PLATFORM_CARD_REM, u16::MAX, window);
-                    let cards: Vec<AnyElement> = visible
-                        .into_iter()
-                        .zip(handles.iter().cloned())
-                        .map(|(sys, h)| self.render_platform_card(sys, statuses, h, cx))
-                        .collect();
-                    let grid = card_grid(&self.grid_width, PLATFORM_CARD_REM, cards, window);
-                    with_grid_arrows(grid, handles, cols, false).into_any_element()
+
+                    if !yours.is_empty() && !rest.is_empty() {
+                        let yours_handles = self.card_handles[..yours.len()].to_vec();
+                        let rest_handles = self.card_handles[yours.len()..].to_vec();
+                        let yours_cards: Vec<AnyElement> = yours
+                            .iter()
+                            .zip(yours_handles.iter().cloned())
+                            .map(|(sys, h)| self.render_platform_card(sys, statuses, h, cx))
+                            .collect();
+                        let rest_cards: Vec<AnyElement> = rest
+                            .iter()
+                            .zip(rest_handles.iter().cloned())
+                            .map(|(sys, h)| self.render_platform_card(sys, statuses, h, cx))
+                            .collect();
+                        let yours_grid = with_grid_arrows(
+                            card_grid(&self.grid_width, PLATFORM_CARD_REM, yours_cards, window),
+                            yours_handles,
+                            cols,
+                            false,
+                        );
+                        let rest_grid = with_grid_arrows(
+                            card_grid(&self.grid_width, PLATFORM_CARD_REM, rest_cards, window),
+                            rest_handles,
+                            cols,
+                            false,
+                        );
+                        v_flex()
+                            .w_full()
+                            .gap_6()
+                            .child(
+                                v_flex()
+                                    .w_full()
+                                    .gap_3()
+                                    .child(div().text_xs().font_bold().text_color(muted).child(
+                                        t_args(
+                                            "manage.emulators.section.yours",
+                                            &[("count", &yours.len().to_string())],
+                                        ),
+                                    ))
+                                    .child(yours_grid),
+                            )
+                            .child(
+                                v_flex()
+                                    .w_full()
+                                    .gap_3()
+                                    .child(div().text_xs().font_bold().text_color(muted).child(
+                                        t_args(
+                                            "manage.emulators.section.all",
+                                            &[("count", &rest.len().to_string())],
+                                        ),
+                                    ))
+                                    .child(rest_grid),
+                            )
+                            .into_any_element()
+                    } else {
+                        let all_sys = if !yours.is_empty() { yours } else { rest };
+                        let handles = self.card_handles[..all_sys.len()].to_vec();
+                        let cards: Vec<AnyElement> = all_sys
+                            .into_iter()
+                            .zip(handles.iter().cloned())
+                            .map(|(sys, h)| self.render_platform_card(sys, statuses, h, cx))
+                            .collect();
+                        let grid = card_grid(&self.grid_width, PLATFORM_CARD_REM, cards, window);
+                        with_grid_arrows(grid, handles, cols, false).into_any_element()
+                    }
                 }
             }
         };
@@ -996,8 +1430,9 @@ impl Render for EmulatorsView {
                     .w_full()
                     .px_6()
                     .py_6()
-                    .gap_5()
+                    .gap_4()
                     .child(hero)
+                    .when_some(attention_strip, |col, strip| col.child(strip))
                     .child(filter_bar)
                     .child(grid_body),
             )
@@ -1071,13 +1506,6 @@ pub(super) fn games_label(count: usize) -> SharedString {
             &[("count", &count.to_string())],
         )
     }
-}
-
-fn needed_games_tag(count: usize) -> AnyElement {
-    Tag::warning()
-        .xsmall()
-        .child(games_label(count))
-        .into_any_element()
 }
 
 fn bios_files(status: &SystemBios, state: FileState) -> Vec<String> {

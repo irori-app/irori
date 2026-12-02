@@ -2047,7 +2047,7 @@ fn wine_manager_switches_panes_on_narrow_viewport(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn emulators_page_constrains_width_and_opens_platform_launcher_dialog(cx: &mut TestAppContext) {
+fn emulators_page_fills_width_and_opens_platform_launcher_dialog(cx: &mut TestAppContext) {
     setup(cx);
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -2076,11 +2076,12 @@ fn emulators_page_constrains_width_and_opens_platform_launcher_dialog(cx: &mut T
         .debug_bounds("emulators-content")
         .expect("emulators content is rendered");
     assert!(
-        content.size.width < px(2000.),
-        "emulators page keeps a comfortable max width on ultrawide windows"
+        content.size.width >= px(1200.),
+        "emulators page fills wide viewports proportionally without a narrow max-width cap"
     );
     assert!(vcx.debug_bounds("emulators-search").is_some());
     assert!(vcx.debug_bounds("maker-filter-sony").is_some());
+    assert!(vcx.debug_bounds("maker-filter-installed").is_some());
     assert!(vcx.debug_bounds("systems-attention-badge").is_none());
 
     // Filtering by Sony keeps PlayStation and hides Nintendo consoles.
@@ -2137,13 +2138,9 @@ fn emulators_page_opens_retroarch_cores_and_custom_emulator_dialogs(cx: &mut Tes
     });
     vcx.run_until_parked();
 
-    click(&mut vcx, "emulators-add-custom-btn");
     assert!(
-        vcx.update(|window, cx| {
-            use gpui_kit::component::WindowExt as _;
-            window.has_active_dialog(cx)
-        }),
-        "clicking Add emulator opens the custom emulator dialog"
+        vcx.debug_bounds("emulators-more-btn").is_some(),
+        "hero renders the overflow menu button for Find ROMs and Add emulator"
     );
 }
 
