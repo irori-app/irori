@@ -625,6 +625,7 @@ impl ModStoreSection {
         window.open_dialog(cx, move |dialog, _, cx| {
             let theme = cx.theme();
             let input_for_save = key_input.clone();
+            let sec_for_keys = section.clone();
             let sec_for_save = section.clone();
             let sec_for_disc = section.clone();
             let user_for_body = current_user.clone();
@@ -660,8 +661,14 @@ impl ModStoreSection {
                                     .small()
                                     .icon(IconName::ExternalLink)
                                     .label(t("manage.mod_store.nexus.get_key"))
-                                    .on_click(|_, _, cx| {
-                                        if let Some(u) = irori_ui::web_url(NEXUS_KEY_PAGE) {
+                                    .on_click(move |_, window, cx| {
+                                        if !nexus_window::open_nexus_page(
+                                            NEXUS_KEY_PAGE.to_string(),
+                                            sec_for_keys.clone(),
+                                            window,
+                                            cx,
+                                        ) && let Some(u) = irori_ui::web_url(NEXUS_KEY_PAGE)
+                                        {
                                             cx.open_url(&u);
                                         }
                                     }),

@@ -63,11 +63,34 @@ struct NexusModWindowState {
 
 impl Global for NexusModWindowState {}
 
-/// Open (or reuse) Irori's in-app Nexus Mods companion window at `url`.
+/// Open (or reuse) Irori's in-app Nexus Mods companion window at `url` for a
+/// mod download (`job` attaches metadata so downloaded archives auto-install).
 /// Returns `false` when the `irori-sign-in` helper binary is not installed, so
 /// the caller can degrade gracefully to the system browser.
 pub(super) fn open_nexus_mod_window(
     job: PendingNexusJob,
+    url: String,
+    section: WeakEntity<ModStoreSection>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    open_window_inner(Some(job), url, section, window, cx)
+}
+
+/// Open (or reuse) Irori's in-app Nexus Mods companion window at a Nexus web
+/// page (such as API keys settings or a mod overview page), sharing the same
+/// persistent Nexus login session without leaving Irori.
+pub(super) fn open_nexus_page(
+    url: String,
+    section: WeakEntity<ModStoreSection>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    open_window_inner(None, url, section, window, cx)
+}
+
+fn open_window_inner(
+    job: Option<PendingNexusJob>,
     url: String,
     section: WeakEntity<ModStoreSection>,
     window: &mut Window,
@@ -78,7 +101,9 @@ pub(super) fn open_nexus_mod_window(
     };
     let active_job = {
         let state = cx.default_global::<NexusModWindowState>();
-        if let Ok(mut guard) = state.active_job.lock() {
+        if let Some(job) = job
+            && let Ok(mut guard) = state.active_job.lock()
+        {
             *guard = Some(job);
         }
         if let Some(tx) = &state.commands {

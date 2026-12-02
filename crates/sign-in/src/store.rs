@@ -365,6 +365,10 @@ fn run(args: Args) -> Result<()> {
         .with_new_window_req_handler(crate::popups::handler())
         .with_bounds(page_bounds);
     if intercept_nxm || !allow_hosts.is_empty() {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        {
+            page = page.with_clipboard(true);
+        }
         page = page.with_navigation_handler(move |url| {
             if intercept_nxm && url.starts_with("nxm://") {
                 emit_json(serde_json::json!({ "nxm": url }));

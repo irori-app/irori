@@ -520,12 +520,24 @@ impl ModStoreSection {
 
             let mut footer = DialogFooter::new();
             if show_open_page && let Some(url) = page_url {
+                let is_nexus = item.provider == StoreModProviderKind::Nexus;
+                let sec_web = section.clone();
                 footer = footer.child(
                     Button::new("mod-dialog-open-web")
                         .outline()
                         .icon(IconName::ExternalLink)
                         .label(t("manage.mod_store.open_page"))
-                        .on_click(move |_, _, cx| {
+                        .on_click(move |_, w, cx| {
+                            if is_nexus
+                                && super::nexus_window::open_nexus_page(
+                                    url.clone(),
+                                    sec_web.clone(),
+                                    w,
+                                    cx,
+                                )
+                            {
+                                return;
+                            }
                             if let Some(valid) = irori_ui::web_url(&url) {
                                 cx.open_url(&valid);
                             }
