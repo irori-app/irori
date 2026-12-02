@@ -719,10 +719,7 @@ impl BigPictureView {
                 if mods_vanilla {
                     Some(t("bigpicture.page.mods_vanilla"))
                 } else {
-                    let count = self
-                        .page
-                        .as_ref()
-                        .map_or(0, |p| p.extras.mods.enabled_mods);
+                    let count = self.page.as_ref().map_or(0, |p| p.extras.mods.enabled_mods);
                     Some(match count {
                         1 => t("bigpicture.page.mods_active_one"),
                         other => t_args(
@@ -787,17 +784,13 @@ impl BigPictureView {
             })
             .map(|d| {
                 if is_mod_subrow {
-                    d.child(
-                        div()
-                            .flex_shrink_0()
-                            .size_2()
-                            .rounded_full()
-                            .bg(if mod_subrow_enabled && !mods_vanilla {
-                                c.primary
-                            } else {
-                                ink.opacity(0.3)
-                            }),
-                    )
+                    d.child(div().flex_shrink_0().size_2().rounded_full().bg(
+                        if mod_subrow_enabled && !mods_vanilla {
+                            c.primary
+                        } else {
+                            ink.opacity(0.3)
+                        },
+                    ))
                 } else {
                     d.child(Icon::new(icon))
                 }

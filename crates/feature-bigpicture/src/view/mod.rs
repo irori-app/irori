@@ -1617,9 +1617,11 @@ impl BigPictureView {
                         b.switch_mod_profile(&switch_id, profile_id).await?;
                         let b_mods = b.clone();
                         let summary_id = switch_id.clone();
-                        Ok(b.spawn_blocking(move || b_mods.game_mods_summary(&summary_id))
-                            .await
-                            .unwrap_or_default())
+                        Ok(
+                            b.spawn_blocking(move || b_mods.game_mods_summary(&summary_id))
+                                .await
+                                .unwrap_or_default(),
+                        )
                     });
                     cx.spawn(async move |this, cx| {
                         if let Ok(summary) = task.await {

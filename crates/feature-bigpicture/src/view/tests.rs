@@ -478,7 +478,8 @@ fn show_log_puts_the_game_log_beside_the_rows(cx: &mut TestAppContext) {
     cx.read(|cx| {
         let v = view.read(cx);
         let game = v.page_game(cx).expect("page game");
-        let rows = crate::model::page_rows(BigPictureView::game_state(&game, cx), 1, false, 0, false);
+        let rows =
+            crate::model::page_rows(BigPictureView::game_state(&game, cx), 1, false, 0, false);
         assert_eq!(rows[1], PageRow::Action(GameAction::PlayWithLog));
         assert_eq!(rows[v.page.as_ref().unwrap().ix], PageRow::Log);
         assert!(v.log.is_none());
@@ -559,7 +560,8 @@ fn the_log_pages_with_the_shoulders_and_filters_from_the_page(cx: &mut TestAppCo
     cx.read(|cx| {
         let v = view.read(cx);
         let game = v.page_game(cx).expect("page game");
-        let rows = crate::model::page_rows(BigPictureView::game_state(&game, cx), 1, true, 0, false);
+        let rows =
+            crate::model::page_rows(BigPictureView::game_state(&game, cx), 1, true, 0, false);
         assert_eq!(rows[5], PageRow::LogErrors);
         assert_eq!(rows[6], PageRow::LogFilter);
         assert!(
