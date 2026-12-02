@@ -23,8 +23,8 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Task, Window, div, rems,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ObjectFit, ParentElement as _,
+    Render, SharedString, Styled as _, StyledImage as _, Subscription, Task, Window, div, rems,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_services::{
@@ -32,6 +32,7 @@ use irori_services::{
     ModStoreSearchPage, ModsView, RemovedModUndo, StoreInstallOutcome, StoreModProviderKind,
     StoreModSort, StoreModUpdateInfo, StoreNexusUser,
 };
+use irori_ui::components::{CapsuleTab, CapsuleTabs, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models, run};
 
@@ -325,6 +326,24 @@ impl ModStoreSection {
             }
         })
         .detach();
+    }
+
+    pub(super) fn apply_quick_query(
+        &mut self,
+        next_query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = next_query.to_string();
+        if self.query.eq_ignore_ascii_case(&next) {
+            return;
+        }
+        self._search_debounce = None;
+        self.query = next.clone();
+        self.search_input.update(cx, |input, cx| {
+            input.set_value(next, window, cx);
+        });
+        self.load_catalog(1, false, window, cx);
     }
 
     fn schedule_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -664,7 +683,20 @@ impl ModStoreSection {
         });
     }
 
-    fn render_top_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_top_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let selected_cover = self
+            .selected_game
+            .as_ref()
+            .and_then(|id| self.games.iter().find(|g| g.id() == *id))
+            .and_then(|g| {
+                let url = g
+                    .art_cover
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| g.art_square.as_deref().filter(|s| !s.is_empty()))?;
+                art_img(url, physical_width(rems(2.2), window), false, cx)
+            });
+
         let theme = cx.theme();
         let installed_count = self.mods_view.as_ref().map_or(0, |v| v.list.mods.len());
         let deploy_label = self.mods_view.as_ref().map(|v| {
@@ -676,121 +708,133 @@ impl ModStoreSection {
         });
         let nexus_btn_label = match &self.nexus_user {
             Some(u) => t_args("manage.mod_store.nexus.badge", &[("user", u.name.as_str())]),
-            None => t("manage.mod_store.nexus.connect_btn"),
+            None => t("manage.mod_store.nexus.connect_short"),
         };
 
-        v_flex()
+        let selected_tab_ix = match self.sub_view {
+            ModStoreSubView::Catalog => 0,
+            ModStoreSubView::Installed => 1,
+            ModStoreSubView::Config => 2,
+        };
+        let sub_tabs = CapsuleTabs::new("mod-store-sub-tabs")
+            .selected_index(selected_tab_ix)
+            .children([
+                CapsuleTab::new(t("manage.mod_store.tab.catalog")).icon(IconName::Store),
+                CapsuleTab::new(t_args(
+                    "manage.mod_store.tab.installed",
+                    &[("count", &installed_count.to_string())],
+                ))
+                .icon(IconName::Layers),
+                CapsuleTab::new(t("manage.mod_store.tab.config")).icon(IconName::SlidersHorizontal),
+            ])
+            .on_click(cx.listener(|this, ix: &usize, w, cx| {
+                match *ix {
+                    0 => {
+                        this.sub_view = ModStoreSubView::Catalog;
+                    }
+                    1 => {
+                        this.sub_view = ModStoreSubView::Installed;
+                        this.load_installed(w, cx);
+                    }
+                    2 => {
+                        this.sub_view = ModStoreSubView::Config;
+                        this.load_configs(w, cx);
+                    }
+                    _ => {}
+                }
+                cx.notify();
+            }));
+
+        let count = self.games.len().to_string();
+        let scope_toggle = h_flex()
+            .items_center()
+            .p_0p5()
+            .rounded(theme.radius)
+            .bg(theme.background.opacity(0.6))
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                Button::new("mod-store-scope-installed")
+                    .xsmall()
+                    .when(self.installed_only, |b| b.outline())
+                    .when(!self.installed_only, |b| b.ghost())
+                    .icon(IconName::HardDrive)
+                    .label(t("manage.mod_store.installed_games_only"))
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        if !this.installed_only {
+                            this.installed_only = true;
+                            this.refresh_games(w, cx);
+                        }
+                    })),
+            )
+            .child(
+                Button::new("mod-store-scope-all")
+                    .xsmall()
+                    .when(!self.installed_only, |b| b.outline())
+                    .when(self.installed_only, |b| b.ghost())
+                    .label(t("manage.mod_store.all_games"))
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        if this.installed_only {
+                            this.installed_only = false;
+                            this.refresh_games(w, cx);
+                        }
+                    })),
+            );
+
+        h_flex()
             .w_full()
-            .gap_2p5()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .px_3()
+            .py_2p5()
+            .rounded(theme.radius_lg)
+            .bg(theme.secondary)
+            .border_1()
+            .border_color(theme.border)
             .child(
                 h_flex()
-                    .w_full()
                     .flex_wrap()
                     .items_center()
-                    .justify_between()
-                    .gap_2()
+                    .gap_2p5()
                     .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                Button::new("mod-store-installed-only")
-                                    .small()
-                                    .when(self.installed_only, |b| b.primary())
-                                    .when(!self.installed_only, |b| b.outline())
-                                    .icon(IconName::HardDrive)
-                                    .label(t("manage.mod_store.installed_games_only"))
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        this.installed_only = !this.installed_only;
-                                        this.refresh_games(w, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("mod-store-sub-catalog")
-                                    .small()
-                                    .when(self.sub_view == ModStoreSubView::Catalog, |b| {
-                                        b.primary()
-                                    })
-                                    .when(self.sub_view != ModStoreSubView::Catalog, |b| {
-                                        b.outline()
-                                    })
-                                    .icon(IconName::Store)
-                                    .label(t("manage.mod_store.tab.catalog"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.sub_view = ModStoreSubView::Catalog;
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("mod-store-sub-installed")
-                                    .small()
-                                    .when(self.sub_view == ModStoreSubView::Installed, |b| {
-                                        b.primary()
-                                    })
-                                    .when(self.sub_view != ModStoreSubView::Installed, |b| {
-                                        b.outline()
-                                    })
-                                    .icon(IconName::Layers)
-                                    .label(t_args(
-                                        "manage.mod_store.tab.installed",
-                                        &[("count", &installed_count.to_string())],
-                                    ))
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        this.sub_view = ModStoreSubView::Installed;
-                                        this.load_installed(w, cx);
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("mod-store-sub-config")
-                                    .small()
-                                    .when(self.sub_view == ModStoreSubView::Config, |b| b.primary())
-                                    .when(self.sub_view != ModStoreSubView::Config, |b| b.outline())
-                                    .icon(IconName::SlidersHorizontal)
-                                    .label(t("manage.mod_store.tab.config"))
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        this.sub_view = ModStoreSubView::Config;
-                                        this.load_configs(w, cx);
-                                        cx.notify();
-                                    })),
-                            ),
+                        div()
+                            .w(rems(2.0))
+                            .h(rems(2.6))
+                            .flex_shrink_0()
+                            .rounded(theme.radius)
+                            .overflow_hidden()
+                            .bg(theme.muted)
+                            .border_1()
+                            .border_color(theme.border)
+                            .child(match selected_cover {
+                                Some(img) => img
+                                    .size_full()
+                                    .object_fit(ObjectFit::Cover)
+                                    .into_any_element(),
+                                None => div()
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(theme.muted_foreground)
+                                    .child(Icon::new(IconName::Gamepad2).small())
+                                    .into_any_element(),
+                            }),
                     )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .when_some(deploy_label, |row, lbl| {
-                                row.child(Tag::secondary().xsmall().outline().child(lbl))
-                            })
-                            .child(
-                                Button::new("mod-store-connect-nexus")
-                                    .small()
-                                    .when(self.nexus_user.is_some(), |b| b.outline())
-                                    .when(self.nexus_user.is_none(), |b| b.primary())
-                                    .icon(IconName::Link)
-                                    .label(nexus_btn_label)
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        this.open_nexus_connect_dialog(w, cx);
-                                    })),
-                            ),
-                    ),
-            )
-            .when(!self.games.is_empty(), |col| {
-                let count = self.games.len().to_string();
-                col.child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .gap_2p5()
-                        .child(
-                            div().w(rems(22.0)).child(
+                    .when(!self.games.is_empty(), |row| {
+                        row.child(
+                            div().w(rems(20.0)).child(
                                 Select::new(&self.game_select)
                                     .small()
                                     .placeholder(t("manage.mod_store.select_game_placeholder")),
                             ),
                         )
-                        .child(
+                    })
+                    .child(scope_toggle)
+                    .when(!self.games.is_empty(), |row| {
+                        row.child(
                             div()
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
@@ -798,9 +842,33 @@ impl ModStoreSection {
                                     "manage.mod_store.games_count",
                                     &[("count", count.as_str())],
                                 )),
-                        ),
-                )
-            })
+                        )
+                    }),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2p5()
+                    .child(sub_tabs)
+                    .when_some(deploy_label, |row, lbl| {
+                        row.child(Tag::secondary().xsmall().outline().child(lbl))
+                    })
+                    .child(
+                        Button::new("mod-store-connect-nexus")
+                            .small()
+                            .outline()
+                            .icon(if self.nexus_user.is_some() {
+                                IconName::Check
+                            } else {
+                                IconName::Link
+                            })
+                            .label(nexus_btn_label)
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                this.open_nexus_connect_dialog(w, cx);
+                            })),
+                    ),
+            )
             .into_any_element()
     }
 }
@@ -808,7 +876,10 @@ impl ModStoreSection {
 impl Render for ModStoreSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let running = self.is_selected_running(cx);
-        let mut root = v_flex().w_full().gap_3().child(self.render_top_bar(cx));
+        let mut root = v_flex()
+            .w_full()
+            .gap_3()
+            .child(self.render_top_bar(window, cx));
 
         if running {
             root = root.child(Alert::warning(

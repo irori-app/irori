@@ -1,7 +1,6 @@
 //! Unified GOverlay-style Steam Launch Options composer combining active
-//! MangoHud/MetalHUD settings, Ultrawide CLI flags, and optional Mod CLI flags
-//! into one copy-ready `... %command% ...` line so pasting one never clobbers
-//! the others.
+//! MangoHud/MetalHUD settings and optional Mod CLI flags into one copy-ready
+//! `... %command% ...` line so pasting one never clobbers the others.
 
 use irori_core::{GameId, HudBackend, Paths, ResolvedHud};
 use irori_runtime::hud::launch_env::steam_launch_snippet;
@@ -62,8 +61,7 @@ pub fn compose_steam_launch_line(
 impl Backend {
     /// Compose one unified Steam Launch Options line for `id` combining:
     /// 1. Effective MangoHud / MetalHUD snippet (if enabled/custom)
-    /// 2. Active Ultrawide fix `launch_args` (if enabled and non-empty)
-    /// 3. Optional extra mod CLI arguments
+    /// 2. Optional extra mod CLI arguments
     ///
     /// Returns `None` when no Launch Options are needed (for example when
     /// `user.reg` already handles all DLL overrides and HUD is off).
@@ -97,18 +95,7 @@ impl Backend {
             steam_launch_snippet(hud_backend, &resolved, &conf, &presets, has_bin)
         };
 
-        let mut args: Vec<String> = Vec::new();
-        let id_owned = id.clone();
-        if let Ok(Ok(Some(rec))) =
-            tokio::task::spawn_blocking(move || irori_reshade::ultrawide::read_record(&id_owned))
-                .await
-            && rec.enabled
-        {
-            args.extend(rec.launch_args);
-        }
-        args.extend(extra_mod_args.iter().cloned());
-
-        compose_steam_launch_line(hud_snippet.as_deref(), &[], &args)
+        compose_steam_launch_line(hud_snippet.as_deref(), &[], extra_mod_args)
     }
 }
 

@@ -217,7 +217,12 @@ impl Backend {
             total += res.total as usize;
             has_more |= res.has_more;
             for pkg in res.results {
-                if pkg.is_deprecated {
+                if pkg.is_deprecated
+                    || matches!(
+                        (pkg.namespace.as_str(), pkg.name.as_str()),
+                        ("ebkr", "r2modman") | ("Kesomannen", "GaleModManager")
+                    )
+                {
                     continue;
                 }
                 let src = ModSource::Thunderstore {

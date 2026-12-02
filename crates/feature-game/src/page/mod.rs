@@ -287,10 +287,6 @@ pub struct GamePage {
     sandbox: irori_core::SandboxSettings,
     /// The sandbox card shows what the game can and can't reach.
     sandbox_open: bool,
-    /// Conditional Ultrawide pill state (populated locally only on ultrawide displays).
-    ultrawide_badge: Option<irori_services::UltrawideBadgeInfo>,
-    /// Whether the Ultrawide quick popover is currently open.
-    ultrawide_popover_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -454,8 +450,6 @@ impl GamePage {
             ink: BackdropInk::of(None, cx),
             sandbox: Default::default(),
             sandbox_open: false,
-            ultrawide_badge: None,
-            ultrawide_popover_open: false,
             _subscriptions: subscriptions,
         };
         this.sandbox = sandbox::configured(&this.id, cx);
@@ -508,31 +502,7 @@ impl GamePage {
         self.load_reception(window, cx);
         self.load_this_pc(window, cx);
         self.load_install_state(window, cx);
-        self.load_ultrawide_badge(window, cx);
         self.load_timeline(window, cx);
-    }
-
-    pub(super) fn load_ultrawide_badge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.panel.is_some() || !self.game.as_ref().is_some_and(|g| g.is_installed) {
-            self.ultrawide_badge = None;
-            return;
-        }
-        let backend = backend(cx).clone();
-        let id = self.id.clone();
-        let task =
-            irori_ui::state::run_infallible(
-                cx,
-                async move { backend.ultrawide_badge_info(&id).await },
-            );
-        cx.spawn_in(window, async move |this, cx| {
-            if let Some(badge) = task.await {
-                let _ = this.update_in(cx, |this, _, cx| {
-                    this.ultrawide_badge = badge;
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
     }
 
     /// Data that depends on the game being installed.

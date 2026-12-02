@@ -7,17 +7,15 @@ use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::popover::Popover;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
-    WindowExt as _, h_flex, v_flex,
+    h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, BoxShadow, Context, Div, Hsla, InteractiveElement as _, IntoElement,
+    AnyElement, App, BoxShadow, Context, Div, Hsla, InteractiveElement as _, IntoElement,
     ObjectFit, ParentElement, Pixels, Role, SharedString, Styled, StyledImage as _, Window, canvas,
     div, linear_color_stop, linear_gradient, point, px, rems,
 };
@@ -417,178 +415,6 @@ impl GamePage {
                     crate::logs::open_log_sheet(crash_id.clone(), w, cx);
                 });
             out.push(el.into_any_element());
-        }
-        if let Some(uw) = self.ultrawide_badge.clone() {
-            let native_pcgw = compat
-                .as_ref()
-                .and_then(|c| c.pc.as_ref())
-                .is_some_and(|p| {
-                    p.features.iter().any(|(f, s)| {
-                        *f == crate::hooks::PcFeature::Ultrawide
-                            && *s == irori_extras::wiki::pcgamingwiki::Support::Full
-                    })
-                });
-            if uw.installed_name.is_some() || !native_pcgw {
-                let accent = if uw.installed_name.is_some() && uw.enabled {
-                    cx.theme().success
-                } else {
-                    cx.theme().primary
-                };
-                let fg = legible(accent, &[ink.panel], TEXT_CONTRAST, cx);
-                let pill_lbl = if uw.installed_name.is_some() && uw.enabled {
-                    t_args(
-                        "game.hero.ultrawide_active",
-                        &[("aspect", uw.display.aspect_label.as_str())],
-                    )
-                } else {
-                    t_args(
-                        "game.hero.ultrawide_available",
-                        &[("aspect", uw.display.aspect_label.as_str())],
-                    )
-                };
-                let uw_id = self.id.clone();
-                let res_label = format!(
-                    "{}×{} ({})",
-                    uw.display.width, uw.display.height, uw.display.aspect_label
-                );
-                let installed_name = uw.installed_name.clone();
-                let enabled = uw.enabled;
-                let popover_entity = cx.entity().downgrade();
-                let pop = Popover::new("hero-badge-ultrawide-popover")
-                    .anchor(Anchor::TopLeft)
-                    .open(self.ultrawide_popover_open)
-                    .on_open_change(cx.listener(|this, open: &bool, _, cx| {
-                        if this.ultrawide_popover_open != *open {
-                            this.ultrawide_popover_open = *open;
-                            cx.notify();
-                        }
-                    }))
-                    .trigger(
-                        Button::new("hero-badge-ultrawide")
-                            .debug_selector(|| "hero-badge-ultrawide".into())
-                            .ghost()
-                            .xsmall()
-                            .compact()
-                            .rounded(rad)
-                            .bg(ink.panel)
-                            .border_1()
-                            .border_color(accent.opacity(0.5))
-                            .text_color(fg)
-                            .icon(Icon::new(IconName::Monitor).xsmall().text_color(fg))
-                            .label(pill_lbl),
-                    )
-                    .content(move |_, _, cx| {
-                        let theme = cx.theme();
-                        let settings_id = uw_id.clone();
-                        let toggle_id = uw_id.clone();
-                        let pop_for_toggle = popover_entity.clone();
-                        let pop_for_settings = popover_entity.clone();
-                        let summary = match &installed_name {
-                            Some(name) if enabled => t_args(
-                                "game.hero.ultrawide_popover.active",
-                                &[("name", name.as_str()), ("res", res_label.as_str())],
-                            ),
-                            Some(name) => t_args(
-                                "game.hero.ultrawide_popover.paused",
-                                &[("name", name.as_str())],
-                            ),
-                            None => t_args(
-                                "game.hero.ultrawide_popover.detected",
-                                &[("res", res_label.as_str())],
-                            ),
-                        };
-                        v_flex()
-                            .w(rems(18.0))
-                            .gap_2p5()
-                            .p_1()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .text_color(theme.foreground)
-                                    .child(t("game.hero.ultrawide_popover.title")),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(summary),
-                            )
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .flex_wrap()
-                                    .when(installed_name.is_some(), |this| {
-                                        let next_enabled = !enabled;
-                                        let btn_lbl = if enabled {
-                                            t("game.hero.ultrawide_popover.pause")
-                                        } else {
-                                            t("game.hero.ultrawide_popover.enable")
-                                        };
-                                        this.child(
-                                            Button::new("hero-uw-toggle")
-                                                .outline()
-                                                .small()
-                                                .label(btn_lbl)
-                                                .on_click(move |_, window, cx| {
-                                                    let b = backend(cx).clone();
-                                                    let id = toggle_id.clone();
-                                                    let page = pop_for_toggle.clone();
-                                                    let task = irori_ui::run(cx, async move {
-                                                        b.set_ultrawide_enabled(&id, next_enabled)
-                                                            .await
-                                                    });
-                                                    window
-                                                        .spawn(cx, async move |cx| {
-                                                            let res = task.await;
-                                                            let _ = cx.update(|window, cx| match res {
-                                                                Ok(_) => {
-                                                                    let _ = page.update(cx, |p, cx| {
-                                                                        p.ultrawide_popover_open =
-                                                                            false;
-                                                                        p.load_ultrawide_badge(
-                                                                            window, cx,
-                                                                        );
-                                                                    });
-                                                                }
-                                                                Err(e) => {
-                                                                    window.push_notification(
-                                                                        Notification::error(format!(
-                                                                            "{e:#}"
-                                                                        )),
-                                                                        cx,
-                                                                    );
-                                                                }
-                                                            });
-                                                        })
-                                                        .detach();
-                                                }),
-                                        )
-                                    })
-                                    .child(
-                                        Button::new("hero-uw-open-settings")
-                                            .primary()
-                                            .small()
-                                            .label(t("game.hero.ultrawide_popover.configure"))
-                                            .on_click(move |_, _window, cx| {
-                                                let _ = pop_for_settings.update(cx, |p, cx| {
-                                                    p.ultrawide_popover_open = false;
-                                                    cx.notify();
-                                                });
-                                                irori_ui::navigate(
-                                                    irori_ui::Route::GameSettings(
-                                                        settings_id.clone(),
-                                                        "ultrawide".into(),
-                                                    ),
-                                                    cx,
-                                                );
-                                            }),
-                                    ),
-                            )
-                            .into_any_element()
-                    });
-                out.push(pop.into_any_element());
-            }
         }
         for tag in &game.tags {
             let t = Tag::secondary().xsmall().child(tag.clone());

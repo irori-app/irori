@@ -91,7 +91,6 @@ pub mod sunshine;
 pub mod sync;
 pub mod trash;
 pub mod troubleshoot;
-pub mod ultrawide;
 pub mod updates;
 pub mod user_actions;
 pub mod userdata;
@@ -181,7 +180,6 @@ pub use sunshine::{
     StreamClient, StreamHost, SunshineInstall, SunshineLogin, SunshineReport, SunshineStatus,
 };
 pub use sync::{RcloneInfo, SyncConflict, SyncDevice, SyncReport, SyncStatus, WebDavLogin};
-pub use ultrawide::{UltrawideBadgeInfo, UltrawideDisplayInfo, UltrawideStatus};
 pub use updates::{
     AutoUpdateHold, COMPONENT_ROLLBACK_ARG, ComponentKind, ComponentReport, ComponentUpdate,
     PreviousBuild,

@@ -2989,14 +2989,11 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         let opti_pill = vcx
             .debug_bounds("game-performance-tabs-1")
             .expect("OptiScaler capsule pill");
-        let uw_pill = vcx
-            .debug_bounds("game-performance-tabs-2")
-            .expect("Ultrawide capsule pill");
         let replay_pill = vcx
-            .debug_bounds("game-performance-tabs-3")
+            .debug_bounds("game-performance-tabs-2")
             .expect("Replay capsule pill");
 
-        // Switch to Performance pill: HUD/system fields shown, OptiScaler & Ultrawide excluded.
+        // Switch to Performance pill: HUD/system fields shown, OptiScaler excluded.
         vcx.simulate_click(perf_pill.center(), Default::default());
         vcx.run_until_parked();
         vcx.update(|w, cx| {
@@ -3009,21 +3006,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
             let paths = v.form().read(cx).visible_paths();
             assert!(paths.contains(&"panel.performance-hud"));
             assert!(!paths.contains(&"panel.optiscaler"));
-            assert!(!paths.contains(&"panel.ultrawide"));
             assert!(!paths.contains(&"iroriReplay.enabled"));
-        });
-
-        // Switch to Ultrawide pill: only Ultrawide panel shown.
-        vcx.simulate_click(uw_pill.center(), Default::default());
-        vcx.run_until_parked();
-        vcx.update(|w, cx| {
-            w.refresh();
-            let _ = w.draw(cx);
-        });
-        vcx.read(|cx| {
-            let v = view.read(cx);
-            assert_eq!(v.performance_tab(), "ultrawide");
-            assert_eq!(v.form().read(cx).visible_paths(), vec!["panel.ultrawide"]);
         });
 
         // Switch to Replay pill: replay fields shown, OptiScaler excluded.
@@ -3084,7 +3067,6 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         });
         assert!(nvcx.debug_bounds("game-performance-tabs-0").is_some());
         assert!(nvcx.debug_bounds("game-performance-tabs-1").is_some());
-        assert!(nvcx.debug_bounds("game-performance-tabs-2").is_some());
-        assert!(nvcx.debug_bounds("game-performance-tabs-3").is_none());
+        assert!(nvcx.debug_bounds("game-performance-tabs-2").is_none());
     }
 }

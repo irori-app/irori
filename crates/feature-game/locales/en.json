@@ -1125,14 +1125,5 @@
   "game.news.open_original": "Open original",
   "game.news.collapse": "Collapse",
   "game.news.read_more": "Read more",
-  "game.hero.ultrawide_active": "Ultrawide {aspect} active",
-  "game.hero.ultrawide_available": "Ultrawide {aspect}",
-  "game.hero.ultrawide_popover.title": "Ultrawide support",
-  "game.hero.ultrawide_popover.active": "{name} is active for {res}.",
-  "game.hero.ultrawide_popover.paused": "{name} is currently paused.",
-  "game.hero.ultrawide_popover.detected": "Ultrawide display detected ({res}). Check available 1-click fixes or INI tweaks.",
-  "game.hero.ultrawide_popover.pause": "Pause fix",
-  "game.hero.ultrawide_popover.enable": "Enable fix",
-  "game.hero.ultrawide_popover.configure": "Configure fix…",
   "game.mods.browse_store": "Browse Mod Store"
 }

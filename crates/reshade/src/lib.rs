@@ -40,7 +40,6 @@ pub mod optiscaler;
 pub mod optiscaler_keys;
 pub mod pe;
 pub mod renodx;
-pub mod ultrawide;
 
 use std::path::PathBuf;
 

@@ -116,7 +116,8 @@ pub(super) fn open_steam_launch_guide_dialog(
 }
 
 /// Opens the same Steam Launch Options paste guide for non-HUD panels
-/// (Ultrawide fixes, mod CLI flags) using the unified composed snippet.
+/// (mod CLI flags) using the unified composed snippet.
+#[allow(dead_code)]
 pub(crate) fn open_steam_launch_guide(
     snippet: SharedString,
     game_title: Option<SharedString>,
