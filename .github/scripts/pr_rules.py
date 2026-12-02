@@ -234,8 +234,9 @@ def check_ui_screenshots(
         sample += f", and {len(ui_files) - 3} more"
     return [
         f"This PR touches UI files ({sample}) without a screenshot or recording in the PR body. "
-        "Attach dark and light screenshots under '## Screenshots' (for example via "
-        "website/scripts/screenshots/pr_shot.sh; see .agents/skills/irori-pr-checks/SKILL.md) "
+        "Attach dark and light screenshots across affected aspect ratios (16:9, 21:9, 16:10, "
+        "32:9, and narrow viewports; for example via "
+        "website/scripts/screenshots/pr_shot.sh --preset matrix; see .agents/skills/irori-pr-checks/SKILL.md) "
         f"or add the '{NO_VISUAL_CHANGE_LABEL}' label if there is no visual change."
     ]
 

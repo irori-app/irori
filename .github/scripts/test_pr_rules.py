@@ -230,6 +230,9 @@ class PullRequestRules(unittest.TestCase):
         warnings = check_ui_screenshots(ui_files, VALID_BODY)
         self.assertEqual(len(warnings), 1, warnings)
         self.assertIn("crates/feature-library/src/filters_panel.rs", warnings[0])
+        self.assertIn("16:9", warnings[0])
+        self.assertIn("21:9", warnings[0])
+        self.assertIn("--preset matrix", warnings[0])
         self.assertIn(NO_VISUAL_CHANGE_LABEL, warnings[0])
 
         # Silent when screenshot is present, PR is a draft, label opts out, or only non-UI files changed.

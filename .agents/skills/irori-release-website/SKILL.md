@@ -45,11 +45,12 @@ Check each file in `website/` against the release diff:
 7. README and feature reference:
    - Keep `README.md` top download links in parity with `.github/workflows/publish.yml` and update `docs/FEATURES.md` when visible capabilities change.
 
-## Copywriting rules
+## Copywriting and visual craft rules
 
-- Write plain, direct, active English matching Irori's calm voice.
+- Write plain, direct, active English matching Irori's calm voice, leading headings with clear player benefits rather than raw internal specs.
 - Never invent benchmarks, download counts, or competitor claims. Keep measured benchmark numbers tied to `docs/BENCHMARKS.md`.
 - Avoid em dashes, en dashes, decorative emojis in headings or lists, and marketing buzzwords.
+- Keep `website/` layout and styling crisp: at most 3 body font-size steps below the hero, zero `ALL CAPS` eyebrow kickers or non-interactive decorative chips/badges, zero nested card-in-card cages, at most one primary CTA button per section, explicit CSS transition properties (`140ms`–`240ms`, never `transition: all`), and `@media (prefers-reduced-motion: reduce)` honored everywhere.
 
 ## Verification commands
 
@@ -72,7 +73,7 @@ python3 .github/scripts/pr_rules.py \
   --body-file /tmp/pr_body.md
 ```
 
-When UI or layout changed, start `bun run preview` inside `website/` and visually inspect the rendered Home page, interactive Tour hotspots, `website/src/components/Handheld.vue`, Compare table, and `/features/#screenshots` dark and light tabs before pushing.
+When UI or layout changed, start `bun run preview` inside `website/` and visually inspect the rendered Home page, interactive Tour hotspots, `website/src/components/Handheld.vue`, Compare table, and `/features/#screenshots` dark and light tabs across `16:9` desktop, `21:9` ultrawide, `16:10` laptop, and `390x844` mobile viewports before pushing.
 
 ## Few-shot examples
 
