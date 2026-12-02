@@ -492,6 +492,7 @@ impl ModStoreSection {
 
     fn open_detail_dialog(&self, item: ModStoreCard, window: &mut Window, cx: &mut Context<Self>) {
         let section = cx.entity().downgrade();
+        let selected_game = self.selected_game.clone();
         let running = self.is_selected_running(cx);
         let title = SharedString::from(item.name.clone());
         let is_free_nexus = matches!(item.action, ModStoreAction::NexusBrowser { .. });
@@ -521,6 +522,22 @@ impl ModStoreSection {
             let mut footer = DialogFooter::new();
             if show_open_page && let Some(url) = page_url {
                 let is_nexus = item.provider == StoreModProviderKind::Nexus;
+                let nexus_job = match (&item.action, selected_game.clone()) {
+                    (
+                        ModStoreAction::NexusBrowser { domain, mod_id, .. }
+                        | ModStoreAction::DirectNexus { domain, mod_id, .. },
+                        Some(game_id),
+                    ) => Some(super::nexus_window::PendingNexusJob {
+                        game_id,
+                        domain: domain.clone(),
+                        mod_id: *mod_id,
+                        mod_name: item.name.clone(),
+                        version: item.version.clone(),
+                        author: (!item.author.is_empty()).then(|| item.author.clone()),
+                        summary: (!item.summary.is_empty()).then(|| item.summary.clone()),
+                    }),
+                    _ => None,
+                };
                 let sec_web = section.clone();
                 footer = footer.child(
                     Button::new("mod-dialog-open-web")
@@ -528,15 +545,26 @@ impl ModStoreSection {
                         .icon(IconName::ExternalLink)
                         .label(t("manage.mod_store.open_page"))
                         .on_click(move |_, w, cx| {
-                            if is_nexus
-                                && super::nexus_window::open_nexus_page(
-                                    url.clone(),
-                                    sec_web.clone(),
-                                    w,
-                                    cx,
-                                )
-                            {
-                                return;
+                            if is_nexus {
+                                let opened = if let Some(job) = nexus_job.clone() {
+                                    super::nexus_window::open_nexus_mod_window(
+                                        job,
+                                        url.clone(),
+                                        sec_web.clone(),
+                                        w,
+                                        cx,
+                                    )
+                                } else {
+                                    super::nexus_window::open_nexus_page(
+                                        url.clone(),
+                                        sec_web.clone(),
+                                        w,
+                                        cx,
+                                    )
+                                };
+                                if opened {
+                                    return;
+                                }
                             }
                             if let Some(valid) = irori_ui::web_url(&url) {
                                 cx.open_url(&valid);

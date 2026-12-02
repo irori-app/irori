@@ -28,7 +28,6 @@ use crate::login::window::{Helper, helper};
 use super::ModStoreSection;
 
 const STORE_FLAG: &str = "--store";
-const NEXUS_ALLOW_HOSTS: &str = "nexusmods.com,nexus-cdn.com,challenges.cloudflare.com,cloudflare.com,hcaptcha.com,recaptcha.net,gstatic.com";
 
 #[derive(Debug, Clone)]
 pub(super) struct PendingNexusJob {
@@ -163,7 +162,7 @@ fn open_window_inner(
                         let Some(path) = path else {
                             continue;
                         };
-                        let maybe_job = active_job.lock().ok().and_then(|mut g| g.take());
+                        let maybe_job = active_job.lock().ok().and_then(|g| g.clone());
                         let Some(job) = maybe_job else {
                             let _ = std::fs::remove_file(&path);
                             continue;
@@ -192,6 +191,11 @@ fn open_window_inner(
                             continue;
                         };
                         let res = install_task.await;
+                        if res.is_ok()
+                            && let Ok(mut g) = active_job.lock()
+                        {
+                            *g = None;
+                        }
                         let _ = cx.update(|window, cx| {
                             handle_install_result(
                                 res,
@@ -377,8 +381,6 @@ fn window_args(url: String) -> Vec<String> {
         profile.to_string_lossy().into_owned(),
         "--download-dir".into(),
         dl_dir.to_string_lossy().into_owned(),
-        "--allow-hosts".into(),
-        NEXUS_ALLOW_HOSTS.into(),
         "--labels".into(),
         Value::Object(labels()).to_string(),
     ]

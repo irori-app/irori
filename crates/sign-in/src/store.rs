@@ -151,16 +151,22 @@ fn https_host(url: &str) -> Option<&str> {
     (!host.is_empty()).then_some(host)
 }
 
-/// Check whether `url` is allowed to navigate inside a host-restricted window.
+/// Check whether `url` is allowed to navigate inside the store window.
+///
+/// When `allow_hosts` is empty, standard web and internal document URLs
+/// (`https://`, `http://`, `about:blank`, `about:srcdoc`, `blob:`, `data:`)
+/// are allowed so dynamic CDN mirrors (such as Cloudflare R2 or regional file
+/// servers) are never blocked during downloads, while non-web schemes stay
+/// rejected.
 fn navigation_allowed(url: &str, allow_hosts: &[String]) -> bool {
-    if allow_hosts.is_empty() {
-        return true;
-    }
     if matches!(url, "about:blank" | "about:srcdoc")
         || url.starts_with("blob:")
         || url.starts_with("data:")
     {
         return true;
+    }
+    if allow_hosts.is_empty() {
+        return is_web(url);
     }
     let Some(host) = https_host(url) else {
         return false;
@@ -374,7 +380,11 @@ fn run(args: Args) -> Result<()> {
                 emit_json(serde_json::json!({ "nxm": url }));
                 return false;
             }
-            navigation_allowed(&url, &allow_hosts)
+            let allowed = navigation_allowed(&url, &allow_hosts);
+            if !allowed {
+                eprintln!("irori-sign-in: blocked navigation to {url}");
+            }
+            allowed
         });
     }
     if let Some(download_dir) = args.download_dir.clone() {
@@ -403,7 +413,17 @@ fn run(args: Args) -> Result<()> {
                     .lock()
                     .ok()
                     .and_then(|mut map| map.remove(&url));
-                let final_path = path.or(fallback);
+                let normalized_path = path.and_then(|p| {
+                    let s = p.to_string_lossy();
+                    if s.starts_with("file://") {
+                        None
+                    } else if p.is_file() {
+                        Some(p)
+                    } else {
+                        None
+                    }
+                });
+                let final_path = normalized_path.or(fallback);
                 if let Some(p) = final_path {
                     emit_json(serde_json::json!({
                         "downloaded": p.to_string_lossy(),
@@ -617,6 +637,14 @@ mod tests {
             "http://www.nexusmods.com/insecure",
             &parsed.allow_hosts
         ));
+        // Empty allowlist permits dynamic CDN mirrors (e.g. Cloudflare R2) while
+        // continuing to reject non-web schemes.
+        assert!(navigation_allowed(
+            "https://pub-12345.r2.cloudflarestorage.com/mod.zip",
+            &[]
+        ));
+        assert!(!navigation_allowed("file:///etc/passwd", &[]));
+        assert!(!navigation_allowed("javascript:alert(1)", &[]));
 
         let dir = Path::new("/tmp/irori-nonexistent-dl-dir");
         assert_eq!(
