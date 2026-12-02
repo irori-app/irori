@@ -1,13 +1,29 @@
 //! Xbox Live and Xbox market rows rendered inside the Xbox store card.
 
+#[cfg(target_os = "linux")]
+use gpui_kit::SharedString;
+#[cfg(target_os = "linux")]
+use gpui_kit::assets::IconName;
+#[cfg(target_os = "linux")]
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+#[cfg(target_os = "linux")]
+use gpui_kit::component::{Disableable as _, Icon};
+#[cfg(target_os = "linux")]
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
 };
+#[cfg(target_os = "linux")]
+use irori_core::Runner;
 use irori_ui::i18n::t;
+#[cfg(target_os = "linux")]
+use irori_ui::i18n::t_args;
 
 use crate::common::info_tip;
+#[cfg(target_os = "linux")]
+use crate::login::open_login_dialog;
 
 use super::AccountsView;
 
