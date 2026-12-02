@@ -1,0 +1,622 @@
+//! SteamGridDB artwork lookup, picker integration, and live Library preview panel.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
+    WindowExt as _, h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    Animation, AnimationExt as _, App, AppContext as _, BoxShadow, Context, ElementId,
+    Focusable as _, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    SharedString, Styled as _, StyledImage as _, Window, div, point, px, rems,
+};
+use irori_core::{GameId, Runner};
+use irori_ui::backend;
+use irori_ui::components::{art_img, physical_width};
+use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+
+use super::{optional_text, text};
+use crate::dialogs::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent};
+
+use super::SideloadDialog;
+use super::helpers::*;
+
+impl SideloadDialog {
+    /// Fetch official Steam cover + background art for the entered title
+    /// without requiring any API key. Only runs when explicitly clicked.
+    pub(super) fn fetch_art(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.fetching_art {
+            return;
+        }
+        let title = text(&self.title, cx);
+        if title.is_empty() {
+            return;
+        }
+        self.fetching_art = true;
+        cx.notify();
+        let query = title.clone();
+        let language = irori_ui::i18n::language();
+        let linked_app_id = self.editing.as_deref().and_then(|app_name| {
+            let b = backend(cx);
+            let id = GameId::new(Runner::Sideload, app_name);
+            let library = b.library();
+            let game = library.get(&id)?;
+            match b.steam_link(game) {
+                irori_services::SteamLink::Chosen(app_id) => Some(u64::from(app_id)),
+                _ => None,
+            }
+        });
+        let task = irori_ui::run(cx, async move {
+            if let Some(app_id) = linked_app_id {
+                let art = irori_extras::wiki::resolve_steam_artwork_in(app_id, &language).await;
+                let name = art.name.unwrap_or_else(|| query.clone());
+                return Ok(Some((name, art.cover_url, art.hero_url)));
+            }
+            let matches = irori_extras::wiki::search_steam_artwork_in(&query, &language).await?;
+            let wanted = irori_services::search::fold(&query);
+            let picked = matches
+                .iter()
+                .find(|m| irori_services::search::fold(&m.name) == wanted)
+                .or_else(|| {
+                    matches.iter().find(|m| {
+                        let lower = m.name.to_ascii_lowercase();
+                        !lower.contains("soundtrack") && !lower.contains(" demo")
+                    })
+                })
+                .or_else(|| matches.first());
+            let Some(picked) = picked else {
+                return Ok(None);
+            };
+            let art = irori_extras::wiki::resolve_steam_artwork_in(picked.app_id, &language).await;
+            let name = art.name.unwrap_or_else(|| picked.name.clone());
+            Ok(Some((name, art.cover_url, art.hero_url)))
+        });
+        self._fetch_art_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.apply_fetch_art_result(&title, result, window, cx);
+            });
+        }));
+    }
+
+    /// Apply the outcome of a keyless Steam artwork fetch to the dialog.
+    pub(crate) fn apply_fetch_art_result(
+        &mut self,
+        title: &str,
+        result: anyhow::Result<Option<(String, String, String)>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.fetching_art = false;
+        match result {
+            Ok(Some((name, cover_url, hero_url))) => {
+                self.cover
+                    .update(cx, |s, cx| s.set_value(cover_url, window, cx));
+                self.background
+                    .update(cx, |s, cx| s.set_value(hero_url, window, cx));
+                self.find_online_flash = None;
+                window.push_notification(
+                    Notification::success(t_args(
+                        "library.sideload.fetch_art_found",
+                        &[("name", &name)],
+                    )),
+                    cx,
+                );
+            }
+            Ok(None) => {
+                self.next_flash_seq = self.next_flash_seq.wrapping_add(1).max(1);
+                self.find_online_flash = Some(self.next_flash_seq);
+                window.push_notification(
+                    Notification::info(t_args(
+                        "library.sideload.fetch_art_none",
+                        &[("title", title)],
+                    )),
+                    cx,
+                );
+            }
+            Err(e) => {
+                crate::notify_error(t("library.sideload.fetch_art_failed"), &e, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Remove the entry created for an installer when the app was not saved.
+    pub(super) fn discard_provisional(&mut self, cx: &mut App) {
+        if let InstallerState::Running { cancel, .. } = &self.installer {
+            cancel.cancel();
+        }
+        let Some(name) = self.provisional.take().filter(|_| !self.saved) else {
+            return;
+        };
+        let Some(store) = crate::sideload_store(cx) else {
+            return;
+        };
+        let b = backend(cx);
+        irori_ui::state::run_infallible(cx, async move {
+            if let Err(e) = store.remove_app(&name, false).await {
+                tracing::warn!("removing unsaved app {name}: {e:#}");
+            }
+            b.settings
+                .remove_game(&GameId::new(Runner::Sideload, name.as_str()));
+        })
+        .detach();
+    }
+
+    pub(super) fn find_art(&mut self, kind: ArtKind, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_online_flash = None;
+        let title = text(&self.title, cx);
+        let picker = cx.new(|cx| ArtPicker::for_sideload(kind, &title, window, cx));
+        picker.update(cx, |p, cx| p.focus(window, cx));
+        self._picker_subscription = Some(cx.subscribe_in(
+            &picker,
+            window,
+            move |this, _, event: &ArtPickerEvent, window, cx| {
+                if let ArtPickerEvent::Picked(url) = event {
+                    let input = if kind == ArtKind::Background {
+                        &this.background
+                    } else {
+                        &this.cover
+                    };
+                    let url = url.clone();
+                    input.update(cx, |s, cx| s.set_value(url, window, cx));
+                }
+                this.picker = None;
+                this._picker_subscription = None;
+                this.title.focus_handle(cx).focus(window, cx);
+                cx.notify();
+            },
+        ));
+        self.picker = Some(picker);
+        cx.notify();
+    }
+
+    /// Always-visible Library preview & artwork panel (Proposal B right column).
+    pub(super) fn render_artwork_panel(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let cover_url = optional_text(&self.cover, cx);
+        let bg_url = optional_text(&self.background, cx);
+        let has_cover = cover_url.is_some();
+        let has_bg = bg_url.is_some();
+        let cover_img = cover_url
+            .as_deref()
+            .and_then(|u| art_img(u, physical_width(rems(16.), window), false, cx));
+        let bg_img = bg_url
+            .as_deref()
+            .and_then(|u| art_img(u, physical_width(rems(16.), window), false, cx));
+
+        let title_text = text(&self.title, cx);
+        let title_empty = title_text.is_empty();
+        let display_title: SharedString = if title_empty {
+            t("library.sideload.preview.untitled")
+        } else {
+            title_text.into()
+        };
+        let platform_badge = platform_label(self.platform);
+        let fetching_art = self.fetching_art;
+
+        let theme = cx.theme();
+        let radius = theme.radius;
+        let radius_lg = theme.radius_lg;
+        let border = theme.border;
+        let fg = theme.foreground;
+        let muted = theme.muted_foreground;
+        let muted_bg = theme.muted;
+        let card_bg = theme.secondary.opacity(0.32);
+        let scrim_bg = theme.background.opacity(0.86);
+        let editor_bg = theme.background.opacity(0.55);
+        let primary = theme.primary;
+        let active_fg = active_accent(cx);
+        let success = theme.success;
+        let success_fg = legible(success, &[theme.background], TEXT_CONTRAST, cx);
+
+        let (status_label, status_bg, status_fg) = match (has_cover, has_bg) {
+            (true, true) => (
+                t("library.sideload.preview.both_set"),
+                success.opacity(0.16),
+                success_fg,
+            ),
+            (true, false) => (
+                t("library.sideload.preview.cover_set"),
+                success.opacity(0.16),
+                success_fg,
+            ),
+            (false, true) => (
+                t("library.sideload.preview.banner_set"),
+                success.opacity(0.16),
+                success_fg,
+            ),
+            (false, false) => (
+                t("library.sideload.preview.empty"),
+                muted_bg.opacity(0.8),
+                muted,
+            ),
+        };
+
+        let base_border = theme.input;
+        let accent = theme.ring;
+        let flash_seq = self.find_online_flash;
+
+        let art_actions = |target: ArtUrlTarget,
+                           browse_id: &'static str,
+                           url_id: &'static str,
+                           find_id: &'static str,
+                           clear_id: &'static str,
+                           has_value: bool,
+                           cx: &mut Context<Self>| {
+            let is_cover = target == ArtUrlTarget::Cover;
+            let kind = if is_cover {
+                ArtKind::Cover
+            } else {
+                ArtKind::Background
+            };
+            let flash_name = if is_cover {
+                "find-cover-flash"
+            } else {
+                "find-background-flash"
+            };
+            let upload_tip = if is_cover {
+                t("library.sideload.preview.upload_cover")
+            } else {
+                t("library.sideload.preview.upload_background")
+            };
+            let remove_tip = if is_cover {
+                t("library.sideload.preview.remove_cover")
+            } else {
+                t("library.sideload.preview.remove_background")
+            };
+            let url_active = self.art_url_editor == Some(target);
+            let find_button = Button::new(find_id)
+                .debug_selector(move || find_id.into())
+                .xsmall()
+                .ghost()
+                .icon(IconName::Search)
+                .tooltip(t("library.common.find_online"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.art_url_editor = None;
+                    this.find_art(kind, window, cx);
+                }));
+            let find_btn = match flash_seq {
+                Some(seq) => find_button
+                    .with_animation(
+                        ElementId::NamedInteger(flash_name.into(), seq),
+                        Animation::new(FIND_ONLINE_FLASH_DURATION),
+                        move |btn, delta| {
+                            let s = double_flash_strength(delta);
+                            if s <= 0.01 {
+                                return btn;
+                            }
+                            btn.border_color(base_border.blend(accent.opacity(s)))
+                                .shadow(vec![BoxShadow {
+                                    color: accent.opacity(0.45 * s),
+                                    offset: point(px(0.), px(0.)),
+                                    blur_radius: px(2. * s),
+                                    spread_radius: px(1.5 * s),
+                                    inset: false,
+                                }])
+                        },
+                    )
+                    .into_any_element(),
+                None => find_button.into_any_element(),
+            };
+            h_flex()
+                .items_center()
+                .gap_0p5()
+                .p_0p5()
+                .rounded_md()
+                .bg(scrim_bg)
+                .border_1()
+                .border_color(border.opacity(0.8))
+                .child(
+                    Button::new(browse_id)
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::Upload)
+                        .tooltip(upload_tip)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if is_cover {
+                                this.browse(|d| &d.cover, false, window, cx);
+                            } else {
+                                this.browse(|d| &d.background, false, window, cx);
+                            }
+                        })),
+                )
+                .child(
+                    Button::new(url_id)
+                        .xsmall()
+                        .ghost()
+                        .selected(url_active)
+                        .icon(IconName::Link)
+                        .tooltip(t("library.sideload.preview.url_action"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if this.art_url_editor == Some(target) {
+                                this.art_url_editor = None;
+                            } else {
+                                this.art_url_editor = Some(target);
+                                let input = if is_cover {
+                                    &this.cover
+                                } else {
+                                    &this.background
+                                };
+                                input.focus_handle(cx).focus(window, cx);
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(find_btn)
+                .when(has_value, |bar| {
+                    bar.child(
+                        Button::new(clear_id)
+                            .xsmall()
+                            .ghost()
+                            .icon(IconName::Trash)
+                            .tooltip(remove_tip)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let input = if is_cover {
+                                    &this.cover
+                                } else {
+                                    &this.background
+                                };
+                                input.update(cx, |s, cx| s.set_value(String::new(), window, cx));
+                                cx.notify();
+                            })),
+                    )
+                })
+        };
+
+        let cover_card = div()
+            .relative()
+            .w_full()
+            .h(rems(12.25))
+            .overflow_hidden()
+            .rounded(radius)
+            .bg(muted_bg)
+            .border_1()
+            .border_color(if has_cover {
+                border
+            } else {
+                border.opacity(0.85)
+            })
+            .when(!has_cover, |el| el.border_dashed())
+            .map(|frame| match cover_img {
+                Some(img) => frame.child(img.size_full().object_fit(ObjectFit::Cover)),
+                None => frame.child(
+                    v_flex()
+                        .size_full()
+                        .pb_8()
+                        .items_center()
+                        .justify_center()
+                        .gap_1()
+                        .text_color(muted)
+                        .child(Icon::new(IconName::Image).large())
+                        .child(
+                            div()
+                                .text_xs()
+                                .px_2()
+                                .truncate()
+                                .child(t("library.sideload.preview.cover")),
+                        ),
+                ),
+            })
+            .child(div().absolute().top_2().right_2().child(art_actions(
+                ArtUrlTarget::Cover,
+                "browse-cover",
+                "edit-cover-url",
+                "find-cover",
+                "clear-cover",
+                has_cover,
+                cx,
+            )))
+            .child(
+                h_flex()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_2p5()
+                    .py_2()
+                    .bg(scrim_bg)
+                    .border_t_1()
+                    .border_color(border.opacity(0.55))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .when(!title_empty, |d| d.font_semibold().text_color(fg))
+                            .when(title_empty, |d| d.text_color(muted))
+                            .truncate()
+                            .child(display_title),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_sm()
+                            .bg(primary.opacity(0.16))
+                            .border_1()
+                            .border_color(primary.opacity(0.45))
+                            .text_xs()
+                            .font_medium()
+                            .text_color(active_fg)
+                            .child(platform_badge),
+                    ),
+            );
+
+        let banner_card = div()
+            .relative()
+            .w_full()
+            .h(rems(5.0))
+            .overflow_hidden()
+            .rounded(radius)
+            .bg(muted_bg)
+            .border_1()
+            .border_color(if has_bg { border } else { border.opacity(0.85) })
+            .when(!has_bg, |el| el.border_dashed())
+            .map(|frame| match bg_img {
+                Some(img) => frame.child(img.size_full().object_fit(ObjectFit::Cover)),
+                None => frame.child(
+                    h_flex()
+                        .size_full()
+                        .items_center()
+                        .justify_center()
+                        .gap_1p5()
+                        .text_color(muted)
+                        .child(Icon::new(IconName::Image).small())
+                        .child(
+                            div()
+                                .text_xs()
+                                .truncate()
+                                .child(t("library.sideload.preview.background")),
+                        ),
+                ),
+            })
+            .child(
+                div()
+                    .absolute()
+                    .top_2()
+                    .left_2()
+                    .px_1p5()
+                    .py_0p5()
+                    .rounded_sm()
+                    .bg(scrim_bg)
+                    .border_1()
+                    .border_color(border.opacity(0.6))
+                    .text_xs()
+                    .font_medium()
+                    .text_color(fg)
+                    .child(t("library.sideload.preview.banner")),
+            )
+            .child(div().absolute().top_2().right_2().child(art_actions(
+                ArtUrlTarget::Background,
+                "browse-background",
+                "edit-background-url",
+                "find-background",
+                "clear-background",
+                has_bg,
+                cx,
+            )));
+
+        let url_editor = self.art_url_editor.map(|target| {
+            let (label, input) = match target {
+                ArtUrlTarget::Cover => (t("library.common.cover_art"), &self.cover),
+                ArtUrlTarget::Background => {
+                    (t("library.sideload.field.background"), &self.background)
+                }
+            };
+            v_flex()
+                .id("sideload-art-url-editor")
+                .w_full()
+                .gap_1p5()
+                .p_2()
+                .rounded(radius)
+                .bg(editor_bg)
+                .border_1()
+                .border_color(border)
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(fg)
+                                .truncate()
+                                .child(label),
+                        )
+                        .child(
+                            Button::new("sideload-art-url-done")
+                                .xsmall()
+                                .ghost()
+                                .label(t("library.sideload.preview.done"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.art_url_editor = None;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(Input::new(input).small())
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(t("library.sideload.art_hint")),
+                )
+        });
+
+        let fetch_label = if has_cover || has_bg {
+            t("library.sideload.fetch_art_refetch")
+        } else {
+            t("library.sideload.fetch_art_auto")
+        };
+
+        v_flex()
+            .id("sideload-panel-artwork")
+            .debug_selector(|| "sideload-panel-artwork".into())
+            .w_full()
+            .gap_2p5()
+            .p_3()
+            .rounded(radius_lg)
+            .bg(card_bg)
+            .border_1()
+            .border_color(border.opacity(0.75))
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .truncate()
+                            .child(t("library.sideload.preview.title")),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_full()
+                            .bg(status_bg)
+                            .text_xs()
+                            .font_medium()
+                            .text_color(status_fg)
+                            .child(status_label),
+                    ),
+            )
+            .child(cover_card)
+            .child(banner_card)
+            .children(url_editor)
+            .child(
+                Button::new("sideload-fetch-art")
+                    .debug_selector(|| "sideload-fetch-art".into())
+                    .w_full()
+                    .outline()
+                    .icon(IconName::Sparkles)
+                    .label(fetch_label)
+                    .tooltip(t("library.sideload.fetch_art_tooltip"))
+                    .loading(fetching_art)
+                    .disabled(fetching_art || title_empty)
+                    .on_click(cx.listener(|this, _, window, cx| this.fetch_art(window, cx))),
+            )
+            .into_any_element()
+    }
+}
