@@ -447,8 +447,12 @@ pub fn search_request(domain: &str, query: &str, offset: u32) -> Value {
             .filter(|c| !matches!(c, '*' | '?'))
             .take(100)
             .collect();
-        filter["nameStemmed"] = serde_json::json!([{ "value": text, "op": "MATCHES" }]);
-        serde_json::json!([{ "relevance": { "direction": "DESC" } }])
+        filter["filter"] = serde_json::json!([{
+            "op": "OR",
+            "name": [{ "value": text, "op": "WILDCARD" }],
+            "description": [{ "value": text, "op": "MATCHES" }],
+        }]);
+        serde_json::json!([{ "endorsements": { "direction": "DESC" } }])
     };
     serde_json::json!({
         "query": SEARCH_QUERY,

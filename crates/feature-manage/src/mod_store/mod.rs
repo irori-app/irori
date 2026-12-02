@@ -20,7 +20,6 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -29,9 +28,9 @@ use gpui_kit::{
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_services::{
-    ModConfigDocument, ModConfigFileSummary, ModDeployMethod, ModProgress, ModStoreAction,
-    ModStoreCard, ModStoreSearchPage, ModsView, RemovedModUndo, StoreInstallOutcome,
-    StoreModProviderKind, StoreModSort, StoreModSource, StoreModUpdateInfo, StoreNexusUser,
+    ModConfigDocument, ModConfigFileSummary, ModProgress, ModStoreAction, ModStoreCard,
+    ModStoreSearchPage, ModsView, RemovedModUndo, StoreInstallOutcome, StoreModProviderKind,
+    StoreModSort, StoreModSource, StoreModUpdateInfo, StoreNexusUser,
 };
 use irori_ui::components::{CapsuleTab, CapsuleTabs, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
@@ -775,13 +774,6 @@ impl ModStoreSection {
 
         let theme = cx.theme();
         let installed_count = self.mods_view.as_ref().map_or(0, |v| v.list.mods.len());
-        let deploy_label = self.mods_view.as_ref().map(|v| {
-            if v.overlay_available && v.list.method == ModDeployMethod::Auto {
-                "OverlayFS"
-            } else {
-                "Links"
-            }
-        });
         let nexus_btn_label = match &self.nexus_user {
             Some(u) => t_args("manage.mod_store.nexus.badge", &[("user", u.name.as_str())]),
             None => t("manage.mod_store.nexus.connect_short"),
@@ -927,9 +919,6 @@ impl ModStoreSection {
                     .items_center()
                     .gap_2p5()
                     .child(sub_tabs)
-                    .when_some(deploy_label, |row, lbl| {
-                        row.child(Tag::secondary().xsmall().outline().child(lbl))
-                    })
                     .child(
                         Button::new("mod-store-connect-nexus")
                             .small()
