@@ -25,7 +25,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ObjectFit, ParentElement as _,
-    Render, SharedString, Styled as _, StyledImage as _, Subscription, Task, Window, div, rems,
+    Render, SharedString, Styled as _, StyledImage as _, Subscription, Task, Window, div,
+    linear_color_stop, linear_gradient, rems,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_services::{
@@ -74,7 +75,6 @@ impl SelectItem for GameChoice {
 }
 
 pub(crate) struct ModStoreSection {
-    installed_only: bool,
     games: Vec<Arc<GameInfo>>,
     game_select: Entity<SelectState<SearchableVec<GameChoice>>>,
     selected_game: Option<GameId>,
@@ -225,7 +225,6 @@ impl ModStoreSection {
         });
 
         let mut this = Self {
-            installed_only: true,
             games,
             game_select,
             selected_game,
@@ -312,8 +311,12 @@ impl ModStoreSection {
 
     pub(crate) fn select_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
         if !self.games.iter().any(|g| g.id() == id) {
-            self.installed_only = false;
-            self.games = backend(cx).moddable_games(false);
+            self.games = backend(cx).moddable_games(true);
+            if !self.games.iter().any(|g| g.id() == id)
+                && let Some(game) = backend(cx).game(&id)
+            {
+                self.games.push(game);
+            }
         }
         if self.selected_game.as_ref() == Some(&id) && !matches!(self.catalog, CatalogLoad::Idle) {
             return;
@@ -338,7 +341,7 @@ impl ModStoreSection {
     }
 
     fn refresh_games(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.games = backend(cx).moddable_games(self.installed_only);
+        self.games = backend(cx).moddable_games(true);
         if self
             .selected_game
             .as_ref()
@@ -807,17 +810,30 @@ impl ModStoreSection {
     }
 
     fn render_top_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let selected_cover = self
+        let selected_info = self
             .selected_game
             .as_ref()
             .and_then(|id| self.games.iter().find(|g| g.id() == *id))
+            .cloned();
+        let selected_cover = selected_info.as_ref().and_then(|g| {
+            let url = g
+                .art_cover
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| g.art_square.as_deref().filter(|s| !s.is_empty()))?;
+            art_img(url, physical_width(rems(2.5), window), false, cx)
+        });
+        let selected_backdrop = selected_info
+            .as_ref()
+            .filter(|g| g.is_installed)
             .and_then(|g| {
                 let url = g
-                    .art_cover
+                    .art_background
                     .as_deref()
                     .filter(|s| !s.is_empty())
-                    .or_else(|| g.art_square.as_deref().filter(|s| !s.is_empty()))?;
-                art_img(url, physical_width(rems(2.2), window), false, cx)
+                    .or_else(|| g.art_wide.as_deref().filter(|s| !s.is_empty()))
+                    .or_else(|| g.art_cover.as_deref().filter(|s| !s.is_empty()))?;
+                art_img(url, physical_width(rems(84.0), window), false, cx)
             });
 
         let theme = cx.theme();
@@ -826,6 +842,7 @@ impl ModStoreSection {
             Some(u) => t_args("manage.mod_store.nexus.badge", &[("user", u.name.as_str())]),
             None => t("manage.mod_store.nexus.connect_short"),
         };
+        let has_backdrop = selected_backdrop.is_some();
 
         let selected_tab_ix = match self.sub_view {
             ModStoreSubView::Catalog => 0,
@@ -834,6 +851,7 @@ impl ModStoreSection {
         };
         let sub_tabs = CapsuleTabs::new("mod-store-sub-tabs")
             .selected_index(selected_tab_ix)
+            .when(has_backdrop, CapsuleTabs::translucent)
             .children([
                 CapsuleTab::new(t("manage.mod_store.tab.catalog")).icon(IconName::Store),
                 CapsuleTab::new(t_args(
@@ -861,106 +879,107 @@ impl ModStoreSection {
                 cx.notify();
             }));
 
-        let count = self.games.len().to_string();
-        let scope_toggle = CapsuleTabs::new("mod-store-scope")
-            .selected_index(usize::from(!self.installed_only))
-            .children([
-                CapsuleTab::new(t("manage.mod_store.installed_games_only"))
-                    .icon(IconName::HardDrive),
-                CapsuleTab::new(t("manage.mod_store.all_games")),
-            ])
-            .on_click(cx.listener(|this, ix: &usize, w, cx| {
-                let want_installed_only = *ix == 0;
-                if this.installed_only != want_installed_only {
-                    this.installed_only = want_installed_only;
-                    this.refresh_games(w, cx);
-                }
-            }));
-
-        h_flex()
+        let scrim = theme.secondary;
+        div()
+            .relative()
             .w_full()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .px_3()
-            .py_2p5()
             .rounded(theme.radius_lg)
+            .overflow_hidden()
             .bg(theme.secondary)
             .border_1()
             .border_color(theme.border)
+            .when_some(selected_backdrop, |banner, bg_img| {
+                banner
+                    .child(
+                        div().absolute().inset_0().child(
+                            bg_img
+                                .size_full()
+                                .object_fit(ObjectFit::Cover)
+                                .opacity(0.42),
+                        ),
+                    )
+                    .child(div().absolute().inset_0().bg(linear_gradient(
+                        90.,
+                        linear_color_stop(scrim.opacity(0.82), 0.0),
+                        linear_color_stop(scrim.opacity(0.45), 0.5),
+                    )))
+                    .child(div().absolute().inset_0().bg(linear_gradient(
+                        270.,
+                        linear_color_stop(scrim.opacity(0.80), 0.0),
+                        linear_color_stop(scrim.opacity(0.0), 0.45),
+                    )))
+            })
             .child(
                 h_flex()
+                    .relative()
+                    .w_full()
                     .flex_wrap()
                     .items_center()
-                    .gap_2p5()
+                    .justify_between()
+                    .gap_3()
+                    .px_4()
+                    .py_3p5()
                     .child(
-                        div()
-                            .w(rems(2.0))
-                            .h(rems(2.6))
-                            .flex_shrink_0()
-                            .rounded(theme.radius)
-                            .overflow_hidden()
-                            .bg(theme.muted)
-                            .border_1()
-                            .border_color(theme.border)
-                            .child(match selected_cover {
-                                Some(img) => img
-                                    .size_full()
-                                    .object_fit(ObjectFit::Cover)
-                                    .into_any_element(),
-                                None => div()
-                                    .size_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_color(theme.muted_foreground)
-                                    .child(Icon::new(IconName::Gamepad2).small())
-                                    .into_any_element(),
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .w(rems(2.3))
+                                    .h(rems(3.0))
+                                    .flex_shrink_0()
+                                    .rounded(theme.radius)
+                                    .overflow_hidden()
+                                    .bg(theme.muted)
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .child(match selected_cover {
+                                        Some(img) => img
+                                            .size_full()
+                                            .object_fit(ObjectFit::Cover)
+                                            .into_any_element(),
+                                        None => div()
+                                            .size_full()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .text_color(theme.muted_foreground)
+                                            .child(Icon::new(IconName::Gamepad2).small())
+                                            .into_any_element(),
+                                    }),
+                            )
+                            .when(!self.games.is_empty(), |row| {
+                                row.child(
+                                    div().w(rems(22.0)).child(
+                                        Select::new(&self.game_select).small().placeholder(t(
+                                            "manage.mod_store.select_game_placeholder",
+                                        )),
+                                    ),
+                                )
                             }),
                     )
-                    .when(!self.games.is_empty(), |row| {
-                        row.child(
-                            div().w(rems(20.0)).child(
-                                Select::new(&self.game_select)
-                                    .small()
-                                    .placeholder(t("manage.mod_store.select_game_placeholder")),
-                            ),
-                        )
-                    })
-                    .child(scope_toggle)
-                    .when(!self.games.is_empty(), |row| {
-                        row.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(t_args(
-                                    "manage.mod_store.games_count",
-                                    &[("count", count.as_str())],
-                                )),
-                        )
-                    }),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2p5()
-                    .child(sub_tabs)
                     .child(
-                        Button::new("mod-store-connect-nexus")
-                            .small()
-                            .outline()
-                            .rounded(gpui_kit::px(999.0))
-                            .icon(if self.nexus_user.is_some() {
-                                IconName::Check
-                            } else {
-                                IconName::Link
-                            })
-                            .label(nexus_btn_label)
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.open_nexus_connect_dialog(w, cx);
-                            })),
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2p5()
+                            .child(sub_tabs)
+                            .child(
+                                Button::new("mod-store-connect-nexus")
+                                    .small()
+                                    .outline()
+                                    .rounded(gpui_kit::px(999.0))
+                                    .icon(if self.nexus_user.is_some() {
+                                        IconName::Check
+                                    } else {
+                                        IconName::Link
+                                    })
+                                    .label(nexus_btn_label)
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        this.open_nexus_connect_dialog(w, cx);
+                                    })),
+                            ),
                     ),
             )
             .into_any_element()

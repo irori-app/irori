@@ -34,10 +34,13 @@ impl ModStoreSection {
 
         let search_box = div().w(rems(24.0)).child(
             Input::new(&self.search_input)
+                .px_3()
                 .prefix(
-                    Icon::new(IconName::Search)
-                        .small()
-                        .text_color(theme.muted_foreground),
+                    div().pl_1().pr_0p5().flex().items_center().child(
+                        Icon::new(IconName::Search)
+                            .xsmall()
+                            .text_color(theme.muted_foreground.opacity(0.85)),
+                    ),
                 )
                 .cleanable(true)
                 .rounded_full(),

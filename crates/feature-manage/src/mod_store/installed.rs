@@ -364,8 +364,6 @@ impl ModStoreSection {
         let Some(view) = &self.mods_view else {
             return div()
                 .w_full()
-                .max_w(rems(68.0))
-                .mx_auto()
                 .p_6()
                 .rounded(theme.radius)
                 .bg(theme.secondary)
@@ -536,13 +534,7 @@ impl ModStoreSection {
             .child(left_profiles)
             .child(actions);
 
-        let mut col = v_flex()
-            .w_full()
-            .max_w(rems(68.0))
-            .mx_auto()
-            .gap_4()
-            .pb_6()
-            .child(profile_bar);
+        let mut col = v_flex().w_full().gap_4().pb_6().child(profile_bar);
 
         if self.show_new_profile {
             col = col.child(

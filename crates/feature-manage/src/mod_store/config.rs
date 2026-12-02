@@ -8,6 +8,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -15,8 +16,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, ClipboardItem, Context, ElementId, IntoElement as _,
-    ParentElement as _, SharedString, Styled as _, Window, div, rems,
+    AnyElement, AppContext as _, ClipboardItem, Context, ElementId, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, rems,
 };
 use irori_services::{ModConfigDocument, ModConfigValue};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
@@ -253,17 +255,18 @@ impl ModStoreSection {
 
     pub(super) fn render_config_editor(
         &self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
         let running = self.is_selected_running(cx);
+        let vp_w: f32 = window.viewport_size().width.into();
+        let vp_h: f32 = window.viewport_size().height.into();
+        let use_sidebar = self.config_files.len() > 1 && vp_w >= 1120.0;
 
         if self.config_files.is_empty() {
             return div()
                 .w_full()
-                .max_w(rems(68.0))
-                .mx_auto()
                 .p_6()
                 .rounded(theme.radius)
                 .bg(theme.secondary)
@@ -275,9 +278,121 @@ impl ModStoreSection {
                 .into_any_element();
         }
 
-        let mut col = v_flex().w_full().max_w(rems(68.0)).mx_auto().gap_4().pb_6();
+        let sidebar: Option<AnyElement> = if use_sidebar {
+            let count_str = self.config_files.len().to_string();
+            let heading = t_args(
+                "manage.mod_store.config.files_heading",
+                &[("count", count_str.as_str())],
+            );
+            let file_items = self.config_files.iter().enumerate().map(|(ix, f)| {
+                let active = self.selected_config.as_ref() == Some(&f.path);
+                let path = f.path.clone();
+                let label = f.label.clone();
+                let short_name = f
+                    .path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&f.label)
+                    .to_string();
+                let parent_hint = f
+                    .label
+                    .rsplit_once('/')
+                    .map(|(dir, _)| dir.to_string())
+                    .unwrap_or_default();
+                h_flex()
+                    .id(ElementId::Name(format!("mod-cfg-side-{ix}").into()))
+                    .w_full()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded(theme.radius)
+                    .cursor_pointer()
+                    .when(active, |r| {
+                        r.bg(theme.foreground.opacity(0.12))
+                            .border_1()
+                            .border_color(theme.foreground.opacity(0.22))
+                    })
+                    .when(!active, |r| r.hover(|s| s.bg(theme.muted.opacity(0.6))))
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.open_config_file(path.clone(), label.clone(), w, cx);
+                    }))
+                    .child(
+                        Icon::new(IconName::FileText)
+                            .xsmall()
+                            .text_color(if active {
+                                theme.foreground
+                            } else {
+                                theme.muted_foreground
+                            }),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .truncate()
+                                    .text_color(if active {
+                                        theme.foreground
+                                    } else {
+                                        theme.foreground.opacity(0.9)
+                                    })
+                                    .child(short_name),
+                            )
+                            .when(!parent_hint.is_empty(), |c| {
+                                c.child(
+                                    div()
+                                        .text_xs()
+                                        .truncate()
+                                        .text_color(theme.muted_foreground.opacity(0.8))
+                                        .child(parent_hint),
+                                )
+                            }),
+                    )
+            });
+            Some(
+                v_flex()
+                    .w(rems(19.0))
+                    .flex_shrink_0()
+                    .rounded(theme.radius)
+                    .bg(theme.secondary)
+                    .border_1()
+                    .border_color(theme.border)
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .px_3()
+                            .py_2p5()
+                            .bg(theme.background.opacity(0.35))
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(theme.muted_foreground)
+                            .child(heading),
+                    )
+                    .child(
+                        v_flex()
+                            .id("mod-cfg-sidebar-list")
+                            .max_h(rems(((vp_h / 16.0) - 16.0).clamp(20.0, 44.0)))
+                            .overflow_y_scrollbar()
+                            .p_1p5()
+                            .gap_1()
+                            .children(file_items),
+                    )
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
 
-        if self.config_files.len() > 1 {
+        let mut col = v_flex().flex_1().min_w_0().w_full().gap_4().pb_6();
+
+        if self.config_files.len() > 1 && !use_sidebar {
             let file_pills = self.config_files.iter().enumerate().map(|(ix, f)| {
                 let active = self.selected_config.as_ref() == Some(&f.path);
                 let path = f.path.clone();
@@ -305,7 +420,7 @@ impl ModStoreSection {
                     .w_full()
                     .flex_wrap()
                     .gap_1()
-                    .p_1()
+                    .p_1p5()
                     .rounded(theme.radius)
                     .bg(theme.secondary)
                     .border_1()
@@ -314,8 +429,22 @@ impl ModStoreSection {
             );
         }
 
+        let wrap_layout = |pane: AnyElement| -> AnyElement {
+            if let Some(side) = sidebar {
+                h_flex()
+                    .w_full()
+                    .items_start()
+                    .gap_4()
+                    .child(side)
+                    .child(pane)
+                    .into_any_element()
+            } else {
+                pane
+            }
+        };
+
         let Some(doc) = &self.config_doc else {
-            return col.into_any_element();
+            return wrap_layout(col.into_any_element());
         };
 
         let file_name = doc
@@ -459,9 +588,10 @@ impl ModStoreSection {
                 &[("count", &line_count.to_string())],
             );
             let dirty = self.config_raw_dirty;
+            let editor_h = rems(((vp_h / 16.0) - 21.0).clamp(22.0, 42.0));
 
-            return col
-                .child(
+            return wrap_layout(
+                col.child(
                     v_flex()
                         .w_full()
                         .rounded(theme.radius)
@@ -524,7 +654,7 @@ impl ModStoreSection {
                         .child(
                             div().w_full().overflow_hidden().child(
                                 Editor::new(&self.config_raw_input)
-                                    .h(rems(30.0))
+                                    .h(editor_h)
                                     .bordered(false)
                                     .disabled(running),
                             ),
@@ -577,7 +707,8 @@ impl ModStoreSection {
                                 ),
                         ),
                 )
-                .into_any_element();
+                .into_any_element(),
+            );
         }
 
         // Visual mode: filter bar + section cards
@@ -633,13 +764,15 @@ impl ModStoreSection {
             .justify_between()
             .gap_3()
             .child(
-                div().w(rems(22.0)).child(
+                div().w(rems(24.0)).child(
                     Input::new(&self.config_search)
-                        .small()
+                        .px_3()
                         .prefix(
-                            Icon::new(IconName::Search)
-                                .small()
-                                .text_color(theme.muted_foreground),
+                            div().pl_1().pr_0p5().flex().items_center().child(
+                                Icon::new(IconName::Search)
+                                    .xsmall()
+                                    .text_color(theme.muted_foreground.opacity(0.85)),
+                            ),
                         )
                         .cleanable(true)
                         .rounded_full(),
@@ -665,8 +798,8 @@ impl ModStoreSection {
         col = col.child(filter_row);
 
         if filtered_sections.is_empty() {
-            return col
-                .child(
+            return wrap_layout(
+                col.child(
                     v_flex()
                         .w_full()
                         .items_start()
@@ -697,11 +830,14 @@ impl ModStoreSection {
                             )
                         }),
                 )
-                .into_any_element();
+                .into_any_element(),
+            );
         }
 
         let has_backup = doc.has_default_backup;
         let doc_path = doc.path.clone();
+        let multi_col_sections = vp_w >= 1650.0 && filtered_sections.len() > 1;
+        let mut section_cards = Vec::with_capacity(filtered_sections.len());
 
         for (six, section, matching) in filtered_sections {
             let match_count = matching.len();
@@ -866,9 +1002,23 @@ impl ModStoreSection {
                         ),
                 );
             }
-            col = col.child(sec_box);
+            section_cards.push(sec_box);
         }
 
-        col.into_any_element()
+        if multi_col_sections {
+            col = col.child(
+                div()
+                    .w_full()
+                    .grid()
+                    .grid_cols(2)
+                    .items_start()
+                    .gap_4()
+                    .children(section_cards),
+            );
+        } else {
+            col = col.children(section_cards);
+        }
+
+        wrap_layout(col.into_any_element())
     }
 }
