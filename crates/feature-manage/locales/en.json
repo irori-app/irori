@@ -1331,5 +1331,7 @@
   "manage.emulators.platform.standalone_hint": "Standalone emulator",
   "manage.emulators.platform.core_hint": "RetroArch core · shares shaders and controller settings",
   "manage.emulators.platform.core_auto_retroarch": "RetroArch core · installs RetroArch automatically",
-  "manage.emulators.platform.empty": "No matching platforms"
+  "manage.emulators.platform.empty": "No matching platforms",
+  "manage.launchers.battlenet.installed_only_tooltip": "Only games installed in Battle.net are listed, because Battle.net does not store your full account library locally.",
+  "manage.launchers.rockstar.installed_only_tooltip": "Only games installed in the Rockstar Games Launcher are listed, because Rockstar encrypts its local account data."
 }

@@ -179,6 +179,7 @@ pub(crate) fn build_menu(
 
     // Steam's client installs, verifies and removes its games.
     let client = id.runner == Runner::Steam;
+    let ubisoft_launcher = id.runner == Runner::Launchers && id.app_name.starts_with("ubisoft:");
     let in_client = |key: &str, icon: IconName| {
         PopupMenuItem::new(t_args(key, &[("store", id.runner.store_name())])).icon(icon)
     };
@@ -189,6 +190,18 @@ pub(crate) fn build_menu(
                 move |_, window, cx| ops::client_action(&i, ClientAction::Install, window, cx),
             ),
         );
+    } else if !game.is_installed && ubisoft_launcher {
+        let i = id.clone();
+        menu = menu.item(
+            PopupMenuItem::new(t_args(
+                "game.menu.install_in_client",
+                &[("store", "Ubisoft Connect")],
+            ))
+            .icon(IconName::Download)
+            .on_click(move |_, window, cx| {
+                ops::client_action(&i, ClientAction::Install, window, cx)
+            }),
+        );
     } else if !game.is_installed {
         if sideload && game.browser_url.is_none() {
             let i = id.clone();
@@ -198,7 +211,7 @@ pub(crate) fn build_menu(
                     .on_click(move |_, window, cx| ops::locate_program(&i, window, cx)),
             );
         }
-        if !sideload {
+        if !sideload && id.runner.manages_installs() {
             let i = id.clone();
             menu = menu.item(
                 item("game.common.install_ellipsis", IconName::Download)
@@ -659,11 +672,17 @@ pub(crate) fn build_menu(
                 }),
         );
     }
-    if game.is_installed && client {
+    if game.is_installed && (client || ubisoft_launcher) {
         menu = menu.separator();
         let i = id.clone();
+        let store = if ubisoft_launcher {
+            "Ubisoft Connect"
+        } else {
+            id.runner.store_name()
+        };
         menu = menu.item(
-            in_client("game.menu.uninstall_in_client", IconName::Trash)
+            PopupMenuItem::new(t_args("game.menu.uninstall_in_client", &[("store", store)]))
+                .icon(IconName::Trash)
                 .disabled(!idle)
                 .on_click(move |_, window, cx| {
                     ops::client_action(&i, ClientAction::Uninstall, window, cx)

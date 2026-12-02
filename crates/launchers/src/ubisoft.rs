@@ -12,6 +12,7 @@
 //!
 //! Games launch through the client with `uplay://launch/<launch id>/0`.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -20,8 +21,14 @@ use prost::Message;
 
 use crate::yaml::{self, Node};
 use crate::{
-    InstalledGame, LaunchSpec, Launcher, Registry, ScanReport, drive_c, registry, retain_present,
+    InstalledGame, LaunchSpec, Launcher, OwnedArt, OwnedGame, Registry, ScanReport, drive_c,
+    registry, retain_present,
 };
+
+/// Base URL for artwork assets referenced by Ubisoft Connect's `configurations`
+/// cache.
+pub const ASSET_URL_BASE: &str =
+    "https://ubistatic3-a.akamaihd.net/orbit/uplay_launcher_3_0/assets/";
 
 /// Where the client keeps its configuration cache, relative to `drive_c` (or
 /// `C:\`): the install folder, then, for newer clients, each user's local
@@ -71,6 +78,14 @@ pub struct Product {
     pub executable: Option<String>,
     /// The first executable's registry value path for its full path.
     pub executable_register: Option<String>,
+    /// True when the YAML marks this entry as a DLC/ULC rather than a base game.
+    pub is_dlc: bool,
+    /// True when the YAML binds this entry to another store (Steam, Epic…).
+    pub is_third_party: bool,
+    /// Product ids listed under `root.addons`, filtered out of standalone owned games.
+    pub addon_ids: Vec<u32>,
+    /// Artwork URLs resolved from the configuration metadata.
+    pub art: OwnedArt,
 }
 
 /// Products the client can start, from the bytes of a `configurations` file.
@@ -181,7 +196,85 @@ fn product_from_record(record: &Record) -> Option<Product> {
         install_dir_register: text_at(exe, &["working_directory", "register"]),
         executable: text_at(exe, &["path", "relative"]),
         executable_register: text_at(exe, &["path", "register"]),
+        is_dlc: is_truthy(root.get("is_ulc")) || is_truthy(root.get("is_dlc")),
+        is_third_party: has_third_party_platform(root.get("third_party_platform")),
+        addon_ids: parse_addon_ids(root.get("addons")),
+        art: product_art(&doc, root),
     })
+}
+
+fn is_truthy(node: Option<&Node>) -> bool {
+    node.and_then(Node::as_str).is_some_and(|v| {
+        let v = v.trim();
+        v.eq_ignore_ascii_case("yes") || v.eq_ignore_ascii_case("true") || v == "1"
+    })
+}
+
+fn has_third_party_platform(node: Option<&Node>) -> bool {
+    match node {
+        None | Some(Node::Null) => false,
+        Some(Node::Scalar(s)) => {
+            let s = s.trim();
+            !s.is_empty()
+                && !s.eq_ignore_ascii_case("none")
+                && !s.eq_ignore_ascii_case("null")
+                && !s.eq_ignore_ascii_case("false")
+                && !s.eq_ignore_ascii_case("no")
+        }
+        Some(Node::Map(entries)) => !entries.is_empty(),
+        Some(Node::Seq(items)) => !items.is_empty(),
+    }
+}
+
+fn parse_addon_ids(node: Option<&Node>) -> Vec<u32> {
+    node.and_then(Node::as_seq)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    item.get("id")
+                        .and_then(Node::as_str)
+                        .or_else(|| item.as_str())
+                        .and_then(|s| s.trim().parse::<u32>().ok())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn product_art(doc: &Node, root: &Node) -> OwnedArt {
+    OwnedArt {
+        cover: resolve_asset(doc, root, "thumb_image"),
+        background: resolve_asset(doc, root, "background_image"),
+        logo: resolve_asset(doc, root, "logo_image"),
+        icon: resolve_asset(doc, root, "icon_image"),
+    }
+}
+
+fn resolve_asset(doc: &Node, root: &Node, key: &str) -> Option<String> {
+    let raw = root.get(key).and_then(Node::as_str)?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let resolved = doc
+        .path(&["localizations", "default", raw])
+        .and_then(Node::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(raw);
+    if is_placeholder(resolved) {
+        return None;
+    }
+    if resolved.starts_with("https://") || resolved.starts_with("http://") {
+        return Some(resolved.to_string());
+    }
+    if !resolved.contains('.') || resolved.contains(char::is_whitespace) {
+        return None;
+    }
+    Some(format!(
+        "{ASSET_URL_BASE}{}",
+        resolved.trim_start_matches('/')
+    ))
 }
 
 /// `root.name`, resolved through `localizations.default` when it is a key,
@@ -216,6 +309,37 @@ fn is_placeholder(name: &str) -> bool {
 /// How Ubisoft Connect launches a product.
 pub fn launch_spec(launch_id: u32) -> LaunchSpec {
     LaunchSpec::Uri(format!("uplay://launch/{launch_id}/0"))
+}
+
+/// How Ubisoft Connect opens its install dialog for a product.
+pub fn install_spec(install_id: u32) -> LaunchSpec {
+    LaunchSpec::Uri(format!("uplay://install/{install_id}"))
+}
+
+/// How Ubisoft Connect opens its uninstall dialog for a product.
+pub fn uninstall_spec(install_id: u32) -> LaunchSpec {
+    LaunchSpec::Uri(format!("uplay://uninstall/{install_id}"))
+}
+
+/// Owned base games from the configuration cache (excluding DLCs/ULCs, entries
+/// listed in another product's `addons`, and copies bound to another store).
+pub fn owned_games(products: &[Product]) -> Vec<OwnedGame> {
+    let addon_ids: HashSet<u32> = products
+        .iter()
+        .flat_map(|p| p.addon_ids.iter().copied())
+        .collect();
+    products
+        .iter()
+        .filter(|p| !p.is_dlc && !p.is_third_party && !addon_ids.contains(&p.install_id))
+        .map(|product| OwnedGame {
+            launcher: Launcher::Ubisoft,
+            id: product.install_id.to_string(),
+            title: product.name.clone(),
+            art: product.art.clone(),
+            install: Some(install_spec(product.install_id)),
+            uninstall: Some(uninstall_spec(product.install_id)),
+        })
+        .collect()
 }
 
 /// The products the registry (`HKEY_LOCAL_MACHINE`) records as installed.
@@ -283,6 +407,7 @@ pub fn scan_drive(drive: &Path, registry: &Registry) -> ScanReport {
     let (products, warnings) = parse_configurations(&bytes);
     report.warnings.extend(warnings);
     report.games = installed_games(&products, registry);
+    report.owned = owned_games(&products);
     retain_present(drive, &mut report);
     report
 }
@@ -448,5 +573,75 @@ localizations:\n\
             Some(r"D:\Games\AC Origins\ACOrigins.exe")
         );
         assert_eq!(games[1].launch.launcher_args(), ["uplay://launch/4923/0"]);
+    }
+
+    #[test]
+    fn owned_games_filter_dlcs_addons_and_third_party_copies_and_resolve_art() {
+        let base_yaml = "\
+version: 2.0
+root:
+  name: l1
+  thumb_image: l2
+  background_image: bg_505.jpg
+  logo_image: l3
+  icon_image: icon_505.ico
+  addons:
+    - id: 506
+  start_game:
+    online: {}
+localizations:
+  default:
+    l1: \"Watch Dogs 2\"
+    l2: \"cover_505.jpg\"
+    l3: \"logo_505.png\"
+";
+        let addon_yaml = "root:\n  name: Watch Dogs 2 DLC\n  start_game:\n    online: {}\n";
+        let ulc_yaml = "root:\n  name: Deluxe Pack\n  is_ulc: yes\n  start_game:\n    online: {}\n";
+        let steam_yaml = "\
+root:
+  name: Far Cry 6 (Steam)
+  third_party_platform:
+    name: Steam
+  start_game:
+    online: {}
+";
+        let bytes = configurations(&[
+            record(505, 505, base_yaml),
+            record(506, 506, addon_yaml),
+            record(507, 507, ulc_yaml),
+            record(508, 508, steam_yaml),
+        ]);
+        let (products, warnings) = parse_configurations(&bytes);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let owned = owned_games(&products);
+        assert_eq!(owned.len(), 1);
+
+        let wd2 = &owned[0];
+        assert_eq!(wd2.app_name(), "ubisoft:505");
+        assert_eq!(wd2.title, "Watch Dogs 2");
+        assert_eq!(
+            wd2.art.cover.as_deref(),
+            Some("https://ubistatic3-a.akamaihd.net/orbit/uplay_launcher_3_0/assets/cover_505.jpg")
+        );
+        assert_eq!(
+            wd2.art.background.as_deref(),
+            Some("https://ubistatic3-a.akamaihd.net/orbit/uplay_launcher_3_0/assets/bg_505.jpg")
+        );
+        assert_eq!(
+            wd2.art.logo.as_deref(),
+            Some("https://ubistatic3-a.akamaihd.net/orbit/uplay_launcher_3_0/assets/logo_505.png")
+        );
+        assert_eq!(
+            wd2.art.icon.as_deref(),
+            Some("https://ubistatic3-a.akamaihd.net/orbit/uplay_launcher_3_0/assets/icon_505.ico")
+        );
+        assert_eq!(
+            wd2.install,
+            Some(LaunchSpec::Uri("uplay://install/505".into()))
+        );
+        assert_eq!(
+            wd2.uninstall,
+            Some(LaunchSpec::Uri("uplay://uninstall/505".into()))
+        );
     }
 }

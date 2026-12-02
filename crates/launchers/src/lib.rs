@@ -155,6 +155,56 @@ impl Launcher {
             Launcher::BattleNet | Launcher::EaApp | Launcher::Ubisoft => SignIn::Unknown,
         }
     }
+
+    /// Files and folders whose changes indicate login, install, or removal
+    /// activity for this launcher. `wine_root` is `Some` for a Wine/Proton
+    /// prefix and `None` on Windows.
+    pub fn watch_targets(self, wine_root: Option<&Path>, drive: &Path) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        match self {
+            Launcher::Ubisoft => {
+                if let Some(root) = wine_root {
+                    paths.push(root.join(registry::SYSTEM_REG));
+                }
+                paths.push(drive.join(ubisoft::CONFIGURATIONS));
+                for user in user_homes(drive) {
+                    paths.push(user.join(ubisoft::USER_CONFIGURATIONS));
+                }
+            }
+            Launcher::BattleNet => {
+                paths.push(drive.join(battlenet::PRODUCT_DB));
+            }
+            Launcher::EaApp => {
+                for dir in ea::GAME_DIRS {
+                    paths.push(drive.join(dir));
+                }
+            }
+            Launcher::Rockstar => {
+                if let Some(root) = wine_root {
+                    paths.push(root.join(registry::SYSTEM_REG));
+                }
+                for docs in user_documents(drive) {
+                    paths.push(docs.join(rockstar::DOCUMENTS_DIR));
+                }
+            }
+        }
+        paths
+    }
+}
+
+/// Home folders of the non-Public users under `drive/users`.
+fn user_homes(drive: &Path) -> Vec<PathBuf> {
+    let Ok(users) = fs::read_dir(drive.join("users")) else {
+        return Vec::new();
+    };
+    let mut found: Vec<PathBuf> = users
+        .flatten()
+        .filter(|u| !u.file_name().eq_ignore_ascii_case("Public"))
+        .map(|u| u.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    found.sort();
+    found
 }
 
 /// Whether someone is signed in to a launcher, as far as its local data tells.
@@ -229,18 +279,55 @@ impl InstalledGame {
     }
 }
 
+/// Artwork URLs a launcher's local metadata names for a game.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnedArt {
+    pub cover: Option<String>,
+    pub background: Option<String>,
+    pub logo: Option<String>,
+    pub icon: Option<String>,
+}
+
+/// A game a launcher's local cache lists as belonging to the signed-in
+/// account, whether or not it is currently installed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnedGame {
+    pub launcher: Launcher,
+    /// The launcher's id for the game (Ubisoft install id).
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub art: OwnedArt,
+    /// How the launcher opens its install prompt for this game, when known.
+    pub install: Option<LaunchSpec>,
+    /// How the launcher opens its uninstall prompt for this game, when known.
+    pub uninstall: Option<LaunchSpec>,
+}
+
+impl OwnedGame {
+    /// Irori's app name for the game: `<launcher id>:<game id>`.
+    pub fn app_name(&self) -> String {
+        format!("{}:{}", self.launcher.id(), self.id)
+    }
+}
+
 /// The games a scan found, and what it couldn't read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScanReport {
     pub games: Vec<InstalledGame>,
+    /// Owned games read from a launcher's local cache (may overlap `games`).
+    pub owned: Vec<OwnedGame>,
     /// Problems worded for the user, one per unreadable file or entry.
     pub warnings: Vec<String>,
 }
 
 impl ScanReport {
-    /// Appends another report's games and warnings.
+    /// Appends another report's games, owned entries and warnings.
     pub fn merge(&mut self, other: ScanReport) {
         self.games.extend(other.games);
+        self.owned.extend(other.owned);
         self.warnings.extend(other.warnings);
     }
 }
@@ -459,6 +546,20 @@ mod tests {
         assert_eq!(report.warnings.len(), 2, "{:?}", report.warnings);
         assert!(report.warnings[0].contains("Brand New Game"));
         assert!(report.warnings[1].contains("Broken"));
+
+        let owned_names: Vec<String> = report.owned.iter().map(OwnedGame::app_name).collect();
+        assert_eq!(owned_names, ["ubisoft:635", "ubisoft:3539", "ubisoft:800"]);
+
+        let ubi_targets = Launcher::Ubisoft.watch_targets(Some(prefix), &drive);
+        assert!(ubi_targets.contains(&prefix.join(registry::SYSTEM_REG)));
+        assert!(ubi_targets.contains(&drive.join(ubisoft::CONFIGURATIONS)));
+        assert!(
+            ubi_targets.contains(
+                &drive
+                    .join("users/steamuser")
+                    .join(ubisoft::USER_CONFIGURATIONS)
+            )
+        );
 
         let single = Launcher::EaApp.scan_prefix(prefix);
         assert_eq!(single.games.len(), 1);

@@ -25,8 +25,13 @@ impl Node {
 
     /// The first item of a sequence.
     pub(crate) fn first(&self) -> Option<&Node> {
+        self.as_seq().and_then(|items| items.first())
+    }
+
+    /// All items of a sequence.
+    pub(crate) fn as_seq(&self) -> Option<&[Node]> {
         match self {
-            Node::Seq(items) => items.first(),
+            Node::Seq(items) => Some(items),
             _ => None,
         }
     }
