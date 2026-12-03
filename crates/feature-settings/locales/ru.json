@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "Обложки и метаданные",
   "settings.subtab.advanced.compat": "Epic и Wine",
   "settings.subtab.advanced.compat_windows": "Инструменты Epic",
-  "settings.subtab.advanced.imports": "Импорт",
   "settings.group.artwork_sources": "Источники обложек и метаданных",
   "settings.group_desc.artwork_sources": "Включите дополнительные источники для загрузки недостающих обложек, тегов и сведений об играх.",
   "settings.group.artwork_cache": "Кэш обложек",

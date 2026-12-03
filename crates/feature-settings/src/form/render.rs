@@ -457,19 +457,8 @@ impl SettingsForm {
                 }
             }
             FieldKind::Action(action) => {
-                if action == ActionKind::ImportHeroic
-                    && let Some(summary) = &self.import_summary
-                    && let Some(row) = row
-                {
-                    row.help = summary.clone();
-                }
                 let (key, danger) = match action {
                     ActionKind::ResetSettings => ("settings.action.reset_settings", true),
-                    ActionKind::ImportHeroic
-                    | ActionKind::ImportLutris
-                    | ActionKind::ImportBottles
-                    | ActionKind::ImportFaugus
-                    | ActionKind::ImportPlaynite => ("settings.action.import", false),
                     ActionKind::OpenWindowsFiles => ("settings.action.use_irori", false),
                 };
                 Button::new(id("action"))

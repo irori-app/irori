@@ -469,43 +469,7 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "limit",
         "thumbnail",
     ]),
-    // ---- Advanced -> Epic & Wine ----
-    app(
-        "panel.eos-overlay",
-        "settings.field.panel_eos_overlay.label",
-        Advanced,
-        "settings.group.epic_games",
-        Panel(PanelKind::EosOverlay),
-    )
-    .tag(Verbatim("Epic"))
-    .help("settings.field.panel_eos_overlay.help")
-    .tooltip("settings.field.panel_eos_overlay.tip")
-    .keywords(&[
-        "eos",
-        "overlay",
-        "epic online services",
-        "epic",
-        "legendary",
-    ]),
-    app(
-        "panel.egl-sync",
-        "settings.field.panel_egl_sync.label",
-        Advanced,
-        "settings.group.epic_games",
-        Panel(PanelKind::EglSync),
-    )
-    .tag(Verbatim("Epic"))
-    .help("settings.field.panel_egl_sync.help")
-    .tooltip("settings.field.panel_egl_sync.tip")
-    .keywords(&[
-        "egl",
-        "egs",
-        "epic games launcher",
-        "sync",
-        "epic",
-        "legendary",
-        "link",
-    ]),
+    // ---- Advanced -> Wine & system ----
     app(
         "iroriCompatToolsPath",
         "settings.field.compat_tools_path.label",
@@ -609,84 +573,6 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     .help("settings.field.allow_installation_broken_anticheat.help")
     .tooltip("settings.field.allow_installation_broken_anticheat.tip")
     .keywords(&["anticheat", "eac", "battleye", "denied"]),
-    // ---- Advanced -> Imports (rendered by ImportsPanel; indexed here for search) ----
-    app(
-        "action.import-heroic",
-        "settings.field.action_import_heroic.label",
-        Advanced,
-        "settings.group.imports",
-        Action(ActionKind::ImportHeroic),
-    )
-    .help("settings.field.action_import_heroic.help")
-    .tooltip("settings.field.action_import_heroic.tip")
-    .keywords(&["heroic", "import", "migrate"]),
-    app(
-        "action.import-lutris",
-        "settings.field.action_import_lutris.label",
-        Advanced,
-        "settings.group.imports",
-        Action(ActionKind::ImportLutris),
-    )
-    .help("settings.field.action_import_lutris.help")
-    .tooltip("settings.field.action_import_lutris.tip")
-    .keywords(&["lutris", "import", "migrate", "emulator"]),
-    app(
-        "action.import-bottles",
-        "settings.field.action_import_bottles.label",
-        Advanced,
-        "settings.group.imports",
-        Action(ActionKind::ImportBottles),
-    )
-    .help("settings.field.action_import_bottles.help")
-    .tooltip("settings.field.action_import_bottles.tip")
-    .keywords(&["bottles", "import", "migrate", "wine", "prefix"]),
-    app(
-        "action.import-faugus",
-        "settings.field.action_import_faugus.label",
-        Advanced,
-        "settings.group.imports",
-        Action(ActionKind::ImportFaugus),
-    )
-    .help("settings.field.action_import_faugus.help")
-    .tooltip("settings.field.action_import_faugus.tip")
-    .keywords(&["faugus", "import", "migrate", "proton", "umu"]),
-    app(
-        "iroriLauncherImports.lutris",
-        "settings.field.launcher_sync_lutris.label",
-        Advanced,
-        "settings.group.imports",
-        Toggle,
-    )
-    .help("settings.field.launcher_sync.help")
-    .keywords(&["lutris", "sync", "import", "keep"]),
-    app(
-        "iroriLauncherImports.bottles",
-        "settings.field.launcher_sync_bottles.label",
-        Advanced,
-        "settings.group.imports",
-        Toggle,
-    )
-    .help("settings.field.launcher_sync.help")
-    .keywords(&["bottles", "sync", "import", "keep"]),
-    app(
-        "iroriLauncherImports.faugus",
-        "settings.field.launcher_sync_faugus.label",
-        Advanced,
-        "settings.group.imports",
-        Toggle,
-    )
-    .help("settings.field.launcher_sync.help")
-    .keywords(&["faugus", "sync", "import", "keep"]),
-    app(
-        "action.import-playnite",
-        "settings.field.action_import_playnite.label",
-        Advanced,
-        "settings.group.imports",
-        Action(ActionKind::ImportPlaynite),
-    )
-    .help("settings.field.action_import_playnite.help")
-    .tooltip("settings.field.action_import_playnite.tip")
-    .keywords(&["playnite", "import", "migrate", "playtime", "windows"]),
 ];
 
 pub(super) const SAVES: &[FieldSpec] = &[

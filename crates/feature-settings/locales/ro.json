@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "Ilustrații și metadate",
   "settings.subtab.advanced.compat": "Epic și Wine",
   "settings.subtab.advanced.compat_windows": "Unelte Epic",
-  "settings.subtab.advanced.imports": "Importuri",
   "settings.group.artwork_sources": "Surse de ilustrații și metadate",
   "settings.group_desc.artwork_sources": "Activează furnizorii opționali pentru a completa copertele, etichetele și detaliile lipsă ale jocurilor.",
   "settings.group.artwork_cache": "Cache ilustrații",

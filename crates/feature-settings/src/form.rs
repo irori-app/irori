@@ -192,13 +192,7 @@ pub struct SettingsForm {
     highlighted_field: Option<&'static str>,
     highlight_timer: Option<Task<()>>,
     busy: HashSet<ActionKind>,
-    import_summary: Option<SharedString>,
-    heroic_detected: bool,
-    lutris_detected: bool,
-    bottles_detected: bool,
-    faugus_detected: bool,
-    playnite_detected: bool,
-    /// Self-contained panels (controllers, EOS overlay, EGL sync, save sync).
+    /// Self-contained panels (controllers, save sync, etc.).
     panels: HashMap<&'static str, AnyView>,
     /// Whether the LaunchBox storage panel has active or stored content to show.
     launchbox_visible: bool,
@@ -208,8 +202,6 @@ pub struct SettingsForm {
     native: bool,
     /// Game target: Irori can install Windows graphics mods (OptiScaler) for this game.
     supports_optiscaler: bool,
-    /// The shell installed the Epic store handle.
-    epic_available: bool,
     /// Language of the retained placeholders and select items.
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
@@ -270,18 +262,11 @@ impl SettingsForm {
             highlighted_field: None,
             highlight_timer: None,
             busy: HashSet::new(),
-            import_summary: None,
-            heroic_detected: irori_ui::hooks::heroic_detected(),
-            lutris_detected: irori_ui::hooks::lutris_detected(),
-            bottles_detected: irori_ui::hooks::bottles_detected(),
-            faugus_detected: irori_ui::hooks::faugus_detected(),
-            playnite_detected: irori_extras::playnite::is_installed(),
             panels: HashMap::new(),
             launchbox_visible: false,
             optiscaler_panel: None,
             native: false,
             supports_optiscaler: false,
-            epic_available: crate::stores::epic(cx).is_some(),
             language: LanguageStamp::new(),
             _subscriptions: Vec::new(),
         };

@@ -44,6 +44,7 @@ const RAIL_WIDTH_REM: f32 = 17.5;
 mod actions;
 mod cards;
 mod detail;
+pub(crate) mod epic_tools;
 mod importers;
 mod model;
 #[cfg(test)]
@@ -73,6 +74,8 @@ pub struct AccountsView {
     logging_out: BTreeSet<(Runner, String)>,
     disconnecting: BTreeSet<Runner>,
     steam_ops: Entity<crate::steam_library::SteamLibraryOps>,
+    eos_overlay: Option<Entity<epic_tools::EosOverlayPanel>>,
+    egl_sync: Option<Entity<epic_tools::EglSyncPanel>>,
     xbox_market: Entity<InputState>,
     #[cfg(target_os = "linux")]
     xbox_live: irori_launchers::XboxAccountStatus,
@@ -104,6 +107,13 @@ impl AccountsView {
         crate::i18n::register();
         let m = models(cx).clone();
         let steam_ops = crate::steam_library::steam_library_ops(cx);
+        let (eos_overlay, egl_sync) = match epic_tools::epic_store(cx) {
+            Some(epic) => (
+                Some(cx.new(|cx| epic_tools::EosOverlayPanel::new(epic.clone(), window, cx))),
+                Some(cx.new(|cx| epic_tools::EglSyncPanel::new(epic, window, cx))),
+            ),
+            None => (None, None),
+        };
         let initial_market = m.settings.read(cx).app.xbox_market.clone();
         let xbox_market = cx.new(|cx| {
             InputState::new(window, cx)
@@ -146,6 +156,8 @@ impl AccountsView {
             logging_out: BTreeSet::new(),
             disconnecting: BTreeSet::new(),
             steam_ops,
+            eos_overlay,
+            egl_sync,
             xbox_market,
             #[cfg(target_os = "linux")]
             xbox_live: irori_launchers::XboxAccountStatus::default(),

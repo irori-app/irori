@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "Görseller ve meta veriler",
   "settings.subtab.advanced.compat": "Epic ve Wine",
   "settings.subtab.advanced.compat_windows": "Epic araçları",
-  "settings.subtab.advanced.imports": "İçe aktarmalar",
   "settings.group.artwork_sources": "Görsel ve meta veri kaynakları",
   "settings.group_desc.artwork_sources": "Eksik kapakları, etiketleri ve oyun ayrıntılarını doldurmak için isteğe bağlı sağlayıcıları etkinleştirin.",
   "settings.group.artwork_cache": "Görsel önbelleği",

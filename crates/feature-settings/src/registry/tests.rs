@@ -109,7 +109,7 @@ fn search_matches_labels_keywords_and_tags() {
 #[test]
 fn search_finds_actions() {
     crate::i18n::register();
-    assert!(search("heroic").any(|f| f.path == "action.import-heroic"));
+    assert!(search("reset").any(|f| f.path == "action.reset-settings"));
     assert!(search("cache").any(|f| f.path == "iroriArtCacheLimit"));
     assert!(search("clear cache").any(|f| f.path == "iroriArtCacheLimit"));
 }
@@ -361,8 +361,6 @@ fn controller_and_epic_rows_are_findable() {
         assert_eq!(find(p).unwrap().section, FieldSection::Controller);
     }
     assert!(paths("rebind").contains(&"panel.button-map"));
-    assert!(paths("egl").contains(&"panel.egl-sync"));
-    assert!(paths("eos overlay").contains(&"panel.eos-overlay"));
     assert!(paths("discord").contains(&"discordClientId"));
     assert!(paths("sync saves").contains(&"panel.sync-saves"));
     assert_eq!(find("panel.sync-saves").unwrap().scope, Scope::GameOnly);
@@ -392,10 +390,14 @@ fn search_matches_english_text() {
 
 #[test]
 fn general_redesign_relocations_and_inverted_toggles() {
-    for path in ["disablePlaytimeSync", "disableGOGPresence"] {
-        let f = find(path).unwrap_or_else(|| panic!("{path}"));
-        assert!(f.inverted, "{path} should be inverted");
-        assert_eq!(f.section, FieldSection::General);
+    let f = find("disablePlaytimeSync").expect("disablePlaytimeSync");
+    assert!(f.inverted, "disablePlaytimeSync should be inverted");
+    assert_eq!(f.section, FieldSection::General);
+    for moved in ["cometSupport", "disableGOGPresence", "panel.eos-overlay", "panel.egl-sync"] {
+        assert!(
+            find(moved).is_none(),
+            "{moved} now lives inside the Stores Hub instead of Settings"
+        );
     }
     for path in [
         "startInConsoleMode",

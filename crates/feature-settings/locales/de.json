@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "Artwork & Metadaten",
   "settings.subtab.advanced.compat": "Epic & Wine",
   "settings.subtab.advanced.compat_windows": "Epic-Tools",
-  "settings.subtab.advanced.imports": "Importe",
   "settings.group.artwork_sources": "Artwork- & Metadatenquellen",
   "settings.group_desc.artwork_sources": "Optionale Anbieter aktivieren, um fehlende Cover, Tags und Spieldetails zu ergänzen.",
   "settings.group.artwork_cache": "Artwork-Cache",

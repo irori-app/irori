@@ -192,11 +192,6 @@ pub(crate) const ADVANCED_TABS: &[SubTab] = &[
         label_key: "settings.subtab.advanced.compat",
         icon: IconName::Wrench,
     },
-    SubTab {
-        id: "imports",
-        label_key: "settings.subtab.advanced.imports",
-        icon: IconName::Import,
-    },
 ];
 
 /// Sub-tabs of Settings -> Advanced adjusted for the current host (Windows
@@ -349,9 +344,7 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
         | "panel.launchbox"
         | "iroriUi.programIconArt"
         | "iroriArtCacheLimit" => Some("artwork"),
-        "panel.eos-overlay"
-        | "panel.egl-sync"
-        | "iroriCompatToolsPath"
+        "iroriCompatToolsPath"
         | "defaultWinePrefixDir"
         | "iroriCrossoverBottlesPath"
         | "defaultSteamPath"
@@ -359,14 +352,6 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
         | "showValveProton"
         | "action.open-windows-files"
         | "allowInstallationBrokenAnticheat" => Some("compat"),
-        "action.import-heroic"
-        | "action.import-lutris"
-        | "action.import-bottles"
-        | "action.import-faugus"
-        | "iroriLauncherImports.lutris"
-        | "iroriLauncherImports.bottles"
-        | "iroriLauncherImports.faugus"
-        | "action.import-playnite" => Some("imports"),
         _ => None,
     }
 }
@@ -447,9 +432,7 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriSunshine.address"
         | "iroriSunshine.matchClient"
         | "panel.sunshine"
-        | "cometSupport"
-        | "disablePlaytimeSync"
-        | "disableGOGPresence" => Some("integrations"),
+        | "disablePlaytimeSync" => Some("integrations"),
         _ => None,
     }
 }

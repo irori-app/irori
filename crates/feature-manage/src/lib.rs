@@ -46,6 +46,7 @@ mod xbox {
     pub fn open_offline_play_dialog(_window: &mut Window, _cx: &mut App) {}
 }
 
+pub use accounts::epic_tools::install_epic_store;
 #[cfg(test)]
 pub(crate) use accounts::AccountsView;
 pub use deals::set_deals_shown;

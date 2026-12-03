@@ -14,7 +14,6 @@ irori-ui.workspace = true
 irori-runtime.workspace = true
 irori-reshade.workspace = true
 irori-extras.workspace = true
-irori-epic.workspace = true
 irori-steam.workspace = true
 irori-emulation.workspace = true
 irori-bigpicture.workspace = true

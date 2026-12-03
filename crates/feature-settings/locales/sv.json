@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "Omslag och metadata",
   "settings.subtab.advanced.compat": "Epic och Wine",
   "settings.subtab.advanced.compat_windows": "Epic-verktyg",
-  "settings.subtab.advanced.imports": "Importer",
   "settings.group.artwork_sources": "Källor för omslag och metadata",
   "settings.group_desc.artwork_sources": "Aktivera valfria leverantörer för att fylla i saknade omslag, taggar och spelinformation.",
   "settings.group.artwork_cache": "Omslagscache",

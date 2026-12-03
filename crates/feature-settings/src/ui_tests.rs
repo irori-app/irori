@@ -2414,10 +2414,8 @@ fn logs_hub_viewer_and_viewport_expand_to_nonzero_height(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn advanced_subtabs_order_igdb_and_render_imports_panel(cx: &mut TestAppContext) {
+fn advanced_subtabs_order_igdb_and_link_to_stores(cx: &mut TestAppContext) {
     use gpui_kit::{App, VisualTestContext, Window};
-
-    use crate::imports::DetectedLaunchers;
 
     let (handle, view) = open(cx, |window, cx| {
         SettingsView::new("advanced".into(), window, cx)
@@ -2465,7 +2463,7 @@ fn advanced_subtabs_order_igdb_and_render_imports_panel(cx: &mut TestAppContext)
     assert_eq!(pos("panel.igdb"), pos("iroriIgdb") + 1);
     assert!(pos("panel.igdb") < pos("iroriSteamTitleMatch"));
 
-    // Deep-linking "advanced/compat" switches directly to Epic & Wine.
+    // Deep-linking "advanced/compat" switches directly to Wine & system.
     redraw(&mut vcx, &mut |window, cx| {
         view.update(cx, |v, cx| v.set_section("advanced/compat", window, cx));
     });
@@ -2481,40 +2479,8 @@ fn advanced_subtabs_order_igdb_and_render_imports_panel(cx: &mut TestAppContext)
     );
     assert!(!compat_paths.contains(&"steamGridDbApiKey"));
 
-    // Imports tab renders cleanly for both empty and populated launcher states.
-    redraw(&mut vcx, &mut |window, cx| {
-        view.update(cx, |v, cx| {
-            v.imports_panel().update(cx, |p, cx| {
-                p.set_detected_for_test(DetectedLaunchers::default(), cx)
-            });
-            v.set_subtab_for_test("imports", window, cx);
-        });
-    });
-    assert_eq!(
-        vcx.read(|cx| view.read(cx).advanced_tab_for_test()),
-        "imports"
-    );
-    assert!(vcx.debug_bounds("import-row-heroic").is_none());
-
-    redraw(&mut vcx, &mut |_, cx| {
-        view.update(cx, |v, cx| {
-            v.imports_panel().update(cx, |p, cx| {
-                p.set_detected_for_test(
-                    DetectedLaunchers {
-                        heroic: true,
-                        lutris: true,
-                        bottles: true,
-                        faugus: false,
-                        playnite: false,
-                    },
-                    cx,
-                );
-            });
-        });
-    });
-    assert!(vcx.debug_bounds("import-row-heroic").is_some());
-    assert!(vcx.debug_bounds("import-row-lutris").is_some());
-    assert!(vcx.debug_bounds("import-row-bottles").is_some());
+    // Imports moved to Stores; the footer strip links directly to Stores & imports.
+    assert!(vcx.debug_bounds("advanced-goto-stores").is_some());
 }
 
 #[gpui_kit::test]

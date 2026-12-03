@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "Artwork en metadata",
   "settings.subtab.advanced.compat": "Epic en Wine",
   "settings.subtab.advanced.compat_windows": "Epic-hulpmiddelen",
-  "settings.subtab.advanced.imports": "Importeren",
   "settings.group.artwork_sources": "Artwork- en metadatabronnen",
   "settings.group_desc.artwork_sources": "Schakel optionele aanbieders in om ontbrekende covers, tags en gamegegevens aan te vullen.",
   "settings.group.artwork_cache": "Artwork-cache",
