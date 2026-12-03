@@ -63,16 +63,34 @@ pub(crate) fn wrapped_tooltip(
     .build(window, cx)
 }
 
-/// A hairline-bordered tonal surface for one object (a store, the current download).
+/// A hairline-bordered tonal surface for one object (a store, the current download),
+/// finished with a subtle top specular sheen and soft elevation shadow.
 pub(crate) fn card(cx: &App) -> Div {
     let theme = cx.theme();
+    let sheen = if theme.mode.is_dark() {
+        gpui_kit::white().opacity(0.06)
+    } else {
+        gpui_kit::white().opacity(0.45)
+    };
     v_flex()
+        .relative()
+        .overflow_hidden()
         .p_4()
         .gap_3()
-        .rounded(rems(0.75))
+        .rounded(rems(0.85))
         .border_1()
         .border_color(irori_ui::surface::hairline_color(cx))
         .bg(theme.group_box)
+        .shadow(irori_ui::surface::elevation_shadow(cx))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(1.))
+                .bg(sheen),
+        )
 }
 
 /// Wrapped plain-language tooltip built lazily on hover.

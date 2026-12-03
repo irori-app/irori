@@ -139,7 +139,7 @@ impl BigPictureView {
             .text_base()
             .map(|d| {
                 if current {
-                    d.bg(c.foreground.opacity(if is_dark { 0.14 } else { 0.10 }))
+                    d.bg(c.primary.opacity(if is_dark { 0.20 } else { 0.16 }))
                         .border_color(c.primary.opacity(0.55))
                         .font_bold()
                         .text_color(c.foreground)

@@ -124,7 +124,7 @@ pub(super) fn icon_tile(icon: IconName, tone: Option<PillTone>, cx: &App) -> Div
 pub(super) fn capsule_card(highlighted: bool, cx: &App) -> Div {
     let t = cx.theme();
     let (bg, border) = if highlighted {
-        (t.primary.opacity(0.07), t.primary.opacity(0.36))
+        (t.primary.opacity(0.09), t.primary.opacity(0.42))
     } else {
         (t.background, irori_ui::surface::hairline_color(cx))
     };
@@ -133,7 +133,7 @@ pub(super) fn capsule_card(highlighted: bool, cx: &App) -> Div {
         .min_w_0()
         .p_3()
         .gap_2()
-        .rounded(t.radius_lg)
+        .rounded(gpui_kit::rems(0.8))
         .bg(bg)
         .border_1()
         .border_color(border)
@@ -232,16 +232,32 @@ pub(super) fn pane_shell(
 ) -> AnyElement {
     let t = cx.theme();
     let border = irori_ui::surface::hairline_color(cx);
+    let sheen = if t.mode.is_dark() {
+        gpui_kit::white().opacity(0.06)
+    } else {
+        gpui_kit::white().opacity(0.45)
+    };
     v_flex()
         .id(id)
         .debug_selector(move || id.into())
+        .relative()
         .size_full()
         .min_h_0()
-        .rounded(t.radius_lg)
+        .rounded(gpui_kit::rems(0.9))
         .border_1()
         .border_color(border)
         .bg(t.group_box)
+        .shadow(irori_ui::surface::elevation_shadow(cx))
         .overflow_hidden()
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(1.))
+                .bg(sheen),
+        )
         .child(
             header
                 .w_full()

@@ -164,24 +164,32 @@ pub(super) fn status_pill(label: SharedString, tone: StatusTone, cx: &App) -> Di
         .child(label)
 }
 
-/// Framed icon container for a store mark.
+/// Framed icon medallion for a store mark.
 pub(super) fn store_icon_tile(runner: Runner, muted_icon: bool, cx: &App) -> Div {
     let theme = cx.theme();
-    let color = if muted_icon {
-        theme.muted_foreground
+    let (color, bg, border) = if muted_icon {
+        (
+            theme.muted_foreground,
+            theme.background,
+            irori_ui::surface::hairline_color(cx),
+        )
     } else {
-        theme.foreground
+        (
+            theme.foreground,
+            theme.primary.opacity(0.10),
+            theme.primary.opacity(0.28),
+        )
     };
     div()
-        .w_8()
-        .h_8()
+        .w_9()
+        .h_9()
         .flex()
         .items_center()
         .justify_center()
-        .rounded(theme.radius)
-        .bg(theme.background)
+        .rounded(gpui_kit::rems(0.65))
+        .bg(bg)
         .border_1()
-        .border_color(theme.border)
+        .border_color(border)
         .flex_shrink_0()
         .child(store_icon(runner).text_color(color))
 }

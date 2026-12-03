@@ -116,17 +116,34 @@ impl AccountsView {
                     .child(connect_btn)
                     .children(turn_off),
             );
+        let sheen = if theme.mode.is_dark() {
+            gpui_kit::white().opacity(0.06)
+        } else {
+            gpui_kit::white().opacity(0.45)
+        };
         let tile = v_flex()
             .id(ElementId::Name(format!("account-{}", runner.id()).into()))
             .debug_selector(move || format!("account-{}", runner.id()))
+            .relative()
+            .overflow_hidden()
             .w_full()
             .px_4()
             .py_3p5()
             .gap_2p5()
-            .rounded(gpui_kit::rems(0.75))
+            .rounded(gpui_kit::rems(0.85))
             .border_1()
             .border_color(irori_ui::surface::hairline_color(cx))
             .bg(theme.group_box)
+            .shadow(irori_ui::surface::elevation_shadow(cx))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(gpui_kit::px(1.))
+                    .bg(sheen),
+            )
             .child(top_row);
         #[cfg(target_os = "linux")]
         if runner == Runner::Xbox
