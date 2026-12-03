@@ -2,23 +2,31 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_kit::component::input::{Input, Textarea, TextareaState};
 use gpui_kit::component::link::Link;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::slider::Slider;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
+    WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, div,
+    AnyElement, ClipboardItem, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _, Window, div, rems,
 };
+use irori_core::controller_prefs::{
+    DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, combine_steam_launch_options,
+    steam_env_prefix_for_profile_file,
+};
+use irori_core::hud::resolve_effective_hud;
 use irori_core::settings::UiPrefs;
-use irori_core::{HostPlatform, TrayIconMode};
-use irori_ui::i18n::t;
-use irori_ui::{Route, backend};
+use irori_core::{HostPlatform, HudBackend, Paths, Runner, TrayIconMode};
+use irori_runtime::hud::launch_env::steam_launch_snippet;
+use irori_ui::i18n::{t, t_args};
+use irori_ui::{Route, backend, models};
 use serde_json::Value;
 
 use crate::registry::{
@@ -30,6 +38,14 @@ use crate::widgets::{
 };
 
 use super::SettingsForm;
+
+#[derive(Clone, Copy)]
+struct GroupLayout {
+    compact_rows: bool,
+    narrow_rail: bool,
+    side_by_side: bool,
+    first_tight: bool,
+}
 
 impl SettingsForm {
     /// A field's help, followed by what the displays say about it.
@@ -72,6 +88,7 @@ impl SettingsForm {
     fn render_field(
         &self,
         spec: &'static FieldSpec,
+        narrow_rail: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -103,7 +120,7 @@ impl SettingsForm {
             reset,
             disabled_reason,
             error: self.errors.get(spec.path).cloned(),
-            stacked: false,
+            stacked: narrow_rail && matches!(spec.kind, FieldKind::Choice(_)),
         };
         let control = self.render_control(spec, disabled, false, Some(&mut row), window, cx);
         let highlighted = self.highlighted_field == Some(path);
@@ -767,6 +784,170 @@ impl SettingsForm {
                 });
                 capsule_choice(items, row.disabled_reason.is_some(), cx)
             }
+            CustomKind::ControllerProfile => {
+                let controller = models(cx).settings.read(cx).app.controller.clone();
+                let current = self
+                    .value(path)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                let default_label = t("settings.controller_map.games.profile_default");
+                let global_profile_name: SharedString = match controller.active_game_profile_id() {
+                    DEFAULT_GAME_PROFILE_ID => default_label.clone(),
+                    id => controller
+                        .game_profile(id)
+                        .map(|p| SharedString::from(p.name.clone()))
+                        .unwrap_or_else(|| default_label.clone()),
+                };
+                let follow_label: SharedString = if controller.game_remap_enabled {
+                    t_args(
+                        "settings.field.controller_profile.follow_global_active",
+                        &[("profile", global_profile_name.as_ref())],
+                    )
+                } else {
+                    t("settings.field.controller_profile.follow_global_off")
+                };
+                let off_label = t("settings.field.controller_profile.off");
+                let selected_label: SharedString = if current.is_empty() {
+                    follow_label.clone()
+                } else if current == GAME_PROFILE_OFF {
+                    off_label.clone()
+                } else if current == DEFAULT_GAME_PROFILE_ID {
+                    default_label.clone()
+                } else {
+                    controller
+                        .game_profile(&current)
+                        .map(|p| SharedString::from(p.name.clone()))
+                        .unwrap_or_else(|| SharedString::from(current.clone()))
+                };
+
+                let mut choices: Vec<(String, SharedString)> = vec![
+                    (String::new(), follow_label),
+                    (GAME_PROFILE_OFF.to_owned(), off_label),
+                    (DEFAULT_GAME_PROFILE_ID.to_owned(), default_label),
+                ];
+                for profile in &controller.game_profiles {
+                    choices.push((profile.id.clone(), SharedString::from(profile.name.clone())));
+                }
+
+                let form = cx.entity().downgrade();
+                let current_for_menu = current.clone();
+                let dropdown = Button::new("field-iroriControllerProfile")
+                    .debug_selector(|| "field-iroriControllerProfile".into())
+                    .outline()
+                    .small()
+                    .dropdown_caret(true)
+                    .disabled(row.disabled_reason.is_some())
+                    .label(selected_label)
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for (ix, (val, label)) in choices.iter().enumerate() {
+                            if ix == 2 {
+                                menu = menu.separator();
+                            }
+                            let form = form.clone();
+                            let val = val.clone();
+                            let checked = current_for_menu == val;
+                            menu = menu.item(
+                                PopupMenuItem::new(label.clone()).checked(checked).on_click(
+                                    move |_, window, cx| {
+                                        let _ = form.update(cx, |this, cx| {
+                                            this.write(
+                                                "iroriControllerProfile",
+                                                Value::String(val.clone()),
+                                                window,
+                                                cx,
+                                            );
+                                        });
+                                    },
+                                ),
+                            );
+                        }
+                        menu
+                    });
+
+                // On Steam games, offer a 1-click Copy for Steam button
+                // combining this game's controller profile with its HUD snippet.
+                let steam_copy_btn = match &self.target {
+                    super::FormTarget::Game(id) if id.runner == Runner::Steam => {
+                        let resolved_profile = controller
+                            .resolved_profile_id_for_override(
+                                (!current.is_empty()).then_some(current.as_str()),
+                            )
+                            .map(str::to_owned);
+                        resolved_profile.map(|profile_id| {
+                            let paths = Paths::get();
+                            let profile_file = paths.controller_profile_file(&profile_id);
+                            let ctrl_prefix = steam_env_prefix_for_profile_file(&profile_file);
+                            let app = models(cx).settings.read(cx).app.clone();
+                            let game_settings = backend(cx).settings.game(id);
+                            let hud_backend = HudBackend::current();
+                            let hud_snippet = if hud_backend.is_supported() {
+                                let resolved_hud = resolve_effective_hud(
+                                    &app.hud,
+                                    &game_settings.game_hud,
+                                    game_settings.show_mangohud,
+                                    game_settings.show_fps,
+                                    hud_backend,
+                                );
+                                let conf_name = if game_settings.game_hud.mode
+                                    == irori_core::GameHudMode::Custom
+                                {
+                                    format!("{}_{}", id.runner.id(), id.app_name)
+                                } else {
+                                    "global".to_owned()
+                                };
+                                let has_mangohud_bin =
+                                    irori_runtime::hud::hardware_linux::cached_linux_hud_env_effective()
+                                        .is_some_and(|e| e.mangohud_bin_path.is_some());
+                                steam_launch_snippet(
+                                    hud_backend,
+                                    &resolved_hud,
+                                    &paths.mangohud_config_file(&conf_name),
+                                    &paths.mangohud_presets_file(&conf_name),
+                                    has_mangohud_bin,
+                                )
+                            } else {
+                                None
+                            };
+                            let combined = combine_steam_launch_options(
+                                Some(&ctrl_prefix),
+                                hud_snippet.as_deref(),
+                            )
+                            .unwrap_or_else(|| format!("{ctrl_prefix} %command%"));
+                            let copied_toast = t("settings.controller_map.games.steam_copied");
+                            let tip: SharedString = combined.clone().into();
+                            let ctrl_for_write = controller.clone();
+                            Button::new("field-iroriControllerProfile-steam-copy")
+                                .outline()
+                                .small()
+                                .icon(IconName::Copy)
+                                .label(t("settings.controller_map.games.steam_copy"))
+                                .tooltip(tip)
+                                .on_click(move |_, window, cx| {
+                                    let _ = ctrl_for_write
+                                        .write_profile_file(&profile_id, &profile_file);
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        combined.clone(),
+                                    ));
+                                    window.push_notification(
+                                        Notification::success(copied_toast.clone()),
+                                        cx,
+                                    );
+                                })
+                        })
+                    }
+                    _ => None,
+                };
+
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .items_center()
+                    .child(dropdown)
+                    .children(steam_copy_btn)
+                    .into_any_element()
+            }
         }
     }
 
@@ -950,6 +1131,163 @@ impl SettingsForm {
             )
     }
 
+    fn render_group_panel(
+        &self,
+        fields: &[&'static FieldSpec],
+        layout: GroupLayout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Div> {
+        let first_spec = *fields.first()?;
+        let border = cx.theme().border;
+        let desc = crate::layout::group_description_key(first_spec.group).map(t);
+        let header = group_header(first_spec.group_text(), desc, layout.first_tight, cx);
+
+        let mut rendered_rows: Vec<AnyElement> = Vec::with_capacity(fields.len());
+        let mut i = 0;
+        while i < fields.len() {
+            let spec = fields[i];
+            let row_content = if layout.compact_rows
+                && i + 1 < fields.len()
+                && fields[i + 1].section == spec.section
+                && fields[i + 1].group == spec.group
+                && let Some(pair) = crate::layout::match_pair(spec.path, fields[i + 1].path)
+            {
+                let next = fields[i + 1];
+                i += 2;
+                self.render_paired_fields(spec, next, pair, window, cx)
+            } else {
+                i += 1;
+                self.render_field(spec, layout.narrow_rail, window, cx)
+            };
+            rendered_rows.push(row_content);
+        }
+
+        let card = if layout.side_by_side && rendered_rows.len() == 2 {
+            let mut iter = rendered_rows.into_iter();
+            let left = iter.next();
+            let right = iter.next();
+            group_panel(cx).child(
+                h_flex()
+                    .w_full()
+                    .items_stretch()
+                    .children(left.map(|el| div().flex_1().min_w_0().child(el)))
+                    .children(right.map(|el| {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .border_l_1()
+                            .border_color(border)
+                            .child(el)
+                    })),
+            )
+        } else {
+            rendered_rows
+                .into_iter()
+                .enumerate()
+                .fold(group_panel(cx), |panel, (ix, el)| {
+                    panel.child(
+                        div()
+                            .when(ix > 0, |d| d.border_t_1().border_color(border))
+                            .child(el),
+                    )
+                })
+        };
+
+        Some(v_flex().w_full().min_w_0().child(header).child(card))
+    }
+
+    fn render_controller_responsive(
+        &self,
+        fields: &[&'static FieldSpec],
+        compact_rows: bool,
+        first_tight: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Div> {
+        let content_rem = (f32::from(window.viewport_size().width) / f32::from(window.rem_size())
+            - 18.0)
+            .max(0.0);
+        if content_rem < 54.0 {
+            return None;
+        }
+        let mut controller_group: Vec<&'static FieldSpec> = Vec::new();
+        let mut buttons_group: Vec<&'static FieldSpec> = Vec::new();
+        let mut other_group: Vec<&'static FieldSpec> = Vec::new();
+        for &spec in fields {
+            match spec.group {
+                "settings.group.controller" => controller_group.push(spec),
+                "settings.group.buttons" => buttons_group.push(spec),
+                _ => other_group.push(spec),
+            }
+        }
+        if buttons_group.is_empty() || !other_group.is_empty() {
+            return None;
+        }
+
+        if content_rem >= 76.0 {
+            // 16:9 Full & Ultrawide: primary button mapper & tester on the left,
+            // compact connected controllers list in a right rail.
+            let rail_w = if content_rem >= 102.0 { 26.0 } else { 23.5 };
+            let left = self.render_group_panel(
+                &buttons_group,
+                GroupLayout {
+                    compact_rows,
+                    narrow_rail: false,
+                    side_by_side: false,
+                    first_tight,
+                },
+                window,
+                cx,
+            );
+            let right_top = self.render_group_panel(
+                &controller_group,
+                GroupLayout {
+                    compact_rows,
+                    narrow_rail: true,
+                    side_by_side: false,
+                    first_tight,
+                },
+                window,
+                cx,
+            );
+            return Some(
+                h_flex()
+                    .w_full()
+                    .gap_5()
+                    .items_start()
+                    .children(left.map(|el| div().flex_1().min_w_0().child(el)))
+                    .child(v_flex().w(rems(rail_w)).flex_shrink_0().children(right_top)),
+            );
+        }
+
+        // 16:9 Notebook / medium window (54..76rem): compact Controller row on top,
+        // full-width Button Map & Tester below.
+        let top = self.render_group_panel(
+            &controller_group,
+            GroupLayout {
+                compact_rows,
+                narrow_rail: false,
+                side_by_side: true,
+                first_tight,
+            },
+            window,
+            cx,
+        );
+        let middle = self.render_group_panel(
+            &buttons_group,
+            GroupLayout {
+                compact_rows,
+                narrow_rail: false,
+                side_by_side: false,
+                first_tight: false,
+            },
+            window,
+            cx,
+        );
+        Some(v_flex().w_full().children(top).children(middle))
+    }
+
     pub(super) fn render_field_list(
         &self,
         fields: &[&'static FieldSpec],
@@ -959,6 +1297,13 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
+        if !multi_section
+            && fields.iter().any(|f| f.path == "panel.button-map")
+            && let Some(layout) =
+                self.render_controller_responsive(fields, compact_rows, first_tight, window, cx)
+        {
+            return layout;
+        }
         let border = cx.theme().border;
         let mut body = v_flex().w_full();
         // Rows of the current group, gathered into one panel.
@@ -1033,7 +1378,7 @@ impl SettingsForm {
                 self.render_paired_fields(spec, next, pair, window, cx)
             } else {
                 i += 1;
-                self.render_field(spec, window, cx)
+                self.render_field(spec, false, window, cx)
             };
             let row = div()
                 .when(!first, |d| d.border_t_1().border_color(border))

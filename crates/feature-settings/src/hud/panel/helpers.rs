@@ -697,12 +697,44 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
             &presets_path,
             has_mangohud_bin,
         );
-        irori_services::steam_launch_compose::compose_steam_launch_line(
+        let composed = irori_services::steam_launch_compose::compose_steam_launch_line(
             base_hud.as_deref(),
             &[],
             extra_steam_args,
-        )
-        .map(SharedString::from)
+        );
+        // When the user also has an active in-game controller remap profile,
+        // include its SDL_GAMECONTROLLERCONFIG_FILE prefix so Steam users get
+        // one combined Launch Options command instead of choosing one or the other.
+        let controller_prefix = {
+            let app_ctrl = backend(cx).settings.app().controller.clone();
+            let game_override = match scope {
+                HudPanelScope::PerGame { id, .. } => {
+                    let v = backend(cx).settings.game(id).controller_profile;
+                    (!v.trim().is_empty()).then_some(v)
+                }
+                HudPanelScope::Global => None,
+            };
+            app_ctrl
+                .resolved_profile_id_for_override(game_override.as_deref())
+                .filter(|profile_id| {
+                    app_ctrl
+                        .sdl_gamecontrollerconfig_for_profile(profile_id, None)
+                        .is_some()
+                })
+                .map(|profile_id| {
+                    let path = Paths::get().controller_profile_file(profile_id);
+                    let _ = app_ctrl.write_profile_file(profile_id, &path);
+                    irori_core::controller_prefs::steam_env_prefix_for_profile_file(&path)
+                })
+        };
+        composed
+            .and_then(|hud| {
+                irori_core::controller_prefs::combine_steam_launch_options(
+                    controller_prefix.as_deref(),
+                    Some(&hud),
+                )
+            })
+            .map(SharedString::from)
     } else {
         None
     };

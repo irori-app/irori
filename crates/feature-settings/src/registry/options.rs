@@ -715,9 +715,3 @@ pub(super) const OVERLAY_SIDE: &[ChoiceOption] = &[
         Key("settings.option.overlay_side.right"),
     ),
 ];
-
-pub(super) const NEEDS_CONTROLLER: &[Condition] = &[when(
-    "disableController",
-    false,
-    "settings.requires.controller_navigation",
-)];

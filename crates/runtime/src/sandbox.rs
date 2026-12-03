@@ -549,6 +549,7 @@ const HOST_ENV_PREFIXES: &[&str] = &[
     "UMU_",
     "PRESSURE_VESSEL_",
     "MANGOHUD",
+    "SDL_",
     "ENABLE_",
     "GAMESCOPE",
     "PULSE_",

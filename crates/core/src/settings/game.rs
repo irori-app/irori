@@ -410,6 +410,12 @@ pub struct GameSettings {
     /// configuration. Irori-only.
     #[serde(rename = "iroriOptiscaler", default)]
     pub optiscaler: super::OptiscalerDefaults,
+    /// Per-game controller button remap profile override
+    /// (`iroriControllerProfile`): empty follows the global Controller setting,
+    /// `"off"` disables `SDL_GAMECONTROLLERCONFIG` for this game, `"default"` or
+    /// a custom profile id forces that profile. Irori-only.
+    #[serde(rename = "iroriControllerProfile", default)]
+    pub controller_profile: String,
 }
 
 /// The sandbox a game runs in (`iroriSandbox`). Off when nothing is blocked.
@@ -660,6 +666,7 @@ impl Default for GameSettings {
             replay: ReplaySettings::default(),
             game_hud: crate::hud::GameHudSettings::default(),
             optiscaler: super::OptiscalerDefaults::default(),
+            controller_profile: String::new(),
         }
     }
 }

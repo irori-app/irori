@@ -2843,5 +2843,8 @@
   "settings.mods_quick.actions_help": "Einmal ohne Mods starten oder den vollständigen PC-Mod-Store öffnen.",
   "settings.mods_quick.empty": "Für dieses Spiel sind noch keine Mods installiert.",
   "settings.mods_quick.mod_meta": "v{version} · {files} Datei(en)",
-  "settings.mods_quick.mod_files_only": "{files} Datei(en)"
+  "settings.mods_quick.mod_files_only": "{files} Datei(en)",
+  "settings.controller_map.cal.rumble_alternate": "L ↔ R",
+  "settings.controller_map.cal.rumble_heartbeat": "Herzschlag",
+  "settings.controller_map.cal.rumble_intensity": "Stärke"
 }

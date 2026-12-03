@@ -192,6 +192,16 @@ impl Backend {
             self.mods_launch_env(id, &game, &mut environment.env).await;
             self.optiscaler_launch_env(id, &mut environment.env).await;
         }
+        if id.runner.manages_installs()
+            && let Some(sdl_cfg) = app
+                .controller
+                .sdl_gamecontrollerconfig_for_override(Some(settings.controller_profile.as_str()))
+        {
+            irori_core::controller_prefs::merge_sdl_gamecontrollerconfig(
+                &mut environment.env,
+                &sdl_cfg,
+            );
+        }
         check_launch(&cancel)?;
         // prepare_launch refuses rather than leaving the sandbox out, so a
         // game set to run sandboxed that got this far is in one.

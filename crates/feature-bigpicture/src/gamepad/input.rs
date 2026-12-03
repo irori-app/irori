@@ -138,6 +138,16 @@ pub fn is_ignored_device(vendor: Option<u16>, product: Option<u16>, name: &str) 
     name.contains("motion sensors") || name.contains("touchpad")
 }
 
+/// Virtual mirror device created by Steam Input (`28de:11ff`, "Steam Virtual
+/// Gamepad"). Ignored whenever a physical controller is already present so a
+/// single pad isn't counted twice while Steam runs in the background, while
+/// still working on Steam Deck Gaming Mode or Remote Play where it is the only
+/// visible pad.
+pub fn is_steam_virtual_gamepad(vendor: Option<u16>, product: Option<u16>, name: &str) -> bool {
+    (vendor == Some(0x28de) && product == Some(0x11ff))
+        || name.eq_ignore_ascii_case("steam virtual gamepad")
+}
+
 /// A face, shoulder, trigger, stick-click, or system button by position
 /// (SDL / gilrs convention: south is the bottom face button).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

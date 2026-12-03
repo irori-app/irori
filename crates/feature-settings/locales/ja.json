@@ -2843,5 +2843,8 @@
   "settings.mods_quick.actions_help": "MODなしで一度だけ起動するか、PC MODストア全体を開きます。",
   "settings.mods_quick.empty": "このゲームにはまだMODがインストールされていません。",
   "settings.mods_quick.mod_meta": "v{version} · {files}ファイル",
-  "settings.mods_quick.mod_files_only": "{files}ファイル"
+  "settings.mods_quick.mod_files_only": "{files}ファイル",
+  "settings.controller_map.cal.rumble_alternate": "左 ↔ 右",
+  "settings.controller_map.cal.rumble_heartbeat": "鼓動",
+  "settings.controller_map.cal.rumble_intensity": "強さ"
 }

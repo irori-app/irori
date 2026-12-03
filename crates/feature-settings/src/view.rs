@@ -1195,22 +1195,30 @@ impl Render for SettingsView {
                 )
                 .into_any_element()
         } else {
-            let (title, description): (SharedString, SharedString) = if searching {
-                (t("settings.common.search_results"), SharedString::default())
-            } else {
-                (section.label(), section.description())
-            };
-            let mut header = PageHeader::new(title);
-            if !description.is_empty() {
-                header = header.description(description);
-            }
-            if !searching && let Some(actions) = self.header_actions(cx) {
-                header = header.action(actions);
-            }
+            let header_actions = (!searching).then(|| self.header_actions(cx)).flatten();
             let summary = (!searching && section == SettingsSection::GameDefaults)
                 .then(|| self.render_game_defaults_summary(cx))
                 .flatten();
             let subtabs = (!searching).then(|| self.render_subtabs(cx)).flatten();
+            // Pages that already have capsule sub-tabs and no header actions
+            // (General, Controller, Advanced) lead directly with the sub-tabs,
+            // since the sidebar already names the active section.
+            let show_header = searching || subtabs.is_none() || header_actions.is_some();
+            let header = show_header.then(|| {
+                let (title, description): (SharedString, SharedString) = if searching {
+                    (t("settings.common.search_results"), SharedString::default())
+                } else {
+                    (section.label(), section.description())
+                };
+                let mut header = PageHeader::new(title);
+                if !description.is_empty() {
+                    header = header.description(description);
+                }
+                if let Some(actions) = header_actions {
+                    header = header.action(actions);
+                }
+                header
+            });
             let body: AnyElement = if searching {
                 self.render_search(cx)
             } else {
@@ -1267,6 +1275,11 @@ impl Render for SettingsView {
             };
             let max_width = if !searching && section == SettingsSection::Storage {
                 rems(STORAGE_MAX_WIDTH_REM)
+            } else if !searching
+                && section == SettingsSection::Controller
+                && self.controller_tab == "controller"
+            {
+                rems(118.)
             } else {
                 rems(52.)
             };
@@ -1283,7 +1296,7 @@ impl Render for SettingsView {
                         .p_5()
                         .pb_10()
                         .gap_2()
-                        .child(header)
+                        .children(header)
                         .children(summary)
                         .children(subtabs)
                         .child(body),

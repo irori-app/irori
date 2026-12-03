@@ -2843,5 +2843,8 @@
   "settings.mods_quick.actions_help": "모드 없이 한 번 실행하거나 전체 PC 모드 스토어를 엽니다.",
   "settings.mods_quick.empty": "이 게임에 설치된 모드가 아직 없습니다.",
   "settings.mods_quick.mod_meta": "v{version} · 파일 {files}개",
-  "settings.mods_quick.mod_files_only": "파일 {files}개"
+  "settings.mods_quick.mod_files_only": "파일 {files}개",
+  "settings.controller_map.cal.rumble_alternate": "좌 ↔ 우",
+  "settings.controller_map.cal.rumble_heartbeat": "심장박동",
+  "settings.controller_map.cal.rumble_intensity": "세기"
 }

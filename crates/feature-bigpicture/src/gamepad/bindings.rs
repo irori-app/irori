@@ -286,7 +286,22 @@ impl ButtonMap {
             .unwrap_or(button)
     }
 
-    /// Whether a saved physical calibration exists for `identity`.
+    /// Which physical button currently triggers logical game button `logical`
+    /// on `identity`, falling back to `logical` itself when unremapped.
+    pub fn physical_for_game_button(
+        &self,
+        logical: PadButton,
+        identity: &PadIdentity,
+    ) -> PadButton {
+        if let Some(map) = self.calibrations.get(&identity.profile_key())
+            && let Some((&phys, _)) = map.iter().find(|(_, l)| **l == logical)
+        {
+            return phys;
+        }
+        logical
+    }
+
+    /// Whether a saved physical calibration or in-game remap exists for `identity`.
     pub fn has_calibration(&self, identity: &PadIdentity) -> bool {
         self.calibrations
             .get(&identity.profile_key())
@@ -299,6 +314,17 @@ impl ButtonMap {
         identity: &PadIdentity,
         physical_to_logical: &[(PadButton, PadButton)],
     ) -> ControllerPrefs {
+        Self::saving_calibration_with_sdl(prefs, identity, None, physical_to_logical)
+    }
+
+    /// Return updated preferences with `physical_to_logical` and optional SDL
+    /// profile metadata saved for `identity` (for `SDL_GAMECONTROLLERCONFIG` export).
+    pub fn saving_calibration_with_sdl(
+        prefs: &ControllerPrefs,
+        identity: &PadIdentity,
+        sdl_profile: Option<irori_core::controller_prefs::SdlControllerProfile>,
+        physical_to_logical: &[(PadButton, PadButton)],
+    ) -> ControllerPrefs {
         let mut next = prefs.clone();
         let key = identity.profile_key();
         let mut entries = BTreeMap::new();
@@ -307,10 +333,145 @@ impl ButtonMap {
         }
         if entries.is_empty() {
             next.calibrations.remove(&key);
+            next.sdl_profiles.remove(&key);
         } else {
-            next.calibrations.insert(key, entries);
+            next.calibrations.insert(key.clone(), entries);
+            if let Some(profile) = sdl_profile {
+                next.sdl_profiles.insert(key, profile);
+            }
         }
         next
+    }
+
+    /// Which physical button currently triggers logical game button `logical`
+    /// on `identity` inside the given game profile (`"default"` or custom id).
+    pub fn physical_for_game_profile(
+        prefs: &ControllerPrefs,
+        profile_id: &str,
+        logical: PadButton,
+        identity: &PadIdentity,
+    ) -> PadButton {
+        let key = identity.profile_key();
+        if let Some(entries) = prefs
+            .remaps_for_profile(profile_id)
+            .and_then(|table| table.get(&key))
+        {
+            for (phys_id, log_id) in entries {
+                if let (Some(phys), Some(log)) = (
+                    PadButton::from_any_id(phys_id),
+                    PadButton::from_any_id(log_id),
+                ) && log == logical
+                {
+                    return phys;
+                }
+            }
+        }
+        logical
+    }
+
+    /// Translate a physical button inside a specific game profile (`"default"`
+    /// or custom id), falling back to identity when unremapped.
+    pub fn translate_for_game_profile(
+        prefs: &ControllerPrefs,
+        profile_id: &str,
+        physical: PadButton,
+        identity: &PadIdentity,
+    ) -> PadButton {
+        let key = identity.profile_key();
+        prefs
+            .remaps_for_profile(profile_id)
+            .and_then(|table| table.get(&key))
+            .and_then(|entries| entries.get(physical.id()))
+            .and_then(|id| PadButton::from_any_id(id))
+            .unwrap_or(physical)
+    }
+
+    /// Save `physical_to_logical` (and optional SDL metadata) into `profile_id`.
+    pub fn saving_game_profile(
+        prefs: &ControllerPrefs,
+        profile_id: &str,
+        identity: &PadIdentity,
+        sdl_profile: Option<irori_core::controller_prefs::SdlControllerProfile>,
+        physical_to_logical: &[(PadButton, PadButton)],
+    ) -> ControllerPrefs {
+        let mut next = prefs.clone();
+        let key = identity.profile_key();
+        let mut entries = BTreeMap::new();
+        for &(physical, logical) in physical_to_logical {
+            entries.insert(physical.id().to_owned(), logical.id().to_owned());
+        }
+        if let Some(table) = next.remaps_for_profile_mut(profile_id) {
+            if entries.is_empty() {
+                table.remove(&key);
+            } else {
+                table.insert(key.clone(), entries);
+            }
+        }
+        if let Some(profile) = sdl_profile {
+            next.sdl_profiles.insert(key, profile);
+        }
+        next
+    }
+
+    /// Reassign logical game button `logical` on `identity` inside `profile_id`
+    /// to be triggered by `physical`, swapping any button previously mapped to
+    /// `physical` so no button is stranded.
+    pub fn assigning_game_button_in_profile(
+        prefs: &ControllerPrefs,
+        profile_id: &str,
+        identity: &PadIdentity,
+        sdl_profile: irori_core::controller_prefs::SdlControllerProfile,
+        logical: PadButton,
+        physical: PadButton,
+    ) -> ControllerPrefs {
+        let mut phys_to_log: HashMap<PadButton, PadButton> = CALIBRATION_ORDER
+            .iter()
+            .map(|&btn| {
+                (
+                    btn,
+                    Self::translate_for_game_profile(prefs, profile_id, btn, identity),
+                )
+            })
+            .collect();
+
+        let prev_phys_for_logical =
+            Self::physical_for_game_profile(prefs, profile_id, logical, identity);
+        let prev_logical_of_physical = phys_to_log.get(&physical).copied().unwrap_or(physical);
+
+        phys_to_log.insert(physical, logical);
+        if prev_phys_for_logical != physical {
+            phys_to_log.insert(prev_phys_for_logical, prev_logical_of_physical);
+        }
+
+        let pairs: Vec<(PadButton, PadButton)> = CALIBRATION_ORDER
+            .iter()
+            .filter_map(|&p| {
+                let l = phys_to_log.get(&p).copied().unwrap_or(p);
+                (p != l).then_some((p, l))
+            })
+            .collect();
+
+        Self::saving_game_profile(prefs, profile_id, identity, Some(sdl_profile), &pairs)
+    }
+
+    /// Reassign logical game button `logical` on `identity` inside the active
+    /// global game profile.
+    pub fn assigning_game_button(
+        prefs: &ControllerPrefs,
+        identity: &PadIdentity,
+        sdl_profile: irori_core::controller_prefs::SdlControllerProfile,
+        logical: PadButton,
+        physical: PadButton,
+    ) -> ControllerPrefs {
+        let profile_id = prefs.active_game_profile_id().to_owned();
+        Self::assigning_game_button_in_profile(
+            prefs,
+            &profile_id,
+            identity,
+            sdl_profile,
+            logical,
+            physical,
+        )
     }
 
     /// Return updated preferences with any saved calibration for `identity` removed.
@@ -319,7 +480,9 @@ impl ButtonMap {
         identity: &PadIdentity,
     ) -> ControllerPrefs {
         let mut next = prefs.clone();
-        next.calibrations.remove(&identity.profile_key());
+        let key = identity.profile_key();
+        next.calibrations.remove(&key);
+        next.sdl_profiles.remove(&key);
         next
     }
 

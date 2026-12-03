@@ -2843,5 +2843,8 @@
   "settings.mods_quick.actions_help": "Запустіть гру один раз без модів або відкрийте повний каталог модів для ПК.",
   "settings.mods_quick.empty": "Для цієї гри ще не встановлено модів.",
   "settings.mods_quick.mod_meta": "v{version} · файлів: {files}",
-  "settings.mods_quick.mod_files_only": "Файлів: {files}"
+  "settings.mods_quick.mod_files_only": "Файлів: {files}",
+  "settings.controller_map.cal.rumble_alternate": "Л ↔ П",
+  "settings.controller_map.cal.rumble_heartbeat": "Пульс",
+  "settings.controller_map.cal.rumble_intensity": "Сила"
 }

@@ -220,6 +220,8 @@ pub enum CustomKind {
     NetworkMode,
     /// System tray icon mode as a unified capsule selector (`Off`, `Show`, `Generic`, `Silhouette`).
     TrayIcon,
+    /// Per-game controller remap profile selector (follow global / off / named profile).
+    ControllerProfile,
 }
 
 /// Rows rendered by a self-contained panel (status plus actions) instead of
@@ -716,6 +718,7 @@ impl FieldSpec {
                     | "panel.save-backups"
                     | "panel.artwork"
                     | "panel.steamLaunchOptions"
+                    | "iroriControllerProfile"
             )
     }
 

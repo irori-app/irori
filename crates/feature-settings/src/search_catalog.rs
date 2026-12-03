@@ -371,6 +371,18 @@ pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
                         }
                     })
                 }
+                CustomKind::ControllerProfile => {
+                    let s = val.and_then(Value::as_str).unwrap_or_default().trim();
+                    if s.is_empty() {
+                        Some(t("settings.field.controller_profile.follow_global"))
+                    } else if s == irori_core::controller_prefs::GAME_PROFILE_OFF {
+                        Some(t("settings.field.controller_profile.off"))
+                    } else if s == irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID {
+                        Some(t("settings.controller_map.games.profile_default"))
+                    } else {
+                        Some(s.to_string().into())
+                    }
+                }
                 _ => None,
             }
         }

@@ -2843,5 +2843,8 @@
   "settings.mods_quick.actions_help": "以無模組模式單次啟動，或開啟完整的 PC 模組商店。",
   "settings.mods_quick.empty": "此遊戲尚未安裝模組。",
   "settings.mods_quick.mod_meta": "v{version} · {files} 個檔案",
-  "settings.mods_quick.mod_files_only": "{files} 個檔案"
+  "settings.mods_quick.mod_files_only": "{files} 個檔案",
+  "settings.controller_map.cal.rumble_alternate": "左 ↔ 右",
+  "settings.controller_map.cal.rumble_heartbeat": "心跳",
+  "settings.controller_map.cal.rumble_intensity": "強度"
 }

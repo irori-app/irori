@@ -296,15 +296,9 @@ pub(crate) fn subtab_of(spec: &FieldSpec) -> Option<&'static str> {
 
 fn controller_subtab(path: &str) -> Option<&'static str> {
     match path {
-        "panel.controllers"
-        | "disableController"
-        | "panel.button-map"
-        | "iroriController.hidePointer"
-        | "gamepadInitialRepeatDelay"
-        | "gamepadRepeatDelay"
-        | "iroriUi.bigPictureHoldButton"
-        | "iroriUi.bigPictureHoldMs" => Some("controller"),
-        "iroriUi.bigPictureScale"
+        "panel.controllers" | "panel.button-map" => Some("controller"),
+        "iroriUi.bigPictureHoldButton"
+        | "iroriUi.bigPictureScale"
         | "startInConsoleMode"
         | "iroriUi.bigPictureInGameMode"
         | "iroriUi.bigPictureOnController"
@@ -542,16 +536,6 @@ pub(crate) const FIELD_PAIRS: &[FieldPair] = &[
         tooltip_key: "settings.pair.fps_limits.tip",
         first_sublabel_key: "settings.pair.active",
         second_sublabel_key: "settings.pair.unfocused",
-        separator: None,
-    },
-    FieldPair {
-        first: "gamepadInitialRepeatDelay",
-        second: "gamepadRepeatDelay",
-        label_key: "settings.pair.controller_repeat",
-        help_key: "settings.pair.controller_repeat_help",
-        tooltip_key: "settings.pair.controller_repeat.tip",
-        first_sublabel_key: "settings.pair.delay",
-        second_sublabel_key: "settings.pair.interval",
         separator: None,
     },
     FieldPair {

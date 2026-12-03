@@ -95,8 +95,8 @@ impl GuideCopy {
 
 /// Opens a centered visual guide explaining where to paste `snippet` in Steam,
 /// optionally syncing `HudPanel`'s live MangoHud config when copying.
-pub(super) fn open_steam_launch_guide_dialog(
-    panel: WeakEntity<HudPanel>,
+pub(crate) fn open_steam_launch_guide_dialog(
+    panel: Option<WeakEntity<HudPanel>>,
     snippet: SharedString,
     game_title: Option<SharedString>,
     copy_label: SharedString,
@@ -105,13 +105,7 @@ pub(super) fn open_steam_launch_guide_dialog(
     cx: &mut App,
 ) {
     open_steam_launch_guide_inner(
-        Some(panel),
-        snippet,
-        game_title,
-        copy_label,
-        copied_msg,
-        window,
-        cx,
+        panel, snippet, game_title, copy_label, copied_msg, window, cx,
     );
 }
 

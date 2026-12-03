@@ -196,12 +196,10 @@ fn the_controller_page_draws_the_button_map_and_saves_choices(cx: &mut TestAppCo
         irori_ui::backend(cx)
     });
 
-    // Verify inverted positive-framed toggle spec stays wired to disableController.
-    let nav_spec = crate::registry::find("disableController").expect("disableController spec");
-    assert!(nav_spec.inverted);
-    assert_eq!(nav_spec.section, crate::registry::FieldSection::Controller);
+    // Controller navigation is Big Picture + overlay only (no desktop disableController toggle).
+    assert!(crate::registry::find("disableController").is_none());
 
-    // Confirm preference, glyph style, custom rebind, and paused-navigation banner all render cleanly.
+    // Confirm preference, glyph style, and custom rebind all render cleanly.
     backend.settings.update_app(|s| {
         s.controller.confirm_button = ConfirmButton::East;
         s.controller.glyphs = GlyphStyle::PlayStation;
@@ -219,18 +217,7 @@ fn the_controller_page_draws_the_button_map_and_saves_choices(cx: &mut TestAppCo
         ConfirmButton::East
     );
 
-    // Turning controller navigation off shows the paused banner without crashing.
-    backend.settings.update_app(|s| s.disable_controller = true);
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| {
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-    assert!(backend.settings.app().disable_controller);
-
     backend.settings.update_app(|s| {
-        s.disable_controller = false;
         s.controller = Default::default();
     });
     cx.run_until_parked();
