@@ -634,14 +634,28 @@ impl Render for OverlayView {
                     );
         }
         let theme = cx.theme();
+        let (bg, fg) = (theme.background, theme.foreground);
+        let (border, spec) = (
+            irori_ui::surface::hairline_strong(cx),
+            irori_ui::surface::specular_color(cx),
+        );
+        let top_highlight = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(gpui_kit::px(1.))
+            .bg(spec);
         root.size_full()
             .relative()
             .overflow_hidden()
-            .rounded(theme.radius_lg)
+            .rounded(rems(0.85))
             .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
-            .text_color(theme.foreground)
+            .border_color(border)
+            .bg(bg)
+            .text_color(fg)
+            .shadow(irori_ui::surface::elevation_shadow(cx))
+            .child(top_highlight)
             .child(
                 v_flex()
                     .size_full()

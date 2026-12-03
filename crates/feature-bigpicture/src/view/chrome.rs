@@ -6,7 +6,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
@@ -139,8 +139,8 @@ impl BigPictureView {
             .text_base()
             .map(|d| {
                 if current {
-                    d.bg(c.foreground.opacity(if is_dark { 0.18 } else { 0.14 }))
-                        .border_color(c.foreground.opacity(if is_dark { 0.24 } else { 0.2 }))
+                    d.bg(c.foreground.opacity(if is_dark { 0.14 } else { 0.10 }))
+                        .border_color(c.primary.opacity(0.55))
                         .font_bold()
                         .text_color(c.foreground)
                 } else {
@@ -234,7 +234,7 @@ impl BigPictureView {
                             .rounded_full()
                             .bg(capsule_bg)
                             .border_1()
-                            .border_color(c.foreground.opacity(if is_dark { 0.14 } else { 0.18 }))
+                            .border_color(c.foreground.opacity(if is_dark { 0.09 } else { 0.12 }))
                             .child(
                                 div()
                                     .px_1()
@@ -311,6 +311,7 @@ impl BigPictureView {
                             .role(Role::Timer)
                             .aria_label(clock.clone())
                             .flex_shrink_0()
+                            .font_family(cx.theme().mono_font_family.clone())
                             .text_xl()
                             .font_semibold()
                             .child(clock)
