@@ -9,6 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
     h_flex, v_flex,
@@ -253,30 +254,31 @@ impl LibraryView {
                             );
                         } else {
                             let vis_key = key.clone();
+                            let slug = row_slug.clone();
                             actions.push(
-                                Button::new(SharedString::from(format!("tab-vis-{row_slug}")))
-                                    .debug_selector({
-                                        let slug = row_slug.clone();
-                                        move || format!("tab-vis-{slug}")
-                                    })
-                                    .xsmall()
-                                    .ghost()
-                                    .icon(if hidden {
-                                        IconName::EyeOff
-                                    } else {
-                                        IconName::Eye
-                                    })
-                                    .tooltip(if hidden {
-                                        t("library.tabs.show")
-                                    } else {
-                                        t("library.tabs.hide")
-                                    })
-                                    .on_click(move |_, _, cx| {
-                                        let k = vis_key.clone();
-                                        views::saved_views(cx).update(cx, |m, cx| {
-                                            m.update(|v| v.set_tab_hidden(&k, !hidden), cx)
-                                        });
-                                    })
+                                div()
+                                    .debug_selector(move || format!("tab-vis-{slug}"))
+                                    .pl_1()
+                                    .flex_none()
+                                    .child(
+                                        Switch::new(SharedString::from(format!(
+                                            "tab-vis-{row_slug}"
+                                        )))
+                                        .small()
+                                        .checked(!hidden)
+                                        .on_click(
+                                            move |checked: &bool, _, cx| {
+                                                let k = vis_key.clone();
+                                                let next_hidden = !*checked;
+                                                views::saved_views(cx).update(cx, |m, cx| {
+                                                    m.update(
+                                                        |v| v.set_tab_hidden(&k, next_hidden),
+                                                        cx,
+                                                    )
+                                                });
+                                            },
+                                        ),
+                                    )
                                     .into_any_element(),
                             );
                         }
@@ -344,6 +346,8 @@ impl LibraryView {
                             );
                         }
 
+                        let show_kind = matches!(key, TabKey::Collection(_) | TabKey::View(_));
+                        let mono = theme.mono_font_family.clone();
                         Some(
                             h_flex()
                                 .id(SharedString::from(format!("tab-mgr-row-{row_slug}")))
@@ -374,11 +378,11 @@ impl LibraryView {
                                     Icon::new(IconName::GripVertical)
                                         .xsmall()
                                         .flex_shrink_0()
-                                        .text_color(muted),
+                                        .text_color(muted.opacity(0.75)),
                                 )
                                 .child(Icon::new(icon).xsmall().flex_shrink_0().text_color(
                                     if hidden {
-                                        muted
+                                        muted.opacity(0.6)
                                     } else {
                                         icon_color.unwrap_or(fg)
                                     },
@@ -396,20 +400,24 @@ impl LibraryView {
                                                 .font_medium()
                                                 .truncate()
                                                 .text_color(if hidden { muted } else { fg })
-                                                .when(hidden, |el| el.line_through())
                                                 .child(label),
                                         )
                                         .when_some(count, |el, n| {
                                             el.child(
                                                 div()
                                                     .flex_none()
+                                                    .px_1p5()
+                                                    .py_0p5()
+                                                    .rounded_full()
+                                                    .bg(theme.secondary.opacity(0.55))
+                                                    .font_family(mono.clone())
                                                     .text_xs()
                                                     .text_color(muted)
                                                     .child(n.to_string()),
                                             )
                                         }),
                                 )
-                                .child(type_pill(kind_label, cx))
+                                .when(show_kind, |el| el.child(type_pill(kind_label, cx)))
                                 .child(
                                     h_flex()
                                         .flex_none()
@@ -422,6 +430,31 @@ impl LibraryView {
                     })
                     .collect();
 
+                let hidden_keys: Vec<TabKey> = resolved
+                    .iter()
+                    .filter(|k| !k.is_locked() && saved.is_tab_hidden(k))
+                    .cloned()
+                    .collect();
+                let show_all_btn = (!hidden_keys.is_empty()).then(|| {
+                    Button::new("edit-tabs-show-all")
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::Eye)
+                        .label(t("library.tabs.show_all"))
+                        .on_click(move |_, _, cx| {
+                            let keys = hidden_keys.clone();
+                            views::saved_views(cx).update(cx, |m, cx| {
+                                m.update(
+                                    |v| {
+                                        for k in &keys {
+                                            v.set_tab_hidden(k, false);
+                                        }
+                                    },
+                                    cx,
+                                )
+                            });
+                        })
+                });
                 let new_col_view = view.clone();
                 let is_dark = theme.mode.is_dark();
                 let glass_bg = theme.popover.opacity(if is_dark { 0.94 } else { 0.97 });
@@ -481,22 +514,29 @@ impl LibraryView {
                     )
                     .child(separator(cx))
                     .child(
-                        h_flex().w_full().items_center().justify_end().child(
-                            Button::new("edit-tabs-new-collection")
-                                .xsmall()
-                                .outline()
-                                .icon(IconName::Sparkles)
-                                .label(t("library.collection.new_button"))
-                                .on_click(move |_, window, cx| {
-                                    new_col_view
-                                        .update(cx, |this, cx| {
-                                            this.tabs_manager_open = false;
-                                            cx.notify();
-                                        })
-                                        .ok();
-                                    open_collection_dialog(None, window, cx);
-                                }),
-                        ),
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(div().children(show_all_btn))
+                            .child(
+                                Button::new("edit-tabs-new-collection")
+                                    .xsmall()
+                                    .outline()
+                                    .rounded_full()
+                                    .icon(IconName::Sparkles)
+                                    .label(t("library.collection.new_button"))
+                                    .on_click(move |_, window, cx| {
+                                        new_col_view
+                                            .update(cx, |this, cx| {
+                                                this.tabs_manager_open = false;
+                                                cx.notify();
+                                            })
+                                            .ok();
+                                        open_collection_dialog(None, window, cx);
+                                    }),
+                            ),
                     )
             })
             .into_any_element()

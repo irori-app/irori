@@ -20,7 +20,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, BoxShadow, Context, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    Styled as _, Task, Window, div, point, px, rems,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, point, px, rems,
 };
 use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner};
 use irori_ui::art::LruImageCache;
@@ -37,7 +37,7 @@ const INITIAL_DELAY_MS: f64 = 55.0;
 const DELAY_GROWTH: f64 = 1.16;
 const MAX_DELAY_MS: u64 = 320;
 const MAX_TAG_PILLS: usize = 5;
-const MAX_SYNOPSIS_CHARS: usize = 260;
+const MAX_SYNOPSIS_CHARS: usize = 205;
 
 /// Ten tag/genre-aware thematic kicker i18n keys (checked in specificity order
 /// so niche genres like Souls-like, Horror, Co-op or Retro are not drowned out
@@ -878,10 +878,11 @@ fn stat_pill(
         .px_2()
         .py_0p5()
         .rounded_full()
-        .bg(theme.secondary.opacity(0.75))
+        .bg(theme.secondary.opacity(0.72))
         .border_1()
-        .border_color(theme.border.opacity(0.5))
+        .border_color(irori_ui::surface::hairline_color(cx))
         .items_center()
+        .font_family(theme.mono_font_family.clone())
         .text_xs()
         .font_semibold()
         .text_color(theme.foreground)
@@ -985,6 +986,21 @@ impl Render for ShuffleDialog {
         let synopsis = raw_synopsis(&winner, extra).and_then(clean_synopsis);
         let has_synopsis = synopsis.is_some();
 
+        let is_dark = theme.mode.is_dark();
+        let top_sheen = if is_dark {
+            gpui_kit::white().opacity(0.10)
+        } else {
+            gpui_kit::white().opacity(0.50)
+        };
+        let cover_edge = if is_dark {
+            gpui_kit::white().opacity(0.12)
+        } else {
+            gpui_kit::black().opacity(0.08)
+        };
+        let fav = models(cx).library.read(cx).is_favourite(&winner_id);
+        let fav_color = legible(theme.warning, &[theme.secondary], TEXT_CONTRAST, cx);
+        let fav_id = winner_id.clone();
+        let cover_open_id = winner_id.clone();
         let action_id = winner_id.clone();
         let open_id = winner_id;
 
@@ -1120,43 +1136,50 @@ impl Render for ShuffleDialog {
             .min_h(rems(2.5))
             .pt_3()
             .border_t_1()
-            .border_color(border.opacity(0.5))
+            .border_color(irori_ui::surface::hairline_color(cx))
             .items_center()
             .justify_between()
             .gap_2()
             .flex_wrap()
             .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Button::new("shuffle-again")
-                            .debug_selector(|| "shuffle-again".into())
-                            .outline()
-                            .icon(IconName::Dices)
-                            .label(t("library.shuffle.again"))
-                            .tooltip(t("library.shuffle.again_hint"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.focus.focus(window, cx);
-                                this.reshuffle(cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded_sm()
-                            .bg(secondary.opacity(0.6))
-                            .border_1()
-                            .border_color(border.opacity(0.6))
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("library.shuffle.key_space")),
-                    ),
+                Button::new("shuffle-again")
+                    .debug_selector(|| "shuffle-again".into())
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::Dices)
+                    .label(t("library.shuffle.again"))
+                    .tooltip(t("library.shuffle.again_hint"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.focus.focus(window, cx);
+                        this.reshuffle(cx);
+                    })),
             )
             .child(h_flex().items_center().gap_2().when(landed, |el| {
+                let fav_btn = Button::new("shuffle-favourite")
+                    .ghost()
+                    .rounded_full()
+                    .icon(if fav {
+                        Icon::new(IconName::StarFill).text_color(fav_color)
+                    } else {
+                        Icon::new(IconName::Star)
+                    })
+                    .tooltip(if fav {
+                        t("library.command.remove_favourite")
+                    } else {
+                        t("library.command.add_favourite")
+                    })
+                    .on_click(move |_, _, cx| {
+                        let b = backend(cx);
+                        let id = fav_id.clone();
+                        let next = !fav;
+                        irori_ui::state::run_infallible(cx, async move {
+                            b.userdata.set_favourite(&id, next);
+                        })
+                        .detach();
+                    });
                 let open_btn = Button::new("shuffle-open")
                     .debug_selector(|| "shuffle-open".into())
+                    .rounded_full()
                     .label(t("library.command.open_page"))
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
@@ -1167,33 +1190,47 @@ impl Render for ShuffleDialog {
                 } else {
                     open_btn.primary()
                 };
-                el.child(open_btn).when_some(primary_action, |el, action| {
-                    let (primary_icon, primary_label) = match action {
-                        ShufflePrimary::Play => (IconName::Play, t("library.command.play")),
-                        ShufflePrimary::Install => {
-                            (IconName::Download, t("library.command.install"))
-                        }
-                    };
-                    el.child(
-                        Button::new("shuffle-primary")
-                            .debug_selector(|| "shuffle-primary".into())
-                            .primary()
-                            .icon(primary_icon)
-                            .label(primary_label)
-                            .on_click(move |_, window, cx| {
-                                window.close_dialog(cx);
-                                let id = action_id.clone();
-                                window.defer(cx, move |window, cx| match action {
-                                    ShufflePrimary::Play => {
-                                        irori_ui::hooks::play_game(id, window, cx);
-                                    }
-                                    ShufflePrimary::Install => {
-                                        irori_ui::hooks::install_game(id, window, cx);
-                                    }
-                                });
-                            }),
-                    )
-                })
+                el.child(fav_btn)
+                    .child(open_btn)
+                    .when_some(primary_action, |el, action| {
+                        let (primary_icon, primary_label) = match action {
+                            ShufflePrimary::Play => (IconName::Play, t("library.command.play")),
+                            ShufflePrimary::Install => {
+                                (IconName::Download, t("library.command.install"))
+                            }
+                        };
+                        el.child(
+                            div()
+                                .rounded_full()
+                                .shadow(vec![BoxShadow {
+                                    color: primary.opacity(0.35),
+                                    offset: point(px(0.), px(4.)),
+                                    blur_radius: px(16.),
+                                    spread_radius: px(-2.),
+                                    inset: false,
+                                }])
+                                .child(
+                                    Button::new("shuffle-primary")
+                                        .debug_selector(|| "shuffle-primary".into())
+                                        .primary()
+                                        .rounded_full()
+                                        .icon(primary_icon)
+                                        .label(primary_label)
+                                        .on_click(move |_, window, cx| {
+                                            window.close_dialog(cx);
+                                            let id = action_id.clone();
+                                            window.defer(cx, move |window, cx| match action {
+                                                ShufflePrimary::Play => {
+                                                    irori_ui::hooks::play_game(id, window, cx);
+                                                }
+                                                ShufflePrimary::Install => {
+                                                    irori_ui::hooks::install_game(id, window, cx);
+                                                }
+                                            });
+                                        }),
+                                ),
+                        )
+                    })
             }));
 
         div()
@@ -1212,6 +1249,15 @@ impl Render for ShuffleDialog {
                     .image_cache(&self.images),
             )
             .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(1.))
+                    .bg(top_sheen),
+            )
+            .child(
                 v_flex()
                     .relative()
                     .w_full()
@@ -1224,9 +1270,22 @@ impl Render for ShuffleDialog {
                             .gap_6()
                             .child(
                                 div()
+                                    .id("shuffle-cover-open")
+                                    .relative()
                                     .flex_none()
                                     .rounded(radius)
+                                    .overflow_hidden()
+                                    .border_1()
+                                    .border_color(cover_edge)
                                     .when_some(glow, |el, shadow| el.shadow(vec![shadow]))
+                                    .when(landed, |el| {
+                                        el.cursor_pointer()
+                                            .hover(move |s| s.border_color(primary.opacity(0.85)))
+                                            .on_click(move |_, window, cx| {
+                                                window.close_dialog(cx);
+                                                navigate(Route::Game(cover_open_id.clone()), cx);
+                                            })
+                                    })
                                     .child(
                                         GameCover::new(self.shown.clone())
                                             .width(rems(11.5))
