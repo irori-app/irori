@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "促銷活動",
   "game.news.open_original": "開啟原文",
   "game.news.collapse": "收合",
-  "game.news.read_more": "閱讀更多"
+  "game.news.read_more": "閱讀更多",
+  "game.hero.last_crash_fix": "上次當機：修復",
+  "game.launch_problem.command_copied": "已複製指令。請在終端機執行後重試。",
+  "game.launch_problem.fix.native_lib": "複製缺少函式庫安裝指令",
+  "game.launch_problem.fix.protontricks": "複製 protontricks 安裝指令",
+  "game.launch_problem.fix.redist_url": "下載 {name}",
+  "game.launch_problem.hint.missing_native_libs": "缺少系統函式庫：{libs}",
+  "game.mods.browse_store": "瀏覽模組商店"
 }

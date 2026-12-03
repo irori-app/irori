@@ -2827,5 +2827,21 @@
   "settings.tray_icon.hint.off": "Nessuna icona nell’area di notifica. Chiudere la finestra chiude Irori.",
   "settings.tray_icon.hint.show": "Mostra l’icona a colori di Irori nell’area di notifica del sistema.",
   "settings.tray_icon.hint.generic": "Mostra l’icona generica dei giochi del tema desktop invece del logo di Irori.",
-  "settings.tray_icon.hint.silhouette": "Mostra una silhouette monocromatica di Irori nell’area di notifica del sistema."
+  "settings.tray_icon.hint.silhouette": "Mostra una silhouette monocromatica di Irori nell’area di notifica del sistema.",
+  "settings.logs.copy_report": "Copia report",
+  "settings.logs.copy_report_tip": "Copia un report diagnostico anonimizzato con informazioni di sistema e problemi rilevati",
+  "settings.game.section.mods": "Mods",
+  "settings.mods_quick.loading": "Caricamento mod installate…",
+  "settings.mods_quick.failed": "Impossibile caricare le mod installate",
+  "settings.mods_quick.running_lock": "Chiudi il gioco prima di attivare mod o cambiare profilo.",
+  "settings.mods_quick.default_profile": "Predefinito",
+  "settings.mods_quick.play_vanilla": "Gioca Vanilla",
+  "settings.mods_quick.browse_store": "Esplora Mod Store",
+  "settings.mods_quick.profiles_label": "Profilo mod",
+  "settings.mods_quick.profiles_help": "Cambia set di mod attive e ordine di caricamento con un clic o un tasto del controller.",
+  "settings.mods_quick.actions_label": "Azioni rapide",
+  "settings.mods_quick.actions_help": "Avvia una volta senza mod o apri il Mod Store PC completo.",
+  "settings.mods_quick.empty": "Nessuna mod ancora installata per questo gioco.",
+  "settings.mods_quick.mod_meta": "v{version} · {files} file",
+  "settings.mods_quick.mod_files_only": "{files} file"
 }

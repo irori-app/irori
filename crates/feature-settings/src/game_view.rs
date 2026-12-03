@@ -29,6 +29,7 @@ use crate::form::{FormTarget, SettingsForm, info_alert};
 use crate::graphics_mods::GraphicsModsChanged;
 use crate::i18n::{LanguageStamp, english};
 use crate::logs::{LogViewer, LogViewerOptions};
+use crate::mods_quick::ModsQuickPanel;
 use crate::registry::FieldSection;
 use crate::renodx::RenodxPanel;
 use crate::reshade::ReshadePanel;
@@ -47,12 +48,13 @@ pub enum GameSection {
     Launch,
     CloudSaves,
     Artwork,
+    Mods,
     Tools,
     Log,
 }
 
 impl GameSection {
-    pub const ALL: [GameSection; 9] = [
+    pub const ALL: [GameSection; 10] = [
         GameSection::Changed,
         GameSection::Wine,
         GameSection::Performance,
@@ -60,6 +62,7 @@ impl GameSection {
         GameSection::Launch,
         GameSection::CloudSaves,
         GameSection::Artwork,
+        GameSection::Mods,
         GameSection::Tools,
         GameSection::Log,
     ];
@@ -74,6 +77,7 @@ impl GameSection {
             GameSection::Launch => "launch",
             GameSection::CloudSaves => "saves",
             GameSection::Artwork => "art",
+            GameSection::Mods => "mods",
             GameSection::Tools => "tools",
             GameSection::Log => "log",
         }
@@ -87,6 +91,7 @@ impl GameSection {
             "performance" | "other" | "optiscaler" | "replay" => GameSection::Performance,
             "gpu" | "graphics" | "frame-generation" => GameSection::Gpu,
             "art" | "artwork" | "metadata" => GameSection::Artwork,
+            "mods" | "mod-store" | "profiles" => GameSection::Mods,
             "launch" | "advanced" | "actions" => GameSection::Launch,
             "saves" | "sync" | "cloud" => GameSection::CloudSaves,
             "tools" | "reshade" | "renodx" | "hdr" => GameSection::Tools,
@@ -102,6 +107,7 @@ impl GameSection {
             GameSection::Performance => "settings.game.section.performance",
             GameSection::Gpu => "settings.game.section.gpu",
             GameSection::Artwork => "settings.game.section.artwork",
+            GameSection::Mods => "settings.game.section.mods",
             GameSection::Launch => "settings.game.section.launch",
             GameSection::CloudSaves => "settings.game.section.saves",
             GameSection::Tools => "settings.game.section.tools",
@@ -118,6 +124,7 @@ impl GameSection {
         match self {
             GameSection::Changed => "changed overrides modified custom reset default",
             GameSection::Wine if steam_compat => "steam play proton compatibility tool runtime",
+            GameSection::Mods => "mods thunderstore nexus gamebanana profiles vanilla",
             GameSection::Tools => {
                 "tools prefix winecfg winetricks run exe kill dxvk vkd3d reshade renodx hdr"
             }
@@ -133,6 +140,7 @@ impl GameSection {
             GameSection::Performance => IconName::Gauge,
             GameSection::Gpu => IconName::Gpu,
             GameSection::Artwork => IconName::Images,
+            GameSection::Mods => IconName::Puzzle,
             GameSection::Launch => IconName::Rocket,
             GameSection::CloudSaves => IconName::Cloud,
             GameSection::Tools => IconName::Hammer,
@@ -177,6 +185,7 @@ pub struct GameSettingsView {
     winetricks: Entity<WinetricksPanel>,
     reshade: Entity<ReshadePanel>,
     renodx: Entity<RenodxPanel>,
+    mods_quick: Entity<ModsQuickPanel>,
     /// The compatibility tool choice of a Steam game, on Linux: Steam runs
     /// it, so Irori's Wine settings don't apply.
     steam_compat: Option<Entity<SteamCompatPanel>>,
@@ -307,6 +316,10 @@ impl GameSettingsView {
             }
             cx.notify();
         });
+        let mods_quick = {
+            let id = id.clone();
+            cx.new(|_| ModsQuickPanel::new(id, false))
+        };
         let mut this = Self {
             id,
             section: GameSection::Wine,
@@ -318,6 +331,7 @@ impl GameSettingsView {
             winetricks,
             reshade,
             renodx,
+            mods_quick,
             steam_compat,
             running: HashSet::new(),
             language: LanguageStamp::new(),
@@ -344,6 +358,7 @@ impl GameSettingsView {
     ) -> Self {
         let mut this = Self::new(id, SharedString::default(), window, cx);
         this.on_close = Some(on_close);
+        this.mods_quick.update(cx, |m, _| m.set_embedded(true));
         this
     }
 
@@ -488,8 +503,14 @@ impl GameSettingsView {
     /// OptiScaler (Windows builds), and Tools is shown for a Windows build
     /// (ReShade and RenoDX).
     fn sections(&self, cx: &Context<Self>) -> Vec<GameSection> {
+        let supports_mods = backend(cx)
+            .game(&self.id)
+            .is_some_and(|g| irori_services::supports_mods(&g));
         if self.id.runner != Runner::Steam {
-            return GameSection::ALL.to_vec();
+            return GameSection::ALL
+                .into_iter()
+                .filter(|s| *s != GameSection::Mods || supports_mods)
+                .collect();
         }
         let graphics_mods = backend(cx)
             .game(&self.id)
@@ -502,6 +523,7 @@ impl GameSettingsView {
                 GameSection::Wine => self.steam_compat.is_some(),
                 GameSection::Performance => has_performance,
                 GameSection::Launch | GameSection::CloudSaves | GameSection::Artwork => true,
+                GameSection::Mods => supports_mods,
                 GameSection::Tools => graphics_mods,
                 GameSection::Gpu | GameSection::Log => false,
             })
@@ -593,6 +615,9 @@ impl GameSettingsView {
         if section == GameSection::Tools {
             self.reshade.update(cx, |r, cx| r.activate(window, cx));
             self.renodx.update(cx, |r, cx| r.activate(window, cx));
+        }
+        if section == GameSection::Mods {
+            self.mods_quick.update(cx, |m, cx| m.activate(window, cx));
         }
         if section == GameSection::Performance {
             self.performance_tab = self.resolve_performance_tab(None, cx);
@@ -1038,6 +1063,8 @@ impl Render for GameSettingsView {
             let body: AnyElement =
                 if let Some(panel) = steam_compat {
                     panel.into_any_element()
+                } else if !searching && self.section == GameSection::Mods {
+                    self.mods_quick.clone().into_any_element()
                 } else if !searching && self.section == GameSection::Tools {
                     self.render_tools(cx)
                 } else if !searching && self.section == GameSection::Changed && overridden == 0 {

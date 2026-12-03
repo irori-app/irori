@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "Облачные сохранения",
   "bigpicture.page.compat_supported": "Поддерживается",
   "bigpicture.page.compat_rating": "Оценка отзывов",
-  "bigpicture.page.compat_cache_note": "Откройте эту игру в режиме рабочего стола, чтобы обновить рейтинги ProtonDB и Steam Deck."
+  "bigpicture.page.compat_cache_note": "Откройте эту игру в режиме рабочего стола, чтобы обновить рейтинги ProtonDB и Steam Deck.",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · Без модов",
+  "bigpicture.page.mods": "Моды",
+  "bigpicture.page.mods_vanilla": "Без модов",
+  "bigpicture.page.mods_active_one": "1 активен",
+  "bigpicture.page.mods_active_other": "Активно: {count}"
 }

@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "云存档",
   "bigpicture.page.compat_supported": "支持",
   "bigpicture.page.compat_rating": "评测评分",
-  "bigpicture.page.compat_cache_note": "在桌面端打开此游戏以刷新 ProtonDB 和 Steam Deck 评级。"
+  "bigpicture.page.compat_cache_note": "在桌面端打开此游戏以刷新 ProtonDB 和 Steam Deck 评级。",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · 原版",
+  "bigpicture.page.mods": "模组",
+  "bigpicture.page.mods_vanilla": "原版",
+  "bigpicture.page.mods_active_one": "1 个已启用",
+  "bigpicture.page.mods_active_other": "{count} 个已启用"
 }

@@ -178,14 +178,25 @@ impl ModLibrary {
     pub fn layers(&self, list: &ModList) -> Result<Vec<Layer>> {
         let mut layers = Vec::new();
         for m in list.mods.iter().filter(|m| m.enabled) {
+            let excluded = list
+                .disabled_files
+                .get(&m.id)
+                .map(|v| {
+                    v.iter()
+                        .map(|p| p.replace('\\', "/").to_ascii_lowercase())
+                        .collect()
+                })
+                .unwrap_or_default();
             layers.push(Layer {
                 id: m.id.clone(),
                 dir: self.files_dir(&m.id)?,
+                excluded,
             });
         }
         layers.push(Layer {
             id: WRITTEN_LAYER.into(),
             dir: self.written_dir(),
+            excluded: Default::default(),
         });
         Ok(layers)
     }

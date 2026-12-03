@@ -2827,5 +2827,21 @@
   "settings.tray_icon.hint.off": "Ingen ikon i meddelandefältet. Att stänga fönstret avslutar Irori.",
   "settings.tray_icon.hint.show": "Visar Iroris färgikon i systemets meddelandefält.",
   "settings.tray_icon.hint.generic": "Visar skrivbordstemats allmänna spelikon i stället för Iroris logotyp.",
-  "settings.tray_icon.hint.silhouette": "Visar en enfärgad Irori-silhuett i systemets meddelandefält."
+  "settings.tray_icon.hint.silhouette": "Visar en enfärgad Irori-silhuett i systemets meddelandefält.",
+  "settings.logs.copy_report": "Kopiera rapport",
+  "settings.logs.copy_report_tip": "Kopiera en rensad diagnosrapport med systeminfo och upptäckta problem",
+  "settings.game.section.mods": "Mods",
+  "settings.mods_quick.loading": "Laddar installerade mods…",
+  "settings.mods_quick.failed": "Kunde inte ladda installerade mods",
+  "settings.mods_quick.running_lock": "Stäng spelet innan du aktiverar/inaktiverar mods eller byter profil.",
+  "settings.mods_quick.default_profile": "Standard",
+  "settings.mods_quick.play_vanilla": "Spela Vanilla",
+  "settings.mods_quick.browse_store": "Bläddra i Mod-butiken",
+  "settings.mods_quick.profiles_label": "Modprofil",
+  "settings.mods_quick.profiles_help": "Byt aktiv uppsättning mods och laddningsordning med ett klick eller en handkontrollsknapp.",
+  "settings.mods_quick.actions_label": "Snabbåtgärder",
+  "settings.mods_quick.actions_help": "Starta en gång utan mods eller öppna hela PC Mod-butiken.",
+  "settings.mods_quick.empty": "Inga mods installerade för det här spelet ännu.",
+  "settings.mods_quick.mod_meta": "v{version} · {files} fil(er)",
+  "settings.mods_quick.mod_files_only": "{files} fil(er)"
 }

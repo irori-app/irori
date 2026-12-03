@@ -21,6 +21,7 @@ mod i18n;
 mod launcher_wine;
 mod launchers;
 mod login;
+mod mod_store;
 mod news;
 mod onboarding;
 mod recomps;
@@ -79,7 +80,7 @@ pub use steam_library::{
     steam_client_library_state, suggest_steam_client_library,
 };
 pub use store_window::{open_store_window, store_window_stores};
-pub use stores::{StoresView, open_store_in_browser, request_stores_tab};
+pub use stores::{StoresView, open_store_in_browser, request_mod_store, request_stores_tab};
 pub use wine::WineManagerView;
 #[cfg(target_os = "linux")]
 pub use xbox::install_xbox_store;

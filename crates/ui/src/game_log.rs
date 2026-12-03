@@ -393,28 +393,144 @@ pub fn parse_structured_tail(
     }
 }
 
-/// Filter structured lines and optionally collapse consecutive duplicate rows.
-pub fn build_rows(
+/// View presentation mode in [`crate::log_viewer::LogViewer`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LogViewMode {
+    /// Hides Irori's launch header JSON (summarized in a collapsible card) and
+    /// skips repetitive Wine `fixme:` noise so errors stand out immediately.
+    Easy,
+    /// Shows every line in the log tail without hiding noise or header lines.
+    Raw,
+}
+
+/// Concise summary extracted from Irori's game log header (before `Launch command:`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LaunchSummary {
+    /// Index of the first line after `Launch command:`, or `0` if none.
+    pub output_start: usize,
+    /// Runtime/Proton name parsed from the header, when present.
+    pub runtime: Option<SharedString>,
+    /// Launch command line, when present.
+    pub command: Option<SharedString>,
+    /// Number of raw header lines hidden in Easy mode.
+    pub header_lines: usize,
+}
+
+/// Extract a concise [`LaunchSummary`] from structured log lines.
+pub fn extract_launch_summary(lines: &[ParsedLine]) -> LaunchSummary {
+    let output_start = lines
+        .iter()
+        .enumerate()
+        .rfind(|(_, l)| l.raw.starts_with("Launch command:"))
+        .map_or(0, |(i, _)| i + 1);
+    if output_start == 0 {
+        return LaunchSummary::default();
+    }
+    let command = lines
+        .get(output_start.saturating_sub(1))
+        .map(|l| {
+            SharedString::from(
+                l.raw
+                    .trim_start_matches("Launch command:")
+                    .trim()
+                    .to_string(),
+            )
+        })
+        .filter(|s| !s.is_empty());
+    let runtime = lines[..output_start].iter().find_map(|l| {
+        let raw = l.raw.as_ref();
+        if let Some(rest) = raw
+            .strip_prefix("Wine version:")
+            .or_else(|| raw.strip_prefix("Proton:"))
+        {
+            let v = rest.trim();
+            return (!v.is_empty()).then(|| SharedString::from(v.to_string()));
+        }
+        if let Some(at) = raw.find("\"wineVersion\"") {
+            let tail = &raw[at..];
+            if let Some(n_at) = tail.find("\"name\":\"") {
+                let after = &tail[n_at + 8..];
+                if let Some(end) = after.find('"') {
+                    let name = after[..end].trim();
+                    if !name.is_empty() {
+                        return Some(SharedString::from(name.to_string()));
+                    }
+                }
+            }
+        }
+        None
+    });
+    LaunchSummary {
+        output_start,
+        runtime,
+        command,
+        header_lines: output_start,
+    }
+}
+
+/// Whether `line` is noisy Wine `fixme:` or verbose internal startup output
+/// that Easy mode suppresses while preserving warnings, errors, and high-level events.
+pub fn is_wine_noise(line: &ParsedLine) -> bool {
+    if line.module.starts_with("wine:") && line.message.starts_with("fixme:") {
+        return true;
+    }
+    if line.level == LineLevel::Info {
+        let m = line.module.as_ref();
+        let msg = line.message.trim();
+        if msg.is_empty()
+            || msg == "Caused by:"
+            || msg == "No HttpClient available)"
+            || m.starts_with("wgpu_hal::")
+            || m.starts_with("gpui_linux::")
+            || m.starts_with("gpui_component::")
+            || (m.starts_with("gpui_wgpu::") && !msg.starts_with("Selected GPU"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Parameters for [`build_rows_with_mode`].
+pub struct RowFilter<'a> {
+    pub mode: LogViewMode,
+    pub output_start: usize,
+    pub level: LevelFilter,
+    pub query: &'a str,
+    pub exclude: bool,
+    pub modules: &'a HashSet<SharedString>,
+    pub collapse_dups: bool,
+}
+
+/// Filter structured lines with [`LogViewMode`] and optionally collapse
+/// consecutive duplicate rows. Returns `(rows, hidden_noise_count)`.
+pub fn build_rows_with_mode(
     lines: &[ParsedLine],
-    level: LevelFilter,
-    query: &str,
-    exclude: bool,
-    modules: &HashSet<SharedString>,
-    collapse_dups: bool,
-) -> Vec<DisplayRow> {
-    let q = query.trim().to_lowercase();
+    filter: &RowFilter<'_>,
+) -> (Vec<DisplayRow>, usize) {
+    let q = filter.query.trim().to_lowercase();
     let mut out: Vec<DisplayRow> = Vec::new();
+    let mut hidden_noise = 0usize;
     for (idx, line) in lines.iter().enumerate() {
-        if !level.admits(line.level) {
+        if filter.mode == LogViewMode::Easy {
+            if idx < filter.output_start {
+                continue;
+            }
+            if is_wine_noise(line) {
+                hidden_noise += 1;
+                continue;
+            }
+        }
+        if !filter.level.admits(line.level) {
             continue;
         }
-        if !modules.is_empty() && !modules.contains(&line.module) {
+        if !filter.modules.is_empty() && !filter.modules.contains(&line.module) {
             continue;
         }
-        if !q.is_empty() && (line.raw.to_lowercase().contains(&q) == exclude) {
+        if !q.is_empty() && (line.raw.to_lowercase().contains(&q) == filter.exclude) {
             continue;
         }
-        if collapse_dups
+        if filter.collapse_dups
             && let Some(prev) = out.last_mut()
             && lines[prev.entry_idx].dedupe_key == line.dedupe_key
         {
@@ -428,6 +544,77 @@ pub fn build_rows(
             count: 1,
         });
     }
+    (out, hidden_noise)
+}
+
+/// Filter structured lines and optionally collapse consecutive duplicate rows.
+pub fn build_rows(
+    lines: &[ParsedLine],
+    level: LevelFilter,
+    query: &str,
+    exclude: bool,
+    modules: &HashSet<SharedString>,
+    collapse_dups: bool,
+) -> Vec<DisplayRow> {
+    build_rows_with_mode(
+        lines,
+        &RowFilter {
+            mode: LogViewMode::Raw,
+            output_start: 0,
+            level,
+            query,
+            exclude,
+            modules,
+            collapse_dups,
+        },
+    )
+    .0
+}
+
+/// Build a sanitized, paste-ready bug report bundle containing host OS,
+/// optional game title, diagnostic findings, and the relevant tail lines with
+/// home paths redacted when requested.
+pub fn build_issue_bundle(
+    title: Option<&str>,
+    runtime: Option<&str>,
+    findings_summary: &[String],
+    lines: &[ParsedLine],
+    rows: &[DisplayRow],
+    home_dir: Option<&Path>,
+    redact: bool,
+) -> String {
+    let mut out = String::new();
+    out.push_str("### Irori diagnostic report\n");
+    out.push_str(&format!("- OS: {}\n", std::env::consts::OS));
+    if let Some(t) = title.filter(|s| !s.trim().is_empty()) {
+        out.push_str(&format!("- Game: {t}\n"));
+    }
+    if let Some(rt) = runtime.filter(|s| !s.trim().is_empty()) {
+        out.push_str(&format!("- Runtime: {rt}\n"));
+    }
+    if !findings_summary.is_empty() {
+        out.push_str("- Detected issues:\n");
+        for item in findings_summary {
+            out.push_str(&format!("  - {item}\n"));
+        }
+    }
+    out.push_str("\n```text\n");
+    let start = rows.len().saturating_sub(80);
+    for row in &rows[start..] {
+        if let Some(line) = lines.get(row.entry_idx) {
+            let text = if redact {
+                irori_core::crash::redact_home_paths(&line.raw, home_dir)
+            } else {
+                line.raw.to_string()
+            };
+            out.push_str(&text);
+            if row.count > 1 {
+                out.push_str(&format!(" (x{})", row.count));
+            }
+            out.push('\n');
+        }
+    }
+    out.push_str("```\n");
     out
 }
 
@@ -779,5 +966,51 @@ mod tests {
         let tail = read_tail(&path, 10).await.unwrap().unwrap();
         assert_eq!(tail.lines.len(), 2);
         assert_eq!(tail.lines[1].0, LineLevel::Error);
+    }
+
+    #[test]
+    fn easy_mode_hides_header_and_wine_fixme_noise_and_builds_issue_bundle() {
+        let raw = [
+            "{\"wineVersion\":{\"name\":\"GE-Proton9-22\"}}",
+            "Launch command: umu-run game.exe",
+            "0124:fixme:ntdll:NtQuerySystemInformation stub",
+            "0124:err:module:import_dll Library MSVCP140.dll not found",
+        ];
+        let lines: Vec<ParsedLine> = raw
+            .iter()
+            .enumerate()
+            .map(|(i, l)| parse_line(i, l))
+            .collect();
+        let summary = extract_launch_summary(&lines);
+        assert_eq!(summary.output_start, 2);
+        assert_eq!(summary.runtime.as_deref(), Some("GE-Proton9-22"));
+        let (rows, hidden) = build_rows_with_mode(
+            &lines,
+            &RowFilter {
+                mode: LogViewMode::Easy,
+                output_start: summary.output_start,
+                level: LevelFilter::All,
+                query: "",
+                exclude: false,
+                modules: &HashSet::new(),
+                collapse_dups: true,
+            },
+        );
+        assert_eq!(hidden, 1);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].entry_idx, 3);
+
+        let bundle = build_issue_bundle(
+            Some("Dead Island 2"),
+            summary.runtime.as_deref(),
+            &["Missing MSVCP140.dll (vcrun2022)".into()],
+            &lines,
+            &rows,
+            Some(Path::new("/home/edward")),
+            true,
+        );
+        assert!(bundle.contains("Dead Island 2"));
+        assert!(bundle.contains("GE-Proton9-22"));
+        assert!(bundle.contains("MSVCP140.dll"));
     }
 }

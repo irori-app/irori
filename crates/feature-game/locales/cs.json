@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "Promo",
   "game.news.open_original": "Otevřít originál",
   "game.news.collapse": "Sbalit",
-  "game.news.read_more": "Číst více"
+  "game.news.read_more": "Číst více",
+  "game.hero.last_crash_fix": "Poslední pád: opravit",
+  "game.launch_problem.command_copied": "Příkaz zkopírován. Spusťte jej v terminálu a zkuste to znovu.",
+  "game.launch_problem.fix.native_lib": "Zkopírovat příkaz pro instalaci chybějící knihovny",
+  "game.launch_problem.fix.protontricks": "Zkopírovat příkaz pro instalaci protontricks",
+  "game.launch_problem.fix.redist_url": "Stáhnout {name}",
+  "game.launch_problem.hint.missing_native_libs": "Chybějící systémové knihovny: {libs}",
+  "game.mods.browse_store": "Procházet obchod s módy"
 }

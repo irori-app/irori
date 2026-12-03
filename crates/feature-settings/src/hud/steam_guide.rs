@@ -93,9 +93,46 @@ impl GuideCopy {
     }
 }
 
-/// Opens a centered visual guide explaining where to paste `snippet` in Steam.
+/// Opens a centered visual guide explaining where to paste `snippet` in Steam,
+/// optionally syncing `HudPanel`'s live MangoHud config when copying.
 pub(super) fn open_steam_launch_guide_dialog(
     panel: WeakEntity<HudPanel>,
+    snippet: SharedString,
+    game_title: Option<SharedString>,
+    copy_label: SharedString,
+    copied_msg: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    open_steam_launch_guide_inner(
+        Some(panel),
+        snippet,
+        game_title,
+        copy_label,
+        copied_msg,
+        window,
+        cx,
+    );
+}
+
+/// Opens the same Steam Launch Options paste guide for non-HUD panels
+/// (mod CLI flags) using the unified composed snippet.
+#[allow(dead_code)]
+pub(crate) fn open_steam_launch_guide(
+    snippet: SharedString,
+    game_title: Option<SharedString>,
+    copy_label: SharedString,
+    copied_msg: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    open_steam_launch_guide_inner(
+        None, snippet, game_title, copy_label, copied_msg, window, cx,
+    );
+}
+
+fn open_steam_launch_guide_inner(
+    panel: Option<WeakEntity<HudPanel>>,
     snippet: SharedString,
     game_title: Option<SharedString>,
     copy_label: SharedString,
@@ -433,9 +470,11 @@ pub(super) fn open_steam_launch_guide_dialog(
                                 .icon(IconName::Copy)
                                 .label(copy_label.clone())
                                 .on_click(move |_, window, cx| {
-                                    let _ = panel_copy.update(cx, |this, cx| {
-                                        this.sync_live_mangohud_config(cx);
-                                    });
+                                    if let Some(panel) = panel_copy.as_ref() {
+                                        let _ = panel.update(cx, |this, cx| {
+                                            this.sync_live_mangohud_config(cx);
+                                        });
+                                    }
                                     cx.write_to_clipboard(ClipboardItem::new_string(
                                         snippet_copy.to_string(),
                                     ));

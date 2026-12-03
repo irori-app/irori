@@ -1,0 +1,134 @@
+//! Unified PC Mod Store provider abstraction across Thunderstore, GameBanana,
+//! and Nexus Mods.
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::ModSource;
+
+/// Mod storefront provider filter.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModProviderKind {
+    #[default]
+    All,
+    Thunderstore,
+    GameBanana,
+    Nexus,
+}
+
+impl ModProviderKind {
+    pub const FILTERS: [ModProviderKind; 4] = [
+        ModProviderKind::All,
+        ModProviderKind::Thunderstore,
+        ModProviderKind::GameBanana,
+        ModProviderKind::Nexus,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ModProviderKind::All => "All",
+            ModProviderKind::Thunderstore => "Thunderstore",
+            ModProviderKind::GameBanana => "GameBanana",
+            ModProviderKind::Nexus => "Nexus Mods",
+        }
+    }
+}
+
+/// Sort order for unified storefront listings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModSort {
+    #[default]
+    Popular,
+    Updated,
+    Downloads,
+    Endorsements,
+}
+
+impl ModSort {
+    pub const ALL: [ModSort; 4] = [
+        ModSort::Popular,
+        ModSort::Updated,
+        ModSort::Downloads,
+        ModSort::Endorsements,
+    ];
+}
+
+/// How clicking the standardized primary "Download" button installs a card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreModAction {
+    /// Direct 1-click download from Thunderstore (with automatic dependency resolution).
+    DirectThunderstore {
+        community: String,
+        namespace: String,
+        name: String,
+        version: String,
+        dep_count: usize,
+    },
+    /// Direct 1-click download from GameBanana (public API, zero API key).
+    DirectGameBanana {
+        game_id: u64,
+        mod_id: u64,
+        file_id: Option<u64>,
+        file_name: Option<String>,
+        download_url: Option<String>,
+    },
+    /// Direct download via Nexus Premium API (fetches primary file if `file_id` is `None`).
+    DirectNexus {
+        domain: String,
+        mod_id: u64,
+        file_id: Option<u64>,
+    },
+    /// Free Nexus Mods account: opens `?tab=files` in browser + registers `nxm://` handler.
+    NexusBrowser {
+        domain: String,
+        mod_id: u64,
+        files_url: String,
+    },
+}
+
+/// One normalized mod card returned by the unified PC Mod Store search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreModCard {
+    /// Stable unique UI key (`"ts:..."`, `"gb:..."`, `"nexus:..."`).
+    pub id: String,
+    pub provider: ModProviderKind,
+    pub name: String,
+    pub author: String,
+    pub version: Option<String>,
+    pub summary: String,
+    pub icon_url: Option<String>,
+    pub page_url: Option<String>,
+    pub downloads: u64,
+    pub likes: u64,
+    pub updated_at: Option<String>,
+    pub dependencies: Vec<String>,
+    /// Local installed mod id if already present in `ModList`.
+    pub installed_mod_id: Option<String>,
+    pub installed_version: Option<String>,
+    pub has_update: bool,
+    pub action: StoreModAction,
+}
+
+/// One paginated result from `Backend::mod_store_search`.
+#[derive(Debug, Clone, Default)]
+pub struct StoreSearchPage {
+    pub cards: Vec<StoreModCard>,
+    pub total: usize,
+    pub has_more: bool,
+    pub thunderstore_community: Option<String>,
+    pub gamebanana_game_id: Option<u64>,
+    pub nexus_domain: Option<String>,
+    pub warnings: Vec<String>,
+}
+
+/// Available update for one installed mod.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModUpdateInfo {
+    pub mod_id: String,
+    pub name: String,
+    pub current_version: String,
+    pub latest_version: String,
+    pub source: ModSource,
+    pub download_url: Option<String>,
+}

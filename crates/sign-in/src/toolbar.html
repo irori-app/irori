@@ -12,6 +12,9 @@
     --hover: rgba(0, 0, 0, 0.06);
     --warn: #a4400f;
     --focus: #3b6fd8;
+    --accent: #e5a93c;
+    --dl-bg: rgba(59, 111, 216, 0.12);
+    --dl-fg: #204c9c;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -23,6 +26,9 @@
       --hover: rgba(255, 255, 255, 0.08);
       --warn: #f08a54;
       --focus: #7fa6ff;
+      --accent: #f0be5b;
+      --dl-bg: rgba(240, 190, 91, 0.16);
+      --dl-fg: #f5ce7c;
     }
   }
   * { box-sizing: border-box; }
@@ -37,6 +43,7 @@
     -webkit-user-select: none;
   }
   body {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 2px;
@@ -96,6 +103,36 @@
   #lock-open { display: none; }
   #address.insecure #lock { display: none; }
   #address.insecure #lock-open { display: block; }
+  #dl-status {
+    display: none;
+    flex: none;
+    max-width: 340px;
+    height: 26px;
+    margin-right: 4px;
+    padding: 0 10px;
+    border-radius: 13px;
+    background: var(--dl-bg);
+    color: var(--dl-fg);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 26px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #dl-status.active { display: block; }
+  #dl-bar {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 2px;
+    width: 0%;
+    background: var(--accent);
+    opacity: 0;
+    transition: width 120ms linear, opacity 160ms ease;
+    pointer-events: none;
+  }
+  #dl-bar.active { opacity: 1; }
 </style>
 </head>
 <body>
@@ -117,9 +154,11 @@
     <span id="insecure"></span>
     <span id="url"></span>
   </div>
+  <div id="dl-status"></div>
   <button id="external" data-label="external" data-command="external">
     <svg viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
   </button>
+  <div id="dl-bar"></div>
 <script>
   const labels = /*LABELS*/;
   for (const button of document.querySelectorAll("button")) {
@@ -135,6 +174,23 @@
       const secure = url.startsWith("https://") || url === "about:blank";
       document.getElementById("url").textContent = url;
       document.getElementById("address").classList.toggle("insecure", !secure);
+    },
+    setDownload(text, percent) {
+      const status = document.getElementById("dl-status");
+      const bar = document.getElementById("dl-bar");
+      if (!text) {
+        status.textContent = "";
+        status.classList.remove("active");
+        bar.classList.remove("active");
+        bar.style.width = "0%";
+        return;
+      }
+      status.textContent = text;
+      status.title = text;
+      status.classList.add("active");
+      const clamped = Math.max(4, Math.min(100, Number(percent) || 0));
+      bar.style.width = clamped + "%";
+      bar.classList.add("active");
     },
   };
 </script>

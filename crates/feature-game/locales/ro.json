@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "Promoție",
   "game.news.open_original": "Deschide originalul",
   "game.news.collapse": "Restrânge",
-  "game.news.read_more": "Citește mai mult"
+  "game.news.read_more": "Citește mai mult",
+  "game.hero.last_crash_fix": "Ultima eroare: remediază",
+  "game.launch_problem.command_copied": "Comanda a fost copiată. Ruleaz-o într-un terminal, apoi încearcă din nou.",
+  "game.launch_problem.fix.native_lib": "Copiază comanda de instalare pentru biblioteca lipsă",
+  "game.launch_problem.fix.protontricks": "Copiază comanda de instalare protontricks",
+  "game.launch_problem.fix.redist_url": "Descarcă {name}",
+  "game.launch_problem.hint.missing_native_libs": "Biblioteci de sistem lipsă: {libs}",
+  "game.mods.browse_store": "Răsfoiește magazinul de moduri"
 }

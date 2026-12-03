@@ -2827,5 +2827,21 @@
   "settings.tray_icon.hint.off": "Fără pictogramă în zona de notificare. Închiderea ferestrei închide Irori.",
   "settings.tray_icon.hint.show": "Păstrează pictograma color Irori în zona de notificare a sistemului.",
   "settings.tray_icon.hint.generic": "Afișează pictograma generică pentru jocuri a temei desktop în locul siglei Irori.",
-  "settings.tray_icon.hint.silhouette": "Afișează o siluetă monocromă Irori în zona de notificare a sistemului."
+  "settings.tray_icon.hint.silhouette": "Afișează o siluetă monocromă Irori în zona de notificare a sistemului.",
+  "settings.logs.copy_report": "Copiază raportul",
+  "settings.logs.copy_report_tip": "Copiază un raport de diagnostic curățat cu informații despre sistem și problemele detectate",
+  "settings.game.section.mods": "Moduri",
+  "settings.mods_quick.loading": "Se încarcă modurile instalate…",
+  "settings.mods_quick.failed": "Nu s-au putut încărca modurile instalate",
+  "settings.mods_quick.running_lock": "Închide jocul înainte de a activa/dezactiva moduri sau de a schimba profilul.",
+  "settings.mods_quick.default_profile": "Implicit",
+  "settings.mods_quick.play_vanilla": "Joacă Vanilla",
+  "settings.mods_quick.browse_store": "Răsfoiește magazinul de moduri",
+  "settings.mods_quick.profiles_label": "Profil de moduri",
+  "settings.mods_quick.profiles_help": "Schimbă seturile active de moduri și ordinea de încărcare cu un clic sau un buton al controllerului.",
+  "settings.mods_quick.actions_label": "Acțiuni rapide",
+  "settings.mods_quick.actions_help": "Pornește o dată fără moduri sau deschide magazinul complet de moduri PC.",
+  "settings.mods_quick.empty": "Nu există încă moduri instalate pentru acest joc.",
+  "settings.mods_quick.mod_meta": "v{version} · {files} fișier(e)",
+  "settings.mods_quick.mod_files_only": "{files} fișier(e)"
 }

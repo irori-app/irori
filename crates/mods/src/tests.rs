@@ -1059,7 +1059,13 @@ async fn nexus_search_asks_graphql_with_the_text_as_a_variable() {
         let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
         let vars = &body["variables"];
         assert_eq!(vars["filter"]["gameDomainName"][0]["value"], "skyrim");
-        assert_eq!(vars["filter"]["nameStemmed"][0]["value"], "sky ui");
+        assert_eq!(vars["filter"]["filter"][0]["op"], "OR");
+        assert_eq!(vars["filter"]["filter"][0]["name"][0]["value"], "sky ui");
+        assert_eq!(vars["filter"]["filter"][0]["name"][0]["op"], "WILDCARD");
+        assert_eq!(
+            vars["filter"]["filter"][0]["description"][0]["value"],
+            "sky ui"
+        );
         assert!(!body["query"].as_str().unwrap().contains("sky ui"));
         Resp::json(json!({ "data": { "mods": { "totalCount": 2, "nodes": [
             { "modId": 3863, "name": "SkyUI", "summary": "s", "author": "a", "version": "5.2",
@@ -1131,10 +1137,12 @@ fn overlay_options_and_mount_table() {
         Layer {
             id: "a".into(),
             dir: "/m/a/files".into(),
+            excluded: Default::default(),
         },
         Layer {
             id: "b".into(),
             dir: "/m/b/files".into(),
+            excluded: Default::default(),
         },
     ];
     assert_eq!(

@@ -4,7 +4,7 @@ mod color_wheel;
 pub mod panel;
 pub mod preview;
 pub mod shortcut_recorder;
-mod steam_guide;
+pub(crate) mod steam_guide;
 
 pub use panel::{HudPanel, HudPanelScope};
 pub use preview::HudPreview;

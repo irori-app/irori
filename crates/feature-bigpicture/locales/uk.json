@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "Хмарні збереження",
   "bigpicture.page.compat_supported": "Підтримується",
   "bigpicture.page.compat_rating": "Оцінка відгуків",
-  "bigpicture.page.compat_cache_note": "Відкрийте цю гру на робочому столі, щоб оновити рейтинги ProtonDB та Steam Deck."
+  "bigpicture.page.compat_cache_note": "Відкрийте цю гру на робочому столі, щоб оновити рейтинги ProtonDB та Steam Deck.",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · Без модів",
+  "bigpicture.page.mods": "Моди",
+  "bigpicture.page.mods_vanilla": "Без модів",
+  "bigpicture.page.mods_active_one": "1 активний",
+  "bigpicture.page.mods_active_other": "Активно: {count}"
 }

@@ -223,6 +223,11 @@ pub fn hooks() -> Hooks {
             irori_game::ops::install(&id, window, cx)
         })),
         troubleshoot: Some(Arc::new(irori_game::open_troubleshooter)),
+        open_log_sheet: Some(Arc::new(irori_game::open_log_sheet)),
+        open_mod_store: Some(Arc::new(|id, _w, cx| {
+            irori_manage::request_mod_store(Some(id), cx);
+            irori_ui::navigate(irori_ui::Route::Stores, cx);
+        })),
         add_to_library: Some(Arc::new(irori_library::open_sideload_dialog_for_path)),
     }
 }

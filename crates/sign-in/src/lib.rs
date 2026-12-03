@@ -218,9 +218,33 @@ mod popups {
     pub fn handler() -> impl Fn(String, NewWindowFeatures) -> NewWindowResponse + Send + Sync {
         |url, features| {
             use gtk::prelude::*;
-            use webkit2gtk::WebViewExt as _;
+            use webkit2gtk::{
+                PolicyDecisionExt as _, PolicyDecisionType, ResponsePolicyDecision,
+                ResponsePolicyDecisionExt as _, URIResponseExt as _, WebViewExt as _,
+            };
 
             let view = webkit2gtk::WebView::with_related_view(&features.opener.webview);
+            view.connect_decide_policy(|_, decision, policy_type| {
+                if policy_type == PolicyDecisionType::Response
+                    && let Some(resp) = decision.dynamic_cast_ref::<ResponsePolicyDecision>()
+                {
+                    let mime = resp
+                        .response()
+                        .and_then(|r| r.mime_type())
+                        .map(|m| m.to_string());
+                    let has_filename = resp
+                        .response()
+                        .and_then(|r| r.suggested_filename())
+                        .is_some_and(|n| !n.is_empty());
+                    let is_html =
+                        matches!(mime.as_deref(), Some("text/html" | "application/xhtml+xml"));
+                    if !resp.is_mime_type_supported() || (has_filename && !is_html) {
+                        decision.download();
+                        return true;
+                    }
+                }
+                false
+            });
             let window = gtk::Window::new(gtk::WindowType::Toplevel);
             window.set_title(&url);
             window.set_default_size(500, 680);

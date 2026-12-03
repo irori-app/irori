@@ -437,8 +437,17 @@ impl ModsPanel {
         };
         let community_name = self.community().map(|c| c.name.clone());
         let entity = cx.entity();
-        let add = Button::new("mods-add")
+        let browse_id = self.id.clone();
+        let browse_store = Button::new("mods-browse-store")
             .primary()
+            .small()
+            .icon(IconName::Store)
+            .label(t("game.mods.browse_store"))
+            .on_click(move |_, window, cx| {
+                irori_ui::hooks::open_mod_store(browse_id.clone(), window, cx);
+            });
+        let add = Button::new("mods-add")
+            .outline()
             .small()
             .icon(IconName::Plus)
             .label(t("game.mods.add"))
@@ -491,33 +500,37 @@ impl ModsPanel {
                                     .child(summary),
                             ),
                     )
-                    .child(h_flex().gap_2().flex_shrink_0().child(add).when_some(
-                        folder,
-                        |row, dir| {
-                            row.child(
-                                Button::new("mods-folder")
-                                    .ghost()
-                                    .small()
-                                    .icon(IconName::FolderOpen)
-                                    .tooltip(t("game.mods.open_folder"))
-                                    .on_click(move |_, window, cx| {
-                                        let dir = dir.clone();
-                                        let make = dir.clone();
-                                        run_reporting(
-                                            window,
-                                            cx,
-                                            t("game.ops.open_failed"),
-                                            async move {
-                                                tokio::fs::create_dir_all(&make).await?;
-                                                Ok(())
-                                            },
-                                            move |(), window, cx| open_path(dir, window, cx),
-                                        )
-                                        .detach();
-                                    }),
-                            )
-                        },
-                    )),
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .flex_shrink_0()
+                            .child(browse_store)
+                            .child(add)
+                            .when_some(folder, |row, dir| {
+                                row.child(
+                                    Button::new("mods-folder")
+                                        .ghost()
+                                        .small()
+                                        .icon(IconName::FolderOpen)
+                                        .tooltip(t("game.mods.open_folder"))
+                                        .on_click(move |_, window, cx| {
+                                            let dir = dir.clone();
+                                            let make = dir.clone();
+                                            run_reporting(
+                                                window,
+                                                cx,
+                                                t("game.ops.open_failed"),
+                                                async move {
+                                                    tokio::fs::create_dir_all(&make).await?;
+                                                    Ok(())
+                                                },
+                                                move |(), window, cx| open_path(dir, window, cx),
+                                            )
+                                            .detach();
+                                        }),
+                                )
+                            }),
+                    ),
             )
             .child(
                 div()
@@ -955,6 +968,7 @@ pub(crate) fn source_label(source: &irori_mods::ModSource) -> SharedString {
         irori_mods::ModSource::Archive { .. } => t("game.mods.source_file"),
         irori_mods::ModSource::Thunderstore { .. } => "Thunderstore".into(),
         irori_mods::ModSource::Nexus { .. } => "Nexus Mods".into(),
+        irori_mods::ModSource::GameBanana { .. } => "GameBanana".into(),
     }
 }
 

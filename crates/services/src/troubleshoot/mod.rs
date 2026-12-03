@@ -8,6 +8,7 @@
 //! components, and stopping a wineserver of another Wine version.
 
 pub mod analysis;
+pub mod deps;
 pub mod pe;
 
 #[cfg(test)]
@@ -28,6 +29,7 @@ pub use analysis::{
     launch_hints, map_count_commands, missing_dlls, ptrace_scope_commands, runtime_verbs,
     vulkan_driver_command,
 };
+pub use deps::{MissingDep, missing_native_libs, verb_display_name, windows_redist_for_dll};
 pub use pe::PeInfo;
 
 use crate::Backend;
@@ -42,15 +44,38 @@ pub(crate) struct TroubleshootState {
     tried: Mutex<HashMap<GameId, HashSet<String>>>,
     /// Exit code of each game's last session, when it failed.
     last_exit: Mutex<HashMap<GameId, Option<i32>>>,
+    /// Most recent crash diagnosis per game, cleared on a clean exit or retry.
+    last_diagnosis: Mutex<HashMap<GameId, Diagnosis>>,
 }
 
 impl TroubleshootState {
     pub(crate) fn record_exit(&self, id: &GameId, exit_code: Option<i32>) {
         self.last_exit.lock().insert(id.clone(), exit_code);
+        if exit_code == Some(0) {
+            self.last_diagnosis.lock().remove(id);
+        }
     }
 }
 
 impl Backend {
+    /// Remember the latest crash diagnosis for `id` so the game page can offer
+    /// a fallback recovery pill even after a crash toast is dismissed.
+    pub fn record_crash_diagnosis(&self, id: &GameId, diagnosis: Diagnosis) {
+        self.troubleshoot
+            .last_diagnosis
+            .lock()
+            .insert(id.clone(), diagnosis);
+    }
+
+    /// The most recent crash diagnosis recorded this session for `id`.
+    pub fn last_crash_diagnosis(&self, id: &GameId) -> Option<Diagnosis> {
+        self.troubleshoot.last_diagnosis.lock().get(id).cloned()
+    }
+
+    /// Clear any recorded crash diagnosis for `id` (e.g. after applying a fix).
+    pub fn clear_crash_diagnosis(&self, id: &GameId) {
+        self.troubleshoot.last_diagnosis.lock().remove(id);
+    }
     /// Work out why `id`'s last run failed. `exit_code` is the code it
     /// exited with; `None` uses the code of its last session this run.
     pub async fn troubleshoot_launch(
@@ -153,14 +178,20 @@ impl Backend {
             _ => Some(irori_runtime::prefix_path(&app, &settings, game)),
         });
         let log = Paths::get().game_log_file(id);
-        let vulkan_command = if cfg!(target_os = "linux") {
-            self.spawn_blocking(read_vulkan_command)
+        let (vulkan_command, host_distro_ids, steam_protontricks_missing) =
+            if cfg!(target_os = "linux") {
+                let is_steam = id.runner == Runner::Steam && needs_wine;
+                self.spawn_blocking(move || {
+                    let ids = read_distro_ids();
+                    let vk = read_vulkan_command_for(&ids);
+                    let pt_missing = is_steam && irori_runtime::protontricks::command().is_none();
+                    (vk, ids, pt_missing)
+                })
                 .await
-                .ok()
-                .flatten()
-        } else {
-            None
-        };
+                .unwrap_or_default()
+            } else {
+                (None, Vec::new(), false)
+            };
         let rockstar_from_epic = needs_wine && is_rockstar_from_epic(id.runner, game);
         let (ptrace_scope, launcher_lines) = if rockstar_from_epic && cfg!(target_os = "linux") {
             let prefix = prefix.clone().flatten();
@@ -178,7 +209,14 @@ impl Backend {
         } else {
             (None, Vec::new())
         };
-        let (lines, target_missing, exe_missing, program, installed_verbs, map_count) = {
+        let (
+            (output_offset, lines),
+            target_missing,
+            exe_missing,
+            program,
+            installed_verbs,
+            map_count,
+        ) = {
             let (target, own_exe) = (target.clone(), own_exe.clone());
             let prefix = prefix.flatten();
             self.spawn_blocking(move || {
@@ -216,6 +254,7 @@ impl Backend {
         };
         Facts {
             lines,
+            output_offset,
             exit_code,
             program,
             installed_verbs,
@@ -225,6 +264,7 @@ impl Backend {
             rockstar_from_epic,
             launcher_lines,
             vulkan_command,
+            distro_ids: host_distro_ids,
             context: FixContext {
                 needs_wine,
                 verifiable: id.runner.manages_installs()
@@ -250,17 +290,29 @@ impl Backend {
                     && id.runner != Runner::Steam,
                 esync_on: settings.enable_esync,
                 fsync_on: settings.enable_fsync,
+                windows_host: cfg!(windows),
+                steam_protontricks_missing,
             },
         }
     }
 }
 
+fn read_distro_ids() -> Vec<String> {
+    let Some(os_release) = ["/run/host/os-release", "/etc/os-release"]
+        .iter()
+        .find_map(|p| std::fs::read_to_string(p).ok())
+    else {
+        return Vec::new();
+    };
+    distro_ids(&os_release)
+}
+
 /// The command installing this system's Vulkan driver: the distribution from
 /// os-release (the host's inside a Flatpak), the GPUs from sysfs.
-fn read_vulkan_command() -> Option<String> {
-    let os_release = ["/run/host/os-release", "/etc/os-release"]
-        .iter()
-        .find_map(|p| std::fs::read_to_string(p).ok())?;
+fn read_vulkan_command_for(ids: &[String]) -> Option<String> {
+    if ids.is_empty() {
+        return None;
+    }
     let gpus = irori_runtime::sysinfo::read_gpus(Path::new("/sys/bus/pci/devices"));
     let mut vendors: Vec<GpuVendor> = Vec::new();
     for v in gpus
@@ -271,7 +323,7 @@ fn read_vulkan_command() -> Option<String> {
             vendors.push(v);
         }
     }
-    vulkan_driver_command(&distro_ids(&os_release), &vendors)
+    vulkan_driver_command(ids, &vendors)
 }
 
 /// Process ids under `proc` of wineservers whose `WINEPREFIX` is one of
@@ -316,14 +368,17 @@ fn is_windows_program(path: &Path) -> bool {
 }
 
 /// What the game wrote in its last session: the end of its log, without
-/// Irori's header.
-fn read_game_output(path: &Path) -> Vec<String> {
+/// Irori's header, paired with the zero-based offset where game output starts.
+fn read_game_output(path: &Path) -> (usize, Vec<String>) {
     let Some(text) = read_tail(path, LOG_TAIL_BYTES) else {
-        return Vec::new();
+        return (0, Vec::new());
     };
     let lines: Vec<&str> = text.lines().collect();
     let start = game_output_start(lines.iter().copied());
-    lines[start..].iter().map(|l| l.to_string()).collect()
+    (
+        start,
+        lines[start..].iter().map(|l| l.to_string()).collect(),
+    )
 }
 
 /// The last `max` bytes of `path` as text, from the first whole line.

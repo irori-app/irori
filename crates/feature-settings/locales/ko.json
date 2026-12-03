@@ -2827,5 +2827,21 @@
   "settings.tray_icon.hint.off": "알림 영역에 아이콘을 표시하지 않습니다. 창을 닫으면 Irori가 종료됩니다.",
   "settings.tray_icon.hint.show": "시스템 알림 영역에 Irori 컬러 아이콘을 표시합니다.",
   "settings.tray_icon.hint.generic": "Irori 로고 대신 데스크톱 테마의 일반 게임 아이콘을 표시합니다.",
-  "settings.tray_icon.hint.silhouette": "시스템 알림 영역에 단색 Irori 실루엣을 표시합니다."
+  "settings.tray_icon.hint.silhouette": "시스템 알림 영역에 단색 Irori 실루엣을 표시합니다.",
+  "settings.logs.copy_report": "리포트 복사",
+  "settings.logs.copy_report_tip": "시스템 정보와 감지된 문제가 포함된 정제된 진단 리포트 복사",
+  "settings.game.section.mods": "모드",
+  "settings.mods_quick.loading": "설치된 모드 불러오는 중…",
+  "settings.mods_quick.failed": "설치된 모드를 불러오지 못했습니다",
+  "settings.mods_quick.running_lock": "모드를 전환하거나 프로필을 변경하기 전에 게임을 종료하세요.",
+  "settings.mods_quick.default_profile": "기본값",
+  "settings.mods_quick.play_vanilla": "바닐라로 플레이",
+  "settings.mods_quick.browse_store": "모드 스토어 둘러보기",
+  "settings.mods_quick.profiles_label": "모드 프로필",
+  "settings.mods_quick.profiles_help": "한 번의 클릭이나 컨트롤러 버튼으로 활성 모드 세트와 로드 순서를 전환합니다.",
+  "settings.mods_quick.actions_label": "빠른 작업",
+  "settings.mods_quick.actions_help": "모드 없이 한 번 실행하거나 전체 PC 모드 스토어를 엽니다.",
+  "settings.mods_quick.empty": "이 게임에 설치된 모드가 아직 없습니다.",
+  "settings.mods_quick.mod_meta": "v{version} · 파일 {files}개",
+  "settings.mods_quick.mod_files_only": "파일 {files}개"
 }

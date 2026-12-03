@@ -9,6 +9,7 @@
 //! troubleshooting banners for game logs.
 
 mod actions;
+mod diagnostic;
 mod rows;
 mod toolbar;
 
@@ -26,12 +27,13 @@ use gpui_kit::{
 use irori_core::GameId;
 use irori_core::crash::{current_home_dir, redact_home_paths};
 use irori_extras::logs::UploadedLog;
+use irori_services::troubleshoot::{Diagnosis, Fix};
 
 use crate::game_log::{
-    self, DisplayRow, LevelFilter, LineLevel, LogStamp, ParsedLine, ParsedTail, build_rows,
-    module_counts,
+    self, DisplayRow, LaunchSummary, LevelFilter, LineLevel, LogStamp, LogViewMode, ParsedLine,
+    ParsedTail, RowFilter, build_rows_with_mode, extract_launch_summary, module_counts,
 };
-use crate::i18n::{language, t, t_args};
+use crate::i18n::{language, t};
 use crate::{backend, models};
 
 /// Maximum lines retained from the tail of a log file.
@@ -115,6 +117,10 @@ pub struct LogViewer {
     time_mode: TimeMode,
     collapse_dups: bool,
     redact_home: bool,
+    view_mode: LogViewMode,
+    launch_summary: LaunchSummary,
+    hidden_noise_count: usize,
+    show_launch_header: bool,
     selected_row: Option<usize>,
     match_cursor: usize,
     error_cursor: Option<usize>,
@@ -122,7 +128,10 @@ pub struct LogViewer {
     uploading: bool,
     uploads: Vec<UploadedLog>,
     deleting_uploads: HashSet<String>,
-    diagnostic_hint: Option<SharedString>,
+    diagnosis: Option<Diagnosis>,
+    applying_fix: Option<Fix>,
+    fix_succeeded: bool,
+    fix_task: Option<Task<()>>,
     diagnostic_dismissed: bool,
     diagnostic_stamp: Option<LogStamp>,
     scroll_uniform: UniformListScrollHandle,
@@ -159,6 +168,13 @@ impl LogViewer {
         );
         let settings = models(cx).settings.clone();
         let s_sub = cx.observe(&settings, |_, _, cx| cx.notify());
+        let statuses = models(cx).statuses.clone();
+        let st_sub = cx.observe(&statuses, |this: &mut Self, _, cx| {
+            if this.applying_fix.is_some() {
+                cx.notify();
+            }
+        });
+        let initial_mode = LogViewMode::Easy;
         Self {
             path,
             upload_name,
@@ -183,6 +199,10 @@ impl LogViewer {
             time_mode: TimeMode::Compact,
             collapse_dups: true,
             redact_home: true,
+            view_mode: initial_mode,
+            launch_summary: LaunchSummary::default(),
+            hidden_noise_count: 0,
+            show_launch_header: false,
             selected_row: None,
             match_cursor: 0,
             error_cursor: None,
@@ -190,7 +210,10 @@ impl LogViewer {
             uploading: false,
             uploads: Vec::new(),
             deleting_uploads: HashSet::new(),
-            diagnostic_hint: None,
+            diagnosis: None,
+            applying_fix: None,
+            fix_succeeded: false,
+            fix_task: None,
             diagnostic_dismissed: false,
             diagnostic_stamp: None,
             scroll_uniform: UniformListScrollHandle::new(),
@@ -199,7 +222,7 @@ impl LogViewer {
             wrapped_sized_for: (usize::MAX, px(0.), false),
             watch_task: None,
             language: language(),
-            _subscriptions: vec![q_sub, s_sub],
+            _subscriptions: vec![q_sub, s_sub, st_sub],
         }
     }
 
@@ -262,6 +285,10 @@ impl LogViewer {
         self.path = path;
         self.upload_name = upload_name;
         self.options.game_id = game_id;
+        self.view_mode = LogViewMode::Easy;
+        self.launch_summary = LaunchSummary::default();
+        self.hidden_noise_count = 0;
+        self.show_launch_header = false;
         self.stamp = None;
         self.file_size = 0;
         self.truncated = false;
@@ -275,7 +302,10 @@ impl LogViewer {
         self.selected_row = None;
         self.error_cursor = None;
         self.match_cursor = 0;
-        self.diagnostic_hint = None;
+        self.diagnosis = None;
+        self.applying_fix = None;
+        self.fix_succeeded = false;
+        self.fix_task = None;
         self.diagnostic_dismissed = false;
         self.diagnostic_stamp = None;
         self.state = LoadState::Idle;
@@ -398,9 +428,12 @@ impl LogViewer {
                 self.warn_count = warns;
                 self.err_count = errs;
                 self.modules = module_counts(&tail.lines);
+                self.launch_summary = extract_launch_summary(&tail.lines);
                 self.lines = Arc::new(tail.lines);
                 self.state = LoadState::Loaded;
-                if self.err_count > 0 && self.options.game_id.is_some() {
+                if self.options.game_id.is_some()
+                    && (self.err_count > 0 || self.diagnosis.is_none())
+                {
                     self.maybe_diagnose_game(window, cx);
                 }
             }
@@ -431,24 +464,8 @@ impl LogViewer {
             let Ok(diag) = task.await else {
                 return;
             };
-            let hint = diag.findings.first().map(|f| {
-                let first = match f.detail.as_ref() {
-                    Some(irori_services::troubleshoot::Detail::Libraries { dlls, .. })
-                    | Some(irori_services::troubleshoot::Detail::ProgramLibraries { dlls }) => {
-                        dlls.first().map(String::as_str)
-                    }
-                    Some(irori_services::troubleshoot::Detail::AntiCheat { names, .. }) => {
-                        names.first().map(String::as_str)
-                    }
-                    _ => None,
-                };
-                match first {
-                    Some(detail) => t_args("ui.logs.diagnostic_detail", &[("detail", detail)]),
-                    None => t("ui.logs.diagnostic_found"),
-                }
-            });
             let _ = this.update(cx, |this, cx| {
-                this.diagnostic_hint = hint;
+                this.diagnosis = (!diag.findings.is_empty()).then_some(diag);
                 cx.notify();
             });
         })
@@ -457,14 +474,24 @@ impl LogViewer {
 
     pub(super) fn refilter(&mut self, cx: &mut Context<Self>) {
         let query = self.query.read(cx).value();
-        let rows = build_rows(
+        let effective_mode = if self.show_launch_header {
+            LogViewMode::Raw
+        } else {
+            self.view_mode
+        };
+        let (rows, hidden_noise) = build_rows_with_mode(
             &self.lines,
-            self.level,
-            &query,
-            self.exclude,
-            &self.selected_modules,
-            self.collapse_dups,
+            &RowFilter {
+                mode: effective_mode,
+                output_start: self.launch_summary.output_start,
+                level: self.level,
+                query: &query,
+                exclude: self.exclude,
+                modules: &self.selected_modules,
+                collapse_dups: self.collapse_dups,
+            },
         );
+        self.hidden_noise_count = hidden_noise;
         self.error_rows = rows
             .iter()
             .enumerate()

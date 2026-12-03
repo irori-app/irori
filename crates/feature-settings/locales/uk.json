@@ -2827,5 +2827,21 @@
   "settings.tray_icon.hint.off": "Без значка в області сповіщень. Закриття вікна завершує роботу Irori.",
   "settings.tray_icon.hint.show": "Показує кольоровий значок Irori в області сповіщень системи.",
   "settings.tray_icon.hint.generic": "Показує типовий значок ігор теми стільниці замість логотипа Irori.",
-  "settings.tray_icon.hint.silhouette": "Показує плоский монохромний силует Irori в області сповіщень системи."
+  "settings.tray_icon.hint.silhouette": "Показує плоский монохромний силует Irori в області сповіщень системи.",
+  "settings.logs.copy_report": "Копіювати звіт",
+  "settings.logs.copy_report_tip": "Скопіювати очищений діагностичний звіт із даними системи та виявленими проблемами",
+  "settings.game.section.mods": "Моди",
+  "settings.mods_quick.loading": "Завантаження встановлених модів…",
+  "settings.mods_quick.failed": "Не вдалося завантажити встановлені моди",
+  "settings.mods_quick.running_lock": "Закрийте гру перед перемиканням модів або зміною профілів.",
+  "settings.mods_quick.default_profile": "За замовчуванням",
+  "settings.mods_quick.play_vanilla": "Грати без модів",
+  "settings.mods_quick.browse_store": "Відкрити каталог модів",
+  "settings.mods_quick.profiles_label": "Профіль модів",
+  "settings.mods_quick.profiles_help": "Перемикайте набори модів і порядок завантаження одним кліком або кнопкою геймпада.",
+  "settings.mods_quick.actions_label": "Швидкі дії",
+  "settings.mods_quick.actions_help": "Запустіть гру один раз без модів або відкрийте повний каталог модів для ПК.",
+  "settings.mods_quick.empty": "Для цієї гри ще не встановлено модів.",
+  "settings.mods_quick.mod_meta": "v{version} · файлів: {files}",
+  "settings.mods_quick.mod_files_only": "Файлів: {files}"
 }

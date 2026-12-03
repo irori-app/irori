@@ -1113,5 +1113,12 @@
   "game.news.kind_promo": "Акция",
   "game.news.open_original": "Открыть оригинал",
   "game.news.collapse": "Свернуть",
-  "game.news.read_more": "Читать далее"
+  "game.news.read_more": "Читать далее",
+  "game.hero.last_crash_fix": "Последний сбой: исправить",
+  "game.launch_problem.command_copied": "Команда скопирована. Выполните её в терминале и попробуйте снова.",
+  "game.launch_problem.fix.native_lib": "Копировать команду установки библиотек",
+  "game.launch_problem.fix.protontricks": "Копировать команду установки protontricks",
+  "game.launch_problem.fix.redist_url": "Скачать {name}",
+  "game.launch_problem.hint.missing_native_libs": "Отсутствуют системные библиотеки: {libs}",
+  "game.mods.browse_store": "Открыть каталог модов"
 }

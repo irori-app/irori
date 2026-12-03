@@ -395,5 +395,10 @@
   "bigpicture.osk.symbols": "123",
   "bigpicture.osk.letters": "ABC",
   "bigpicture.page.ready_to_launch": "{store} · Ready to launch",
-  "bigpicture.page.install_summary": "{platform} · Default folder"
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · Vanilla",
+  "bigpicture.page.install_summary": "{platform} · Default folder",
+  "bigpicture.page.mods": "Mods",
+  "bigpicture.page.mods_vanilla": "Vanilla",
+  "bigpicture.page.mods_active_one": "1 active",
+  "bigpicture.page.mods_active_other": "{count} active"
 }

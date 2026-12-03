@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "Sauvegardes cloud",
   "bigpicture.page.compat_supported": "Pris en charge",
   "bigpicture.page.compat_rating": "Note des avis",
-  "bigpicture.page.compat_cache_note": "Ouvrez ce jeu sur le bureau pour actualiser les notes ProtonDB et Steam Deck."
+  "bigpicture.page.compat_cache_note": "Ouvrez ce jeu sur le bureau pour actualiser les notes ProtonDB et Steam Deck.",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · Vanilla",
+  "bigpicture.page.mods": "Mods",
+  "bigpicture.page.mods_vanilla": "Vanilla",
+  "bigpicture.page.mods_active_one": "1 actif",
+  "bigpicture.page.mods_active_other": "{count} actifs"
 }

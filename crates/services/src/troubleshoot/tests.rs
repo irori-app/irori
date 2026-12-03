@@ -456,7 +456,7 @@ fn reads_only_what_the_game_wrote() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("game.log");
     std::fs::write(&path, log.join("\n")).unwrap();
-    assert_eq!(super::read_game_output(&path), ["", "Starting"]);
+    assert_eq!(super::read_game_output(&path).1, ["", "Starting"]);
     // A long log is read from its end, from a whole line.
     let long = format!("{}\nlast line\n", "x".repeat(200));
     std::fs::write(&path, long).unwrap();
@@ -675,4 +675,107 @@ fn wineservers_are_found_by_their_prefix() {
     let mut pids = super::prefix_servers(&proc, &[prefix.clone(), prefix.join("pfx")]);
     pids.sort();
     assert_eq!(pids, [100, 101]);
+}
+
+#[test]
+fn expanded_runtime_deps_detect_media_openal_dotnet8_and_evidence_line() {
+    let facts = Facts {
+        output_offset: 10,
+        lines: vec![
+            "starting game".into(),
+            "0124:err:module:import_dll Library mfplat.dll (which is needed by game.exe) not found"
+                .into(),
+            "0124:err:module:load_dll Failed to load L\"OpenAL32.dll\"".into(),
+            "0124:err:module:load_dll Failed to load L\"WebView2Loader.dll\"".into(),
+            "0124:err:module:load_dll Failed to load L\"hostfxr.dll\"".into(),
+        ],
+        installed_verbs: vec!["openal".into()],
+        context: FixContext {
+            needs_wine: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let d = diagnose(&facts, &HashSet::new());
+    assert_eq!(d.first_evidence_line(), Some(11));
+    assert!(
+        d.missing_deps
+            .iter()
+            .any(|m| m.verb == "mf" && !m.already_installed)
+    );
+    assert!(
+        d.missing_deps
+            .iter()
+            .any(|m| m.verb == "openal" && m.already_installed)
+    );
+    assert!(
+        d.missing_deps
+            .iter()
+            .any(|m| m.verb == "webview2" && !m.already_installed)
+    );
+    assert!(
+        d.missing_deps
+            .iter()
+            .any(|m| m.verb == "dotnetdesktop8" && !m.already_installed)
+    );
+    assert!(matches!(
+        d.primary_auto_fix(),
+        Some(Fix::Winetricks(v)) if v.contains(&"mf") && v.contains(&"webview2")
+    ));
+}
+
+#[test]
+fn missing_native_so_offers_distro_command_and_windows_redist_works() {
+    let linux_facts = Facts {
+        lines: vec!["./game: error while loading shared libraries: libopenal.so.1: cannot open shared object file".into()],
+        distro_ids: distro_ids("ID=arch\n"),
+        context: FixContext {
+            native_without_runtime: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let d = diagnose(&linux_facts, &HashSet::new());
+    assert!(
+        d.fixes
+            .iter()
+            .any(|o| matches!(&o.fix, Fix::NativeLibraryCommand(c) if c.contains("openal")))
+    );
+
+    let win_facts = Facts {
+        lines: vec![
+            "err:module:import_dll Library MSVCP140.dll (which is needed by game.exe) not found"
+                .into(),
+        ],
+        context: FixContext {
+            needs_wine: false,
+            windows_host: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let wd = diagnose(&win_facts, &HashSet::new());
+    assert!(
+        wd.fixes
+            .iter()
+            .any(|o| matches!(o.fix, Fix::OpenRedistUrl { .. }))
+    );
+
+    let steam_missing_pt = Facts {
+        lines: vec![
+            "0124:err:module:import_dll Library MSVCP140.dll (which is needed by g.exe) not found"
+                .into(),
+        ],
+        distro_ids: distro_ids("ID=fedora\n"),
+        context: FixContext {
+            needs_wine: true,
+            steam_protontricks_missing: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let sd = diagnose(&steam_missing_pt, &HashSet::new());
+    assert!(sd.fixes.iter().any(
+        |o| matches!(&o.fix, Fix::InstallProtontricks(c) if c.contains("dnf install protontricks"))
+    ));
 }

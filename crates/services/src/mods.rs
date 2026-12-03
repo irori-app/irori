@@ -164,10 +164,11 @@ static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
 static LOCKS: Lazy<Mutex<HashMap<GameId, Arc<tokio::sync::Mutex<()>>>>> =
     Lazy::new(Default::default);
 static ECOSYSTEM: Lazy<RwLock<Option<Arc<Ecosystem>>>> = Lazy::new(Default::default);
+pub(crate) static VANILLA_LAUNCHES: Lazy<Mutex<HashSet<GameId>>> = Lazy::new(Default::default);
 /// Pending installers past this many are dropped, oldest first.
 const MAX_PENDING: usize = 8;
 
-fn lock_for(id: &GameId) -> Arc<tokio::sync::Mutex<()>> {
+pub(crate) fn lock_for(id: &GameId) -> Arc<tokio::sync::Mutex<()>> {
     LOCKS.lock().entry(id.clone()).or_default().clone()
 }
 
@@ -221,7 +222,7 @@ pub fn name_from_archive(file_name: &str) -> String {
 }
 
 impl Backend {
-    fn mod_game(&self, id: &GameId) -> Result<(Arc<GameInfo>, PathBuf)> {
+    pub(crate) fn mod_game(&self, id: &GameId) -> Result<(Arc<GameInfo>, PathBuf)> {
         let game = self
             .game(id)
             .with_context(|| format!("{id} is not in the library"))?;
@@ -235,14 +236,14 @@ impl Backend {
     }
 
     /// [`Backend::mod_game`] for changes: not while the game runs.
-    fn mod_game_idle(&self, id: &GameId) -> Result<(Arc<GameInfo>, PathBuf)> {
+    pub(crate) fn mod_game_idle(&self, id: &GameId) -> Result<(Arc<GameInfo>, PathBuf)> {
         if self.is_running(id) {
             bail!("mods can't change while the game runs");
         }
         self.mod_game(id)
     }
 
-    fn mods_changed(&self, id: &GameId) {
+    pub(crate) fn mods_changed(&self, id: &GameId) {
         self.bus.emit(Event::ModsChanged(id.clone()));
     }
 
@@ -305,7 +306,11 @@ impl Backend {
         .await?
     }
 
-    async fn edit_mods(&self, id: &GameId, f: impl FnOnce(&mut ModList) -> bool) -> Result<()> {
+    pub(crate) async fn edit_mods(
+        &self,
+        id: &GameId,
+        f: impl FnOnce(&mut ModList) -> bool,
+    ) -> Result<()> {
         if self.is_running(id) {
             bail!("mods can't change while the game runs");
         }
@@ -314,6 +319,7 @@ impl Backend {
         let lib = ModLibrary::for_game(id);
         let mut list = lib.load()?;
         if f(&mut list) {
+            irori_mods::profiles::sync_active_profile(&mut list);
             lib.save(&list)?;
             self.mods_changed(id);
         }
@@ -453,7 +459,7 @@ impl Backend {
     /// Unpack `archive` and add it as `entry`, asking through a FOMOD
     /// installer when it has one. `staging` holds `archive` when it was
     /// downloaded, so both go away together.
-    async fn install_from_file(
+    pub(crate) async fn install_from_file(
         &self,
         id: &GameId,
         archive: &Path,
@@ -924,6 +930,20 @@ impl Backend {
             .await
     }
 
+    /// Search Nexus Mods GraphQL v2 using the saved key when available, or
+    /// publicly without an API key when the user has not signed in yet.
+    pub(crate) async fn search_nexus_public_or_authed(
+        &self,
+        domain: &str,
+        query: &str,
+        offset: u32,
+    ) -> Result<nexus::SearchPage> {
+        match self.nexus_client().await {
+            Ok(client) => client.search(domain, query, offset).await,
+            Err(_) => nexus::search_graphql(nexus::API, None, domain, query, offset).await,
+        }
+    }
+
     pub async fn nexus_mod(
         &self,
         domain: &str,
@@ -946,6 +966,7 @@ impl Backend {
         progress: ModProgress,
     ) -> Result<InstallOutcome> {
         self.mod_game_idle(id)?;
+        crate::nexus_download_watch::cancel_watch(&link.domain, link.mod_id);
         let client = self.nexus_client().await?;
         let (info, files) = futures::try_join!(
             client.mod_info(&link.domain, link.mod_id),
@@ -1007,6 +1028,10 @@ impl Backend {
         if !supports_mods(game) {
             return Ok(false);
         }
+        if VANILLA_LAUNCHES.lock().remove(id) {
+            crate::games::append_log(log, "Mods: skipped (Play Vanilla launch)\n");
+            return Ok(false);
+        }
         let lib = ModLibrary::for_game(id);
         if !lib.root().exists() {
             return Ok(false);
@@ -1024,7 +1049,8 @@ impl Backend {
         };
         let layers = lib.layers(&list)?;
         let count = list.mods.iter().filter(|m| m.enabled).count();
-        let tool = overlay::tool().filter(|_| list.method == DeployMethod::Auto);
+        let has_exclusions = layers.iter().any(|l| !l.excluded.is_empty());
+        let tool = overlay::tool().filter(|_| list.method == DeployMethod::Auto && !has_exclusions);
         if let Some(tool) = tool {
             let lower = &layers[..layers.len() - 1];
             let manifest = irori_mods::Deployment {
@@ -1046,6 +1072,8 @@ impl Backend {
                         &format!("Mods: {count} applied with fuse-overlayfs\n"),
                     );
                     self.write_plugin_list(id, &lib, &game_dir, log).await;
+                    self.sync_steam_mod_proxy_dlls(id, &lib, &game_dir, true)
+                        .await;
                     self.mods_changed(id);
                     return Ok(true);
                 }
@@ -1071,6 +1099,8 @@ impl Backend {
                     &format!("Mods: {count} applied, {} files linked\n", d.files.len()),
                 );
                 self.write_plugin_list(id, &lib, &game_dir, log).await;
+                self.sync_steam_mod_proxy_dlls(id, &lib, &game_dir, true)
+                    .await;
                 self.mods_changed(id);
                 Ok(true)
             }
@@ -1115,11 +1145,45 @@ impl Backend {
         }
     }
 
+    /// Sync mod proxy DLLs (`winhttp.dll` for BepInEx, `dinput8.dll`, etc.) into
+    /// a Steam Proton prefix's `user.reg` so Steam games load mods automatically
+    /// without touching Steam Launch Options.
+    async fn sync_steam_mod_proxy_dlls(
+        &self,
+        id: &GameId,
+        lib: &ModLibrary,
+        game_dir: &Path,
+        enable: bool,
+    ) {
+        if id.runner != Runner::Steam || !cfg!(target_os = "linux") {
+            return;
+        }
+        let (lib_c, dir_c) = (lib.clone(), game_dir.to_path_buf());
+        let dlls = self
+            .spawn_blocking(move || irori_mods::proxy::enabled_proxy_dlls(&lib_c, &dir_c))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        if dlls.is_empty() {
+            return;
+        }
+        if enable {
+            self.sync_steam_user_reg(id, &dlls, &[]).await;
+        } else {
+            self.sync_steam_user_reg(id, &[], &dlls).await;
+        }
+    }
+
     /// After the game exits: take its mods back out of the game folder.
     pub(crate) async fn restore_mods(&self, id: &GameId, title: &str) {
         let lib = ModLibrary::for_game(id);
         let lock = lock_for(id);
         let _guard = lock.lock().await;
+        if let Some(game_dir) = self.game(id).and_then(|g| g.install_path()) {
+            self.sync_steam_mod_proxy_dlls(id, &lib, &game_dir, false)
+                .await;
+        }
         if let Err(e) = self.take_out(&lib).await {
             tracing::error!("taking the mods of {id} out: {e:#}");
             self.bus.notice(
@@ -1376,7 +1440,7 @@ struct SavedNexus {
     user: NexusUser,
 }
 
-fn new_entry(name: String, version: Option<String>, source: ModSource) -> ModEntry {
+pub(crate) fn new_entry(name: String, version: Option<String>, source: ModSource) -> ModEntry {
     ModEntry {
         id: String::new(),
         name,

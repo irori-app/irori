@@ -14,13 +14,14 @@ use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
-use irori_core::Runner;
+use irori_core::{GameId, Runner};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::t;
 use irori_ui::models;
 
 use crate::accounts::AccountsView;
 use crate::deals::DealsSection;
+use crate::mod_store::ModStoreSection;
 use crate::news::NewsSection;
 use crate::recomps::RecompsSection;
 
@@ -101,12 +102,18 @@ fn recomps_shown(cx: &gpui_kit::App) -> bool {
     models(cx).settings.read(cx).app.recomps
 }
 
+/// Whether the user wants the PC Mod Store tab on the Stores page (`iroriModStore`).
+fn mod_store_shown(cx: &gpui_kit::App) -> bool {
+    models(cx).settings.read(cx).app.mod_store
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StoresTab {
     Stores,
     Deals,
     News,
     Recomp,
+    Mods,
 }
 
 impl StoresTab {
@@ -116,6 +123,7 @@ impl StoresTab {
             StoresTab::Deals => "stores-tab-deals",
             StoresTab::News => "stores-tab-news",
             StoresTab::Recomp => "stores-tab-recomp",
+            StoresTab::Mods => "stores-tab-mods",
         }
     }
 
@@ -125,6 +133,7 @@ impl StoresTab {
             StoresTab::Deals => t("manage.stores.tab.deals"),
             StoresTab::News => t("manage.stores.tab.news"),
             StoresTab::Recomp => t("manage.stores.tab.recomp"),
+            StoresTab::Mods => t("manage.stores.tab.mods"),
         }
     }
 
@@ -134,6 +143,7 @@ impl StoresTab {
             StoresTab::Deals => IconName::Tag,
             StoresTab::News => IconName::Newspaper,
             StoresTab::Recomp => IconName::Cpu,
+            StoresTab::Mods => IconName::Puzzle,
         }
     }
 
@@ -143,15 +153,16 @@ impl StoresTab {
             "deals" => Some(StoresTab::Deals),
             "news" => Some(StoresTab::News),
             "recomp" | "recomps" => Some(StoresTab::Recomp),
+            "mods" | "mod-store" => Some(StoresTab::Mods),
             _ => None,
         }
     }
 }
 
-struct StoresTabSignal(Entity<Option<StoresTab>>);
+struct StoresTabSignal(Entity<Option<(StoresTab, Option<GameId>)>>);
 impl gpui_kit::Global for StoresTabSignal {}
 
-fn tab_signal(cx: &mut gpui_kit::App) -> Entity<Option<StoresTab>> {
+fn tab_signal(cx: &mut gpui_kit::App) -> Entity<Option<(StoresTab, Option<GameId>)>> {
     if let Some(h) = cx.try_global::<StoresTabSignal>() {
         return h.0.clone();
     }
@@ -161,15 +172,24 @@ fn tab_signal(cx: &mut gpui_kit::App) -> Entity<Option<StoresTab>> {
 }
 
 /// Request that [`StoresView`] select a specific tab (`"stores"`, `"deals"`,
-/// `"news"`, or `"recomp"`), used by `irori://stores/<tab>`, `irori://accounts`,
-/// and shortcuts.
+/// `"news"`, `"recomp"`, or `"mods"`), used by `irori://stores/<tab>`,
+/// `irori://accounts`, and shortcuts.
 pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
     let Some(parsed) = StoresTab::parse(tab) else {
         return;
     };
     let sig = tab_signal(cx);
     sig.update(cx, |pending, cx| {
-        *pending = Some(parsed);
+        *pending = Some((parsed, None));
+        cx.notify();
+    });
+}
+
+/// Open `Stores > Mods` optionally pre-filtered to a specific game.
+pub fn request_mod_store(game: Option<GameId>, cx: &mut gpui_kit::App) {
+    let sig = tab_signal(cx);
+    sig.update(cx, |pending, cx| {
+        *pending = Some((StoresTab::Mods, game));
         cx.notify();
     });
 }
@@ -187,6 +207,9 @@ pub struct StoresView {
     /// Built lazily only when the user clicks the Recomp tab while
     /// `iroriRecomps` is on, keeping startup and other tabs zero-network.
     recomps: Option<Entity<RecompsSection>>,
+    /// Built lazily only when the user opens `Stores > Mods` while
+    /// `iroriModStore` is on.
+    mod_store: Option<Entity<ModStoreSection>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -203,10 +226,11 @@ impl StoresView {
                 this.show_deals(window, cx);
                 this.show_news(cx);
                 this.sync_recomps(cx);
+                this.sync_mod_store(cx);
             }),
             cx.observe_in(&sig, window, |this, sig, window, cx| {
-                if let Some(tab) = sig.update(cx, |p, _| p.take()) {
-                    this.select_tab(tab, window, cx);
+                if let Some((tab, game)) = sig.update(cx, |p, _| p.take()) {
+                    this.select_tab_with_game(tab, game, window, cx);
                 }
             }),
         ];
@@ -217,15 +241,26 @@ impl StoresView {
             deals,
             news: None,
             recomps: None,
+            mod_store: None,
             _subscriptions: subscriptions,
         };
-        if let Some(tab) = sig.update(cx, |p, _| p.take()) {
-            this.select_tab(tab, window, cx);
+        if let Some((tab, game)) = sig.update(cx, |p, _| p.take()) {
+            this.select_tab_with_game(tab, game, window, cx);
         }
         this
     }
 
     fn select_tab(&mut self, tab: StoresTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_tab_with_game(tab, None, window, cx);
+    }
+
+    fn select_tab_with_game(
+        &mut self,
+        tab: StoresTab,
+        game: Option<GameId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match tab {
             StoresTab::Stores => self.tab = StoresTab::Stores,
             StoresTab::Deals if self.deals.is_some() => self.tab = StoresTab::Deals,
@@ -236,6 +271,10 @@ impl StoresView {
             StoresTab::Recomp if recomps_shown(cx) => {
                 self.tab = StoresTab::Recomp;
                 self.ensure_recomps(window, cx);
+            }
+            StoresTab::Mods if mod_store_shown(cx) => {
+                self.tab = StoresTab::Mods;
+                self.ensure_mod_store(game, window, cx);
             }
             _ => return,
         }
@@ -286,6 +325,38 @@ impl StoresView {
         }
     }
 
+    fn sync_mod_store(&mut self, cx: &mut Context<Self>) {
+        if !mod_store_shown(cx) {
+            let changed = self.mod_store.take().is_some() || self.tab == StoresTab::Mods;
+            if self.tab == StoresTab::Mods {
+                self.tab = StoresTab::Stores;
+            }
+            if changed {
+                cx.notify();
+            }
+        } else {
+            cx.notify();
+        }
+    }
+
+    fn ensure_mod_store(
+        &mut self,
+        game: Option<GameId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !mod_store_shown(cx) {
+            return;
+        }
+        if let Some(existing) = &self.mod_store {
+            if let Some(gid) = game {
+                existing.update(cx, |m, cx| m.select_game(gid, window, cx));
+            }
+        } else {
+            self.mod_store = Some(cx.new(|cx| ModStoreSection::new(game, window, cx)));
+        }
+    }
+
     /// Builds or drops the deals as `iroriDeals` changes.
     fn show_deals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match (deals_shown(cx), self.deals.is_some()) {
@@ -327,6 +398,9 @@ impl StoresView {
         if recomps_shown(cx) {
             tabs.push(StoresTab::Recomp);
         }
+        if mod_store_shown(cx) {
+            tabs.push(StoresTab::Mods);
+        }
         tabs
     }
 }
@@ -354,6 +428,10 @@ impl Render for StoresView {
             },
             StoresTab::Recomp => match &self.recomps {
                 Some(recomps) => recomps.clone().into_any_element(),
+                None => div().into_any_element(),
+            },
+            StoresTab::Mods => match &self.mod_store {
+                Some(mods) => mods.clone().into_any_element(),
                 None => div().into_any_element(),
             },
         };

@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 
 use super::{LoadState, LogViewer, TimeMode};
-use crate::game_log::LevelFilter;
+use crate::game_log::{LevelFilter, LogViewMode};
 use crate::i18n::{t, t_args};
 use crate::models;
 
@@ -74,6 +74,16 @@ impl LogViewer {
                     })
                     .disabled(!self.can_copy())
                     .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
+            )
+            .child(
+                Button::new("lv-copy-report")
+                    .small()
+                    .outline()
+                    .icon(IconName::FileText)
+                    .label(t("ui.logs.copy_report"))
+                    .tooltip(t("ui.logs.copy_report_tooltip"))
+                    .disabled(!self.can_copy())
+                    .on_click(cx.listener(|this, _, window, cx| this.copy_bug_report(window, cx))),
             )
             .when(self.upload_name.is_some(), |row| {
                 row.child(
@@ -375,6 +385,31 @@ impl LogViewer {
             .when(!self.modules.is_empty(), |r| {
                 r.child(self.render_modules_popover(mod_label, cx))
             })
+            .child({
+                let easy = self.view_mode == LogViewMode::Easy;
+                ButtonGroup::new("lv-view-mode")
+                    .outline()
+                    .small()
+                    .child(
+                        Button::new("lv-mode-easy")
+                            .label(t("ui.logs.mode_easy"))
+                            .tooltip(t("ui.logs.mode_easy_tooltip"))
+                            .selected(easy),
+                    )
+                    .child(
+                        Button::new("lv-mode-raw")
+                            .label(t("ui.logs.mode_raw"))
+                            .tooltip(t("ui.logs.mode_raw_tooltip"))
+                            .selected(!easy),
+                    )
+                    .on_click(cx.listener(|this, ix: &Vec<usize>, _, cx| {
+                        let mode = match ix.first() {
+                            Some(1) => LogViewMode::Raw,
+                            _ => LogViewMode::Easy,
+                        };
+                        this.set_view_mode(mode, cx);
+                    }))
+            })
             .child(div().flex_1())
             .child(if disable_logs {
                 Button::new("log-follow")
@@ -527,7 +562,10 @@ impl LogViewer {
     }
 
     fn render_banners(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let theme = cx.theme();
+        let (radius, warning, info) = {
+            let theme = cx.theme();
+            (theme.radius, theme.warning, theme.info)
+        };
         let disable_logs = models(cx).settings.read(cx).app.disable_logs;
         let mut out = Vec::new();
         if disable_logs {
@@ -538,14 +576,14 @@ impl LogViewer {
                     .py_1p5()
                     .gap_2()
                     .items_center()
-                    .rounded(theme.radius)
+                    .rounded(radius)
                     .border_1()
-                    .border_color(theme.warning.opacity(0.4))
-                    .bg(theme.warning.opacity(0.1))
+                    .border_color(warning.opacity(0.4))
+                    .bg(warning.opacity(0.1))
                     .child(
                         Icon::new(IconName::TriangleAlert)
                             .small()
-                            .text_color(theme.warning),
+                            .text_color(warning),
                     )
                     .child(
                         div()
@@ -567,51 +605,11 @@ impl LogViewer {
                     .into_any_element(),
             );
         }
-        if let (Some(hint), Some(game_id)) = (&self.diagnostic_hint, &self.options.game_id)
-            && !self.diagnostic_dismissed
-        {
-            let gid = game_id.clone();
-            out.push(
-                h_flex()
-                    .w_full()
-                    .px_3()
-                    .py_1p5()
-                    .gap_2()
-                    .items_center()
-                    .rounded(theme.radius)
-                    .border_1()
-                    .border_color(theme.danger.opacity(0.4))
-                    .bg(theme.danger.opacity(0.1))
-                    .child(Icon::new(IconName::Wrench).small().text_color(theme.danger))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .truncate()
-                            .child(hint.clone()),
-                    )
-                    .child(
-                        Button::new("lv-troubleshoot")
-                            .xsmall()
-                            .primary()
-                            .label(t("ui.logs.open_troubleshoot"))
-                            .on_click(move |_, window, cx| {
-                                crate::hooks::open_troubleshooter(gid.clone(), window, cx);
-                            }),
-                    )
-                    .child(
-                        Button::new("lv-diag-dismiss")
-                            .xsmall()
-                            .ghost()
-                            .icon(IconName::X)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.diagnostic_dismissed = true;
-                                cx.notify();
-                            })),
-                    )
-                    .into_any_element(),
-            );
+        if let Some(summary) = self.render_easy_summary(cx) {
+            out.push(summary);
+        }
+        if let Some(diag) = self.render_diagnostic_banner(cx) {
+            out.push(diag);
         }
         if self.truncated {
             out.push(
@@ -621,11 +619,11 @@ impl LogViewer {
                     .py_1()
                     .gap_2()
                     .items_center()
-                    .rounded(theme.radius)
+                    .rounded(radius)
                     .border_1()
-                    .border_color(theme.info.opacity(0.35))
-                    .bg(theme.info.opacity(0.08))
-                    .child(Icon::new(IconName::Info).small().text_color(theme.info))
+                    .border_color(info.opacity(0.35))
+                    .bg(info.opacity(0.08))
+                    .child(Icon::new(IconName::Info).small().text_color(info))
                     .child(div().flex_1().min_w_0().text_xs().truncate().child(t_args(
                         "ui.logs.truncated_banner",
                         &[("lines", &super::MAX_LINES.to_string())],

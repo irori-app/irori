@@ -382,5 +382,10 @@
   "bigpicture.page.compat_cloud_saves": "Salvări în cloud",
   "bigpicture.page.compat_supported": "Suportat",
   "bigpicture.page.compat_rating": "Scor recenzii",
-  "bigpicture.page.compat_cache_note": "Deschide acest joc pe Desktop pentru a actualiza evaluările ProtonDB și Steam Deck."
+  "bigpicture.page.compat_cache_note": "Deschide acest joc pe Desktop pentru a actualiza evaluările ProtonDB și Steam Deck.",
+  "bigpicture.page.ready_to_launch_vanilla": "{store} · Vanilla",
+  "bigpicture.page.mods": "Moduri",
+  "bigpicture.page.mods_vanilla": "Vanilla",
+  "bigpicture.page.mods_active_one": "1 activ",
+  "bigpicture.page.mods_active_other": "{count} active"
 }
