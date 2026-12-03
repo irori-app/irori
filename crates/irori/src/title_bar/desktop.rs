@@ -184,15 +184,12 @@ impl RenderOnce for DesktopTitleBar {
         let right = shown(&self.layout.right, controls);
         let state = window.use_state(cx, |_, _| DragState { pressed: false });
         let theme = cx.theme();
-        let border = irori_ui::surface::hairline_color(cx);
         let background = self.background.unwrap_or(theme.title_bar);
         h_flex()
             .id("title-bar")
             .flex_shrink_0()
             .h(rems(BAR_HEIGHT_REM))
             .min_h(TITLE_BAR_HEIGHT)
-            .border_b_1()
-            .border_color(border)
             .bg(background)
             .window_control_area(WindowControlArea::Drag)
             .on_click(|event, window, _| {

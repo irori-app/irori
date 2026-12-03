@@ -50,8 +50,8 @@ const COMPACT_LEFT_RAIL_REM: f32 = 2.125;
 /// Horizontal padding (in rem) on each side of the content-area title bar row.
 pub(crate) const CONTENT_PADDING_REM: f32 = 0.75;
 /// Title bar height in rem, giving the rounded search and downloads pills
-/// clear vertical breathing room above the bottom divider across desktop zooms.
-pub(crate) const BAR_HEIGHT_REM: f32 = 2.35;
+/// clear vertical breathing room across desktop zooms.
+pub(crate) const BAR_HEIGHT_REM: f32 = 2.55;
 
 /// Configuration for the brand rail aligned above the sidebar.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -167,9 +167,7 @@ fn brand_rail(
         .h_full()
         .w(width)
         .flex_shrink_0()
-        .items_center()
-        .border_r_1()
-        .border_color(irori_ui::surface::hairline_color(cx));
+        .items_center();
 
     if collapsed {
         rail.justify_center()
@@ -273,7 +271,6 @@ fn search_pill(
             theme.muted.opacity(0.85),
         )
     };
-    let pill_border = theme.border.opacity(0.45);
     let pill_hover_border = theme.border.opacity(0.85);
     let kbd_border = theme.border.opacity(0.35);
     let muted = theme.muted_foreground;
@@ -289,20 +286,20 @@ fn search_pill(
         .debug_selector(|| "open-palette".into())
         .keyboard_focusable(cx)
         .relative()
-        .w(rems(22.))
+        .w(rems(24.))
         .max_w_full()
         .min_w_0()
         .flex_shrink(1.)
-        .h(rems(1.55))
+        .h(rems(1.75))
         .pl_3()
-        .pr_1()
+        .pr_1p5()
         .gap_2()
         .items_center()
         .justify_between()
         .rounded_full()
         .bg(pill_bg)
         .border_1()
-        .border_color(pill_border)
+        .border_color(irori_ui::surface::hairline_strong(cx))
         .text_xs()
         .text_color(muted)
         .cursor_pointer()

@@ -741,10 +741,8 @@ impl AppShell {
             .flex_shrink_0()
             .px_2p5()
             .py_3()
-            .gap_0p5()
+            .gap_1()
             .bg(glass::chrome(theme.sidebar, cx))
-            .border_r_1()
-            .border_color(irori_ui::surface::hairline_color(cx))
             .child(item(
                 "nav-library",
                 "shell.nav.library",
@@ -808,7 +806,7 @@ impl AppShell {
                     .mt_2()
                     .pt_3()
                     .border_t_1()
-                    .border_color(theme.sidebar_border)
+                    .border_color(irori_ui::surface::hairline_color(cx))
                     .child(
                         h_flex()
                             .relative()
@@ -955,7 +953,7 @@ impl Render for AppShell {
             // Translucent, the shell leaves the window clear and each region
             // paints its own surface over the backdrop.
             .when(!glass::current(cx).is_translucent(), |this| {
-                this.bg(cx.theme().background)
+                this.bg(cx.theme().sidebar)
             })
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(|_, _: &GoBack, _, cx| {
@@ -1049,7 +1047,13 @@ impl Render for AppShell {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            // A faint warm glow at the top gives pages depth.
+                            .when(show_sidebar, |d| {
+                                d.rounded_tl(rems(0.95))
+                                    .overflow_hidden()
+                                    .border_t_1()
+                                    .border_l_1()
+                                    .border_color(irori_ui::surface::hairline_strong(cx))
+                            })
                             .bg(gpui_kit::linear_gradient(
                                 180.,
                                 gpui_kit::linear_color_stop(
