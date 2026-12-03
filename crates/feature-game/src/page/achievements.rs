@@ -594,17 +594,12 @@ impl GamePage {
                 )
             })
             .when(rows_total > 0, |col| {
-                col.child(
-                    div()
-                        .id("achievement-list")
-                        .w_full()
-                        .h(rems(list_rems))
-                        .rounded(cx.theme().radius_lg)
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .overflow_hidden()
-                        .child(rows),
-                )
+                col.child(achievement_list_frame(
+                    list_rems,
+                    rows_total > VISIBLE_ROWS,
+                    rows,
+                    cx,
+                ))
             })
             .into_any_element()
     }
@@ -1108,6 +1103,30 @@ fn fact(icon: IconName, text: SharedString, muted: gpui_kit::Hsla) -> AnyElement
         .into_any_element()
 }
 
+/// Frame holding the virtualized achievement rows. When the list overflows its
+/// viewport (`scrollable`), stop wheel events from bubbling up to the outer
+/// `game-page-scroll` container so scrolling achievements does not scroll the
+/// entire game page with it.
+fn achievement_list_frame(
+    list_rems: f32,
+    scrollable: bool,
+    rows: impl IntoElement,
+    cx: &gpui_kit::App,
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id("achievement-list")
+        .w_full()
+        .h(rems(list_rems))
+        .rounded(cx.theme().radius_lg)
+        .border_1()
+        .border_color(cx.theme().border)
+        .overflow_hidden()
+        .when(scrollable, |d| {
+            d.on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+        })
+        .child(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1382,6 +1401,113 @@ mod tests {
         assert_eq!(
             ids(&search("", AchievementSort::Points), &covered),
             ["common", "boss", "secret"]
+        );
+    }
+
+    #[gpui_kit::test]
+    fn scrolling_overflowing_achievement_list_does_not_scroll_outer_page(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::{
+            Render, ScrollDelta, ScrollHandle, ScrollWheelEvent, TouchPhase, VisualTestContext,
+            point,
+        };
+
+        struct NestedScrollHarness {
+            outer: ScrollHandle,
+            inner: VirtualListScrollHandle,
+            row_count: usize,
+            sizes: Rc<Vec<Size<Pixels>>>,
+        }
+
+        impl Render for NestedScrollHarness {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let list_rems = self.row_count.min(VISIBLE_ROWS) as f32 * ROW_REMS;
+                let rows = v_virtual_list(
+                    cx.entity(),
+                    "achievement-rows-test",
+                    self.sizes.clone(),
+                    |_, range, _, _| {
+                        range
+                            .map(|ix| div().h(rems(ROW_REMS)).child(format!("row {ix}")))
+                            .collect::<Vec<_>>()
+                    },
+                )
+                .track_scroll(&self.inner)
+                .size_full();
+                let frame =
+                    achievement_list_frame(list_rems, self.row_count > VISIBLE_ROWS, rows, cx)
+                        .debug_selector(|| "achievement-list-frame".into());
+                let _ = window;
+                div()
+                    .id("game-page-scroll-test")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.outer)
+                    .child(v_flex().w_full().child(frame).child(div().h(px(1200.))))
+            }
+        }
+
+        cx.update(gpui_kit::component::init);
+
+        let run_case = |cx: &mut gpui_kit::TestAppContext, row_count: usize| -> (Pixels, Pixels) {
+            let outer = ScrollHandle::new();
+            let inner = VirtualListScrollHandle::new();
+            let window = cx.open_window(size(px(600.), px(500.)), |window, _| {
+                let row_h = window.rem_size() * ROW_REMS;
+                NestedScrollHarness {
+                    outer: outer.clone(),
+                    inner: inner.clone(),
+                    row_count,
+                    sizes: Rc::new(vec![size(px(0.), row_h); row_count]),
+                }
+            });
+            let mut vcx = VisualTestContext::from_window(window.into(), cx);
+            vcx.update(|window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+
+            let bounds = vcx
+                .debug_bounds("achievement-list-frame")
+                .expect("achievement list frame rendered");
+            vcx.simulate_event(ScrollWheelEvent {
+                position: bounds.center(),
+                delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
+                modifiers: gpui_kit::Modifiers::none(),
+                touch_phase: TouchPhase::Moved,
+            });
+            vcx.update(|window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+            (inner.offset().y, outer.offset().y)
+        };
+
+        // Overflowing list (> VISIBLE_ROWS): inner scrolls, outer page stays put.
+        let (inner_y, outer_y) = run_case(cx, VISIBLE_ROWS + 6);
+        assert!(
+            inner_y < px(0.),
+            "expected inner achievement list to scroll, got {inner_y:?}"
+        );
+        assert_eq!(
+            outer_y,
+            px(0.),
+            "outer game page must not scroll while scrolling the achievement list"
+        );
+
+        // Short list (<= VISIBLE_ROWS): outer page scrolls normally (the 1px top
+        // and bottom border leaves at most 2px of slack inside the frame).
+        let (inner_y_short, outer_y_short) = run_case(cx, 3);
+        assert!(
+            inner_y_short >= px(-2.),
+            "short achievement list should not scroll beyond its 2px border slack, got {inner_y_short:?}"
+        );
+        assert!(
+            outer_y_short < px(-50.),
+            "outer game page should scroll when the achievement list fits without overflow, got {outer_y_short:?}"
         );
     }
 }
