@@ -61,7 +61,8 @@ pub use dialogs::folder::open_add_folder_dialog;
 pub use dialogs::lutris::open_lutris_installer;
 pub use dialogs::metadata::open_metadata_dialog;
 pub use dialogs::sideload::{
-    open_add_game_dialog, open_play_as_pc_game_dialog, open_sideload_dialog_for_path,
+    open_add_emulated_game_dialog, open_add_game_dialog, open_play_as_pc_game_dialog,
+    open_sideload_dialog_for_path,
 };
 pub use dialogs::smart::open_smart_category_editor;
 pub use dialogs::steamgrid::open_art_picker_dialog;
@@ -525,6 +526,36 @@ pub fn open_look(cx: &mut App) {
     } else {
         cx.set_global(PendingOpenLook(true));
     }
+    irori_ui::navigate(irori_ui::Route::Library, cx);
+}
+
+/// Pending emulated-library filter when `open_emulated` runs before the
+/// library view has mounted its `FilterModel`.
+struct PendingEmulatedFilter(Option<ViewFilter>);
+impl Global for PendingEmulatedFilter {}
+
+pub(crate) fn take_pending_emulated_filter(cx: &mut App) -> Option<ViewFilter> {
+    if !cx.has_global::<PendingEmulatedFilter>() {
+        return None;
+    }
+    cx.global_mut::<PendingEmulatedFilter>().0.take()
+}
+
+/// Navigate to the Library screen on the `Emulated` tab, optionally narrowed
+/// to one console/system id.
+pub fn open_emulated(system_id: Option<String>, cx: &mut App) {
+    let mut filter = crate::chips::PresetChip::Emulated.filter();
+    if let Some(sys) = system_id {
+        filter.systems.insert(sys);
+    }
+    if let Some(filters) = active_filters(cx) {
+        filters.update(cx, |m, cx| m.update(|f| *f = filter, cx));
+    } else {
+        cx.set_global(PendingEmulatedFilter(Some(filter)));
+    }
+    views::saved_views(cx).update(cx, |m, cx| {
+        m.update(|v| v.set_active_tab(Some(views::TabKey::Emulated)), cx);
+    });
     irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 

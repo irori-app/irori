@@ -19,7 +19,7 @@
 //! with a live Library preview panel on the right for cover/banner art, and
 //! Add stays in the dialog's footer.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
@@ -27,18 +27,22 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, Window, div, rems, transparent_black,
+    App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Task, Window, div, rems, transparent_black,
 };
 use irori_core::{GameId, GameMode, Runner, Store as _};
+use irori_engines::Host;
+use irori_engines::bios::{FileState, SystemBios, SystemState};
 use irori_extras::shortcuts::{self, ShortcutTargets};
+use irori_services::EngineStatus;
 use irori_sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
@@ -65,10 +69,13 @@ const PLATFORMS: &[SideloadPlatform] = if cfg!(target_os = "macos") {
 };
 
 mod artwork;
+mod bios;
 mod helpers;
 mod installer;
 mod openers;
 mod paths;
+mod render;
+mod rom_systems;
 mod sections;
 #[cfg(test)]
 mod tests;
@@ -82,7 +89,8 @@ pub use helpers::{SaveMode, save_mode};
 pub(crate) use helpers::{format_env_vars, parse_env_vars};
 pub(crate) use openers::{open_add_dropped_file_dialog, open_edit_app_dialog};
 pub use openers::{
-    open_add_game_dialog, open_play_as_pc_game_dialog, open_sideload_dialog_for_path,
+    open_add_emulated_game_dialog, open_add_game_dialog, open_play_as_pc_game_dialog,
+    open_sideload_dialog_for_path,
 };
 
 /// The add/edit form.
@@ -115,6 +123,20 @@ pub struct SideloadDialog {
     /// The app's modes as ticked; kept as the user's own (`GameOverrides`).
     modes: BTreeSet<GameMode>,
     platform: SideloadPlatform,
+    /// Whether adding a console/retro game through `EmulationStore` instead of
+    /// a PC/Web sideload app.
+    emulated: bool,
+    /// Chosen emulated system id in `Emulator` mode (all 31 catalog systems).
+    rom_system_select: Entity<sections::RomSystemSelect>,
+    /// System name shown in the info banner when a picked ROM auto-switched
+    /// the dialog into `Emulator` mode.
+    rom_auto_switched: Option<SharedString>,
+    /// Per-system BIOS readiness loaded from configured BIOS folders.
+    bios: HashMap<String, SystemBios>,
+    /// Installed emulator statuses so Emulator mode shows live readiness.
+    engine_statuses: Vec<EngineStatus>,
+    /// Background detection of a picked file or folder's emulated system.
+    _detect_rom_task: Option<Task<()>>,
     fullscreen: bool,
     /// The link another launcher starts the app from (Playnite's games);
     /// the form doesn't show it, so it is kept as it was.
@@ -304,8 +326,14 @@ impl SideloadDialog {
                 || existing.genres.iter().any(|g| !g.trim().is_empty())
                 || !modes.is_empty());
 
+        let rom_system_select = cx.new(|cx| {
+            SelectState::new(sections::rom_system_items(), None, window, cx).searchable(true)
+        });
         let art = irori_ui::art::art_store(cx);
-        let mut subscriptions = vec![cx.observe(&art, |_, _, cx| cx.notify())];
+        let mut subscriptions = vec![
+            cx.observe(&art, |_, _, cx| cx.notify()),
+            cx.observe(&rom_system_select, |_, _, cx| cx.notify()),
+        ];
         if let Some(wine) = &wine {
             subscriptions.push(cx.observe(wine, |_, _, cx| cx.notify()));
         }
@@ -318,7 +346,7 @@ impl SideloadDialog {
                 this.sync_new_app_prefix(st, ev, &wine, w, cx);
             }));
         }
-        for state in [&title, &executable, &url, &env_vars] {
+        for state in [&title, &url, &env_vars] {
             subscriptions.push(
                 cx.subscribe_in(state, window, |this, _, event, window, cx| match event {
                     InputEvent::Change => {
@@ -330,6 +358,21 @@ impl SideloadDialog {
                 }),
             );
         }
+        subscriptions.push(
+            cx.subscribe_in(
+                &executable,
+                window,
+                |this, _, event, window, cx| match event {
+                    InputEvent::Change => {
+                        this.error = None;
+                        this.schedule_rom_detection(window, cx);
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => this.save(window, cx),
+                    _ => {}
+                },
+            ),
+        );
         for state in [
             &cover,
             &background,
@@ -348,8 +391,14 @@ impl SideloadDialog {
             }));
         }
 
-        Self {
+        let mut this = Self {
             platform: initial_platform,
+            emulated: false,
+            rom_system_select,
+            rom_auto_switched: None,
+            bios: HashMap::new(),
+            engine_statuses: Vec::new(),
+            _detect_rom_task: None,
             fullscreen: existing.launch_fullscreen,
             launch_link: existing.launch_link.clone(),
             replaces: None,
@@ -387,7 +436,14 @@ impl SideloadDialog {
             picker: None,
             _picker_subscription: None,
             _subscriptions: subscriptions,
+        };
+        if this.editing.is_none() && crate::emulation_store(cx).is_some() {
+            this.load_bios(window, cx);
         }
+        if this.editing.is_none() && !text(&this.executable, cx).is_empty() {
+            this.schedule_rom_detection(window, cx);
+        }
+        this
     }
 
     /// The Wine choice to apply to the app, when it is a Windows program
@@ -438,6 +494,10 @@ impl SideloadDialog {
 
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.saving {
+            return;
+        }
+        if self.emulated {
+            self.add_as_rom(window, cx);
             return;
         }
         let app = self.collect(cx);
@@ -605,191 +665,5 @@ impl SideloadDialog {
     #[cfg(test)]
     pub(crate) fn picker_for_test(&self) -> Option<Entity<ArtPicker>> {
         self.picker.clone()
-    }
-}
-
-impl Render for SideloadDialog {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(picker) = &self.picker {
-            return v_flex().id("sideload-art").child(picker.clone());
-        }
-        let rom_system = self.rom_system(cx).filter(|_| self.editing.is_none());
-        let hints = self.render_hints(rom_system, cx);
-        let browser = self.platform == SideloadPlatform::Browser;
-        let windows = self.platform == SideloadPlatform::Windows;
-        let installer_busy = self.installer.is_busy();
-        let installer_panel = windows.then(|| self.render_installer_state(cx)).flatten();
-        let platform = self.platform;
-        let compat_card = self
-            .wine
-            .clone()
-            .filter(|_| windows)
-            .map(|wine| self.render_compatibility_card(wine, cx));
-        let launch_card = self.render_launch_details_card(cx);
-        let artwork_panel = self.render_artwork_panel(window, cx);
-        let split = visible_size(window).width >= window.rem_size() * 48.;
-
-        let theme = cx.theme();
-        let primary = theme.primary;
-        let active_fg = active_accent(cx);
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
-        let rail_bg = theme.secondary.opacity(0.45);
-        let hover_bg = theme.secondary.opacity(0.85);
-        let border = theme.border;
-        let radius = theme.radius;
-
-        let platform_selector = h_flex()
-            .id("sideload-platform")
-            .p_0p5()
-            .gap_1()
-            .rounded(radius)
-            .bg(rail_bg)
-            .border_1()
-            .border_color(border)
-            .children(PLATFORMS.iter().enumerate().map(|(ix, &p)| {
-                let selected = platform == p;
-                h_flex()
-                    .id(SharedString::from(format!("platform-{ix}")))
-                    .flex_1()
-                    .min_w_0()
-                    .justify_center()
-                    .items_center()
-                    .gap_1p5()
-                    .px_2p5()
-                    .py_1()
-                    .rounded_md()
-                    .border_1()
-                    .cursor_pointer()
-                    .keyboard_focusable(cx)
-                    .text_xs()
-                    .when(selected, |el| {
-                        el.bg(primary.opacity(0.18))
-                            .border_color(primary)
-                            .text_color(active_fg)
-                            .font_semibold()
-                    })
-                    .when(!selected, |el| {
-                        el.border_color(transparent_black())
-                            .text_color(muted)
-                            .hover(move |s| s.bg(hover_bg).text_color(fg))
-                    })
-                    .child(Icon::new(platform_icon(p)).xsmall().flex_shrink_0())
-                    .child(div().min_w_0().truncate().child(platform_label(p)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if this.platform != p {
-                            this.platform = p;
-                            this.error = None;
-                            let placeholder = env_placeholder(p);
-                            this.env_vars
-                                .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
-                            cx.notify();
-                        }
-                    }))
-            }));
-
-        let left_column = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_3()
-            .child(
-                v_form()
-                    .child(
-                        field()
-                            .label(t("library.sideload.field.title"))
-                            .child(Input::new(&self.title)),
-                    )
-                    .child(
-                        field()
-                            .label(t("library.sideload.field.platform"))
-                            .when(browser, |f| f.description(t("library.sideload.web_hint")))
-                            .child(platform_selector),
-                    )
-                    .when(!browser, |form| {
-                        let exec_header = h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_sm()
-                                    .font_medium()
-                                    .text_color(fg)
-                                    .child(t("library.sideload.field.executable")),
-                            )
-                            .when(windows, |row| {
-                                row.child(
-                                    Button::new("run-installer")
-                                        .xsmall()
-                                        .ghost()
-                                        .text_color(active_fg)
-                                        .icon(IconName::PackageOpen)
-                                        .label(t("library.sideload.need_installer"))
-                                        .tooltip(t("library.sideload.run_installer_tooltip"))
-                                        .loading(installer_busy)
-                                        .disabled(installer_busy)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.run_installer(window, cx)
-                                        })),
-                                )
-                            });
-                        form.child(
-                            field()
-                                .label_indent(false)
-                                .description(match platform {
-                                    SideloadPlatform::Windows => {
-                                        t("library.sideload.executable_hint.windows")
-                                    }
-                                    _ => t("library.sideload.executable_hint.native"),
-                                })
-                                .child(v_flex().w_full().gap_1p5().child(exec_header).child(
-                                    self.path_row(
-                                        "browse-executable",
-                                        |this| &this.executable,
-                                        false,
-                                        cx,
-                                    ),
-                                )),
-                        )
-                        .when_some(installer_panel, |form, panel| {
-                            form.child(field().label_indent(false).child(panel))
-                        })
-                    })
-                    .when(browser, |form| {
-                        form.child(
-                            field()
-                                .label(t("library.sideload.field.address"))
-                                .child(Input::new(&self.url)),
-                        )
-                    }),
-            )
-            .children(compat_card)
-            .child(launch_card);
-
-        let body = if split {
-            h_flex()
-                .w_full()
-                .items_start()
-                .gap_4()
-                .child(left_column)
-                .child(div().w(rems(17.5)).flex_shrink_0().child(artwork_panel))
-                .into_any_element()
-        } else {
-            v_flex()
-                .w_full()
-                .gap_4()
-                .child(left_column)
-                .child(artwork_panel)
-                .into_any_element()
-        };
-
-        v_flex()
-            .id("sideload-form")
-            .gap_3p5()
-            .children(hints)
-            .child(body)
     }
 }

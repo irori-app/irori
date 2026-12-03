@@ -34,9 +34,28 @@ pub struct IndexedFile {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BiosIndex {
-    /// The folder this index is of.
+    /// The primary shared BIOS folder (empty when none is set).
     pub root: PathBuf,
+    /// Every indexed BIOS folder (shared folder and per-system folders).
+    #[serde(default)]
+    pub roots: Vec<PathBuf>,
     pub files: Vec<IndexedFile>,
+}
+
+impl BiosIndex {
+    /// Every non-empty root directory represented in this index.
+    pub fn all_roots(&self) -> Vec<&Path> {
+        let mut out = Vec::new();
+        if !self.root.as_os_str().is_empty() {
+            out.push(self.root.as_path());
+        }
+        for r in &self.roots {
+            if !r.as_os_str().is_empty() && !out.contains(&r.as_path()) {
+                out.push(r.as_path());
+            }
+        }
+        out
+    }
 }
 
 fn index_file() -> PathBuf {
@@ -70,68 +89,87 @@ fn known_patterns() -> Vec<regex::Regex> {
 /// save the result. Only plausible BIOS files are hashed: known names, or
 /// `.bin`/`.rom`/`.img` files of BIOS size. Blocking.
 pub fn scan(root: &Path, previous: &BiosIndex) -> Result<BiosIndex> {
+    scan_roots(&[root.to_path_buf()], previous)
+}
+
+/// Index every directory in `roots`, reusing digests from `previous` for
+/// unchanged files, and save the combined result. Blocking.
+pub fn scan_roots(roots: &[PathBuf], previous: &BiosIndex) -> Result<BiosIndex> {
+    let index = scan_roots_in_memory(roots, previous);
+    json_store::write(&index_file(), &index).context("saving the BIOS index")?;
+    Ok(index)
+}
+
+fn scan_roots_in_memory(roots: &[PathBuf], previous: &BiosIndex) -> BiosIndex {
     let names = known_names();
     let patterns = known_patterns();
     let mut reuse: BTreeMap<&Path, &IndexedFile> = BTreeMap::new();
     for f in &previous.files {
         reuse.insert(f.path.as_path(), f);
     }
-    let mut files = Vec::new();
-    let mut stack = vec![(root.to_path_buf(), 0usize)];
-    while let Some((dir, depth)) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(meta) = entry.metadata() else { continue };
-            if meta.is_dir() {
-                if depth < MAX_DEPTH {
-                    stack.push((path, depth + 1));
-                }
-                continue;
-            }
-            let size = meta.len();
-            if size == 0 || size > MAX_BIOS_SIZE {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_lowercase();
-            let plausible = names.contains(&name)
-                || patterns.iter().any(|p| p.is_match(&name))
-                || [".bin", ".rom", ".img"].iter().any(|e| name.ends_with(e));
-            if !plausible {
-                continue;
-            }
-            let mtime = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_secs());
-            let md5 = match reuse.get(path.as_path()) {
-                Some(f) if f.size == size && f.mtime == mtime => f.md5.clone(),
-                _ => match md5_file(&path) {
-                    Ok(d) => d,
-                    Err(e) => {
-                        tracing::debug!("hashing {}: {e:#}", path.display());
-                        continue;
-                    }
-                },
-            };
-            files.push(IndexedFile {
-                path,
-                size,
-                mtime,
-                md5,
-            });
+    let mut unique_roots: Vec<PathBuf> = Vec::new();
+    for r in roots {
+        if !r.as_os_str().is_empty() && !unique_roots.contains(r) {
+            unique_roots.push(r.clone());
         }
     }
-    files.sort_by(|a, b| a.path.cmp(&b.path));
-    let index = BiosIndex {
-        root: root.to_path_buf(),
+    let mut files_by_path: BTreeMap<PathBuf, IndexedFile> = BTreeMap::new();
+    for root in &unique_roots {
+        let mut stack = vec![(root.clone(), 0usize)];
+        while let Some((dir, depth)) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(meta) = entry.metadata() else { continue };
+                if meta.is_dir() {
+                    if depth < MAX_DEPTH {
+                        stack.push((path, depth + 1));
+                    }
+                    continue;
+                }
+                let size = meta.len();
+                if size == 0 || size > MAX_BIOS_SIZE {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().to_lowercase();
+                let plausible = names.contains(&name)
+                    || patterns.iter().any(|p| p.is_match(&name))
+                    || [".bin", ".rom", ".img"].iter().any(|e| name.ends_with(e));
+                if !plausible {
+                    continue;
+                }
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_secs());
+                let md5 = match reuse.get(path.as_path()) {
+                    Some(f) if f.size == size && f.mtime == mtime => f.md5.clone(),
+                    _ => match md5_file(&path) {
+                        Ok(d) => d,
+                        Err(e) => {
+                            tracing::debug!("hashing {}: {e:#}", path.display());
+                            continue;
+                        }
+                    },
+                };
+                files_by_path.entry(path.clone()).or_insert(IndexedFile {
+                    path,
+                    size,
+                    mtime,
+                    md5,
+                });
+            }
+        }
+    }
+    let files: Vec<IndexedFile> = files_by_path.into_values().collect();
+    BiosIndex {
+        root: unique_roots.first().cloned().unwrap_or_default(),
+        roots: unique_roots,
         files,
-    };
-    json_store::write(&index_file(), &index).context("saving the BIOS index")?;
-    Ok(index)
+    }
 }
 
 fn md5_file(path: &Path) -> Result<String> {
@@ -196,18 +234,39 @@ pub struct SystemBios {
 /// BIOS status of `system` from `index`. A file is found by its digest
 /// whatever its name, else by its name.
 pub fn status(system: &System, index: &BiosIndex) -> SystemBios {
+    status_with_root(system, index, None)
+}
+
+/// Like [`status`], preferring matching files inside `preferred_root` (the
+/// system's own BIOS folder) before falling back to other indexed folders.
+pub fn status_with_root(
+    system: &System,
+    index: &BiosIndex,
+    preferred_root: Option<&Path>,
+) -> SystemBios {
+    let find_matching = |pred: &dyn Fn(&IndexedFile) -> bool| -> Option<&IndexedFile> {
+        if let Some(pref) = preferred_root
+            && let Some(found) = index
+                .files
+                .iter()
+                .find(|f| f.path.starts_with(pref) && pred(f))
+        {
+            return Some(found);
+        }
+        index.files.iter().find(|f| pred(f))
+    };
     let files: Vec<FileStatus> = system
         .bios
         .files
         .iter()
         .map(|want| {
-            let by_digest = index.files.iter().find(|f| want.md5.contains(&f.md5));
+            let by_digest = find_matching(&|f| want.md5.contains(&f.md5));
             let pattern = want
                 .pattern
                 .as_deref()
                 .and_then(|p| regex::Regex::new(p).ok());
             let by_name = || {
-                index.files.iter().find(|f| {
+                find_matching(&|f| {
                     f.path.file_name().is_some_and(|n| {
                         let n = n.to_string_lossy();
                         match &pattern {
@@ -253,6 +312,201 @@ pub fn status(system: &System, index: &BiosIndex) -> SystemBios {
         state,
         files,
     }
+}
+
+/// An existing BIOS folder discovered on this computer (EmuDeck, RetroDECK,
+/// PCSX2, DuckStation, RetroArch, or a plain `BIOS` folder) that holds at
+/// least one recognised BIOS file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DetectedBiosFolder {
+    /// Short source label (e.g. `"EmuDeck"`, `"PCSX2"`, `"BIOS"`).
+    pub label: String,
+    pub path: PathBuf,
+    /// System ids whose BIOS files are found inside `path`.
+    pub systems: Vec<String>,
+}
+
+/// Look in the usual BIOS locations on this computer (EmuDeck, RetroDECK,
+/// standalone emulators, and `BIOS` folders on home and mounted drives),
+/// skipping any directory already in `existing_roots`. Blocking.
+pub fn detect_bios_folders(existing_roots: &[PathBuf]) -> Vec<DetectedBiosFolder> {
+    let mut candidates: Vec<(String, PathBuf)> = Vec::new();
+    let mut bases: Vec<PathBuf> = Vec::new();
+    if let Some(home) = dirs::home_dir() {
+        bases.push(home.clone());
+        if cfg!(target_os = "macos") {
+            let support = home.join("Library").join("Application Support");
+            candidates.extend([
+                ("PCSX2".into(), support.join("PCSX2").join("bios")),
+                (
+                    "DuckStation".into(),
+                    support.join("DuckStation").join("bios"),
+                ),
+                ("RetroArch".into(), support.join("RetroArch").join("system")),
+            ]);
+        } else if cfg!(windows) {
+            if let Some(docs) = dirs::document_dir() {
+                candidates.extend([
+                    ("PCSX2".into(), docs.join("PCSX2").join("bios")),
+                    ("DuckStation".into(), docs.join("DuckStation").join("bios")),
+                ]);
+            }
+            if let Some(cfg) = dirs::config_dir() {
+                candidates.push(("RetroArch".into(), cfg.join("RetroArch").join("system")));
+            }
+        } else {
+            let flatpak = home.join(".var").join("app");
+            candidates.extend([
+                (
+                    "RetroArch".into(),
+                    home.join(".config").join("retroarch").join("system"),
+                ),
+                (
+                    "RetroArch".into(),
+                    flatpak
+                        .join("org.libretro.RetroArch")
+                        .join("config")
+                        .join("retroarch")
+                        .join("system"),
+                ),
+                (
+                    "PCSX2".into(),
+                    home.join(".config").join("PCSX2").join("bios"),
+                ),
+                (
+                    "PCSX2".into(),
+                    flatpak
+                        .join("net.pcsx2.PCSX2")
+                        .join("config")
+                        .join("PCSX2")
+                        .join("bios"),
+                ),
+                (
+                    "DuckStation".into(),
+                    home.join(".local")
+                        .join("share")
+                        .join("duckstation")
+                        .join("bios"),
+                ),
+                (
+                    "DuckStation".into(),
+                    flatpak
+                        .join("org.duckstation.DuckStation")
+                        .join("data")
+                        .join("duckstation")
+                        .join("bios"),
+                ),
+                (
+                    "Flycast".into(),
+                    home.join(".local")
+                        .join("share")
+                        .join("flycast")
+                        .join("data"),
+                ),
+                (
+                    "Flycast".into(),
+                    flatpak
+                        .join("org.flycast.Flycast")
+                        .join("data")
+                        .join("flycast")
+                        .join("data"),
+                ),
+            ]);
+        }
+    }
+    bases.extend(crate::rom_sources::mount_roots());
+    for base in bases {
+        candidates.extend([
+            ("EmuDeck".into(), base.join("Emulation").join("bios")),
+            ("RetroDECK".into(), base.join("retrodeck").join("bios")),
+            ("ES-DE".into(), base.join("ES-DE").join("bios")),
+            ("BIOS".into(), base.join("BIOS")),
+            ("BIOS".into(), base.join("bios")),
+            ("BIOS".into(), base.join("Games").join("BIOS")),
+            ("BIOS".into(), base.join("Games").join("bios")),
+        ]);
+    }
+    detect_bios_folders_from(&candidates, existing_roots)
+}
+
+fn detect_bios_folders_from(
+    candidates: &[(String, PathBuf)],
+    existing_roots: &[PathBuf],
+) -> Vec<DetectedBiosFolder> {
+    let mut seen: Vec<PathBuf> = existing_roots
+        .iter()
+        .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+        .collect();
+    let mut found = Vec::new();
+    for (label, path) in candidates {
+        if !path.is_dir() {
+            continue;
+        }
+        let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+        if seen.contains(&canon) {
+            continue;
+        }
+        seen.push(canon);
+        let index = scan_roots_in_memory(std::slice::from_ref(path), &BiosIndex::default());
+        if index.files.is_empty() {
+            continue;
+        }
+        let sys_ids: Vec<String> = systems::all()
+            .iter()
+            .filter(|s| !s.bios.files.is_empty())
+            .filter(|s| {
+                let st = status(s, &index);
+                st.files.iter().any(|f| f.found.is_some())
+            })
+            .map(|s| s.id.clone())
+            .collect();
+        if !sys_ids.is_empty() {
+            found.push(DetectedBiosFolder {
+                label: label.clone(),
+                path: path.clone(),
+                systems: sys_ids,
+            });
+        }
+    }
+    found.sort_by_key(|b| std::cmp::Reverse(b.systems.len()));
+    found
+}
+
+/// Copy user-picked BIOS files into Irori's managed BIOS folder for `system_id`
+/// and return that folder so the caller can index and save it. Blocking.
+pub fn import_files_for_system(system_id: &str, files: &[PathBuf]) -> Result<PathBuf> {
+    anyhow::ensure!(
+        systems::get(system_id).is_some(),
+        "unknown system {system_id}"
+    );
+    let dest = crate::dirs::managed_bios(system_id);
+    import_files_into(&dest, files)?;
+    Ok(dest)
+}
+
+fn import_files_into(dest: &Path, files: &[PathBuf]) -> Result<usize> {
+    anyhow::ensure!(!files.is_empty(), "choose at least one BIOS file");
+    std::fs::create_dir_all(dest).with_context(|| format!("creating {}", dest.display()))?;
+    let mut copied = 0usize;
+    for src in files {
+        let meta = std::fs::metadata(src).with_context(|| format!("reading {}", src.display()))?;
+        anyhow::ensure!(meta.is_file(), "{} is not a file", src.display());
+        anyhow::ensure!(
+            meta.len() > 0 && meta.len() <= MAX_BIOS_SIZE,
+            "{} is too large to be a BIOS file",
+            src.display()
+        );
+        let name = src
+            .file_name()
+            .with_context(|| format!("{} has no filename", src.display()))?;
+        let target = dest.join(name);
+        if std::fs::canonicalize(src).ok() != std::fs::canonicalize(&target).ok() {
+            std::fs::copy(src, &target)
+                .with_context(|| format!("copying {} to {}", src.display(), target.display()))?;
+        }
+        copied += 1;
+    }
+    Ok(copied)
 }
 
 /// Link every found file of `system` into `target` under its expected
@@ -365,6 +619,7 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         let index = BiosIndex {
             root: dir.path().into(),
+            roots: vec![dir.path().into()],
             files: vec![IndexedFile {
                 path: file.clone(),
                 size: 1,
@@ -390,6 +645,7 @@ mod tests {
         std::fs::write(&mine, b"x").unwrap();
         let index = BiosIndex {
             root: dir.path().into(),
+            roots: vec![dir.path().into()],
             files: vec![IndexedFile {
                 path: mine.clone(),
                 size: 1,
@@ -403,5 +659,65 @@ mod tests {
         assert_eq!(std::fs::read(target.join("gba_bios.bin")).unwrap(), b"x");
         // Linking again replaces the link.
         assert_eq!(link_into(gba, &index, &target).unwrap(), 1);
+    }
+
+    #[test]
+    fn scans_multiple_per_system_roots_and_prefers_system_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("shared");
+        let ps2_dir = dir.path().join("ps2-only");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::create_dir_all(&ps2_dir).unwrap();
+        let shared_ps2 = shared.join("SCPH-70012_BIOS_V12.bin");
+        let dedicated_ps2 = ps2_dir.join("SCPH-70012_BIOS_V12.bin");
+        std::fs::write(&shared_ps2, b"shared").unwrap();
+        std::fs::write(&dedicated_ps2, b"dedicated").unwrap();
+
+        let index = scan_roots_in_memory(&[shared.clone(), ps2_dir.clone()], &BiosIndex::default());
+        assert_eq!(index.all_roots(), vec![shared.as_path(), ps2_dir.as_path()]);
+
+        let ps2 = systems::get("ps2").unwrap();
+        let st = status_with_root(ps2, &index, Some(&ps2_dir));
+        assert_eq!(st.state, SystemState::Ready);
+        assert_eq!(st.files[0].found.as_deref(), Some(dedicated_ps2.as_path()));
+    }
+
+    #[test]
+    fn detects_existing_bios_folders_and_skips_configured_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let emudeck = dir.path().join("emudeck-bios");
+        let empty = dir.path().join("empty");
+        let configured = dir.path().join("already-set");
+        std::fs::create_dir_all(&emudeck).unwrap();
+        std::fs::create_dir_all(&empty).unwrap();
+        std::fs::create_dir_all(&configured).unwrap();
+        std::fs::write(emudeck.join("SCPH-70012_BIOS_V12.bin"), b"ps2").unwrap();
+        std::fs::write(configured.join("SCPH-70012_BIOS_V12.bin"), b"ps2").unwrap();
+
+        let candidates = vec![
+            ("EmuDeck".into(), emudeck.clone()),
+            ("Empty".into(), empty),
+            ("Configured".into(), configured.clone()),
+        ];
+        let detected = detect_bios_folders_from(&candidates, &[configured]);
+        assert_eq!(detected.len(), 1);
+        assert_eq!(detected[0].label, "EmuDeck");
+        assert_eq!(detected[0].path, emudeck);
+        assert!(detected[0].systems.contains(&"ps2".to_string()));
+    }
+
+    #[test]
+    fn imports_individual_bios_files_into_managed_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("SCPH-70012_BIOS_V12.bin");
+        let dest = dir.path().join("managed").join("ps2");
+        std::fs::write(&src, b"ps2-dump").unwrap();
+
+        let count = import_files_into(&dest, &[src]).unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(
+            std::fs::read(dest.join("SCPH-70012_BIOS_V12.bin")).unwrap(),
+            b"ps2-dump"
+        );
     }
 }

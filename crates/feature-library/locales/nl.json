@@ -744,7 +744,6 @@
   "library.empty.set_up_emulation": "Emulatie instellen",
   "library.sideload.rom_hint.title": "Dit is een consolegame",
   "library.sideload.rom_hint.body": "Irori herkent dit bestand als een {system}-game. Voeg het toe aan je consolegames, dan speelt Irori het met de juiste emulator.",
-  "library.sideload.rom_hint.add": "Toevoegen als consolegame",
   "library.lutris.title": "Installeren met een Lutris-script",
   "library.lutris.step.find": "Script zoeken",
   "library.lutris.step.version": "Versie kiezen",

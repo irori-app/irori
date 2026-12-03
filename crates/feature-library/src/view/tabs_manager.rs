@@ -75,6 +75,7 @@ fn tab_row_key(key: &TabKey) -> String {
         TabKey::All => "all".into(),
         TabKey::Installed => "installed".into(),
         TabKey::Favorites => "favorites".into(),
+        TabKey::Emulated => "emulated".into(),
         TabKey::RecentlyAdded => "recently-added".into(),
         TabKey::View(id) => format!("view-{id}"),
         TabKey::Collection(id) => format!("col-{id}"),
@@ -162,6 +163,14 @@ impl LibraryView {
                                 PresetChip::Favourites.label(),
                                 t("library.tabs.kind.preset"),
                                 counts.preset(PresetChip::Favourites),
+                                false,
+                            ),
+                            TabKey::Emulated => (
+                                PresetChip::Emulated.icon(),
+                                None,
+                                PresetChip::Emulated.label(),
+                                t("library.tabs.kind.preset"),
+                                counts.preset(PresetChip::Emulated),
                                 false,
                             ),
                             TabKey::RecentlyAdded => (
@@ -473,5 +482,17 @@ impl LibraryView {
                     )
             })
             .into_any_element()
+    }
+}
+
+/// Default filter criteria for a tab before per-tab sort/group overrides.
+pub(super) fn tab_default_filter(tab: &TabKey) -> crate::ViewFilter {
+    match tab {
+        TabKey::All | TabKey::View(_) => PresetChip::All.filter(),
+        TabKey::Installed => PresetChip::Installed.filter(),
+        TabKey::Favorites => PresetChip::Favourites.filter(),
+        TabKey::Emulated => PresetChip::Emulated.filter(),
+        TabKey::RecentlyAdded => PresetChip::RecentlyAdded.filter(),
+        TabKey::Collection(id) => crate::chips::collection_filter(id),
     }
 }

@@ -21,7 +21,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
     Subscription, Task, WeakEntity, Window, div, px, rems,
 };
-use irori_engines::bios::{SystemBios, SystemState};
+use irori_engines::bios::SystemBios;
 use irori_engines::releases::Release;
 use irori_engines::{EngineManifest, EngineRef, Host, Origin, cheevos, systems};
 use irori_services::EngineStatus;
@@ -36,8 +36,8 @@ use super::open::{self, open_engine};
 use super::ops::{EngineOps, cancel_install, core_key, core_name, engine_key, engine_ops};
 use super::{
     InstallTarget, PROGRESS_TICK, bios_line, can_install_engine, cheevos_badge, choice_name,
-    custom_definition, games_label, install_engine_target, latest_update, muted_xs,
-    not_downloadable_text, render_op, single_install_meta, start_install, system_monogram,
+    custom_definition, games_label, install_choice, latest_update, muted_xs, not_downloadable_text,
+    render_op, single_install_meta, start_install, system_monogram,
 };
 use crate::common::notify_error;
 use crate::format;
@@ -270,13 +270,50 @@ impl PlatformDialog {
                             b.set_engine_default(&id, "custom").await
                         },
                     ),
-                    None => this.run_action(
-                        t("manage.emulators.folders.scan_failed"),
-                        window,
-                        cx,
-                        async move { b.set_bios_folder(path).await.map(|_| ()) },
-                    ),
+                    None => {
+                        let sys_id = this.system_id.clone();
+                        this.run_action(
+                            t("manage.emulators.folders.scan_failed"),
+                            window,
+                            cx,
+                            async move { b.set_system_bios_folder(sys_id, path).await.map(|_| ()) },
+                        )
+                    }
                 }
+            });
+        })
+        .detach();
+    }
+
+    fn pick_bios_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let sys_name = systems::get(&self.system_id)
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| self.system_id.clone());
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(t_args(
+                "manage.emulators.bios.choose_file_for_system",
+                &[("system", &sys_name)],
+            )),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            if paths.is_empty() {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                let b = backend(cx);
+                let sys_id = this.system_id.clone();
+                this.run_action(
+                    t("manage.emulators.folders.scan_failed"),
+                    window,
+                    cx,
+                    async move { b.import_system_bios_files(sys_id, paths).await.map(|_| ()) },
+                );
             });
         })
         .detach();
@@ -594,12 +631,7 @@ impl PlatformDialog {
                 .icon(IconName::Download)
                 .label(t("manage.emulators.install"))
                 .on_click(cx.listener(move |this, _, w, cx| {
-                    if !eng_inst {
-                        start_install(install_engine_target(c.engine.clone()), cx);
-                    }
-                    if let Some(core) = c.core.clone() {
-                        start_install(InstallTarget::Core { id: core }, cx);
-                    }
+                    install_choice(&c, eng_inst, cx);
                     if !any_ready {
                         this.set_default(c.clone(), cx);
                     }
@@ -666,332 +698,5 @@ impl PlatformDialog {
     }
 }
 
-fn render_row_tags(
-    ix: usize,
-    choice: &EngineRef,
-    m: &EngineManifest,
-    is_inst: bool,
-    is_def: bool,
-    row_ctx: &RowCtx<'_>,
-    cx: &App,
-) -> gpui_kit::Div {
-    let mut row = h_flex().gap_1p5().flex_wrap().items_center().child(
-        div()
-            .text_sm()
-            .font_semibold()
-            .truncate()
-            .child(choice_name(choice)),
-    );
-    if is_def {
-        row = row.child(
-            Tag::success()
-                .xsmall()
-                .child(t("manage.emulators.tag.default")),
-        );
-    }
-    if ix == 0 && !is_inst {
-        row = row.child(
-            Tag::primary()
-                .xsmall()
-                .child(t("manage.emulators.platform.recommended")),
-        );
-    }
-    if m.installable_via_flatpak(row_ctx.host, row_ctx.has_fp) && !is_inst {
-        row = row.child(
-            Tag::secondary()
-                .xsmall()
-                .child(t("manage.emulators.tag.flathub")),
-        );
-    }
-    if m.experimental {
-        row = row.child(
-            Tag::secondary()
-                .xsmall()
-                .child(t("manage.emulators.tag.experimental")),
-        );
-    }
-    if m.custom {
-        row = row.child(
-            Tag::secondary()
-                .xsmall()
-                .child(t("manage.emulators.tag.custom")),
-        );
-    }
-    if cheevos::SUPPORTED.contains(&m.id.as_str()) {
-        row = row.child(cheevos_badge(&format!("dlg-{ix}-{}", m.id), cx));
-    }
-    row
-}
-
-fn build_more_menu(
-    mut menu: PopupMenu,
-    st: &EngineStatus,
-    core_rm: Option<&str>,
-    view: &WeakEntity<PlatformDialog>,
-) -> PopupMenu {
-    let m = &st.manifest;
-    let single = (st.installations.len() == 1).then(|| &st.installations[0]);
-    let folder: Option<PathBuf> = single.and_then(|i| {
-        i.dir
-            .clone()
-            .or_else(|| (i.origin != Origin::Flatpak).then(|| i.program.clone()))
-    });
-    if let Some(f) = folder {
-        menu = menu.item(
-            PopupMenuItem::new(t("manage.emulators.open_folder"))
-                .on_click(move |_, _, cx| cx.reveal_path(&f)),
-        );
-    }
-    if let Some(cid) = core_rm {
-        let (v, cid) = (view.clone(), cid.to_string());
-        menu = menu.item(
-            PopupMenuItem::new(t("manage.emulators.core.remove")).on_click(move |_, w, cx| {
-                let (b, cn, c) = (backend(cx), core_name(&cid), cid.clone());
-                let err = t_args("manage.emulators.core.remove_failed", &[("core", &cn)]);
-                let _ = v.update(cx, |this, cx| {
-                    this.run_action(err, w, cx, async move { b.remove_core(&c).await })
-                });
-            }),
-        );
-    } else {
-        let ver = single
-            .filter(|i| i.origin == Origin::Managed)
-            .and_then(|i| i.version.clone());
-        let fp = st.managed_flatpak.clone();
-        if ver.is_some() || fp.is_some() {
-            let (v, id, nm) = (view.clone(), m.id.clone(), m.name.clone());
-            menu = menu.item(PopupMenuItem::new(t("manage.emulators.remove")).on_click(
-                move |_, w, cx| {
-                    let _ = v.update(cx, |this, cx| {
-                        this.confirm_remove(id.clone(), nm.clone(), ver.clone(), fp.clone(), w, cx)
-                    });
-                },
-            ));
-        }
-    }
-    if m.custom {
-        let (ex, id, nm) = (custom_definition(st), m.id.clone(), m.name.clone());
-        menu = menu
-            .item(
-                PopupMenuItem::new(t("manage.emulators.custom.edit"))
-                    .on_click(move |_, w, cx| open_custom_engine_dialog(Some(ex.clone()), w, cx)),
-            )
-            .item(
-                PopupMenuItem::new(t("manage.emulators.custom.remove")).on_click(
-                    move |_, w, cx| confirm_remove_custom_engine(id.clone(), nm.clone(), w, cx),
-                ),
-            );
-    }
-    if !m.homepage.is_empty() {
-        let u = m.homepage.clone();
-        menu = menu.item(
-            PopupMenuItem::new(t("manage.emulators.homepage"))
-                .on_click(move |_, _, cx| cx.open_url(&u)),
-        );
-    }
-    menu
-}
-
-impl Render for PlatformDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(system) = systems::get(&self.system_id) else {
-            return div().into_any_element();
-        };
-        let Some(statuses) = self.statuses.as_ref() else {
-            return h_flex()
-                .py_8()
-                .justify_center()
-                .child(Spinner::new())
-                .into_any_element();
-        };
-        let (border, radius, bg, secondary, muted, warning, primary) = {
-            let t = cx.theme();
-            (
-                t.border,
-                t.radius,
-                t.background,
-                t.secondary,
-                t.muted_foreground,
-                t.warning,
-                t.primary,
-            )
-        };
-        let mut choices = irori_engines::choices_for(&self.system_id);
-        for st in statuses {
-            if st.manifest.custom
-                && st.manifest.systems.contains(&self.system_id)
-                && !choices.iter().any(|c| c.engine == st.manifest.id)
-            {
-                choices.push(EngineRef {
-                    engine: st.manifest.id.clone(),
-                    core: None,
-                });
-            }
-        }
-        let cur_def = backend(cx).system_engine(&self.system_id, statuses);
-        let inst_total = choices
-            .iter()
-            .filter(|c| Self::choice_installed(c, statuses))
-            .count();
-        let any_ready = inst_total > 0;
-        let logo = SystemLogo::of(&system.id, rems(7.5), rems(3.0))
-            .map(IntoElement::into_any_element)
-            .unwrap_or_else(|| system_monogram(&system.short, false, cx).into_any_element());
-        let launchers = if choices.len() == 1 {
-            t("manage.emulators.platform.launchers_one")
-        } else {
-            t_args(
-                "manage.emulators.platform.launchers_other",
-                &[("count", &choices.len().to_string())],
-            )
-        };
-        let meta_line = if self.games > 0 {
-            format!("{launchers} · {}", games_label(self.games))
-        } else {
-            launchers.to_string()
-        };
-        let status_tag = if any_ready {
-            Tag::success()
-                .xsmall()
-                .child(t("manage.emulators.platform.ready"))
-        } else {
-            Tag::secondary()
-                .xsmall()
-                .child(t("manage.emulators.systems.needs_emulator"))
-        };
-        let logo_box = div()
-            .w(rems(8.5))
-            .h(rems(4.0))
-            .px_2()
-            .rounded(radius)
-            .bg(secondary)
-            .border_1()
-            .border_color(border)
-            .flex()
-            .items_center()
-            .justify_center()
-            .flex_shrink_0()
-            .child(logo);
-        let header = h_flex()
-            .w_full()
-            .p_3()
-            .gap_4()
-            .rounded(radius)
-            .bg(bg)
-            .border_1()
-            .border_color(border)
-            .items_center()
-            .child(logo_box)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(primary)
-                                    .child(format!("{} · {}", system.maker, system.year)),
-                            )
-                            .child(status_tag),
-                    )
-                    .child(muted_xs(meta_line, cx)),
-            );
-
-        let row_ctx = RowCtx {
-            statuses,
-            cur_def: cur_def.as_ref(),
-            inst_total,
-            host: Host::current(),
-            has_fp: irori_engines::flatpak::is_available(),
-        };
-        let rows: Vec<AnyElement> = choices
-            .iter()
-            .enumerate()
-            .filter_map(|(ix, c)| self.render_row(ix, c, &row_ctx, cx))
-            .collect();
-        let bios_info = self.bios.as_ref().and_then(bios_line);
-        let needs_bios = self
-            .bios
-            .as_ref()
-            .is_some_and(|b| !b.files.is_empty() && b.state != SystemState::Ready);
-        let bios_color = if bios_info.as_ref().is_some_and(|(w, _)| *w) {
-            warning
-        } else {
-            muted
-        };
-        let bios_text = bios_info
-            .map(|(_, l)| l)
-            .unwrap_or_else(|| t("manage.emulators.platform.bios_not_needed"));
-        let footer = h_flex()
-            .w_full()
-            .pt_3()
-            .border_t(px(1.))
-            .border_color(border)
-            .gap_3()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .min_w_0()
-                    .flex_1()
-                    .child(Icon::new(IconName::Cpu).xsmall().text_color(muted))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .truncate()
-                            .text_color(bios_color)
-                            .child(bios_text),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .gap_1p5()
-                    .flex_shrink_0()
-                    .when(needs_bios, |r| {
-                        let btn = Button::new("platform-choose-bios")
-                            .outline()
-                            .xsmall()
-                            .icon(IconName::FolderOpen)
-                            .label(t("manage.emulators.bios.choose"))
-                            .on_click(cx.listener(|this, _, w, cx| this.pick_path(None, w, cx)));
-                        r.child(btn)
-                    })
-                    .child(
-                        Button::new("platform-find-roms")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::FolderSearch)
-                            .label(t("manage.emulators.systems.find_roms"))
-                            .on_click(|_, w, cx| open_rom_sources_dialog(w, cx)),
-                    ),
-            );
-
-        v_flex()
-            .id("platform-dialog")
-            .debug_selector(|| "platform-dialog".into())
-            .w_full()
-            .gap_4()
-            .child(header)
-            .child(
-                v_flex()
-                    .id("platform-launchers-scroll")
-                    .max_h(rems(26.))
-                    .overflow_y_scrollbar()
-                    .gap_2()
-                    .children(rows),
-            )
-            .child(footer)
-            .into_any_element()
-    }
-}
+mod render;
+use render::{build_more_menu, render_row_tags};

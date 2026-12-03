@@ -359,7 +359,11 @@ impl LibraryView {
             self.toolbar.sticky_actions = false;
         }
         self.frame.stores = stores;
-        self.frame.one_store = matches!(filter.store, StoreFilter::Store(_));
+        self.frame.one_store = match filter.store {
+            StoreFilter::Store(Runner::Emulation) => filter.systems.len() == 1,
+            StoreFilter::Store(_) => true,
+            _ => false,
+        };
         self.frame.heading = if filter.has_categories() {
             filter.category_heading(&user).into()
         } else if filter.favourites_only {

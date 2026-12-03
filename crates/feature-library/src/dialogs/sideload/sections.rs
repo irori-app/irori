@@ -1,6 +1,6 @@
 //! Collapsible form sections, ROM detection, readiness hints, and path rows.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
@@ -27,33 +27,58 @@ use super::{optional_text, text};
 use super::SideloadDialog;
 use super::helpers::*;
 
+pub(super) use super::rom_systems::{RomSystemSelect, detect_emulated_path, rom_system_items};
+
 impl SideloadDialog {
-    /// The system a picked file is a game of, when it is a ROM rather than
-    /// a program (DOS programs count as programs here).
-    pub(super) fn rom_system(&self, cx: &App) -> Option<&'static irori_engines::System> {
-        let path = PathBuf::from(text(&self.executable, cx));
-        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-        if matches!(
-            ext.as_str(),
-            "exe"
-                | "com"
-                | "bat"
-                | "cmd"
-                | "ps1"
-                | "vbs"
-                | "sh"
-                | "appimage"
-                | "msi"
-                | "lnk"
-                | "desktop"
-                | "app"
-        ) {
-            return None;
+    pub(super) fn selected_rom_system(&self, cx: &App) -> Option<String> {
+        self.rom_system_select.read(cx).selected_value().cloned()
+    }
+
+    /// Detect the console/system of `self.executable` off the UI thread and
+    /// switch to Emulator mode automatically when a ROM is recognized.
+    pub(super) fn schedule_rom_detection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing.is_some() || self.replaces.is_some() || crate::emulation_store(cx).is_none()
+        {
+            return;
         }
-        match irori_engines::systems::by_extension(&ext).as_slice() {
-            [one] => Some(one),
-            _ => None,
+        let raw = text(&self.executable, cx);
+        if raw.is_empty() {
+            self._detect_rom_task = None;
+            return;
         }
+        let path = PathBuf::from(&raw);
+        let task = cx
+            .background_executor()
+            .spawn(async move { detect_emulated_path(&path) });
+        self._detect_rom_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let detected = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                // Ignore stale results if the user already changed the path.
+                if text(&this.executable, cx) != raw {
+                    return;
+                }
+                if let Some(system) = detected {
+                    let sys_id = system.id.clone();
+                    this.rom_system_select
+                        .update(cx, |s, cx| s.set_selected_value(&sys_id, window, cx));
+                    if !this.emulated {
+                        this.emulated = true;
+                        this.rom_auto_switched = Some(system.name.clone().into());
+                    }
+                    // Replace a blank title with the cleaned ROM name.
+                    if text(&this.title, cx).is_empty()
+                        && let Some(stem) = Path::new(&raw).file_stem().and_then(|s| s.to_str())
+                    {
+                        let parsed = irori_emulation::parse_name(stem);
+                        if !parsed.title.is_empty() {
+                            this.title
+                                .update(cx, |s, cx| s.set_value(parsed.title, window, cx));
+                        }
+                    }
+                    cx.notify();
+                }
+            });
+        }));
     }
 
     /// Put the picked ROM in the ROM library and open its page.
@@ -61,11 +86,41 @@ impl SideloadDialog {
         let Some(store) = crate::emulation_store(cx) else {
             return;
         };
-        let path = PathBuf::from(text(&self.executable, cx));
+        let raw = text(&self.executable, cx);
+        if raw.is_empty() {
+            self.error = Some(t("library.sideload.hint.enter_rom"));
+            cx.notify();
+            return;
+        }
+        let path = PathBuf::from(raw);
+        let system = self.selected_rom_system(cx);
         let title = optional_text(&self.title, cx);
+        let cover = optional_text(&self.cover, cx);
+        let background = optional_text(&self.background, cx);
+        let b = irori_ui::backend(cx);
         self.saving = true;
+        self.error = None;
         cx.notify();
-        let task = irori_ui::run(cx, async move { store.add_game(&path, None, title).await });
+        let task = irori_ui::run(cx, async move {
+            let id = store.add_game(&path, system.as_deref(), title).await?;
+            if cover.is_some() || background.is_some() {
+                let mut o = b
+                    .userdata
+                    .snapshot()
+                    .overrides
+                    .get(&id.key())
+                    .cloned()
+                    .unwrap_or_default();
+                if let Some(c) = cover {
+                    o.art_cover = Some(c);
+                }
+                if let Some(bg) = background {
+                    o.art_background = Some(bg);
+                }
+                b.userdata.set_overrides(&id, o);
+            }
+            Ok(id)
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |this, window, cx| {
@@ -87,40 +142,22 @@ impl SideloadDialog {
 }
 
 impl SideloadDialog {
-    /// The hints above the form: a console game's file, or store games.
-    pub(super) fn render_hints(
-        &self,
-        rom_system: Option<&irori_engines::System>,
-        cx: &mut Context<Self>,
-    ) -> Vec<gpui_kit::AnyElement> {
+    /// The hints above the form: auto-switched console notice, or quick import bar.
+    pub(super) fn render_hints(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let mut out = Vec::new();
-        if let Some(system) = rom_system {
+        if self.emulated
+            && let Some(system) = &self.rom_auto_switched
+        {
             out.push(
                 Alert::info(
                     "sideload-rom-hint",
                     t_args(
                         "library.sideload.rom_hint.body",
-                        &[("system", &system.name)],
+                        &[("system", system.as_ref())],
                     ),
                 )
                 .title(t("library.sideload.rom_hint.title"))
                 .into_any_element(),
-            );
-            out.push(
-                h_flex()
-                    .justify_end()
-                    .child(
-                        Button::new("sideload-add-rom")
-                            .primary()
-                            .small()
-                            .icon(IconName::Joystick)
-                            .label(t("library.sideload.rom_hint.add"))
-                            .loading(self.saving)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.add_as_rom(window, cx)),
-                            ),
-                    )
-                    .into_any_element(),
             );
         } else if self.editing.is_none() {
             let theme = cx.theme();
@@ -261,6 +298,15 @@ impl SideloadDialog {
 
     /// Plain-language readiness hint for the footer bar.
     pub(super) fn readiness_hint(&self, cx: &App) -> (SharedString, bool) {
+        if self.emulated {
+            if text(&self.executable, cx).is_empty() {
+                return (t("library.sideload.hint.enter_rom"), false);
+            }
+            if self.selected_rom_system(cx).is_none() {
+                return (t("library.sideload.hint.choose_system"), false);
+            }
+            return (t("library.sideload.hint.ready"), true);
+        }
         if text(&self.title, cx).is_empty() {
             return (t("library.sideload.hint.enter_title"), false);
         }

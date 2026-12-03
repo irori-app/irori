@@ -25,6 +25,7 @@ pub enum PresetChip {
     All,
     Installed,
     Favourites,
+    Emulated,
     RecentlyAdded,
 }
 
@@ -34,6 +35,7 @@ impl PresetChip {
             PresetChip::All => "chip-all",
             PresetChip::Installed => "chip-installed",
             PresetChip::Favourites => "chip-favourites",
+            PresetChip::Emulated => "chip-emulated",
             PresetChip::RecentlyAdded => "chip-recently-added",
         }
     }
@@ -43,6 +45,7 @@ impl PresetChip {
             PresetChip::All => "library.chips.all",
             PresetChip::Installed => "library.chips.installed",
             PresetChip::Favourites => "library.chips.favourites",
+            PresetChip::Emulated => "library.chips.emulated",
             PresetChip::RecentlyAdded => "library.views.builtin.recently_added",
         })
     }
@@ -52,6 +55,7 @@ impl PresetChip {
             PresetChip::All => IconName::LayoutGrid,
             PresetChip::Installed => IconName::HardDrive,
             PresetChip::Favourites => IconName::Star,
+            PresetChip::Emulated => IconName::Gamepad2,
             PresetChip::RecentlyAdded => IconName::Clock,
         }
     }
@@ -67,6 +71,10 @@ impl PresetChip {
             },
             PresetChip::Favourites => ViewFilter {
                 favourites_only: true,
+                ..Default::default()
+            },
+            PresetChip::Emulated => ViewFilter {
+                store: StoreFilter::Store(Runner::Emulation),
                 ..Default::default()
             },
             PresetChip::RecentlyAdded => ViewFilter {
@@ -116,6 +124,11 @@ pub fn active_tab_for(
     if base == narrowing_only(&PresetChip::Favourites.filter()) {
         return Some(TabKey::Favorites);
     }
+    let mut base_no_systems = base.clone();
+    base_no_systems.systems.clear();
+    if base_no_systems == narrowing_only(&PresetChip::Emulated.filter()) {
+        return Some(TabKey::Emulated);
+    }
     if let Some(id) = smart_ids
         .iter()
         .find(|id| base == narrowing_only(&collection_filter(id)))
@@ -141,7 +154,7 @@ pub fn active_tab_for(
 /// Counts for every counted preset tab and dynamic collection.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ChipCountMap {
-    pub presets: [usize; 3],
+    pub presets: [usize; 4],
     pub collections: HashMap<String, usize>,
 }
 
@@ -151,6 +164,7 @@ impl ChipCountMap {
             PresetChip::All => Some(self.presets[0]),
             PresetChip::Installed => Some(self.presets[1]),
             PresetChip::Favourites => Some(self.presets[2]),
+            PresetChip::Emulated => Some(self.presets[3]),
             PresetChip::RecentlyAdded => None,
         }
     }
@@ -186,10 +200,16 @@ pub fn chip_counts(inputs: &ChipCountInputs<'_>) -> ChipCountMap {
         )
         .len()
     };
+    let emulated_count = if inputs.stores.contains(&Runner::Emulation) {
+        count(&PresetChip::Emulated.filter())
+    } else {
+        0
+    };
     let presets = [
         count(&PresetChip::All.filter()),
         count(&PresetChip::Installed.filter()),
         count(&PresetChip::Favourites.filter()),
+        emulated_count,
     ];
     let mut collection_counts = HashMap::new();
     for id in inputs.smart_ids {
@@ -324,7 +344,11 @@ pub fn active_filter_chips(
         out.push(FilterChip { kind, label });
     };
 
-    if let StoreFilter::Store(r) = filter.store {
+    let tab_is_emulated = active_tab == Some(&TabKey::Emulated)
+        && filter.store == StoreFilter::Store(Runner::Emulation);
+    if let StoreFilter::Store(r) = filter.store
+        && !tab_is_emulated
+    {
         push(&mut out, FilterChipKind::Store, r.store_name().to_string());
     }
     if let Some(account) = &filter.account {
@@ -417,7 +441,7 @@ pub fn active_filter_chips(
         );
     }
     let sep = t("library.filter.list_separator");
-    if !filter.systems.is_empty() {
+    if !filter.systems.is_empty() && !tab_is_emulated {
         let names: Vec<&str> = filter
             .systems
             .iter()

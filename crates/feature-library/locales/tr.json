@@ -744,7 +744,6 @@
   "library.empty.set_up_emulation": "Emülasyonu kur",
   "library.sideload.rom_hint.title": "Bu bir konsol oyunu",
   "library.sideload.rom_hint.body": "Irori bu dosyayı bir {system} oyunu olarak tanıyor. Konsol oyunlarına ekle, Irori onu doğru emülatörle açsın.",
-  "library.sideload.rom_hint.add": "Konsol oyunu olarak ekle",
   "library.lutris.title": "Lutris betiğiyle kur",
   "library.lutris.step.find": "Betik bul",
   "library.lutris.step.version": "Sürüm seç",

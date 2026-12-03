@@ -170,6 +170,24 @@ pub fn open_add_game_dialog(window: &mut Window, cx: &mut App) {
     open(None, None, window, cx);
 }
 
+/// Open the "Add game" dialog directly on the `Emulator` tab with `system_id`
+/// pre-selected.
+pub fn open_add_emulated_game_dialog(system_id: String, window: &mut Window, cx: &mut App) {
+    let view = cx.new(|cx| {
+        cx.on_release(|this: &mut SideloadDialog, cx| this.discard_provisional(cx))
+            .detach();
+        let mut dialog = SideloadDialog::with_app(None, None, window, cx);
+        if crate::emulation_store(cx).is_some() {
+            dialog.emulated = true;
+            dialog
+                .rom_system_select
+                .update(cx, |s, cx| s.set_selected_value(&system_id, window, cx));
+        }
+        dialog
+    });
+    show(view, window, cx);
+}
+
 /// Open the "Add game" dialog pre-filled for a downloaded file or folder.
 pub fn open_sideload_dialog_for_path(path: PathBuf, window: &mut Window, cx: &mut App) {
     let found = irori_ui::backend(cx).spawn_blocking({
@@ -264,6 +282,9 @@ pub fn open_play_as_pc_game_dialog(id: &GameId, window: &mut Window, cx: &mut Ap
             .detach();
         let mut dialog = SideloadDialog::with_app(None, Some(prefill), window, cx);
         dialog.replaces = Some(rom);
+        dialog.emulated = false;
+        dialog.rom_auto_switched = None;
+        dialog._detect_rom_task = None;
         dialog
     });
     show(view, window, cx);
