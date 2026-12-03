@@ -32,3 +32,34 @@ Now:
   because Windows may already have given the handle to another window.
 - A window the app closes itself is hidden and destroyed as before; its
   `DestroyWindow` sends `WM_DESTROY`, which revokes, so each call still happens once.
+
+### Preserve maximized state when closed while minimized (`WPF_RESTORETOMAXIMIZED`)
+
+When a maximized window is minimized on Windows, `GetWindowPlacement` reports
+`showCmd == SW_SHOWMINIMIZED` with `WPF_RESTORETOMAXIMIZED` set in `flags`.
+`calculate_window_bounds` previously checked only `SW_SHOWMAXIMIZED`, so closing
+a minimized-from-maximized window lost its maximized state on next launch.
+`placement_is_maximized` now checks both `SW_SHOWMAXIMIZED` and
+`SW_SHOWMINIMIZED` + `WPF_RESTORETOMAXIMIZED`.
+
+### Avoid double-scaling on initial secondary-monitor placement and sync `display` on `WM_DPICHANGED`
+
+When `SetWindowPlacement` moves a newly created window onto a secondary monitor
+with a different DPI than the primary monitor, Windows emits `WM_DPICHANGED`
+synchronously with a suggested `RECT` that double-scales the already-placed
+bounds. `handle_dpi_changed_msg` also left `state.display` stale when moving
+between monitors of different DPI.
+
+Now:
+
+- `set_window_placement` sets `in_initial_placement` around `SetWindowPlacement`,
+  and `handle_dpi_changed_msg` updates scale factor, border offset, direct
+  manipulation, and `display` without applying the redundant `SetWindowPos`
+  `RECT` during initial placement.
+- `handle_dpi_changed_msg` refreshes `state.display` from `MonitorFromWindow`.
+
+### Dispatch `WM_GPUI_CLOSE_ONE_WINDOW` synchronously on `WM_DESTROY`
+
+`handle_destroy_msg` now calls `SendMessageW` instead of asynchronous
+`PostMessageW` to notify the platform window on the same UI thread, avoiding a
+transient stale window entry while closing to the tray.

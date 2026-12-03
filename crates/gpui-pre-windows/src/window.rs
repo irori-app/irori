@@ -88,6 +88,7 @@ pub struct WindowsWindowState {
     pub(crate) draw_coordinator: Rc<DrawCoordinator>,
     fullscreen: Cell<Option<StyleAndBounds>>,
     initial_placement: Cell<Option<WindowOpenStatus>>,
+    pub(crate) in_initial_placement: Cell<bool>,
     hwnd: HWND,
     pub(crate) a11y: RefCell<Option<A11yState>>,
 }
@@ -189,6 +190,7 @@ impl WindowsWindowState {
             display: Cell::new(display),
             fullscreen: Cell::new(fullscreen),
             initial_placement: Cell::new(initial_placement),
+            in_initial_placement: Cell::new(false),
             hwnd,
             invalidate_devices,
             draw_coordinator,
@@ -231,7 +233,7 @@ impl WindowsWindowState {
                 &self.border_offset,
                 self.scale_factor.get(),
             ),
-            placement.showCmd == SW_SHOWMAXIMIZED.0 as u32,
+            placement_is_maximized(&placement),
         )
     }
 
@@ -254,6 +256,12 @@ impl WindowsWindowState {
     fn content_size(&self) -> Size<Pixels> {
         self.logical_size.get()
     }
+}
+
+fn placement_is_maximized(placement: &WINDOWPLACEMENT) -> bool {
+    placement.showCmd == SW_SHOWMAXIMIZED.0 as u32
+        || (placement.showCmd == SW_SHOWMINIMIZED.0 as u32
+            && (placement.flags.0 & WPF_RESTORETOMAXIMIZED.0) != 0)
 }
 
 impl WindowsWindowInner {
@@ -383,23 +391,19 @@ impl WindowsWindowInner {
         let Some(open_status) = self.state.initial_placement.take() else {
             return Ok(());
         };
+        self.state.in_initial_placement.set(true);
+        let placed = unsafe { SetWindowPlacement(self.hwnd, &open_status.placement) }
+            .context("failed to set window placement");
+        self.state.in_initial_placement.set(false);
+        placed?;
         match open_status.state {
             WindowOpenState::Maximized => unsafe {
-                SetWindowPlacement(self.hwnd, &open_status.placement)
-                    .context("failed to set window placement")?;
                 ShowWindowAsync(self.hwnd, SW_MAXIMIZE).ok()?;
             },
             WindowOpenState::Fullscreen => {
-                unsafe {
-                    SetWindowPlacement(self.hwnd, &open_status.placement)
-                        .context("failed to set window placement")?
-                };
                 self.toggle_fullscreen();
             }
-            WindowOpenState::Windowed => unsafe {
-                SetWindowPlacement(self.hwnd, &open_status.placement)
-                    .context("failed to set window placement")?;
-            },
+            WindowOpenState::Windowed => {}
         }
         Ok(())
     }
@@ -1756,5 +1760,34 @@ mod tests {
             state.update(MouseButton::Right, point(DevicePixels(10), DevicePixels(0))),
             1
         );
+    }
+
+    #[test]
+    fn test_placement_is_maximized_handles_minimized_from_maximized() {
+        let windowed = WINDOWPLACEMENT {
+            showCmd: SW_SHOWNORMAL.0 as u32,
+            ..Default::default()
+        };
+        assert!(!placement_is_maximized(&windowed));
+
+        let maximized = WINDOWPLACEMENT {
+            showCmd: SW_SHOWMAXIMIZED.0 as u32,
+            ..Default::default()
+        };
+        assert!(placement_is_maximized(&maximized));
+
+        let minimized_windowed = WINDOWPLACEMENT {
+            showCmd: SW_SHOWMINIMIZED.0 as u32,
+            flags: WINDOWPLACEMENT_FLAGS(0),
+            ..Default::default()
+        };
+        assert!(!placement_is_maximized(&minimized_windowed));
+
+        let minimized_maximized = WINDOWPLACEMENT {
+            showCmd: SW_SHOWMINIMIZED.0 as u32,
+            flags: WPF_RESTORETOMAXIMIZED,
+            ..Default::default()
+        };
+        assert!(placement_is_maximized(&minimized_maximized));
     }
 }
