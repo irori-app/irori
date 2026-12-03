@@ -1,4 +1,5 @@
 use super::*;
+use irori_core::StoreAccount;
 
 fn empty_card(runner: Runner) -> StoreCard {
     StoreCard {
