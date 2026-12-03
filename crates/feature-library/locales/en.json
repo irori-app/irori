@@ -1036,6 +1036,8 @@
   "library.folder.from_desktop_entry": "Desktop entry · {program}",
   "library.folder.from_shortcut": "Shortcut · {program}",
   "library.folder.none_found": "No games were found in {folder}.",
+  "library.folder.unrecognized_roms_hint": "Disc images (.bin, .cue, .iso, .chd) are shared across consoles. Put them in a console-named folder (such as PS2 or PS1), or add a single file with Add game.",
+  "library.folder.add_single": "Add a single game…",
   "library.folder.found_one": "1 game was found in {folder}.",
   "library.folder.found_other": "{count} games were found in {folder}.",
   "library.folder.select_all": "Select all",

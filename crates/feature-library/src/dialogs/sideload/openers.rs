@@ -49,7 +49,7 @@ impl Render for SideloadFooter {
             return v_flex().id("sideload-footer");
         }
         let adding = state.editing.is_none();
-        let browser = state.platform == SideloadPlatform::Browser;
+        let browser = !state.emulated && state.platform == SideloadPlatform::Browser;
         let saving = state.saving;
         let error = state.error.clone();
         let (hint, ready) = state.readiness_hint(cx);
