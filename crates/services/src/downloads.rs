@@ -446,8 +446,9 @@ impl Backend {
         self.statuses.set(&id, kind);
 
         let ctx = self.op_context(&id, cancel.clone());
+        let prefetch_ctx = ctx.clone();
         let work = async {
-            match self.store(id.runner) {
+            let outcome = match self.store(id.runner) {
                 None => Err(anyhow::anyhow!("{} is not available", id.runner)),
                 Some(store) => match &item.kind {
                     DownloadKind::Install(_)
@@ -461,7 +462,11 @@ impl Backend {
                     DownloadKind::Install(req) => store.install(&id.app_name, req, ctx).await,
                     DownloadKind::Update(req) => store.update(&id.app_name, req, ctx).await,
                 },
+            };
+            if matches!(outcome, Ok(Outcome::Done)) && !self.isolated && !cancel.is_cancelled() {
+                Box::pin(self.prefetch_for_install(&id, &prefetch_ctx)).await;
             }
+            outcome
         };
         let result = match stop_within(work, &cancel, STOP_GRACE).await {
             Some(result) => result,

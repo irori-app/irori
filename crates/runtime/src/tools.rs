@@ -532,6 +532,27 @@ fn supports_dll_tools(wc: &WineContext) -> bool {
     true
 }
 
+/// Ensure the requested DXVK/VKD3D/NVAPI archives are cached locally without
+/// creating or modifying any Wine prefix (for install-time offline prefetch).
+pub async fn prefetch_tools(
+    settings: &GameSettings,
+    tools: &[DxTool],
+    ctx: &OpContext,
+) -> Result<()> {
+    for &tool in tools {
+        match (chosen_tag(settings, tool), tool_source(tool)) {
+            (Some(tag), _) => {
+                let _ = chosen_source(tool, tag, ctx).await?;
+            }
+            (None, Some(_)) => {}
+            (None, None) => {
+                update_tool(tool, ctx).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Install `tools` into a Wine prefix: copy their DLLs and register
 /// `native,builtin` overrides, all awaited (Heroic fires these off without
 /// waiting). Tools already at the current version are skipped.

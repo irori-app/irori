@@ -492,6 +492,16 @@ fn prefix_failure(wc: &WineContext, res: &ExecResult, missing: &[&str]) -> Strin
 
 /// Record `app_name` in `<prefix>/installed_games`. Returns true when the
 /// game was not listed yet (first launch in this prefix).
+/// Whether `app_name` has already been registered in `prefix` (local file check).
+pub async fn is_game_registered(prefix: &Path, app_name: &str) -> bool {
+    let file = prefix.join("installed_games");
+    let games: Vec<String> = match tokio::fs::read(&file).await {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+        Err(_) => return false,
+    };
+    games.iter().any(|g| g == app_name)
+}
+
 pub async fn register_game(prefix: &Path, app_name: &str) -> Result<bool> {
     let file = prefix.join("installed_games");
     let mut games: Vec<String> = match tokio::fs::read(&file).await {

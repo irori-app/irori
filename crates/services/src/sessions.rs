@@ -78,6 +78,8 @@ pub struct Plays {
     pub count: u32,
     /// Seconds those sessions lasted.
     pub seconds: u64,
+    /// Whether the most recently recorded session crashed on start.
+    pub last_crashed: bool,
 }
 
 impl Plays {
@@ -112,13 +114,16 @@ impl SessionStats {
     }
 
     fn add(&mut self, session: &Session) {
-        // A start that failed isn't a time the game was played.
+        // A start that failed isn't a time the game was played, but remember
+        // that the last attempt crashed so first-launch setup stays offered.
+        let plays = self.games.entry(session.game.clone()).or_default();
         if session.crashed {
+            plays.last_crashed = true;
             return;
         }
-        let plays = self.games.entry(session.game.clone()).or_default();
         plays.count += 1;
         plays.seconds += session.seconds;
+        plays.last_crashed = false;
     }
 
     /// The plays of game `key`: zero for a game never played, `None` while
@@ -236,8 +241,11 @@ mod tests {
         ]);
         let one = stats.get("gog:1").unwrap();
         assert_eq!((one.count, one.seconds), (2, 5400));
+        assert!(one.last_crashed);
         assert_eq!(one.average_minutes(), Some(45));
-        assert_eq!(stats.get("gog:2").unwrap().count, 1);
+        let two = stats.get("gog:2").unwrap();
+        assert_eq!(two.count, 1);
+        assert!(!two.last_crashed);
         assert_eq!(stats.get("gog:3"), Some(Plays::default()));
         assert_eq!(Plays::default().average_minutes(), None);
         // Before the history is read nothing is known.

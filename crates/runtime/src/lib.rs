@@ -46,7 +46,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use irori_core::process::{CommandSpec, ExecResult};
 use irori_core::{
     AppSettings, GameId, GameInfo, GameSettings, InstallPlatform, LaunchEnvironment, OpContext,
-    WineInstallation, WineKind, WineLaunch,
+    PrepareStep, PrepareStepOutcome, WineInstallation, WineKind, WineLaunch,
 };
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
@@ -648,7 +648,7 @@ async fn gather_facts(
     settings: &GameSettings,
     target: Target<'_>,
     how: Gather<'_>,
-) -> Result<LaunchFacts> {
+) -> Result<(LaunchFacts, Vec<PrepareStep>)> {
     let host = HostEnv::current();
     // A Windows build whose program is one of this system's (a native
     // replacement) starts without Wine, as a native build does.
@@ -705,29 +705,32 @@ async fn gather_facts(
         } else {
             None
         };
-        return Ok(LaunchFacts {
-            graphics: graphics_env(app, settings, &host).await,
-            host,
-            settings: adjusted.clone(),
-            limit,
-            mango,
-            hud_plan,
-            parts,
-            fixes,
-            runtime,
-            wine: None,
-            umu_game_id: None,
-            without_wine,
-            appimage,
-            metalfx: metalfx::Applied::default(),
-        });
+        return Ok((
+            LaunchFacts {
+                graphics: graphics_env(app, settings, &host).await,
+                host,
+                settings: adjusted.clone(),
+                limit,
+                mango,
+                hud_plan,
+                parts,
+                fixes,
+                runtime,
+                wine: None,
+                umu_game_id: None,
+                without_wine,
+                appimage,
+                metalfx: metalfx::Applied::default(),
+            },
+            Vec::new(),
+        ));
     }
 
-    let (wc, metalfx) = match how {
+    let (wc, metalfx, steps) = match how {
         Gather::Launch(ctx) => {
             let wc = wine_context(app, settings, target.game, ctx, true).await?;
-            let metalfx = Box::pin(set_up_prefix(app, settings, target, &wc, ctx)).await?;
-            (wc, metalfx)
+            let (metalfx, steps) = Box::pin(set_up_prefix(app, settings, target, &wc, ctx)).await?;
+            (wc, metalfx, steps)
         }
         Gather::Preview => {
             let wc = preview_wine_context(app, settings, target.game).await?;
@@ -739,7 +742,7 @@ async fn gather_facts(
             } else {
                 metalfx::Applied::default()
             };
-            (wc, metalfx)
+            (wc, metalfx, Vec::new())
         }
     };
     let effective = with_wine(settings, &wc.wine);
@@ -750,42 +753,53 @@ async fn gather_facts(
     } else {
         None
     };
-    Ok(LaunchFacts {
-        graphics: graphics_env(app, &effective, &host).await,
-        host,
-        settings: adjusted.clone(),
-        limit,
-        mango,
-        hud_plan,
-        parts,
-        fixes,
-        runtime: None,
-        wine: Some(wc),
-        umu_game_id,
-        without_wine: false,
-        appimage: None,
-        metalfx,
-    })
+    Ok((
+        LaunchFacts {
+            graphics: graphics_env(app, &effective, &host).await,
+            host,
+            settings: adjusted.clone(),
+            limit,
+            mango,
+            hud_plan,
+            parts,
+            fixes,
+            runtime: None,
+            wine: Some(wc),
+            umu_game_id,
+            without_wine: false,
+            appimage: None,
+            metalfx,
+        },
+        steps,
+    ))
 }
 
 /// A launch's work in the prefix before the game starts: verify or create
 /// it, Retina mode and DLSS through MetalFX on macOS, record the game,
 /// DXVK/VKD3D/NVAPI and the anticheat runtimes. What can't be done is said
 /// in the status line and doesn't stop the launch, a cancel aside. Returns
-/// what MetalFX leaves the variables to do.
+/// what MetalFX leaves the variables to do, plus per-step preparation results.
 async fn set_up_prefix(
     app: &AppSettings,
     settings: &GameSettings,
     target: Target<'_>,
     wc: &WineContext,
     ctx: &OpContext,
-) -> Result<metalfx::Applied> {
+) -> Result<(metalfx::Applied, Vec<PrepareStep>)> {
+    let mut steps = Vec::new();
     let effective = with_wine(settings, &wc.wine);
     ACTIVE
         .lock()
         .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
 
-    prefix::verify_prefix(app, &effective, wc, ctx).await?;
+    let created = prefix::verify_prefix(app, &effective, wc, ctx).await?;
+    if created {
+        steps.push(PrepareStep {
+            label: "Wine prefix".into(),
+            outcome: PrepareStepOutcome::Installed,
+            interactive: false,
+        });
+    }
     if cfg!(target_os = "macos")
         && let Err(e) =
             mac_driver::apply_retina_mode(app, &effective, wc, settings.retina_mode, ctx).await
@@ -818,11 +832,20 @@ async fn set_up_prefix(
     match prefix::register_game(&wc.prefix, &target.id.app_name).await {
         Ok(true) => {
             tracing::info!("Created/Updated Wineprefix at {}", wc.prefix.display());
-            if let Err(e) = hooks::hooks()
+            match hooks::hooks()
                 .prefix_initialized(target.id, target.game, &wc.prefix, ctx)
                 .await
             {
-                tracing::warn!("prefix setup for {}: {e:#}", target.id);
+                Ok(()) => {}
+                Err(e) => {
+                    let reason = format!("{e:#}");
+                    tracing::warn!("prefix setup for {}: {reason}", target.id);
+                    steps.push(PrepareStep {
+                        label: "Known fixes".into(),
+                        outcome: PrepareStepOutcome::Failed { reason },
+                        interactive: false,
+                    });
+                }
             }
         }
         Ok(false) => {}
@@ -840,11 +863,26 @@ async fn set_up_prefix(
         if settings.auto_install_vkd3d {
             wanted.push(DxTool::Vkd3d);
         }
-        if let Err(e) = Box::pin(tools::install_tools(app, &effective, wc, &wanted, ctx)).await {
-            if is_cancelled(&e) {
-                return Err(e);
+        if !wanted.is_empty() {
+            match Box::pin(tools::install_tools(app, &effective, wc, &wanted, ctx)).await {
+                Ok(()) => {
+                    steps.push(PrepareStep {
+                        label: "DXVK/VKD3D".into(),
+                        outcome: PrepareStepOutcome::Installed,
+                        interactive: false,
+                    });
+                }
+                Err(e) if is_cancelled(&e) => return Err(e),
+                Err(e) => {
+                    let reason = format!("{e:#}");
+                    note(ctx, &format!("Could not install DXVK/VKD3D: {reason}"));
+                    steps.push(PrepareStep {
+                        label: "DXVK/VKD3D".into(),
+                        outcome: PrepareStepOutcome::Failed { reason },
+                        interactive: false,
+                    });
+                }
             }
-            note(ctx, &format!("Could not install DXVK/VKD3D: {e:#}"));
         }
     }
 
@@ -855,17 +893,30 @@ async fn set_up_prefix(
         if !cfg!(target_os = "linux") || !enabled {
             continue;
         }
-        if let Err(e) = runtimes::ensure(runtime, ctx).await {
-            if is_cancelled(&e) {
-                return Err(e);
+        match runtimes::ensure(runtime, ctx).await {
+            Ok(_) => {
+                steps.push(PrepareStep {
+                    label: runtime.label().into(),
+                    outcome: PrepareStepOutcome::Installed,
+                    interactive: false,
+                });
             }
-            note(
-                ctx,
-                &format!("Could not download the {}: {e:#}", runtime.label()),
-            );
+            Err(e) if is_cancelled(&e) => return Err(e),
+            Err(e) => {
+                let reason = format!("{e:#}");
+                note(
+                    ctx,
+                    &format!("Could not download the {}: {reason}", runtime.label()),
+                );
+                steps.push(PrepareStep {
+                    label: runtime.label().into(),
+                    outcome: PrepareStepOutcome::Failed { reason },
+                    interactive: false,
+                });
+            }
         }
     }
-    Ok(metalfx)
+    Ok((metalfx, steps))
 }
 
 /// The Wine layer a launch would use, found without downloading a build or
@@ -900,24 +951,30 @@ async fn preview_wine_context(
 /// and umu-run for native games on the Steam runtime. For Windows games
 /// umu-run is the Wine layer's program ([`WineLaunch::bin`]), never a
 /// wrapper.
-pub async fn prepare_launch(
+/// Prepare everything needed to start `target` and return per-step setup
+/// results alongside the resolved [`LaunchEnvironment`].
+pub async fn prepare_launch_with_report(
     app: &AppSettings,
     settings: &GameSettings,
     target: Target<'_>,
     ctx: &OpContext,
-) -> Result<LaunchEnvironment> {
+) -> Result<(LaunchEnvironment, Vec<PrepareStep>)> {
     anyhow::ensure!(
         irori_core::HostPlatform::current().supports(target.platform),
         "{} builds cannot run on this operating system. Install a compatible build instead.",
         target.platform.label()
     );
     if target.platform == InstallPlatform::Browser {
-        return Ok(LaunchEnvironment {
-            env: env::wrapper_env(target.id),
-            ..Default::default()
-        });
+        return Ok((
+            LaunchEnvironment {
+                env: env::wrapper_env(target.id),
+                ..Default::default()
+            },
+            Vec::new(),
+        ));
     }
-    let mut facts = Box::pin(gather_facts(app, settings, target, Gather::Launch(ctx))).await?;
+    let (mut facts, steps) =
+        Box::pin(gather_facts(app, settings, target, Gather::Launch(ctx))).await?;
     let target = facts.target(target);
     let mut vars = compose_env(app, target, &facts);
     let effective = match &facts.wine {
@@ -946,13 +1003,109 @@ pub async fn prepare_launch(
         &facts.hud_plan.sandbox_ro_binds,
     )
     .await?;
-    Ok(LaunchEnvironment {
-        env: vars,
-        env_remove: facts.hud_plan.env_remove.clone(),
-        wrappers: wrappers::setup_wrappers(&facts.settings, &facts.parts),
-        wine: facts.wine.as_ref().map(wine_launch),
-        without_wine: facts.without_wine,
-    })
+    Ok((
+        LaunchEnvironment {
+            env: vars,
+            env_remove: facts.hud_plan.env_remove.clone(),
+            wrappers: wrappers::setup_wrappers(&facts.settings, &facts.parts),
+            wine: facts.wine.as_ref().map(wine_launch),
+            without_wine: facts.without_wine,
+        },
+        steps,
+    ))
+}
+
+pub async fn prepare_launch(
+    app: &AppSettings,
+    settings: &GameSettings,
+    target: Target<'_>,
+    ctx: &OpContext,
+) -> Result<LaunchEnvironment> {
+    let (env, _) = Box::pin(prepare_launch_with_report(app, settings, target, ctx)).await?;
+    Ok(env)
+}
+
+/// Whether `target` still needs Wine prefix creation or first-time game
+/// registration in its resolved prefix. Purely local (no network or spawning).
+pub async fn needs_prefix_setup(
+    app: &AppSettings,
+    settings: &GameSettings,
+    target: Target<'_>,
+) -> bool {
+    if !target.platform.needs_wine() {
+        return false;
+    }
+    if without_wine::decides(settings, target.game)
+        .await
+        .unwrap_or(false)
+    {
+        return false;
+    }
+    let Ok(wc) = preview_wine_context(app, settings, target.game).await else {
+        return true;
+    };
+    if wc.wine.kind == WineKind::Crossover {
+        return false;
+    }
+    !prefix::prefix_complete(&wc)
+        || !prefix::is_game_registered(&wc.prefix, &target.id.app_name).await
+}
+
+/// Pre-download shared runtime tools needed for `target` during an explicit
+/// `install` or `update` (umu-run, umu game id cache, DXVK/VKD3D archives for
+/// plain Wine, and enabled EAC/BattlEye runtimes) without creating a prefix or
+/// downloading Wine/Proton builds.
+pub async fn prefetch_runtime_tools(
+    app: &AppSettings,
+    settings: &GameSettings,
+    target: Target<'_>,
+    ctx: &OpContext,
+) -> Result<()> {
+    if !cfg!(target_os = "linux") || !target.platform.needs_wine() {
+        return Ok(());
+    }
+    if without_wine::decides(settings, target.game)
+        .await
+        .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    let Ok(wine) = resolve_wine(app, settings, ctx, false).await else {
+        return Ok(());
+    };
+    let effective = with_wine(settings, &wine);
+    if runtimes::is_umu_supported(&effective, false) {
+        if let Err(e) = runtimes::ensure_umu(ctx).await {
+            tracing::warn!("prefetching umu-run: {e:#}");
+        }
+        let _ = umu::resolve(target.id, &target.game.title, &effective).await;
+    }
+    if wine.kind == WineKind::Wine {
+        let mut wanted = Vec::new();
+        if settings.auto_install_dxvk {
+            wanted.push(DxTool::Dxvk);
+        }
+        if settings.auto_install_dxvk_nvapi {
+            wanted.push(DxTool::DxvkNvapi);
+        }
+        if settings.auto_install_vkd3d {
+            wanted.push(DxTool::Vkd3d);
+        }
+        if !wanted.is_empty()
+            && let Err(e) = tools::prefetch_tools(&effective, &wanted, ctx).await
+        {
+            tracing::warn!("prefetching DXVK/VKD3D: {e:#}");
+        }
+    }
+    for (enabled, runtime) in [
+        (settings.eac_runtime, RuntimeName::EacRuntime),
+        (settings.battl_eye_runtime, RuntimeName::BattlEyeRuntime),
+    ] {
+        if enabled && let Err(e) = runtimes::ensure(runtime, ctx).await {
+            tracing::warn!("prefetching {}: {e:#}", runtime.label());
+        }
+    }
+    Ok(())
 }
 
 /// The Wine layer a store starts a Windows game with.
@@ -1020,7 +1173,7 @@ pub async fn preview_launch(
             ..Default::default()
         });
     }
-    let mut facts = Box::pin(gather_facts(app, settings, target, Gather::Preview)).await?;
+    let (mut facts, _) = Box::pin(gather_facts(app, settings, target, Gather::Preview)).await?;
     let target = facts.target(target);
     let mut vars = compose_env(app, target, &facts);
     let effective = match &facts.wine {
