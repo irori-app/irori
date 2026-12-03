@@ -126,3 +126,13 @@ python3 docs/benchmarks/compare.py --irori target/release/irori --irori-only \
 ```
 
 When introducing a change that touches library indexing, cover art decoding, background tasks, or GPUI rendering hot paths, verify that idle CPU stays near 0.0% and memory scales cleanly across a 1,000-game library before merging.
+
+### Hot-path microbenchmarks
+
+`crates/services/benches/library_index.rs` benchmarks `SearchIndex::build` (300 and 1,000 games), `SearchIndex::score`, and `CategoryIndex::build` with `criterion`:
+
+```bash
+cargo bench --locked -p irori-services --bench library_index
+```
+
+Run `-- --test` to execute each benchmark once as a smoke check without statistical sampling.

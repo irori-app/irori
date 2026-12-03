@@ -2,8 +2,8 @@
 resolver = "2"
 members = ["crates/*"]
 # GPUI's Windows/Linux backends and gilrs-core are vendored only to patch them
-# (see their PATCHES.md), so they stay out of the workspace and its own lints.
-exclude = ["crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gilrs-core"]
+# (see their PATCHES.md); `fuzz` is an isolated cargo-fuzz workspace.
+exclude = ["crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gilrs-core", "fuzz"]
 
 [workspace.package]
 version = "1.4.1"
@@ -128,6 +128,7 @@ uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 sysinfo = { version = "0.39", default-features = false, features = ["system", "disk"] }
 mimalloc = { version = "0.1", default-features = false }
+criterion = { version = "0.5", default-features = false }
 
 # GPUI's Windows/Linux backends with Irori's fixes; each crate's PATCHES.md
 # lists them. Keep their versions equal to gpui-pre's.
