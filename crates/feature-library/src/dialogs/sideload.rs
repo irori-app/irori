@@ -80,7 +80,6 @@ use helpers::{
 };
 pub use helpers::{SaveMode, save_mode};
 pub(crate) use helpers::{format_env_vars, parse_env_vars};
-use openers::new_app_prefix;
 pub(crate) use openers::{open_add_dropped_file_dialog, open_edit_app_dialog};
 pub use openers::{
     open_add_game_dialog, open_play_as_pc_game_dialog, open_sideload_dialog_for_path,
@@ -277,7 +276,7 @@ impl SideloadDialog {
                 cx.new(|cx| match stored {
                     Some((id, game)) => WineChoice::for_game(&id, &game, window, cx),
                     None => {
-                        let prefix = new_app_prefix(&existing.title, cx);
+                        let prefix = openers::new_app_prefix(&existing.title, cx);
                         let mut choice = WineChoice::new(&prefix, window, cx);
                         if let Some(detected) = existing
                             .executable
@@ -315,20 +314,9 @@ impl SideloadDialog {
             && let Some(wine) = &wine
         {
             let wine = wine.clone();
-            subscriptions.push(cx.subscribe_in(
-                &title,
-                window,
-                move |this, state, event, window, cx| {
-                    if matches!(event, InputEvent::Change)
-                        && this.provisional.is_none()
-                        && !this.installer.is_busy()
-                    {
-                        let title = state.read(cx).value().trim().to_string();
-                        let prefix = new_app_prefix(&title, cx);
-                        wine.update(cx, |w, cx| w.set_default_prefix(&prefix, window, cx));
-                    }
-                },
-            ));
+            subscriptions.push(cx.subscribe_in(&title, window, move |this, st, ev, w, cx| {
+                this.sync_new_app_prefix(st, ev, &wine, w, cx);
+            }));
         }
         for state in [&title, &executable, &url, &env_vars] {
             subscriptions.push(

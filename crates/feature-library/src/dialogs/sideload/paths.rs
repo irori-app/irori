@@ -3,16 +3,36 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::h_flex;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{Context, Entity, ParentElement as _, Styled as _, Window, div};
 use irori_ui::i18n::t;
+use irori_ui::wine_choice::WineChoice;
 
 use crate::dialogs::{pick_path, text};
 
 use super::SideloadDialog;
 use super::helpers::{InstallerState, title_from_executable};
+use super::openers::new_app_prefix;
 
 impl SideloadDialog {
+    pub(super) fn sync_new_app_prefix(
+        &self,
+        state: &Entity<InputState>,
+        event: &InputEvent,
+        wine: &Entity<WineChoice>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if matches!(event, InputEvent::Change)
+            && self.provisional.is_none()
+            && !self.installer.is_busy()
+        {
+            let title = state.read(cx).value().trim().to_string();
+            let prefix = new_app_prefix(&title, cx);
+            wine.update(cx, |w, cx| w.set_default_prefix(&prefix, window, cx));
+        }
+    }
+
     pub(super) fn browse(
         &mut self,
         target: fn(&Self) -> &Entity<InputState>,

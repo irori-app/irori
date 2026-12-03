@@ -418,14 +418,13 @@ impl Backend {
         {
             let mut settings: AppSettings = serde_json::from_value(value.clone())
                 .context("The settings in this backup could not be read")?;
-            let current = self.settings.app();
+            let cur = self.settings.app();
             if value.get("steamGridDbApiKey").is_none() {
-                settings.legacy_steam_grid_db_api_key =
-                    current.legacy_steam_grid_db_api_key.clone();
+                settings.legacy_steam_grid_db_api_key = cur.legacy_steam_grid_db_api_key.clone();
             }
-            settings.backups = current.backups.clone();
-            settings.sync = current.sync.clone();
-            settings.sunshine = current.sunshine.clone();
+            settings.backups = cur.backups.clone();
+            settings.sync = cur.sync.clone();
+            settings.sunshine = cur.sunshine.clone();
             self.settings.replace_app(settings);
             summary.settings = true;
         }
