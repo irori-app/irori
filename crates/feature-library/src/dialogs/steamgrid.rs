@@ -510,7 +510,7 @@ impl ArtPicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let key = ApiKey::from_settings(&models(cx).settings.read(cx).app);
+        let key = backend(cx).cached_steamgrid_api_key();
         let sources = Sources {
             key,
             web_first: true,
@@ -645,8 +645,27 @@ impl ArtPicker {
                 .default_value(title.trim().to_string())
         });
         let art = irori_ui::art::art_store(cx);
+        let settings = models(cx).settings.clone();
         let subscriptions = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
+            cx.observe(&settings, |this, _, cx| {
+                let next = backend(cx).cached_steamgrid_api_key();
+                if this.key != next {
+                    let was_no_key = matches!(this.phase, Phase::NoKey);
+                    this.key = next;
+                    if this.key.is_some() && was_no_key {
+                        this.phase = Phase::Idle;
+                        if !this.query.read(cx).value().trim().is_empty() {
+                            this.search(cx);
+                            return;
+                        }
+                    } else if this.key.is_none() && this.source == ArtSource::SteamGridDb {
+                        this._task = None;
+                        this.phase = Phase::NoKey;
+                    }
+                    cx.notify();
+                }
+            }),
             cx.subscribe_in(&query, window, |this, _, event, _, cx| {
                 if let InputEvent::PressEnter { .. } = event {
                     this.search(cx);

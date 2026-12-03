@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use irori_ui::components::{CapsuleTab, CapsuleTabs, EmptyState, PageHeader};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{models, nav};
+use irori_ui::{backend, models, nav};
 
 use crate::about_system::AboutSystemPanel;
 use crate::advanced::{
@@ -873,7 +873,10 @@ impl SettingsView {
         let selected = tabs.iter().position(|tab| tab.id == current).unwrap_or(0);
         let tab_ids: Vec<&'static str> = tabs.iter().map(|tab| tab.id).collect();
         let advanced_badges = (self.section == SettingsSection::Advanced).then(|| {
-            let active_sources = count_active_artwork_sources(&models(cx).settings.read(cx).app);
+            let active_sources = count_active_artwork_sources(
+                &models(cx).settings.read(cx).app,
+                backend(cx).steamgrid_key_saved_cached(),
+            );
             let detected_launchers = self.imports.read(cx).detected_count();
             (active_sources, detected_launchers)
         });

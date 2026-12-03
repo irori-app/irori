@@ -420,7 +420,8 @@ impl Backend {
                 .context("The settings in this backup could not be read")?;
             let current = self.settings.app();
             if value.get("steamGridDbApiKey").is_none() {
-                settings.steam_grid_db_api_key = current.steam_grid_db_api_key.clone();
+                settings.legacy_steam_grid_db_api_key =
+                    current.legacy_steam_grid_db_api_key.clone();
             }
             settings.backups = current.backups.clone();
             settings.sync = current.sync.clone();

@@ -17,8 +17,8 @@ use gpui_kit::{
 };
 use irori_core::settings::UiPrefs;
 use irori_core::{HostPlatform, TrayIconMode};
-use irori_ui::Route;
 use irori_ui::i18n::t;
+use irori_ui::{Route, backend};
 use serde_json::Value;
 
 use crate::registry::{
@@ -262,12 +262,7 @@ impl SettingsForm {
                     return div().into_any_element();
                 };
                 if path == "steamGridDbApiKey" {
-                    let has_key = !self
-                        .value(path)
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .trim()
-                        .is_empty();
+                    let has_key = backend(cx).steamgrid_key_saved_cached();
                     if let Some(row) = row {
                         row.status = Some(
                             if has_key {
