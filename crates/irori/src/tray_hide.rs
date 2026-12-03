@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::{App, Global};
+use gpui_kit::{AnyWindowHandle, App, Global};
 use irori_core::GameId;
 use irori_ui::{Route, models::models, nav};
 use parking_lot::Mutex;
@@ -125,6 +125,33 @@ pub fn note(games: Vec<GameId>, route: Route, cx: &App) {
     if let Some(TrayHide(app)) = cx.try_global::<TrayHide>() {
         app.lock().hidden = Some(Hidden { games, route });
     }
+}
+
+/// Quit when the main window closes, unless the user keeps Irori in the tray.
+/// Other windows (the in-game overlay) come and go without either.
+pub fn install_quit_on_close(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
+    cx.on_window_closed(move |cx, closed| {
+        // The quick launcher comes and goes; Irori stays for its games.
+        if crate::quick_launch::is_launcher(closed, cx) {
+            return;
+        }
+        let main = app
+            .lock()
+            .window
+            .map(|w| AnyWindowHandle::from(w).window_id());
+        if main.is_some_and(|id| id != closed) {
+            return;
+        }
+        let keep = {
+            let handles = app.lock();
+            handles.tray.is_some() && irori_ui::backend(cx).settings.app().exit_to_tray
+        };
+        app.lock().window = None;
+        if !keep && cx.windows().is_empty() {
+            cx.quit();
+        }
+    })
+    .detach();
 }
 
 #[cfg(test)]
