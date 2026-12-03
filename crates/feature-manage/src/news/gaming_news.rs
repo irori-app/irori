@@ -9,7 +9,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -19,7 +18,7 @@ use gpui_kit::{
 };
 use irori_services::{ArticleContent, FeedArticle, NewsFeedsConfig, PRESET_FEEDS};
 use irori_ui::backend;
-use irori_ui::components::{ArtImage, art_image, art_img};
+use irori_ui::components::{ArtImage, CapsuleTab, CapsuleTabs, art_image, art_img};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::rich_text::{prepare_html_news_cached, render_news_blocks};
 use irori_ui::style::{KeyboardFocusable as _, panel};
@@ -501,15 +500,9 @@ impl NewsSection {
         div()
             .debug_selector(|| "news-gaming-toolbar".into())
             .child(
-                TabBar::new("gaming-source-tabs")
-                    .segmented()
-                    .small()
+                CapsuleTabs::new("gaming-source-tabs")
                     .selected_index(selected_ix)
-                    .children(
-                        source_labels
-                            .into_iter()
-                            .map(|label| Tab::new().label(label)),
-                    )
+                    .children(source_labels.into_iter().map(CapsuleTab::new))
                     .on_click(cx.listener(move |this, ix: &usize, _, cx| {
                         if let Some(target) = ids_for_click.get(*ix)
                             && this.gaming.selected_source != *target

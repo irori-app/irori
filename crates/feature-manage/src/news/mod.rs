@@ -19,7 +19,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -29,6 +28,7 @@ use gpui_kit::{
 };
 use irori_services::{NewsFeedSnapshot, NewsScope};
 use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::t;
 use irori_ui::rich_text::NewsVideoHost;
 use irori_ui::{backend, models};
@@ -365,13 +365,11 @@ impl Render for NewsSection {
             NewsSubTab::GamingNews => 1,
             NewsSubTab::Releases => 2,
         };
-        let switcher = TabBar::new("news-subtabs")
-            .segmented()
-            .small()
+        let switcher = CapsuleTabs::new("news-subtabs")
             .selected_index(selected_ix)
-            .child(Tab::new().label(t("manage.news.subtab.my_games")))
-            .child(Tab::new().label(t("manage.news.subtab.gaming")))
-            .child(Tab::new().label(t("manage.news.subtab.releases")))
+            .child(CapsuleTab::new(t("manage.news.subtab.my_games")))
+            .child(CapsuleTab::new(t("manage.news.subtab.gaming")))
+            .child(CapsuleTab::new(t("manage.news.subtab.releases")))
             .on_click(cx.listener(|this, ix: &usize, window, cx| {
                 let target = match *ix {
                     0 => NewsSubTab::MyGames,

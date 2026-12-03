@@ -5,12 +5,11 @@
 use std::collections::HashSet;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -20,6 +19,7 @@ use gpui_kit::{
 use irori_core::{GameId, Runner};
 use irori_services::{CategoryRef, GameNewsEntry, NewsFeedSnapshot, NewsKind, NewsScope};
 use irori_ui::categories::{CategoryEntry, entries as category_entries};
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
@@ -466,8 +466,8 @@ impl NewsSection {
         let view = cx.entity().downgrade();
         let scope_menu_scope = scope.clone();
         let scope_button = Button::new("news-scope-dropdown")
-            .small()
             .outline()
+            .rounded(ButtonRounded::Large)
             .dropdown_caret(true)
             .label(scope_button_label)
             .dropdown_menu(move |mut menu, _, _| {
@@ -517,13 +517,11 @@ impl NewsSection {
             Some(NewsKind::News) => 2,
             Some(NewsKind::Promo) => 0,
         };
-        let kind_tabs = TabBar::new("news-kind-tabs")
-            .segmented()
-            .small()
+        let kind_tabs = CapsuleTabs::new("news-kind-tabs")
             .selected_index(kind_ix)
-            .child(Tab::new().label(t("manage.news.filter.all")))
-            .child(Tab::new().label(t("manage.news.filter.patches")))
-            .child(Tab::new().label(t("manage.news.filter.news")))
+            .child(CapsuleTab::new(t("manage.news.filter.all")))
+            .child(CapsuleTab::new(t("manage.news.filter.patches")))
+            .child(CapsuleTab::new(t("manage.news.filter.news")))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 let target = match *ix {
                     1 => Some(NewsKind::PatchNotes),
@@ -557,8 +555,8 @@ impl NewsSection {
             let muted_list = muted_games.clone();
             let v_muted = cx.entity().downgrade();
             Button::new("news-muted-dropdown")
-                .small()
                 .outline()
+                .rounded(ButtonRounded::Large)
                 .icon(IconName::EyeOff)
                 .dropdown_caret(true)
                 .label(t_args(

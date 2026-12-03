@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use chrono::{Duration, NaiveDate};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
@@ -602,8 +602,8 @@ impl NewsSection {
         };
         let view_plat = cx.entity().downgrade();
         let platform_dropdown = Button::new("releases-platform-dropdown")
-            .small()
             .outline()
+            .rounded(ButtonRounded::Large)
             .dropdown_caret(true)
             .label(platform_label)
             .dropdown_menu(move |mut menu, _, _| {
@@ -641,8 +641,8 @@ impl NewsSection {
             let current_genre = selected_genre.clone();
             let view_genre = cx.entity().downgrade();
             Button::new("releases-genre-dropdown")
-                .small()
                 .outline()
+                .rounded(ButtonRounded::Large)
                 .dropdown_caret(true)
                 .label(genre_label)
                 .dropdown_menu(move |mut menu, _, _| {
@@ -701,8 +701,8 @@ impl NewsSection {
                     .gap_1()
                     .child(
                         Button::new("releases-prev-week")
-                            .small()
                             .outline()
+                            .rounded(ButtonRounded::Large)
                             .icon(IconName::ChevronLeft)
                             .tooltip(t("manage.news.releases.prev_week"))
                             .accessibility_label(t("manage.news.releases.prev_week"))
@@ -717,8 +717,8 @@ impl NewsSection {
                     .child(div().px_2().text_sm().font_semibold().child(range_label))
                     .child(
                         Button::new("releases-next-week")
-                            .small()
                             .outline()
+                            .rounded(ButtonRounded::Large)
                             .icon(IconName::ChevronRight)
                             .tooltip(t("manage.news.releases.next_week"))
                             .accessibility_label(t("manage.news.releases.next_week"))
@@ -733,8 +733,8 @@ impl NewsSection {
                     .when(self.releases.week_offset != 0, |row| {
                         row.child(
                             Button::new("releases-this-week")
-                                .small()
                                 .ghost()
+                                .rounded(ButtonRounded::Large)
                                 .label(t("manage.news.releases.this_week"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.releases.week_offset = 0;
