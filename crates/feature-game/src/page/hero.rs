@@ -177,8 +177,15 @@ impl GamePage {
             r = r.children(m).children(badges);
             r
         });
+        let account_pill =
+            self.render_account_switcher_pill(game, "hero-account-picker", false, cx);
         let mut act = h_flex().id("game-action-bar").w_full().pt_1();
-        act = act.items_center().gap_2p5().flex_wrap().child(primary);
+        act = act
+            .items_center()
+            .gap_2p5()
+            .flex_wrap()
+            .child(primary)
+            .children(account_pill);
         let mut id_col = v_flex().flex_1().min_w_0().gap_2p5();
         id_col = id_col
             .child(heading)

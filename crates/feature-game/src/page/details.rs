@@ -12,7 +12,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement,
-    SharedString, Styled, div, relative,
+    SharedString, Styled, div, px, relative,
 };
 use irori_core::util::{format_bytes, unix_now};
 use irori_core::{Event, GameInfo, GameMode, Runner};
@@ -206,15 +206,33 @@ fn group(rows: Vec<AnyElement>, cx: &App) -> Option<AnyElement> {
 }
 
 impl GamePage {
-    /// Account row value: plain text when only one account applies, or a
-    /// compact dropdown when multiple signed-in accounts can run/install the game.
-    fn render_account_value(
+    /// Capsule dropdown to switch which signed-in account runs or installs this
+    /// game. Returns `None` when fewer than two signed-in accounts apply, so
+    /// single-account games stay completely uncluttered.
+    pub(super) fn render_account_switcher_pill(
+        &self,
+        game: &GameInfo,
+        id: &'static str,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        if !(self.id.runner.manages_installs() || self.id.runner == Runner::Steam) {
+            return None;
+        }
+        let store = backend(cx).store(self.id.runner)?;
+        let acc = store.game_account(&self.id.app_name)?;
+        self.build_account_switcher_button(game, &store, &acc, id, compact, cx)
+    }
+
+    fn build_account_switcher_button(
         &self,
         game: &GameInfo,
         store: &irori_core::DynStore,
         acc: &irori_core::UserInfo,
+        id: &'static str,
+        compact: bool,
         cx: &Context<Self>,
-    ) -> AnyElement {
+    ) -> Option<AnyElement> {
         let can_switch = self.id.runner == Runner::Steam || !game.is_installed;
         let owners = store.game_owners();
         let owner_ids = owners.get(self.id.app_name.as_ref());
@@ -232,7 +250,7 @@ impl GamePage {
             _ => Vec::new(),
         };
         if !can_switch || choices.len() < 2 {
-            return text(acc.display_name.clone());
+            return None;
         }
         let game_key = self.id.key();
         let runner = self.id.runner;
@@ -248,12 +266,14 @@ impl GamePage {
         } else {
             acc.display_name.clone()
         };
-        Button::new("game-account-picker")
-            .debug_selector(|| "game-account-picker".into())
-            .xsmall()
+        let btn = Button::new(id)
+            .debug_selector(move || id.into())
             .outline()
-            .icon(IconName::ChevronDown)
+            .rounded(px(999.))
+            .when(compact, |b| b.xsmall().icon(IconName::ChevronDown))
+            .when(!compact, |b| b.small().icon(IconName::CircleUser))
             .label(label)
+            .tooltip(t("game.info.account"))
             .dropdown_menu(move |menu, _, _| {
                 let key_auto = game_key.clone();
                 let mut menu = menu
@@ -292,8 +312,21 @@ impl GamePage {
                     ));
                 }
                 menu
-            })
-            .into_any_element()
+            });
+        Some(btn.into_any_element())
+    }
+
+    /// Account row value: plain text when only one account applies, or a
+    /// compact capsule dropdown when multiple signed-in accounts can run/install the game.
+    fn render_account_value(
+        &self,
+        game: &GameInfo,
+        store: &irori_core::DynStore,
+        acc: &irori_core::UserInfo,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        self.build_account_switcher_button(game, store, acc, "game-account-picker", true, cx)
+            .unwrap_or_else(|| text(acc.display_name.clone()))
     }
 
     /// Size badge for an installed game, or "Not installed".

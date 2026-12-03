@@ -4,7 +4,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -159,9 +160,33 @@ impl AccountsView {
                 .child(account_overflow)
         } else if account.signed_in {
             let slot = account.slot.clone();
+            let show_set_default = several && !is_default;
+            let set_default_id = format!("set-default-{}-{}", runner.id(), account.slot);
+            let default_account_id = account.account_id.clone();
             h_flex()
-                .gap_1()
+                .flex_wrap()
+                .gap_1p5()
                 .items_center()
+                .when(show_set_default, |row| {
+                    let selector = set_default_id.clone();
+                    let account_id = default_account_id.clone();
+                    row.child(
+                        Button::new(ElementId::Name(set_default_id.clone().into()))
+                            .debug_selector(move || selector.clone())
+                            .small()
+                            .outline()
+                            .rounded(PILL)
+                            .icon(IconName::Star)
+                            .label(t("manage.accounts.set_default"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_store_default_account(
+                                    runner,
+                                    Some(account_id.clone()),
+                                    cx,
+                                );
+                            })),
+                    )
+                })
                 .when(
                     runner == Runner::Xbox
                         && account.slot == irori_core::store::MAIN_ACCOUNT
@@ -247,16 +272,44 @@ impl AccountsView {
                     .child(t("manage.accounts.steam_auto_switch_ready"))
                     .into_any_element()
             } else {
-                div()
+                let setup_selector =
+                    format!("steam-autoswitch-setup-{}-{}", runner.id(), account.slot);
+                let warning = theme.warning;
+                h_flex()
                     .id(tip_id)
+                    .debug_selector(move || setup_selector.clone())
+                    .cursor_pointer()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(warning.opacity(0.14))
+                    .border_1()
+                    .border_color(warning.opacity(0.32))
+                    .text_xs()
+                    .font_medium()
+                    .text_color(warning)
+                    .hover(move |s| s.bg(warning.opacity(0.22)))
                     .tooltip(|window, cx| {
                         plain_tooltip(t("manage.accounts.steam_auto_switch_setup"), window, cx)
                     })
-                    .child(
-                        Icon::new(IconName::TriangleAlert)
-                            .xsmall()
-                            .text_color(theme.warning),
-                    )
+                    .on_click(|_, window, cx| {
+                        window.open_alert_dialog(cx, |alert, _, _| {
+                            alert
+                                .title(t("manage.accounts.steam_auto_switch_dialog_title"))
+                                .description(t("manage.accounts.steam_auto_switch_setup"))
+                                .show_cancel(true)
+                                .cancel_text(t("manage.login.cancel"))
+                                .ok_text(t("manage.accounts.steam_auto_switch_open_steam"))
+                                .on_ok(|_, _, cx| {
+                                    cx.open_url("steam://open/main");
+                                    true
+                                })
+                        });
+                    })
+                    .child(Icon::new(IconName::TriangleAlert).xsmall().text_color(warning))
+                    .child(t("manage.accounts.steam_auto_switch_action"))
                     .into_any_element()
             }
         });
@@ -303,6 +356,7 @@ impl AccountsView {
                     .gap_0p5()
                     .child(
                         h_flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_1p5()
                             .min_w_0()
