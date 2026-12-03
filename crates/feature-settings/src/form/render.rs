@@ -982,7 +982,9 @@ impl SettingsForm {
                 FieldKind::Panel(PanelKind::PerformanceHud | PanelKind::Optiscaler)
             ) {
                 body = body.children(rows.take());
-                body = body.child(section_heading(spec.group_text()));
+                if fields.len() > 1 {
+                    body = body.child(section_heading(spec.group_text()));
+                }
                 if let Some(view) = self.panels.get(spec.path) {
                     body = body.child(
                         div()

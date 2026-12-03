@@ -27,7 +27,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
-    Subscription, Task, Window, div, px, rems,
+    Subscription, Task, Window, div, rems,
 };
 use irori_core::hud::{
     DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW, DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING,
@@ -1345,13 +1345,13 @@ impl Render for HudPanel {
             && self.display.steam_snippet.is_some()
             && self.game.mode != GameHudMode::Disabled;
 
-        let viewport_w = window.viewport_size().width;
-        let split_studio = viewport_w >= px(1240.);
-        let bento_wide = viewport_w >= px(1520.);
-        let left_studio_w = if viewport_w >= px(1600.) {
-            rems(33.)
+        let viewport_rem = window.viewport_size().width / window.rem_size();
+        let split_studio = viewport_rem >= 84.0;
+        let bento_wide = viewport_rem >= 104.0;
+        let left_studio_w = if viewport_rem >= 108.0 {
+            rems(30.5)
         } else {
-            rems(28.)
+            rems(27.5)
         };
 
         let render_mangohud_tab_body =

@@ -69,7 +69,6 @@ pub(super) struct HudLabels {
     pub(super) label_reset: SharedString,
 
     pub(super) group_visible_metrics: SharedString,
-    pub(super) metric_locked_auto: SharedString,
     pub(super) group_metrics_gpu: SharedString,
     pub(super) metric_gpu_stats: SharedString,
     pub(super) metric_gpu_stats_help: SharedString,
@@ -318,7 +317,6 @@ impl HudLabels {
             label_reset: t("settings.hud.label.reset"),
 
             group_visible_metrics: t("settings.hud.group.visible_metrics"),
-            metric_locked_auto: t("settings.hud.metric.locked_auto"),
             group_metrics_gpu: t("settings.hud.group.metrics_gpu"),
             metric_gpu_stats: t("settings.hud.metric.gpu_stats"),
             metric_gpu_stats_help: metric_tip(

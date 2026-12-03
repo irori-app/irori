@@ -266,7 +266,6 @@ pub(super) fn metric_chip(
 pub(super) fn locked_metric_chip(
     id: &'static str,
     label: SharedString,
-    auto_badge: SharedString,
     reason: SharedString,
     cx: &App,
 ) -> AnyElement {
@@ -276,6 +275,7 @@ pub(super) fn locked_metric_chip(
     };
     h_flex()
         .id(id)
+        .max_w_full()
         .h_7()
         .px_2p5()
         .gap_1p5()
@@ -289,17 +289,8 @@ pub(super) fn locked_metric_chip(
         .text_color(fg)
         .cursor_default()
         .tooltip(move |window, cx| Tooltip::new(reason.clone()).build(window, cx))
-        .child(Icon::new(IconName::Lock).xsmall())
-        .child(label)
-        .child(
-            div()
-                .px_1()
-                .rounded(px(4.))
-                .bg(primary.opacity(0.22))
-                .text_xs()
-                .text_color(fg.opacity(0.85))
-                .child(auto_badge),
-        )
+        .child(Icon::new(IconName::Lock).xsmall().flex_shrink_0())
+        .child(div().min_w_0().truncate().child(label))
         .into_any_element()
 }
 

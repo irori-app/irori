@@ -36,7 +36,6 @@ impl HudPanel {
                 locked_metric_chip(
                     "hud-metric-gpu-stats",
                     self.labels.metric_gpu_stats.clone(),
-                    self.labels.metric_locked_auto.clone(),
                     self.labels.metric_gpu_stats_locked.clone(),
                     cx,
                 )
@@ -159,7 +158,6 @@ impl HudPanel {
                 locked_metric_chip(
                     "hud-metric-cpu-stats",
                     self.labels.metric_cpu_stats.clone(),
-                    self.labels.metric_locked_auto.clone(),
                     self.labels.metric_cpu_stats_locked.clone(),
                     cx,
                 )
@@ -517,17 +515,21 @@ impl HudPanel {
                     footer: Option<gpui_kit::Div>| {
             v_flex()
                 .w_full()
+                .min_w_0()
                 .px_4()
                 .py_3()
                 .gap_2p5()
                 .child(
                     h_flex()
                         .w_full()
+                        .flex_wrap()
                         .items_center()
                         .justify_between()
-                        .gap_2()
+                        .gap_x_2()
+                        .gap_y_1()
                         .child(
                             h_flex()
+                                .min_w_0()
                                 .items_center()
                                 .gap_2()
                                 .child(
@@ -539,9 +541,17 @@ impl HudPanel {
                                         .border_1()
                                         .border_color(border),
                                 )
-                                .child(div().text_sm().font_medium().child(title))
                                 .child(
                                     div()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_sm()
+                                        .font_medium()
+                                        .child(title),
+                                )
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
                                         .px_1p5()
                                         .py(px(1.))
                                         .rounded(px(5.))
@@ -556,6 +566,7 @@ impl HudPanel {
                         )
                         .child(
                             h_flex()
+                                .flex_shrink_0()
                                 .items_center()
                                 .gap_1()
                                 .child(

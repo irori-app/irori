@@ -136,7 +136,14 @@ pub(crate) const DEFAULTS_TABS: &[SubTab] = &[
 ];
 
 /// Horizontal sub-tabs inside a single game's Performance section.
+/// Sub-tabs for legacy test coverage of Performance section partitioning.
+#[cfg(test)]
 pub(crate) const GAME_PERFORMANCE_TABS: &[SubTab] = &[
+    SubTab {
+        id: "hud",
+        label_key: "settings.page.performance_hud",
+        icon: IconName::Activity,
+    },
     SubTab {
         id: "performance",
         label_key: "settings.subtab.defaults.performance",
@@ -245,6 +252,7 @@ pub(crate) fn supported_game_performance_tabs() -> Vec<SubTab> {
 
 /// Horizontal sub-tabs of a game's Performance section supported on the
 /// current host and applicable to a specific game.
+#[cfg(test)]
 pub(crate) fn game_performance_tabs_for(is_steam: bool, supports_optiscaler: bool) -> Vec<SubTab> {
     GAME_PERFORMANCE_TABS
         .iter()
@@ -264,12 +272,14 @@ pub(crate) fn game_performance_tabs_for(is_steam: bool, supports_optiscaler: boo
 }
 
 /// Which sub-tab a registry field belongs to in compact App Settings mode
-/// and in a game's Performance sub-tabs.
+/// and in a game's sidebar sections under [`FieldSection::Performance`].
 pub(crate) fn subtab_of(spec: &FieldSpec) -> Option<&'static str> {
     match spec.section {
         FieldSection::Wine => Some("wine"),
         FieldSection::Performance => {
-            if spec.path == "panel.optiscaler" {
+            if spec.path == "panel.performance-hud" {
+                Some("hud")
+            } else if spec.path == "panel.optiscaler" {
                 Some("optiscaler")
             } else if spec.path == "panel.replay" || spec.path.starts_with("iroriReplay.") {
                 Some("replay")
@@ -811,7 +821,7 @@ mod tests {
     fn performance_and_replay_fields_split_into_separate_subtabs() {
         assert_eq!(
             subtab_of(find("panel.performance-hud").unwrap()),
-            Some("performance")
+            Some("hud")
         );
         assert_eq!(
             subtab_of(find("panel.optiscaler").unwrap()),
@@ -827,9 +837,9 @@ mod tests {
             .map(|t| t.id)
             .collect();
         if cfg!(target_os = "linux") {
-            assert_eq!(tabs, ["performance", "optiscaler", "replay"]);
+            assert_eq!(tabs, ["hud", "performance", "optiscaler", "replay"]);
         } else if cfg!(target_os = "macos") {
-            assert_eq!(tabs, ["performance", "optiscaler"]);
+            assert_eq!(tabs, ["hud", "optiscaler"]);
         } else {
             assert_eq!(tabs, ["optiscaler"]);
         }
@@ -839,9 +849,9 @@ mod tests {
             .map(|t| t.id)
             .collect();
         if cfg!(target_os = "linux") {
-            assert_eq!(without_opti, ["performance", "replay"]);
+            assert_eq!(without_opti, ["hud", "performance", "replay"]);
         } else if cfg!(target_os = "macos") {
-            assert_eq!(without_opti, ["performance"]);
+            assert_eq!(without_opti, ["hud"]);
         } else {
             assert!(without_opti.is_empty());
         }
@@ -851,9 +861,9 @@ mod tests {
             .map(|t| t.id)
             .collect();
         if cfg!(target_os = "linux") {
-            assert_eq!(steam_with_opti, ["performance", "optiscaler", "replay"]);
+            assert_eq!(steam_with_opti, ["hud", "optiscaler", "replay"]);
         } else if cfg!(target_os = "macos") {
-            assert_eq!(steam_with_opti, ["performance", "optiscaler"]);
+            assert_eq!(steam_with_opti, ["hud", "optiscaler"]);
         } else {
             assert_eq!(steam_with_opti, ["optiscaler"]);
         }

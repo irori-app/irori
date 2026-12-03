@@ -486,10 +486,9 @@ fn steam_game_settings_show_only_what_applies(cx: &mut TestAppContext) {
         GameSettingsView::new(id, "".into(), window, cx)
     });
     // Steam Play needs the Steam store (Linux); here no handle is installed,
-    // so the first section shown is Performance (the replay buffer and the
-    // in-game stats on Linux and macOS) or Launch elsewhere.
+    // so the first section shown is In-game stats (Linux and macOS) or Launch elsewhere.
     let first = if cfg!(any(target_os = "linux", target_os = "macos")) {
-        GameSection::Performance
+        GameSection::PerformanceHud
     } else {
         GameSection::Launch
     };
@@ -1341,9 +1340,11 @@ fn performance_optiscaler_and_replay_subtabs_render_cleanly(cx: &mut TestAppCont
 
     let id = GameId::new(Runner::Sideload, "ui-test-perf-tabs");
     let (handle, view) = open(cx, move |window, cx| {
-        GameSettingsView::new(id, "optiscaler".into(), window, cx)
+        GameSettingsView::new(id, "hud".into(), window, cx)
     });
-    cx.update(|cx| assert_eq!(view.read(cx).section(), GameSection::Performance));
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        cx.update(|cx| assert_eq!(view.read(cx).section(), GameSection::PerformanceHud));
+    }
     cx.update_window(handle, |_, window, cx| {
         window.refresh();
         let _ = window.draw(cx);
@@ -1356,7 +1357,9 @@ fn performance_optiscaler_and_replay_subtabs_render_cleanly(cx: &mut TestAppCont
         let _ = window.draw(cx);
     })
     .unwrap();
-    cx.update(|cx| assert_eq!(view.read(cx).section(), GameSection::Performance));
+    if cfg!(target_os = "linux") {
+        cx.update(|cx| assert_eq!(view.read(cx).section(), GameSection::Replay));
+    }
 
     let (d_handle, d_view) = open(cx, |window, cx| {
         SettingsView::new("game-defaults".into(), window, cx)
@@ -2991,73 +2994,59 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
 
     vcx.read(|cx| {
         let v = view.read(cx);
-        assert_eq!(v.section(), GameSection::Performance);
-        assert_eq!(v.performance_tab(), "optiscaler");
+        assert_eq!(v.section(), GameSection::Optiscaler);
         let paths = v.form().read(cx).visible_paths();
         assert_eq!(paths, vec!["panel.optiscaler"]);
     });
 
     if cfg!(target_os = "linux") {
-        assert!(vcx.debug_bounds("game-performance-tabs").is_some());
-        let perf_pill = vcx
-            .debug_bounds("game-performance-tabs-0")
-            .expect("Performance capsule pill");
-        let opti_pill = vcx
-            .debug_bounds("game-performance-tabs-1")
-            .expect("OptiScaler capsule pill");
-        let replay_pill = vcx
-            .debug_bounds("game-performance-tabs-2")
-            .expect("Replay capsule pill");
-
-        // Switch to Performance pill: HUD/system fields shown, OptiScaler excluded.
-        vcx.simulate_click(perf_pill.center(), Default::default());
-        vcx.run_until_parked();
+        // Switch to In-game stats sidebar section: HUD panel shown, OptiScaler excluded.
         vcx.update(|w, cx| {
+            view.update(cx, |v, cx| v.set_section("hud", w, cx));
             w.refresh();
             let _ = w.draw(cx);
         });
+        vcx.run_until_parked();
         vcx.read(|cx| {
             let v = view.read(cx);
-            assert_eq!(v.performance_tab(), "performance");
+            assert_eq!(v.section(), GameSection::PerformanceHud);
             let paths = v.form().read(cx).visible_paths();
-            assert!(paths.contains(&"panel.performance-hud"));
-            assert!(!paths.contains(&"panel.optiscaler"));
-            assert!(!paths.contains(&"iroriReplay.enabled"));
+            assert_eq!(paths, vec!["panel.performance-hud"]);
         });
 
-        // Switch to Replay pill: replay fields shown, OptiScaler excluded.
-        vcx.simulate_click(replay_pill.center(), Default::default());
-        vcx.run_until_parked();
+        // Switch to Replay sidebar section: replay fields shown, OptiScaler and HUD excluded.
         vcx.update(|w, cx| {
+            view.update(cx, |v, cx| v.set_section("replay", w, cx));
             w.refresh();
             let _ = w.draw(cx);
         });
+        vcx.run_until_parked();
         vcx.read(|cx| {
             let v = view.read(cx);
-            assert_eq!(v.performance_tab(), "replay");
+            assert_eq!(v.section(), GameSection::Replay);
             let paths = v.form().read(cx).visible_paths();
             assert!(paths.contains(&"iroriReplay.enabled"));
             assert!(!paths.contains(&"panel.optiscaler"));
             assert!(!paths.contains(&"panel.performance-hud"));
         });
 
-        // Switch back to OptiScaler pill.
-        vcx.simulate_click(opti_pill.center(), Default::default());
-        vcx.run_until_parked();
+        // Switch back to OptiScaler sidebar section.
         vcx.update(|w, cx| {
+            view.update(cx, |v, cx| v.set_section("optiscaler", w, cx));
             w.refresh();
             let _ = w.draw(cx);
         });
+        vcx.run_until_parked();
         vcx.read(|cx| {
             let v = view.read(cx);
-            assert_eq!(v.performance_tab(), "optiscaler");
+            assert_eq!(v.section(), GameSection::Optiscaler);
             assert_eq!(v.form().read(cx).visible_paths(), vec!["panel.optiscaler"]);
         });
     }
     drop(vcx);
 
     if cfg!(target_os = "linux") {
-        // Unsupported native Linux game omits the OptiScaler pill and falls back from "optiscaler".
+        // Unsupported native Linux game omits OptiScaler and falls back cleanly from "optiscaler".
         let (native_handle, native_view) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 cx.new(|cx| GameSettingsView::new(native_id, "optiscaler".into(), window, cx))
@@ -3072,8 +3061,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         });
         nvcx.read(|cx| {
             let v = native_view.read(cx);
-            assert_eq!(v.section(), GameSection::Performance);
-            assert_eq!(v.performance_tab(), "performance");
+            assert_eq!(v.section(), GameSection::PerformanceHud);
             assert!(
                 !v.form()
                     .read(cx)
@@ -3081,8 +3069,5 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
                     .contains(&"panel.optiscaler")
             );
         });
-        assert!(nvcx.debug_bounds("game-performance-tabs-0").is_some());
-        assert!(nvcx.debug_bounds("game-performance-tabs-1").is_some());
-        assert!(nvcx.debug_bounds("game-performance-tabs-2").is_none());
     }
 }

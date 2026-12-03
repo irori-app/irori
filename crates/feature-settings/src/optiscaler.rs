@@ -1613,9 +1613,10 @@ impl OptiscalerPanel {
         };
 
         let bento_card = |icon: IconName, title: SharedString, body: gpui_kit::Div, cx: &App| {
-            div().flex_1().min_w(rems(18.5)).child(
+            div().flex_1().min_w(rems(20.5)).child(
                 group_panel(cx)
                     .h_full()
+                    .overflow_hidden()
                     .child(
                         h_flex()
                             .w_full()
@@ -1625,8 +1626,15 @@ impl OptiscalerPanel {
                             .py_2p5()
                             .border_b_1()
                             .border_color(border)
-                            .child(Icon::new(icon).xsmall().text_color(primary))
-                            .child(div().text_sm().font_semibold().child(title)),
+                            .child(Icon::new(icon).xsmall().flex_shrink_0().text_color(primary))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .child(title),
+                            ),
                     )
                     .child(body),
             )
@@ -1665,9 +1673,11 @@ impl OptiscalerPanel {
                 .child(
                     h_flex()
                         .w_full()
+                        .flex_wrap()
                         .items_center()
                         .justify_between()
-                        .gap_2()
+                        .gap_x_2()
+                        .gap_y_1p5()
                         .child(
                             h_flex()
                                 .items_center()
@@ -2377,14 +2387,18 @@ mod tests {
     }
 
     #[test]
-    fn optiscaler_and_replay_route_ids_open_performance_section() {
+    fn optiscaler_and_replay_route_ids_open_dedicated_sections() {
         assert_eq!(
             crate::game_view::GameSection::from_id("optiscaler"),
-            Some(crate::game_view::GameSection::Performance)
+            Some(crate::game_view::GameSection::Optiscaler)
         );
         assert_eq!(
             crate::game_view::GameSection::from_id("replay"),
-            Some(crate::game_view::GameSection::Performance)
+            Some(crate::game_view::GameSection::Replay)
+        );
+        assert_eq!(
+            crate::game_view::GameSection::from_id("hud"),
+            Some(crate::game_view::GameSection::PerformanceHud)
         );
     }
 }
