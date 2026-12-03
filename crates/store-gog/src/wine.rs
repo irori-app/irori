@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -116,6 +117,30 @@ impl WineContext {
         process::run(&spec, opts).await
     }
 
+    /// Run a Windows program and wait for it, terminating if `timeout` elapses.
+    pub async fn run_with_timeout(
+        &self,
+        exe: &str,
+        args: &[String],
+        cwd: Option<&Path>,
+        cancel: Option<CancellationToken>,
+        log_file: Option<&Path>,
+        timeout: Duration,
+    ) -> Result<(ExecResult, bool)> {
+        let mut spec = self.command(exe, args);
+        if let Some(dir) = cwd {
+            spec = spec.cwd(dir);
+        }
+        let mut opts = RunOptions::default();
+        if let Some(c) = cancel {
+            opts = opts.cancel(c);
+        }
+        if let Some(l) = log_file {
+            opts = opts.log_file(l);
+        }
+        process::run_with_timeout(&spec, opts, timeout).await
+    }
+
     /// Translate a Windows path of this prefix to a host path.
     pub fn to_unix(&self, win: &str) -> PathBuf {
         let norm = win.replace('\\', "/");
@@ -166,6 +191,40 @@ pub async fn run_windows(
         opts = opts.log_file(log);
     }
     process::run(&spec, opts).await
+}
+
+/// Run setup on Windows directly, or through the selected compatibility layer,
+/// terminating if `timeout` elapses.
+pub async fn run_windows_with_timeout(
+    wine: Option<&WineContext>,
+    exe: &str,
+    args: &[String],
+    cwd: Option<&Path>,
+    cancel: Option<CancellationToken>,
+    log_file: Option<&Path>,
+    timeout: Duration,
+) -> Result<(ExecResult, bool)> {
+    if let Some(wine) = wine {
+        return wine
+            .run_with_timeout(exe, args, cwd, cancel, log_file, timeout)
+            .await;
+    }
+    anyhow::ensure!(
+        cfg!(windows),
+        "A Wine runtime is required to run Windows programs on this host"
+    );
+    let mut spec = CommandSpec::new(exe).args(args.iter().cloned());
+    if let Some(cwd) = cwd {
+        spec = spec.cwd(cwd);
+    }
+    let mut opts = RunOptions::default();
+    if let Some(cancel) = cancel {
+        opts = opts.cancel(cancel);
+    }
+    if let Some(log) = log_file {
+        opts = opts.log_file(log);
+    }
+    process::run_with_timeout(&spec, opts, timeout).await
 }
 
 /// Host path as seen from Wine (`/a/b` → `Z:\a\b`).

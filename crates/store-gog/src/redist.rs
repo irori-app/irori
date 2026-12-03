@@ -8,13 +8,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use irori_core::process::split_windows_args;
-use irori_core::{OpContext, Outcome};
+use irori_core::{
+    InstallPlatform, OpContext, Outcome, PrepareMode, PrepareReport, PrepareStepOutcome,
+    classify_installer_exit,
+};
 
 use irori_gog_api::content::{Client, Repository};
 use irori_gog_api::plan::{self as gplan, BuildFiles};
@@ -461,6 +465,61 @@ impl GogStore {
         }
     }
 
+    /// Whether `app_name` still has GOG setup commands, redistributables, or
+    /// the GalaxyCommunication service pending in `prefix` (local only).
+    pub(crate) async fn game_needs_prepare(&self, app_name: &str, prefix: Option<&Path>) -> bool {
+        let Some(rec) = self.record(app_name) else {
+            return false;
+        };
+        if rec.platform != InstallPlatform::Windows {
+            return false;
+        }
+        let setup_path = prefix.map(Path::to_path_buf).unwrap_or_else(|| rec.path());
+        let setup = self.load_prefix_setup(&setup_path).await;
+        let key = setup_key(&rec);
+        let manifest = self.build_record(&rec.app_name).await.map(|b| b.meta);
+        if let Some(m) = &manifest {
+            if setup.games.get(&rec.app_name) != Some(&key) {
+                let support = self.paths.support_dir(&rec.app_name);
+                if !setup_commands(&SetupInputs {
+                    manifest: m,
+                    rec: &rec,
+                    support_dir: &support,
+                    redist_dir: &self.paths.redist,
+                })
+                .is_empty()
+                {
+                    return true;
+                }
+            }
+            let deps = manifest::manifest_dependencies(m);
+            if deps.iter().any(|d| !setup.redist.contains(d)) {
+                return true;
+            }
+        }
+        (self.settings)().comet_support && !setup.comet && prefix.is_some()
+    }
+
+    /// Download missing GOG redistributables for `app_name` during install or update.
+    pub(crate) async fn prefetch_game_dependencies(
+        &self,
+        app_name: &str,
+        ctx: &OpContext,
+    ) -> Result<()> {
+        let Some(rec) = self.record(app_name) else {
+            return Ok(());
+        };
+        if rec.platform != InstallPlatform::Windows {
+            return Ok(());
+        }
+        let deps = self
+            .build_record(app_name)
+            .await
+            .map(|b| manifest::manifest_dependencies(&b.meta))
+            .unwrap_or_default();
+        self.ensure_redist(&deps, ctx).await
+    }
+
     /// Prepare a Windows game's prefix before launch: download missing
     /// redistributables, run the game's setup once per build and location,
     /// install redistributables not yet in this prefix and register the
@@ -471,7 +530,13 @@ impl GogStore {
         wine: Option<&WineContext>,
         ctx: &OpContext,
         log_file: &Path,
-    ) -> Result<()> {
+        mode: PrepareMode,
+        step_timeout: Duration,
+    ) -> Result<PrepareReport> {
+        let mut report = PrepareReport {
+            steps: Vec::new(),
+            log_file: Some(log_file.to_path_buf()),
+        };
         if !self.paths.build_file(&rec.app_name).exists()
             && let Err(e) = self.restore_build_record(&rec.app_name).await
         {
@@ -484,17 +549,22 @@ impl GogStore {
             .unwrap_or_default();
         if let Err(e) = self.ensure_redist(&deps, ctx).await {
             tracing::warn!("{e:#}");
+            report.push(
+                "GOG redistributables download",
+                PrepareStepOutcome::Failed {
+                    reason: format!("{e:#}"),
+                },
+            );
         }
 
         let setup_path = wine.map(|w| w.prefix.clone()).unwrap_or_else(|| rec.path());
         let mut setup = self.load_prefix_setup(&setup_path).await;
         let key = setup_key(rec);
-        let mut changed = false;
+        let skip_native_uac = cfg!(windows) && wine.is_none() && mode == PrepareMode::Background;
 
         if setup.games.get(&rec.app_name) != Some(&key)
             && let Some(m) = &manifest
         {
-            (ctx.step)("Setting up the game");
             let support = self.paths.support_dir(&rec.app_name);
             let cmds = setup_commands(&SetupInputs {
                 manifest: m,
@@ -502,38 +572,75 @@ impl GogStore {
                 support_dir: &support,
                 redist_dir: &self.paths.redist,
             });
-            let mut complete = true;
-            for c in cmds {
-                if !c.exe.is_file() {
-                    tracing::warn!("setup executable {} is missing", c.exe.display());
-                    complete = false;
-                    continue;
-                }
-                let res = crate::wine::run_windows(
-                    wine,
-                    &c.exe.to_string_lossy(),
-                    &c.args,
-                    Some(&rec.path()),
-                    Some(ctx.cancel.clone()),
-                    Some(log_file),
-                )
-                .await;
-                match res {
-                    Ok(r) if r.aborted => anyhow::bail!("aborted"),
-                    Ok(r) if r.success() || matches!(r.code, Some(3010 | 1641)) => {}
-                    Ok(r) => {
+            if !cmds.is_empty() && skip_native_uac {
+                report.push_interactive_skipped(
+                    "Game setup script",
+                    "Windows setup requires user elevation and is skipped in background mode",
+                );
+            } else if !cmds.is_empty() {
+                (ctx.step)("Setting up the game");
+                let mut complete = true;
+                for c in cmds {
+                    let label = c
+                        .exe
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "Game setup script".into());
+                    if !c.exe.is_file() {
+                        tracing::warn!("setup executable {} is missing", c.exe.display());
                         complete = false;
-                        tracing::warn!("setup of {}: {}", rec.app_name, r.error_summary());
+                        report.push(
+                            label,
+                            PrepareStepOutcome::Failed {
+                                reason: format!("missing setup executable {}", c.exe.display()),
+                            },
+                        );
+                        continue;
                     }
-                    Err(e) => {
-                        complete = false;
-                        tracing::warn!("setup of {}: {e:#}", rec.app_name);
+                    let res = crate::wine::run_windows_with_timeout(
+                        wine,
+                        &c.exe.to_string_lossy(),
+                        &c.args,
+                        Some(&rec.path()),
+                        Some(ctx.cancel.clone()),
+                        Some(log_file),
+                        step_timeout,
+                    )
+                    .await;
+                    match res {
+                        Ok((r, false)) if r.aborted => anyhow::bail!("aborted"),
+                        Ok((_, true)) => {
+                            complete = false;
+                            let reason =
+                                format!("timed out after {} seconds", step_timeout.as_secs());
+                            tracing::warn!("setup of {}: {reason}", rec.app_name);
+                            report.push(label, PrepareStepOutcome::Failed { reason });
+                        }
+                        Ok((r, false)) => {
+                            if let Some(outcome) = classify_installer_exit(r.code) {
+                                report.push(label, outcome);
+                            } else {
+                                complete = false;
+                                let reason = r.error_summary();
+                                tracing::warn!("setup of {}: {reason}", rec.app_name);
+                                report.push(label, PrepareStepOutcome::Failed { reason });
+                            }
+                        }
+                        Err(e) => {
+                            complete = false;
+                            let reason = format!("{e:#}");
+                            tracing::warn!("setup of {}: {reason}", rec.app_name);
+                            report.push(label, PrepareStepOutcome::Failed { reason });
+                        }
                     }
                 }
-            }
-            if complete {
+                if complete {
+                    setup.games.insert(rec.app_name.clone(), key);
+                    self.store_prefix_setup(&setup_path, setup.clone()).await;
+                }
+            } else {
                 setup.games.insert(rec.app_name.clone(), key);
-                changed = true;
+                self.store_prefix_setup(&setup_path, setup.clone()).await;
             }
         }
 
@@ -549,39 +656,61 @@ impl GogStore {
                 let Some(depot) = rm.depot(&dep) else {
                     tracing::warn!("redistributable {dep} is not in the GOG repository");
                     setup.redist.insert(dep);
-                    changed = true;
+                    self.store_prefix_setup(&setup_path, setup.clone()).await;
                     continue;
+                };
+                let label = if depot.readable_name.is_empty() {
+                    dep.clone()
+                } else {
+                    depot.readable_name.clone()
                 };
                 let Some((exe, args)) = redist_command(&self.paths.redist, depot) else {
                     setup.redist.insert(dep);
+                    self.store_prefix_setup(&setup_path, setup.clone()).await;
                     continue;
                 };
-                (ctx.step)(&format!(
-                    "Installing {}",
-                    if depot.readable_name.is_empty() {
-                        &dep
-                    } else {
-                        &depot.readable_name
-                    }
-                ));
-                match crate::wine::run_windows(
+                if skip_native_uac {
+                    report.push_interactive_skipped(
+                        label,
+                        "Windows redistributable requires elevation and is skipped in background mode",
+                    );
+                    continue;
+                }
+                (ctx.step)(&format!("Installing {label}"));
+                match crate::wine::run_windows_with_timeout(
                     wine,
                     &exe,
                     &args,
                     Some(&self.paths.redist),
                     Some(ctx.cancel.clone()),
                     Some(log_file),
+                    step_timeout,
                 )
                 .await
                 {
-                    Ok(r) if r.aborted => anyhow::bail!("aborted"),
-                    Ok(r) if r.success() || matches!(r.code, Some(3010 | 1641)) => {
-                        setup.redist.insert(dep);
+                    Ok((r, false)) if r.aborted => anyhow::bail!("aborted"),
+                    Ok((_, true)) => {
+                        let reason = format!("timed out after {} seconds", step_timeout.as_secs());
+                        tracing::warn!("installing {dep}: {reason}");
+                        report.push(label, PrepareStepOutcome::Failed { reason });
                     }
-                    Ok(r) => tracing::warn!("installing {dep}: {}", r.error_summary()),
-                    Err(e) => tracing::warn!("installing {dep}: {e:#}"),
+                    Ok((r, false)) => {
+                        if let Some(outcome) = classify_installer_exit(r.code) {
+                            setup.redist.insert(dep);
+                            self.store_prefix_setup(&setup_path, setup.clone()).await;
+                            report.push(label, outcome);
+                        } else {
+                            let reason = r.error_summary();
+                            tracing::warn!("installing {dep}: {reason}");
+                            report.push(label, PrepareStepOutcome::Failed { reason });
+                        }
+                    }
+                    Err(e) => {
+                        let reason = format!("{e:#}");
+                        tracing::warn!("installing {dep}: {reason}");
+                        report.push(label, PrepareStepOutcome::Failed { reason });
+                    }
                 }
-                changed = true;
             }
         }
 
@@ -592,16 +721,21 @@ impl GogStore {
             match self.install_galaxy_communication(wine).await {
                 Ok(()) => {
                     setup.comet = true;
-                    changed = true;
+                    self.store_prefix_setup(&setup_path, setup.clone()).await;
+                    report.push("GalaxyCommunication service", PrepareStepOutcome::Installed);
                 }
-                Err(e) => tracing::warn!("GalaxyCommunication dummy: {e:#}"),
+                Err(e) => {
+                    let reason = format!("{e:#}");
+                    tracing::warn!("GalaxyCommunication dummy: {reason}");
+                    report.push(
+                        "GalaxyCommunication service",
+                        PrepareStepOutcome::Failed { reason },
+                    );
+                }
             }
         }
 
-        if changed {
-            self.store_prefix_setup(&setup_path, setup).await;
-        }
-        Ok(())
+        Ok(report)
     }
 
     /// Copy `GalaxyCommunication.exe` into the prefix and register it as a
@@ -683,150 +817,4 @@ fn galaxy_communication_exe() -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rec() -> InstalledRecord {
-        InstalledRecord {
-            app_name: "1423049311".into(),
-            install_path: "/g/CP".into(),
-            language: Some("en-US".into()),
-            version: "2.5".into(),
-            build_id: Some("600".into()),
-            installed_dlcs: vec!["1256837418".into()],
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn script_interpreter_setup() {
-        let m = serde_json::json!({"version": 2, "scriptInterpreter": true,
-            "dependencies": ["MSVC2015"],
-            "products": [{"productId": "1423049311"}, {"productId": "1256837418"}, {"productId": "999"}]});
-        let cmds = setup_commands(&SetupInputs {
-            manifest: &m,
-            rec: &rec(),
-            support_dir: Path::new("/s/1423049311"),
-            redist_dir: Path::new("/r"),
-        });
-        assert_eq!(cmds.len(), 2);
-        assert_eq!(
-            cmds[0].exe,
-            PathBuf::from("/r/__redist/ISI/scriptinterpreter.exe")
-        );
-        assert!(
-            cmds[0].args.contains(
-                &(if cfg!(windows) {
-                    r"/DIR=\g\CP"
-                } else {
-                    r"/DIR=Z:\g\CP"
-                })
-                .to_string()
-            )
-        );
-        assert!(cmds[0].args.contains(&"/Language=English".to_string()));
-        assert!(cmds[0].args.contains(&"/ProductId=1423049311".to_string()));
-        assert!(cmds[0].args.contains(&"/buildId=600".to_string()));
-        assert!(
-            cmds[0].args.contains(
-                &(if cfg!(windows) {
-                    r"/supportDir=\s\1423049311"
-                } else {
-                    r"/supportDir=Z:\s\1423049311"
-                })
-                .to_string()
-            )
-        );
-        assert!(cmds[1].args.contains(&"/ProductId=1256837418".to_string()));
-    }
-
-    #[test]
-    fn temp_executable_and_v1_setup() {
-        let m = serde_json::json!({"version": 2, "products": [
-            {"productId": "1423049311", "temp_executable": "setup.exe"},
-            {"productId": "1256837418", "temp_executable": ""}]});
-        let cmds = setup_commands(&SetupInputs {
-            manifest: &m,
-            rec: &rec(),
-            support_dir: Path::new("/s"),
-            redist_dir: Path::new("/r"),
-        });
-        assert_eq!(cmds.len(), 1);
-        assert_eq!(cmds[0].exe, PathBuf::from("/s/1423049311/setup.exe"));
-        assert!(cmds[0].args.contains(&"/Language=english".to_string()));
-
-        let d = tempfile::tempdir().unwrap();
-        let v1 = serde_json::json!({"version": 1, "product": {"timestamp": 123, "support_commands": [
-            {"languages": ["Neutral"], "gameID": "1423049311", "executable": "/support.exe"},
-            {"languages": ["English"], "gameID": "1423049311", "executable": "\\sub\\lang_setup.exe"},
-            {"languages": ["Neutral"], "gameID": "1423049311", "executable": "/../escape.exe"},
-            {"languages": ["German"], "gameID": "1", "executable": "x.exe"}]}});
-        let cmds = setup_commands(&SetupInputs {
-            manifest: &v1,
-            rec: &rec(),
-            support_dir: d.path(),
-            redist_dir: Path::new("/r"),
-        });
-        assert_eq!(cmds.len(), 2);
-        assert_eq!(cmds[0].exe, d.path().join("1423049311").join("support.exe"));
-        assert!(cmds[0].args.contains(&"/ProductId=1423049311".to_string()));
-        assert!(cmds[0].args.contains(&"/buildId=123".to_string()));
-        assert_eq!(
-            cmds[1].exe,
-            d.path()
-                .join("1423049311")
-                .join("sub")
-                .join("lang_setup.exe")
-        );
-    }
-
-    #[test]
-    fn redist_manifest_logic() {
-        let m: RedistRecord = serde_json::from_value(serde_json::json!({
-            "build_id": 5,
-            "depots": [
-                {"dependencyId": "ISI", "executable": {"path": "__redist/ISI/scriptinterpreter.exe", "arguments": ""}, "readableName": "ISI"},
-                {"dependencyId": "MSVC2015", "executable": {"path": "__redist/MSVC2015/vc_redist.x86.exe", "arguments": "/install /quiet"}, "readableName": "VC 2015"},
-                {"dependencyId": "PHYSXLEGACY", "executable": {"path": "__redist/PhysX/p.msi", "arguments": "/x"}},
-                {"dependencyId": "DOSBOX", "executable": {"path": "", "arguments": ""}}],
-            "HGLInstalled": ["ISI"]})).unwrap();
-        assert_eq!(m.build_id, "5");
-        assert_eq!(
-            missing_redist(&m, &["ISI".into(), "MSVC2015".into(), "DOSBOX".into()]),
-            vec!["MSVC2015"]
-        );
-        let (exe, args) = redist_command(Path::new("/r"), m.depot("MSVC2015").unwrap()).unwrap();
-        assert_eq!(
-            Path::new(&exe),
-            Path::new("/r/__redist/MSVC2015/vc_redist.x86.exe")
-        );
-        assert_eq!(args, vec!["/install", "/quiet"]);
-        let (exe, args) = redist_command(Path::new("/r"), m.depot("PHYSXLEGACY").unwrap()).unwrap();
-        assert_eq!(exe, "msiexec");
-        assert_eq!(args[0], "/i");
-        assert_eq!(Path::new(&args[1]), Path::new("/r/__redist/PhysX/p.msi"));
-        assert_eq!(&args[2..], ["/x", "/qb"]);
-        assert!(redist_command(Path::new("/r"), m.depot("DOSBOX").unwrap()).is_none());
-    }
-
-    #[test]
-    fn required_list_from_build_records() {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::write(
-            d.path().join("1.json"),
-            r#"{"meta":{"version":2,"dependencies":["MSVC2015"]}}"#,
-        )
-        .unwrap();
-        std::fs::write(
-            d.path().join("2.json"),
-            r#"{"meta":{"version":1,"product":{"depots":[{"redist":"DX9"}]}}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            required_redist_list(d.path()),
-            vec!["DX9", "ISI", "MSVC2015"]
-        );
-        assert_eq!(required_redist_list(&d.path().join("none")), vec!["ISI"]);
-        assert_eq!(setup_key(&rec()), "600|/g/CP");
-    }
-}
+mod tests;

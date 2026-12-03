@@ -10,6 +10,7 @@ mod import;
 mod install;
 mod launch;
 mod mapping;
+mod prepare;
 mod state;
 
 use std::collections::{BTreeMap, HashMap};
@@ -19,19 +20,19 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_amazon_api::{Client, Credentials, Entitlement, LoginRequest, Manifest, auth};
-use irori_core::process::{self, RunOptions};
 use irori_core::{
-    Event, EventBus, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
-    InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, Paths, RemoveArgs,
-    Runner, SessionExpired, SettingsFn, Store, UpdateRequest, UserInfo, WineLaunch, json_store,
-    util,
+    DEFAULT_PREPARE_STEP_TIMEOUT, Event, EventBus, ExtraInfo, GameInfo, InstallInfo,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow,
+    OpContext, Outcome, Paths, PrepareMode, PrepareReport, PrepareRequest, RemoveArgs, Runner,
+    SessionExpired, SettingsFn, Store, UpdateRequest, UserInfo, json_store, util,
 };
 use once_cell::sync::OnceCell;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
-use crate::install::{Mode, log_line};
-use crate::launch::{LaunchInputs, build_launch_plan, launch_env, post_install_command};
+use crate::install::Mode;
+use crate::launch::{LaunchInputs, build_launch_plan};
+use crate::prepare::PostInstallInputs;
 use crate::state::{Installed, Layout, remove_quietly};
 
 /// Lifetime of cached install sizes (Heroic: 6 hours).
@@ -290,120 +291,6 @@ impl AmazonStore {
     }
 
     // ---- launch --------------------------------------------------------
-
-    /// Download the Amazon Games SDK the first time a game starts. Games that
-    /// use it fail without it; the others do not care, so a failure is only
-    /// logged.
-    async fn ensure_sdk(&self, ctx: &OpContext) -> Option<PathBuf> {
-        let _guard = self.sdk_lock.lock().await;
-        let marker = self.sdk_dir.join(".version");
-        if marker.is_file() {
-            return Some(self.sdk_dir.clone());
-        }
-        (ctx.step)("Downloading the Amazon Games SDK");
-        let result = async {
-            let (download, files) = irori_amazon_api::sdk::sdk_files(self.client()?).await?;
-            let finished = irori_depot::download(
-                &AmazonStore::download_client()?,
-                irori_depot::Job {
-                    root: &self.sdk_dir,
-                    files: &files,
-                    remove: &[],
-                },
-                &irori_depot::Options::default(),
-                irori_depot::ignore_progress(),
-                &ctx.cancel,
-            )
-            .await?;
-            if finished == irori_depot::Finished::Done {
-                tokio::fs::write(&marker, download.version_id).await?;
-            }
-            anyhow::Ok(())
-        }
-        .await;
-        match result {
-            Ok(()) if marker.is_file() => Some(self.sdk_dir.clone()),
-            Ok(()) => None,
-            Err(e) => {
-                tracing::warn!("Amazon Games SDK unavailable: {e:#}");
-                log_line(ctx, &format!("Amazon Games SDK unavailable: {e:#}"));
-                None
-            }
-        }
-    }
-
-    /// Run fuel.json's post-install steps the first time the game starts in
-    /// a prefix, recording it in the prefix's `installed_games` list.
-    async fn post_install_once(
-        &self,
-        game: &GameInfo,
-        install_dir: &Path,
-        fuel: &irori_amazon_api::fuel::Fuel,
-        wine: Option<&WineLaunch>,
-        request: &LaunchRequest,
-        ctx: &OpContext,
-    ) -> Result<()> {
-        let list_file = wine
-            .map(|w| launch::prefix_games_file(&w.prefix))
-            .unwrap_or_else(|| install_dir.join(".irori-installed-games.json"));
-        let mut done: Vec<String> = match tokio::fs::read(&list_file).await {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
-            Err(_) => Vec::new(),
-        };
-        if done.iter().any(|a| a == &game.app_name) {
-            return Ok(());
-        }
-        if !fuel.post_install.is_empty() {
-            tracing::info!(
-                "running {} post-install steps of {}",
-                fuel.post_install.len(),
-                game.title
-            );
-            (ctx.step)("Installing dependencies (Amazon)");
-            let env = launch_env(&request.environment, &game.app_name);
-            let mut succeeded = true;
-            for action in &fuel.post_install {
-                let spec = post_install_command(wine, &env, action, install_dir);
-                let opts = RunOptions::default()
-                    .cancel(ctx.cancel.clone())
-                    .log_file(request.log_file.clone());
-                match process::run(&spec, opts).await {
-                    Ok(r) if r.aborted => bail!("Launch canceled"),
-                    Ok(r) if !r.success() => {
-                        succeeded = false;
-                        tracing::warn!(
-                            "post-install step {} of {} exited with {:?}",
-                            action.command,
-                            game.title,
-                            r.code
-                        );
-                    }
-                    Err(e) => {
-                        succeeded = false;
-                        tracing::warn!("post-install step of {}: {e:#}", game.title);
-                    }
-                    Ok(_) => {}
-                }
-            }
-            if !succeeded {
-                return Ok(());
-            }
-        }
-
-        done.push(game.app_name.clone());
-        if let Err(e) = async {
-            if let Some(parent) = list_file.parent() {
-                tokio::fs::create_dir_all(parent).await?;
-            }
-            tokio::fs::write(&list_file, serde_json::to_vec(&done)?).await?;
-            anyhow::Ok(())
-        }
-        .await
-        {
-            tracing::warn!("could not record setup in {}: {e:#}", list_file.display());
-        }
-        Ok(())
-    }
 
     /// Carry over state an earlier Irori build left for the nile helper in
     /// `<config>/nile`, then keep it as `<config>/nile-backup`.
@@ -798,6 +685,66 @@ impl Store for AmazonStore {
         .await
     }
 
+    async fn needs_prepare(&self, app_name: &str, prefix: Option<&Path>) -> bool {
+        let Some(installed) = self.installed(app_name) else {
+            return false;
+        };
+        let dir = installed.path.clone();
+        let list_file = prefix
+            .map(launch::prefix_games_file)
+            .unwrap_or_else(|| dir.join(".irori-installed-games.json"));
+        let done: Vec<String> = tokio::fs::read(&list_file)
+            .await
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        if done.iter().any(|a| a == app_name) {
+            return false;
+        }
+        Self::blocking(move || irori_amazon_api::fuel::read(&dir).ok())
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|fuel| !fuel.post_install.is_empty())
+    }
+
+    async fn prefetch_dependencies(&self, _app_name: &str, ctx: OpContext) -> Result<()> {
+        let _ = self.ensure_sdk(&ctx).await;
+        Ok(())
+    }
+
+    async fn prepare(
+        &self,
+        app_name: &str,
+        request: &PrepareRequest,
+        ctx: OpContext,
+    ) -> Result<PrepareReport> {
+        let game = self.require_game(app_name)?;
+        let installed = self
+            .installed(app_name)
+            .with_context(|| format!("{} is not installed", game.title))?;
+        let dir = installed.path.clone();
+        let fuel = {
+            let dir = dir.clone();
+            Self::blocking(move || irori_amazon_api::fuel::read(&dir)).await??
+        };
+        if !request.offline {
+            let _ = self.ensure_sdk(&ctx).await;
+        }
+        self.post_install_once(&PostInstallInputs {
+            game: &game,
+            install_dir: &dir,
+            fuel: &fuel,
+            wine: request.environment.wine.as_ref(),
+            environment: &request.environment,
+            log_file: &request.log_file,
+            mode: request.mode,
+            step_timeout: request.step_timeout,
+            ctx: &ctx,
+        })
+        .await
+    }
+
     async fn launch(
         &self,
         app_name: &str,
@@ -819,15 +766,19 @@ impl Store for AmazonStore {
         } else {
             self.ensure_sdk(&ctx).await
         };
-        self.post_install_once(
-            &game,
-            &dir,
-            &fuel,
-            request.environment.wine.as_ref(),
-            request,
-            &ctx,
-        )
-        .await?;
+        let _ = self
+            .post_install_once(&PostInstallInputs {
+                game: &game,
+                install_dir: &dir,
+                fuel: &fuel,
+                wine: request.environment.wine.as_ref(),
+                environment: &request.environment,
+                log_file: &request.log_file,
+                mode: PrepareMode::Interactive,
+                step_timeout: DEFAULT_PREPARE_STEP_TIMEOUT,
+                ctx: &ctx,
+            })
+            .await?;
         let ent = self.state.read().entitlements.get(app_name).cloned();
         let display_name = self.user().map(|u| u.display_name).unwrap_or_default();
         build_launch_plan(&LaunchInputs {

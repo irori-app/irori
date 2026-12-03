@@ -627,6 +627,23 @@ impl Store for GogStore {
             .await
     }
 
+    async fn needs_prepare(&self, app_name: &str, prefix: Option<&Path>) -> bool {
+        self.game_needs_prepare(app_name, prefix).await
+    }
+
+    async fn prefetch_dependencies(&self, app_name: &str, ctx: OpContext) -> Result<()> {
+        self.prefetch_game_dependencies(app_name, &ctx).await
+    }
+
+    async fn prepare(
+        &self,
+        app_name: &str,
+        request: &irori_core::PrepareRequest,
+        ctx: OpContext,
+    ) -> Result<irori_core::PrepareReport> {
+        self.prepare_game(app_name, request, ctx).await
+    }
+
     async fn launch_options(&self, app_name: &str) -> Result<Vec<LaunchOption>> {
         self.game_launch_options(app_name).await
     }

@@ -11,6 +11,7 @@ use parking_lot::Mutex;
 use serde_json::json;
 
 use super::*;
+use irori_core::WineLaunch;
 
 const FUEL: &[u8] =
     br#"{"SchemaVersion": "1", "Main": {"Command": "Bin\\Game.exe", "Args": ["-fuel"]}}"#;

@@ -1,6 +1,9 @@
 //! Running programs and games: process groups, line streaming, cancellation
 //! and bounded output capture.
 
+mod run;
+pub use run::{run, run_with_timeout};
+
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
@@ -15,7 +18,7 @@ use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use once_cell::sync::Lazy;
 use regex::Regex;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 pub use tokio_util::sync::CancellationToken;
@@ -587,87 +590,6 @@ impl ExecResult {
             anyhow::bail!("{}", self.error_summary())
         }
     }
-}
-
-/// Run a command to completion, streaming lines and honouring cancellation.
-pub async fn run(spec: &CommandSpec, mut opts: RunOptions) -> Result<ExecResult> {
-    tracing::debug!(command = %spec, "run");
-    let mut cmd = spec.to_command(Start::Run)?;
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.stdin(if opts.stdin.is_some() {
-        Stdio::piped()
-    } else {
-        Stdio::null()
-    });
-    let mut child = spawn_command(&mut cmd)
-        .with_context(|| format!("failed to start {}", spec.program.display()))?;
-
-    if let (Some(data), Some(mut stdin)) = (opts.stdin.take(), child.stdin.take()) {
-        tokio::spawn(async move {
-            let _ = stdin.write_all(&data).await;
-        });
-    }
-
-    let (tx, mut rx) = mpsc::channel::<(Stream, String)>(256);
-    let out = child
-        .stdout
-        .take()
-        .map(|s| pump(s, Stream::Stdout, tx.clone()));
-    let err = child
-        .stderr
-        .take()
-        .map(|s| pump(s, Stream::Stderr, tx.clone()));
-    drop(tx);
-
-    let mut log = match &opts.log_file {
-        Some(path) => crate::log_cap::CappedLog::open(path, crate::log_cap::OPERATION_LOG_CAP)
-            .await
-            .ok(),
-        None => None,
-    };
-
-    let limit = opts.capture_limit.unwrap_or(256 * 1024);
-    let mut stdout = Tail::new(limit);
-    let mut stderr = Tail::new(limit);
-    let cancel = opts.cancel.clone().unwrap_or_default();
-    let mut aborted = false;
-
-    loop {
-        tokio::select! {
-            line = rx.recv() => match line {
-                Some((stream, line)) => {
-                    if let Some(f) = log.as_mut() {
-                        let _ = f.write_line(&line).await;
-                    }
-                    if let Some(h) = opts.on_line.as_mut() {
-                        h(stream, &line);
-                    }
-                    match stream {
-                        Stream::Stdout => stdout.push(&line),
-                        Stream::Stderr => stderr.push(&line),
-                    }
-                }
-                None => break,
-            },
-            _ = cancel.cancelled(), if !aborted => {
-                aborted = true;
-                terminate(&mut child).await;
-            }
-        }
-    }
-    for task in [out, err].into_iter().flatten() {
-        let _ = task.await;
-    }
-    let status = child.wait().await?;
-    if let Some(f) = log.as_mut() {
-        let _ = f.flush().await;
-    }
-    Ok(ExecResult {
-        code: status.code(),
-        stdout: stdout.into_string(),
-        stderr: stderr.into_string(),
-        aborted: aborted || cancel.is_cancelled(),
-    })
 }
 
 /// Run and return stdout when the command succeeds.
