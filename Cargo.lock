@@ -5909,6 +5909,7 @@ dependencies = [
  "irori-steam-api",
  "irori-sunshine",
  "irori-sync",
+ "irori-troubleshoot",
  "irori-web-downloads",
  "notify",
  "once_cell",
@@ -6077,6 +6078,14 @@ dependencies = [
  "tempfile",
  "tokio",
  "which 8.0.6",
+]
+
+[[package]]
+name = "irori-troubleshoot"
+version = "1.4.1"
+dependencies = [
+ "irori-extras",
+ "tempfile",
 ]
 
 [[package]]

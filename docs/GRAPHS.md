@@ -47,6 +47,7 @@ flowchart TD
         WebDownloads["irori-web-downloads (crates/web-downloads)"]
         FileAchievements["irori-file-achievements (crates/file-achievements)"]
         Sync["irori-sync (crates/sync)"]
+        Troubleshoot["irori-troubleshoot (crates/troubleshoot)"]
         Extras["irori-extras (crates/extras)"]
     end
 
