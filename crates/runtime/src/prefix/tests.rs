@@ -14,6 +14,18 @@ fn ctx_for(kind: WineKind, umu: bool) -> WineContext {
     )
 }
 
+/// A `wineserver` stand-in in the test's own folder, so the test doesn't
+/// depend on the host having `/usr/bin/true` (NixOS and the Nix build
+/// sandbox don't).
+#[cfg(unix)]
+fn fake_wineserver(dir: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = dir.join("wineserver");
+    std::fs::write(&path, b"#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
 #[test]
 fn bootstrap_addon_override_is_temporary_and_preserves_game_dlls() {
     assert_eq!(
@@ -55,7 +67,7 @@ async fn failed_wineboot_is_not_accepted_as_a_complete_prefix() {
     let wc = WineContext::new(
         WineInstallation {
             bin: bin.to_string_lossy().into_owned(),
-            wineserver: Some("/usr/bin/true".into()),
+            wineserver: Some(fake_wineserver(dir.path())),
             kind: WineKind::Wine,
             ..Default::default()
         },
@@ -98,7 +110,7 @@ async fn prefix_failures_say_what_went_wrong_past_wine_fixme_lines() {
     let wc = WineContext::new(
         WineInstallation {
             bin: bin.to_string_lossy().into_owned(),
-            wineserver: Some("/usr/bin/true".into()),
+            wineserver: Some(fake_wineserver(dir.path())),
             kind: WineKind::Wine,
             ..Default::default()
         },
