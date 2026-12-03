@@ -284,12 +284,23 @@ mod tests {
     fn import_unseen_skips_seen_and_deleted_apps() {
         let heroic = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(heroic.path().join("sideload_apps")).unwrap();
+        let abs = |p: &str| {
+            if cfg!(windows) {
+                format!("C:{p}")
+            } else {
+                p.to_string()
+            }
+        };
         std::fs::write(
             heroic.path().join("sideload_apps/library.json"),
-            r#"{"games":[
-                {"app_name":"g1","title":"One","install":{"executable":"/a/one","platform":"linux"}},
-                {"app_name":"g2","title":"Two","install":{"executable":"/a/two","platform":"linux"}}
-            ]}"#,
+            format!(
+                r#"{{"games":[
+                {{"app_name":"g1","title":"One","install":{{"executable":"{}","platform":"linux"}}}},
+                {{"app_name":"g2","title":"Two","install":{{"executable":"{}","platform":"linux"}}}}
+            ]}}"#,
+                abs("/a/one"),
+                abs("/a/two"),
+            ),
         )
         .unwrap();
         let target = heroic.path().join("irori_lib.json");
@@ -315,11 +326,16 @@ mod tests {
         // Adding a new g3 imports only g3.
         std::fs::write(
             heroic.path().join("sideload_apps/library.json"),
-            r#"{"games":[
-                {"app_name":"g1","title":"One","install":{"executable":"/a/one","platform":"linux"}},
-                {"app_name":"g2","title":"Two","install":{"executable":"/a/two","platform":"linux"}},
-                {"app_name":"g3","title":"Three","install":{"executable":"/a/three","platform":"linux"}}
-            ]}"#,
+            format!(
+                r#"{{"games":[
+                {{"app_name":"g1","title":"One","install":{{"executable":"{}","platform":"linux"}}}},
+                {{"app_name":"g2","title":"Two","install":{{"executable":"{}","platform":"linux"}}}},
+                {{"app_name":"g3","title":"Three","install":{{"executable":"{}","platform":"linux"}}}}
+            ]}}"#,
+                abs("/a/one"),
+                abs("/a/two"),
+                abs("/a/three"),
+            ),
         )
         .unwrap();
         assert_eq!(

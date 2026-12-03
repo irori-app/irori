@@ -578,6 +578,7 @@ impl AccountsView {
                     })
             });
 
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
         let mut panel = card(cx)
             .p_4()
             .gap_3()
@@ -597,8 +598,8 @@ impl AccountsView {
             )
             .child(body);
 
+        #[cfg(target_os = "linux")]
         if runner == Runner::Xbox {
-            #[cfg(target_os = "linux")]
             if let Some(live_row) = self.render_xbox_live_row(cx) {
                 panel = panel.child(live_row);
             }

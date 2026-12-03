@@ -49,6 +49,7 @@ mod importers;
 mod model;
 #[cfg(test)]
 mod tests;
+#[cfg(target_os = "linux")]
 mod xbox_rows;
 
 use importers::{ExternalLauncher, ImporterProbe};

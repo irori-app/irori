@@ -818,7 +818,7 @@ mod tests {
         if cfg!(target_os = "linux") {
             assert_eq!(tabs, ["hud", "performance", "optiscaler", "replay"]);
         } else if cfg!(target_os = "macos") {
-            assert_eq!(tabs, ["hud", "optiscaler"]);
+            assert_eq!(tabs, ["hud", "performance", "optiscaler"]);
         } else {
             assert_eq!(tabs, ["optiscaler"]);
         }
@@ -830,7 +830,7 @@ mod tests {
         if cfg!(target_os = "linux") {
             assert_eq!(without_opti, ["hud", "performance", "replay"]);
         } else if cfg!(target_os = "macos") {
-            assert_eq!(without_opti, ["hud"]);
+            assert_eq!(without_opti, ["hud", "performance"]);
         } else {
             assert!(without_opti.is_empty());
         }
