@@ -239,7 +239,7 @@ impl GamePage {
         store: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if irori_ui::copies::labelled(&self.id, cx).len() >= 2 {
+        if irori_ui::copies::of(&self.id, cx).len() >= 2 {
             return self.render_store_line(store, cx);
         }
         let mark = StoreLogo::of_runner(game.runner()).map(|logo| logo.icon().xsmall());
@@ -249,41 +249,6 @@ impl GamePage {
         p = p.text_color(self.ink.text).children(mark);
         let lbl: SharedString = store.to_uppercase().into();
         p.child(lbl).into_any_element()
-    }
-
-    /// The store the page's game is from or, for an entry of several stores'
-    /// copies, a switch between them: each shows its own copy's page, where
-    /// Play, Install and the rest act on that copy.
-    pub(super) fn render_store_line(&self, store: &str, cx: &mut Context<Self>) -> AnyElement {
-        let ink = self.ink;
-        // Each copy says what tells it apart: its store, its own title, a
-        // ROM's emulator and file.
-        let copies = irori_ui::copies::labelled(&self.id, cx);
-        if copies.len() < 2 {
-            return super::caption(store.to_string(), ink.muted).into_any_element();
-        }
-        h_flex()
-            .gap_1()
-            .flex_wrap()
-            .children(copies.into_iter().map(|(copy, label)| {
-                let id = copy.id();
-                let current = id == self.id;
-                let text = label.text();
-                Button::new(SharedString::from(format!("game-copy-{}", id.key())))
-                    .xsmall()
-                    .when(current, |b| b.outline())
-                    .when(!current, |b| b.ghost())
-                    .selected(current)
-                    .when(copy.is_installed, |b| b.icon(IconName::HardDrive))
-                    .label(text.clone())
-                    .when(!current, |b| b.tooltip(irori_ui::copies::open_label(&text)))
-                    .on_click(move |_, _, cx| {
-                        if !current {
-                            irori_ui::navigate(irori_ui::Route::Game(id.clone()), cx)
-                        }
-                    })
-            }))
-            .into_any_element()
     }
 
     /// "Feb 25, 2022 · Windows, Linux · Role-playing · Adventure".
