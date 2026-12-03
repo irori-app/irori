@@ -10,7 +10,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -20,7 +21,7 @@ use gpui_kit::{
 };
 use irori_core::{GameId, InstallPlatform, OpContext, Runner};
 use irori_runtime::{DxTool, Target};
-use irori_ui::components::{EmptyState, PageHeader};
+use irori_ui::components::EmptyState;
 use irori_ui::hooks::CloseFn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models};
@@ -948,37 +949,98 @@ impl Render for GameSettingsView {
             ),
         };
         let on_close = self.on_close.clone();
-        let header = PageHeader::new(title)
-            .description(description)
-            .when(on_close.is_none(), |header| {
-                header.action(
-                    Button::new("game-settings-defaults")
-                        .ghost()
-                        .label(t("settings.game.open_defaults"))
-                        .on_click(|_, _, cx| {
-                            irori_ui::navigate(Route::Settings("game-defaults".into()), cx)
-                        }),
-                )
-            })
-            .action(
-                Button::new("game-settings-reset-all")
-                    .outline()
-                    .icon(IconName::RotateCcw)
-                    .label(t("settings.game.reset_all.action"))
-                    .disabled(overridden == 0)
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.confirm_reset_all(window, cx)),
+        let show_desc_inline =
+            overridden > 0 && (window.viewport_size().width / window.rem_size()) >= 64.0;
+        let muted_fg = cx.theme().muted_foreground;
+        let border = cx.theme().border;
+        let header_bar = div()
+            .flex_shrink_0()
+            .w_full()
+            .border_b_1()
+            .border_color(border)
+            .px_5()
+            .py_2()
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("game-settings-back")
+                                    .ghost()
+                                    .small()
+                                    .flex_shrink_0()
+                                    .icon(IconName::ArrowLeft)
+                                    .accessibility_label(t("settings.game.back"))
+                                    .tooltip(t("settings.game.back"))
+                                    .on_click(move |_, window, cx| match &on_close {
+                                        Some(close) => close(window, cx),
+                                        None => irori_ui::navigate(Route::Game(id.clone()), cx),
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_base()
+                                    .font_semibold()
+                                    .child(title),
+                            )
+                            .when(show_desc_inline, |row| {
+                                row.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_xs()
+                                        .text_color(muted_fg)
+                                        .child(SharedString::new_static("·")),
+                                )
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_xs()
+                                        .text_color(muted_fg)
+                                        .child(description),
+                                )
+                            }),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1p5()
+                            .when(self.on_close.is_none(), |row| {
+                                row.child(
+                                    Button::new("game-settings-defaults")
+                                        .ghost()
+                                        .small()
+                                        .label(t("settings.game.open_defaults"))
+                                        .on_click(|_, _, cx| {
+                                            irori_ui::navigate(
+                                                Route::Settings("game-defaults".into()),
+                                                cx,
+                                            )
+                                        }),
+                                )
+                            })
+                            .child(
+                                Button::new("game-settings-reset-all")
+                                    .outline()
+                                    .small()
+                                    .icon(IconName::RotateCcw)
+                                    .label(t("settings.game.reset_all.action"))
+                                    .disabled(overridden == 0)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.confirm_reset_all(window, cx)
+                                    })),
+                            ),
                     ),
-            )
-            .action(
-                Button::new("game-settings-back")
-                    .outline()
-                    .icon(IconName::ArrowLeft)
-                    .label(t("settings.game.back"))
-                    .on_click(move |_, window, cx| match &on_close {
-                        Some(close) => close(window, cx),
-                        None => irori_ui::navigate(Route::Game(id.clone()), cx),
-                    }),
             );
 
         if !known {
@@ -996,10 +1058,8 @@ impl Render for GameSettingsView {
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .gap_4()
-                .p_6()
-                .child(header)
-                .child(div().flex_1().min_h_0().child(self.log.clone()))
+                .child(header_bar)
+                .child(div().flex_1().min_h_0().p_5().child(self.log.clone()))
                 .into_any_element()
         } else {
             let steam_compat = self
@@ -1086,21 +1146,7 @@ impl Render for GameSettingsView {
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .border_b_1()
-                        .border_color(cx.theme().border)
-                        .child(
-                            div()
-                                .w_full()
-                                .max_w(max_w)
-                                .px_6()
-                                .pt_4()
-                                .pb_3()
-                                .child(header),
-                        ),
-                )
+                .child(header_bar)
                 .child(
                     div()
                         .id("game-settings-content")
@@ -1112,7 +1158,7 @@ impl Render for GameSettingsView {
                             v_flex()
                                 .w_full()
                                 .max_w(max_w)
-                                .px_6()
+                                .px_5()
                                 .pt_3()
                                 .pb_8()
                                 .gap_2()
