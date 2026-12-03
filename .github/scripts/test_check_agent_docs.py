@@ -18,6 +18,9 @@ if str(SCRIPT_DIR) not in sys.path:
 from check_agent_docs import (  # noqa: E402
     AGENTS_MAX_BYTES,
     COPILOT_MAX_BYTES,
+    DOCS_MAX_BYTES,
+    LARGE_RS_BASELINE_REL,
+    LARGE_RS_CEILING,
     check_repo,
     main,
     scan_line_spans_and_links,
@@ -440,6 +443,52 @@ class CheckAgentDocsTests(unittest.TestCase):
             self.assertIn("must include at least one `<example>", joined)
             self.assertIn("nested or misordered `<example>` tags", joined)
             self.assertIn("AGENTS.md: missing on-demand routing link to `.agents/skills/broken-skill/SKILL.md`", joined)
+
+    def test_enforces_docs_byte_budget_including_design_subdir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+
+            huge = "# Huge Design Doc\n\n" + ("x" * (DOCS_MAX_BYTES + 10)) + "\n"
+            _write(root / "docs/design/huge.md", huge)
+            problems = check_repo(root)
+            self.assertTrue(
+                any("docs/design/huge.md:" in p and "doc budget" in p for p in problems),
+                problems,
+            )
+
+    def test_large_rs_ratchet_blocks_new_and_growing_monoliths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+
+            legacy_path = "crates/alpha/src/legacy.rs"
+            _write(root / legacy_path, "// line\n" * (LARGE_RS_CEILING + 50))
+            _write(
+                root / LARGE_RS_BASELINE_REL,
+                f'{{\n  "{legacy_path}": {LARGE_RS_CEILING + 50}\n}}\n',
+            )
+            # Excluded vendored crate and test files over ceiling are allowed.
+            _write(root / "crates/vendored/src/big.rs", "// v\n" * (LARGE_RS_CEILING + 200))
+            _write(root / "crates/alpha/src/ui_tests.rs", "// t\n" * (LARGE_RS_CEILING + 200))
+            self.assertEqual(check_repo(root), [])
+
+            # 1. Growing a legacy file past its baseline fails.
+            _write(root / legacy_path, "// line\n" * (LARGE_RS_CEILING + 51))
+            problems = check_repo(root)
+            self.assertTrue(any("exceeds legacy ratchet baseline" in p for p in problems), problems)
+
+            # 2. Adding a new production file over 800 lines fails.
+            _write(root / legacy_path, "// line\n" * (LARGE_RS_CEILING + 50))
+            _write(root / "crates/alpha/src/new_big.rs", "// n\n" * (LARGE_RS_CEILING + 1))
+            problems = check_repo(root)
+            self.assertTrue(any("new_big.rs" in p and "ceiling for new Rust modules" in p for p in problems), problems)
+
+            # 3. Shrinking legacy file <= 800 lines requires removing it from baseline.
+            (root / "crates/alpha/src/new_big.rs").unlink()
+            _write(root / legacy_path, "// line\n" * LARGE_RS_CEILING)
+            problems = check_repo(root)
+            self.assertTrue(any("remove it from the baseline" in p for p in problems), problems)
 
 
 if __name__ == "__main__":

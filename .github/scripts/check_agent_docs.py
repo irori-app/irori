@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import json
 import os
 from pathlib import Path
 import re
@@ -39,6 +40,9 @@ import tomllib
 
 AGENTS_MAX_BYTES = 20_000
 COPILOT_MAX_BYTES = 4_000
+DOCS_MAX_BYTES = 55_000
+LARGE_RS_CEILING = 800
+LARGE_RS_BASELINE_REL = ".github/scripts/large_rs_baseline.json"
 MIN_GRAPHS_MERMAID_BLOCKS = 5
 
 REQUIRED_DOCS = (
@@ -112,7 +116,7 @@ YAML_BLOCK_SCALAR_RE = re.compile(r"^[|>][+-]?(?:\d+)?$")
 
 
 class WorkspaceInfo:
-    """Active workspace members, package aliases, and `.rs` suffix index."""
+    """Active workspace members, excluded crates, package aliases, and `.rs` suffix index."""
 
     def __init__(
         self,
@@ -120,11 +124,13 @@ class WorkspaceInfo:
         alias_to_dir: dict[str, str],
         all_crate_pkgs: dict[str, str],
         rs_suffixes: set[str],
+        excluded_dirs: set[str] | None = None,
     ) -> None:
         self.active_members = active_members
         self.alias_to_dir = alias_to_dir
         self.all_crate_pkgs = all_crate_pkgs
         self.rs_suffixes = rs_suffixes
+        self.excluded_dirs = excluded_dirs or set()
 
 
 def _index_crate_rs_suffixes(crate_dir: Path, suffixes: set[str]) -> None:
@@ -198,7 +204,7 @@ def load_workspace_info(root: Path, problems: list[str]) -> WorkspaceInfo:
     if not active_members:
         problems.append("Cargo.toml: no active workspace crates discovered")
 
-    return WorkspaceInfo(active_members, alias_to_dir, all_crate_pkgs, rs_suffixes)
+    return WorkspaceInfo(active_members, alias_to_dir, all_crate_pkgs, rs_suffixes, excluded)
 
 
 def _strip_frontmatter_lines(lines: list[str]) -> int:
@@ -1230,6 +1236,84 @@ def check_workspace_crate_coverage(
             )
 
 
+def _lf_byte_size(path: Path) -> int:
+    return len(path.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8"))
+
+
+def is_production_rs_file(rel: str, excluded_dirs: set[str]) -> bool:
+    """Return True for active non-test Rust source files under ``crates/``."""
+    norm = rel.replace("\\", "/").lstrip("./")
+    if not norm.startswith("crates/") or not norm.endswith(".rs"):
+        return False
+    for ex in excluded_dirs:
+        prefix = ex.rstrip("/") + "/"
+        if norm.startswith(prefix):
+            return False
+    parts = norm.split("/")
+    name = parts[-1]
+    if name in ("tests.rs", "ui_tests.rs") or name.endswith("_tests.rs"):
+        return False
+    if len(parts) >= 3 and parts[2] in ("tests", "benches", "examples"):
+        return False
+    return True
+
+
+def check_large_rs_ratchet(
+    root: Path,
+    workspace: WorkspaceInfo,
+    problems: list[str],
+    ceiling: int = LARGE_RS_CEILING,
+) -> None:
+    """Enforce the 800-line ceiling on new Rust modules and prevent legacy files from growing."""
+    baseline_path = root / LARGE_RS_BASELINE_REL
+    if not baseline_path.is_file():
+        return
+    try:
+        raw = json.loads(baseline_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        problems.append(f"{LARGE_RS_BASELINE_REL}: failed to parse JSON ({exc})")
+        return
+    if not isinstance(raw, dict) or not all(
+        isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)
+        for k, v in raw.items()
+    ):
+        problems.append(f"{LARGE_RS_BASELINE_REL}: expected a JSON object mapping path strings to integer line counts")
+        return
+
+    baseline: dict[str, int] = raw
+    crates_dir = root / "crates"
+    seen: dict[str, int] = {}
+    if crates_dir.is_dir():
+        for rs_file in sorted(crates_dir.rglob("*.rs")):
+            rel = rs_file.relative_to(root).as_posix()
+            if not is_production_rs_file(rel, workspace.excluded_dirs):
+                continue
+            line_count = len(rs_file.read_text(encoding="utf-8").splitlines())
+            seen[rel] = line_count
+            if rel in baseline:
+                allowed = baseline[rel]
+                if line_count > allowed:
+                    problems.append(
+                        f"{rel}: {line_count} lines exceeds legacy ratchet baseline {allowed} "
+                        f"in {LARGE_RS_BASELINE_REL}; split using .agents/skills/irori-submodule-refactor/SKILL.md"
+                    )
+            elif line_count > ceiling:
+                problems.append(
+                    f"{rel}: {line_count} lines exceeds {ceiling}-line ceiling for new Rust modules; "
+                    "split into a thin facade plus submodules using .agents/skills/irori-submodule-refactor/SKILL.md"
+                )
+
+    for rel in sorted(baseline):
+        if rel not in seen:
+            problems.append(
+                f"{LARGE_RS_BASELINE_REL}: `{rel}` no longer exists (or is not a production file); remove it to lock in the cleanup"
+            )
+        elif seen[rel] <= ceiling:
+            problems.append(
+                f"{LARGE_RS_BASELINE_REL}: `{rel}` is now {seen[rel]} lines (<= {ceiling}); remove it from the baseline to lock in the reduction"
+            )
+
+
 def check_repo(root: Path) -> list[str]:
     """Validate ``root`` and return every problem found (empty when clean)."""
     problems: list[str] = []
@@ -1242,7 +1326,7 @@ def check_repo(root: Path) -> list[str]:
     agents_path = root / "AGENTS.md"
     agents_links_resolved: set[str] = set()
     if agents_path.is_file():
-        agents_size = agents_path.stat().st_size
+        agents_size = _lf_byte_size(agents_path)
         if agents_size > AGENTS_MAX_BYTES:
             problems.append(
                 f"AGENTS.md: {agents_size} bytes exceeds {AGENTS_MAX_BYTES}-byte context budget"
@@ -1250,7 +1334,7 @@ def check_repo(root: Path) -> list[str]:
 
     copilot_path = root / ".github" / "copilot-instructions.md"
     if copilot_path.is_file():
-        copilot_size = copilot_path.stat().st_size
+        copilot_size = _lf_byte_size(copilot_path)
         if copilot_size > COPILOT_MAX_BYTES:
             problems.append(
                 f".github/copilot-instructions.md: {copilot_size} bytes exceeds {COPILOT_MAX_BYTES}-byte budget"
@@ -1258,6 +1342,7 @@ def check_repo(root: Path) -> list[str]:
 
     workspace = load_workspace_info(root, problems)
     check_workspace_crate_coverage(root, workspace, problems)
+    check_large_rs_ratchet(root, workspace, problems)
 
     # Collect AGENTS.md links first so skill routing coverage can verify them.
     if agents_path.is_file():
@@ -1280,9 +1365,16 @@ def check_repo(root: Path) -> list[str]:
 
     skill_files = check_skills(root, agents_links_resolved, problems)
 
-    # Gather all Markdown files for relative-link + Mermaid checks.
+    # Gather all Markdown files under docs/ (including docs/design/) for budget, link, and Mermaid checks.
     docs_dir = root / "docs"
-    doc_md_files = sorted(docs_dir.glob("*.md")) if docs_dir.is_dir() else []
+    doc_md_files = sorted(docs_dir.rglob("*.md")) if docs_dir.is_dir() else []
+    for doc_file in doc_md_files:
+        doc_size = _lf_byte_size(doc_file)
+        if doc_size > DOCS_MAX_BYTES:
+            rel_doc = doc_file.relative_to(root).as_posix()
+            problems.append(
+                f"{rel_doc}: {doc_size} bytes exceeds {DOCS_MAX_BYTES}-byte doc budget; split into focused topic docs"
+            )
     scanned_md_files: list[Path] = []
     for candidate in (
         agents_path,
