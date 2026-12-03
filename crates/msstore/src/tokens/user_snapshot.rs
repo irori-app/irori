@@ -160,13 +160,9 @@ impl TokenManager {
                 slot.epoch = uuid::Uuid::new_v4().to_string();
             }
             if snapshot.selected == AccountRole::License
-                && state
-                    .store
-                    .credentials
-                    .as_ref()
-                    .is_some_and(|c| c.authenticated)
+                && let Some(creds) = state.store.credentials.clone().filter(|c| c.authenticated)
             {
-                state.remember(state.store.credentials.clone().unwrap())?;
+                state.remember(creds)?;
             }
             self.write_accounts_unlocked(&state)?;
         }

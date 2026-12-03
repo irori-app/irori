@@ -70,7 +70,8 @@ async fn get_page(url: &str, referer: Option<&'static str>) -> Result<Option<Str
 }
 
 static NEXT_DATA: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"(?s)<script id="__NEXT_DATA__" type="application/json">(.*?)</script>"#).unwrap()
+    Regex::new(r#"(?s)<script id="__NEXT_DATA__" type="application/json">(.*?)</script>"#)
+        .expect("static regex is valid")
 });
 
 fn hours(seconds: Option<f64>) -> u32 {
@@ -109,14 +110,14 @@ static GOG_TIME: Lazy<[Regex; 3]> = Lazy::new(|| {
         Regex::new(&format!(
             r#"<span class="howlongtobeat-box__time"> ?([\d.]+) h ?</span><span class="howlongtobeat-box__name">{label}</span>"#
         ))
-        .unwrap()
+        .expect("static regex is valid")
     })
 });
 static GOG_ID: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
         r#"<a target="_blank" href="https://howlongtobeat.com/game/(\d+)">HowLongToBeat</a>"#,
     )
-    .unwrap()
+    .expect("static regex is valid")
 });
 
 /// Parse the HLTB box of a GOG store page. All three times and the link are

@@ -185,6 +185,10 @@ fn is_flatpak_export(path: &Path) -> bool {
 
 /// Expand `%VAR%` references.
 pub fn expand_env(path: &str) -> PathBuf {
+    expand_env_with(path, |name| std::env::var(name).ok())
+}
+
+fn expand_env_with(path: &str, lookup: impl Fn(&str) -> Option<String>) -> PathBuf {
     let mut out = String::new();
     let mut rest = path;
     while let Some(start) = rest.find('%') {
@@ -193,9 +197,9 @@ pub fn expand_env(path: &str) -> PathBuf {
         match after.find('%') {
             Some(end) => {
                 let name = &after[..end];
-                match std::env::var(name) {
-                    Ok(v) => out.push_str(&v),
-                    Err(_) => {
+                match lookup(name) {
+                    Some(v) => out.push_str(&v),
+                    None => {
                         out.push('%');
                         out.push_str(name);
                         out.push('%');
@@ -340,12 +344,14 @@ mod tests {
 
     #[test]
     fn expands_windows_variables() {
-        // SAFETY: tests in this module don't read this variable concurrently.
-        unsafe { std::env::set_var("IRORI_TEST_DIR", "C:\\Games") };
+        let lookup = |name: &str| (name == "IRORI_TEST_DIR").then(|| "C:\\Games".to_string());
         assert_eq!(
-            expand_env("%IRORI_TEST_DIR%\\Emu\\emu.exe"),
+            expand_env_with("%IRORI_TEST_DIR%\\Emu\\emu.exe", lookup),
             PathBuf::from("C:\\Games\\Emu\\emu.exe")
         );
-        assert_eq!(expand_env("%NOPE_X%\\a"), PathBuf::from("%NOPE_X%\\a"));
+        assert_eq!(
+            expand_env_with("%NOPE_X%\\a", lookup),
+            PathBuf::from("%NOPE_X%\\a")
+        );
     }
 }

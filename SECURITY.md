@@ -39,32 +39,50 @@ Store credentials, refresh tokens, session cookies, and third-party API keys (IG
 
 ## Memory Safety Guarantees
 
-Store protocol parsers, cryptography wrappers, archive handlers, script interpreters, PE header readers, and credential vaults prohibit `unsafe` Rust code at compile time with `#![forbid(unsafe_code)]`:
+Every first-party crate that does not call OS FFI directly (42 of 48 workspace crates — covering all store APIs, store adapters, UI features, runtime orchestration, mod staging, cryptography wrappers, archive handlers, script interpreters, PE header readers, and credential vaults) prohibits `unsafe` Rust code at compile time by default via `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml` (only the 6 OS FFI crates — `core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui` — opt out for audited OS calls), and `[workspace.lints.clippy]` enforces `unwrap_used = "deny"` across all 48 crates in production code:
 
 - `crates/amazon` (`crates/amazon/src/lib.rs`)
 - `crates/app-update` (`crates/app-update/src/lib.rs`)
 - `crates/depot` (`crates/depot/src/lib.rs`)
+- `crates/engines` (`crates/engines/src/lib.rs`)
 - `crates/epic` (`crates/epic/src/lib.rs`)
+- `crates/extras` (`crates/extras/src/lib.rs`)
+- `crates/feature-game` (`crates/feature-game/src/lib.rs`)
+- `crates/feature-library` (`crates/feature-library/src/lib.rs`)
+- `crates/feature-manage` (`crates/feature-manage/src/lib.rs`)
+- `crates/feature-settings` (`crates/feature-settings/src/lib.rs`)
 - `crates/file-achievements` (`crates/file-achievements/src/lib.rs`)
 - `crates/gog` (`crates/gog/src/lib.rs`)
 - `crates/gog-galaxy` (`crates/gog-galaxy/src/lib.rs`)
 - `crates/itch` (`crates/itch/src/lib.rs`)
 - `crates/launchers` (`crates/launchers/src/lib.rs`)
 - `crates/ludusavi` (`crates/ludusavi/src/lib.rs`)
+- `crates/mods` (`crates/mods/src/lib.rs`)
 - `crates/msixvc` (`crates/msixvc/src/lib.rs`)
 - `crates/msstore` (`crates/msstore/src/lib.rs`)
 - `crates/recomp` (`crates/recomp/src/lib.rs`)
 - `crates/reshade` (`crates/reshade/src/lib.rs`)
 - `crates/retroachievements` (`crates/retroachievements/src/lib.rs`)
+- `crates/runtime` (`crates/runtime/src/lib.rs`)
 - `crates/scripts` (`crates/scripts/src/lib.rs`)
 - `crates/secrets` (`crates/secrets/src/lib.rs`)
 - `crates/steam` (`crates/steam/src/lib.rs`)
+- `crates/store-amazon` (`crates/store-amazon/src/lib.rs`)
+- `crates/store-emulation` (`crates/store-emulation/src/lib.rs`)
+- `crates/store-epic` (`crates/store-epic/src/lib.rs`)
+- `crates/store-gog` (`crates/store-gog/src/lib.rs`)
+- `crates/store-itch` (`crates/store-itch/src/lib.rs`)
+- `crates/store-launchers` (`crates/store-launchers/src/lib.rs`)
+- `crates/store-recomp` (`crates/store-recomp/src/lib.rs`)
+- `crates/store-sideload` (`crates/store-sideload/src/lib.rs`)
+- `crates/store-steam` (`crates/store-steam/src/lib.rs`)
+- `crates/store-xbox` (`crates/store-xbox/src/lib.rs`)
+- `crates/store-zoom` (`crates/store-zoom/src/lib.rs`)
 - `crates/sunshine` (`crates/sunshine/src/lib.rs`)
 - `crates/sync` (`crates/sync/src/lib.rs`)
 - `crates/troubleshoot` (`crates/troubleshoot/src/lib.rs`)
 - `crates/web-downloads` (`crates/web-downloads/src/lib.rs`)
 - `crates/xbox` (`crates/xbox/src/lib.rs`)
-- `crates/extras/src/shortcuts/pe_icon.rs`
 
 ## Filesystem and Install Script Guardrails
 
