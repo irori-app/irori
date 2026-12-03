@@ -91,19 +91,28 @@ pub struct WrapperParts {
 /// The wrapper chain, outermost first, in Heroic's order: gamescope, user
 /// wrappers, MAKO's launcher (Irori's own), MangoHud (only without
 /// gamescope, which uses `--mangoapp` instead), gamemoderun, then umu-run.
-/// Empty arguments are dropped.
+/// Empty arguments are dropped from non-sandbox wrappers, but preserved in
+/// `parts.sandbox` where positional pairs like `--setenv LANGUAGE ""` need them.
 ///
 /// A sandboxed game has gamescope and gamemoderun outside the sandbox, as
 /// they need the compositor and D-Bus (gamemoderun then registers the
 /// sandbox, which lives as long as the game), and the rest inside it.
 pub fn setup_wrappers(gs: &GameSettings, parts: &WrapperParts) -> Vec<Vec<String>> {
     let mut chain: Vec<Vec<String>> = Vec::new();
+    let push_cleaned = |chain: &mut Vec<Vec<String>>, cmd: Vec<String>| {
+        let cleaned: Vec<String> = cmd.into_iter().filter(|a| !a.is_empty()).collect();
+        if !cleaned.is_empty() {
+            chain.push(cleaned);
+        }
+    };
     if !parts.gamescope.is_empty() {
-        chain.push(parts.gamescope.clone());
+        push_cleaned(&mut chain, parts.gamescope.clone());
     }
-    let sandboxed = !parts.sandbox.is_empty();
+    let sandboxed = parts.sandbox.first().is_some_and(|exe| !exe.is_empty());
     if sandboxed {
-        chain.extend(parts.gamemode.iter().map(|gm| vec![gm.clone()]));
+        if let Some(gm) = &parts.gamemode {
+            push_cleaned(&mut chain, vec![gm.clone()]);
+        }
         chain.push(parts.sandbox.clone());
     }
     for w in &gs.wrapper_options {
@@ -113,10 +122,10 @@ pub fn setup_wrappers(gs: &GameSettings, parts: &WrapperParts) -> Vec<Vec<String
         }
         let mut cmd = vec![exe.to_string()];
         cmd.extend(split_args(&w.args));
-        chain.push(cmd);
+        push_cleaned(&mut chain, cmd);
     }
     if !parts.frame_generation.is_empty() {
-        chain.push(parts.frame_generation.clone());
+        push_cleaned(&mut chain, parts.frame_generation.clone());
     }
     let user_has_mangohud = gs.wrapper_options.iter().any(|w| {
         std::path::Path::new(w.exe.trim())
@@ -125,19 +134,15 @@ pub fn setup_wrappers(gs: &GameSettings, parts: &WrapperParts) -> Vec<Vec<String
             .is_some_and(|n| n == "mangohud")
     });
     if parts.gamescope.is_empty() && !parts.mangohud.is_empty() && !user_has_mangohud {
-        chain.push(parts.mangohud.clone());
+        push_cleaned(&mut chain, parts.mangohud.clone());
     }
     if let Some(gm) = parts.gamemode.as_ref().filter(|_| !sandboxed) {
-        chain.push(vec![gm.clone()]);
+        push_cleaned(&mut chain, vec![gm.clone()]);
     }
     if !parts.steam_runtime.is_empty() {
-        chain.push(parts.steam_runtime.clone());
+        push_cleaned(&mut chain, parts.steam_runtime.clone());
     }
     chain
-        .into_iter()
-        .map(|c| c.into_iter().filter(|a| !a.is_empty()).collect::<Vec<_>>())
-        .filter(|c| !c.is_empty())
-        .collect()
 }
 
 /// Join an argv into one shell-quoted string (Python `shlex.join` style), as
@@ -385,6 +390,38 @@ mod tests {
                 vec!["/usr/bin/umu-run"],
             ]
         );
+    }
+
+    #[test]
+    fn sandbox_preserves_empty_setenv_values() {
+        let gs = GameSettings {
+            wrapper_options: vec![Wrapper {
+                exe: "strace".into(),
+                args: r#"-f """#.into(),
+            }],
+            ..Default::default()
+        };
+        let parts = WrapperParts {
+            sandbox: vec![
+                "/usr/bin/bwrap".into(),
+                "--clearenv".into(),
+                "--setenv".into(),
+                "LANG".into(),
+                "en_US.UTF-8".into(),
+                "--setenv".into(),
+                "LANGUAGE".into(),
+                "".into(),
+                "--setenv".into(),
+                "LC_COLLATE".into(),
+                "C.UTF-8".into(),
+                "--".into(),
+            ],
+            ..Default::default()
+        };
+        let chain = setup_wrappers(&gs, &parts);
+        assert_eq!(chain[0], parts.sandbox);
+        assert_eq!(chain[1], vec!["strace", "-f"]);
+        assert!(shell_join(&chain[0]).contains("--setenv LANGUAGE '' --setenv LC_COLLATE"));
     }
 
     #[test]
