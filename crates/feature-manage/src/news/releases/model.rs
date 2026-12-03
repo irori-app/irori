@@ -371,6 +371,19 @@ pub(crate) fn day_column_label(date: NaiveDate) -> String {
     )
 }
 
+pub(crate) fn day_short_parts(date: NaiveDate) -> (&'static str, String) {
+    (
+        short_weekday(date.weekday()),
+        format!("{:02}/{:02}", date.month(), date.day()),
+    )
+}
+
+/// Whether a calendar column in wide week view should collapse to a compact rail
+/// so active release days get the horizontal space instead of empty columns.
+pub(crate) fn is_collapsed_empty_day(day: &CachedCalendarDay, searching: bool) -> bool {
+    !searching && !day.is_today && day.item_indices.is_empty()
+}
+
 pub(crate) fn today_utc(now_ts: u64) -> NaiveDate {
     let ts_i64 = i64::try_from(now_ts).unwrap_or(0);
     chrono::DateTime::from_timestamp(ts_i64, 0)

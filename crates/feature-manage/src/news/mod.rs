@@ -15,16 +15,20 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonRounded};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, FocusHandle, IntoElement, ParentElement as _, Pixels,
-    Render, ScrollHandle, Styled as _, Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, Styled as _, Subscription,
+    Window, div, px, rems,
 };
 use irori_services::{NewsFeedSnapshot, NewsScope};
 use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::t;
 use irori_ui::rich_text::NewsVideoHost;
 use irori_ui::{backend, models};
@@ -356,11 +360,22 @@ impl Render for NewsSection {
             });
         }
         let subtab = self.subtab;
-        let seg_btn = |id: &'static str, label: gpui_kit::SharedString, target: NewsSubTab| {
-            let active = subtab == target;
-            let btn = Button::new(id).small().label(label);
-            let btn = if active { btn.primary() } else { btn.outline() };
-            btn.on_click(cx.listener(move |this, _, window, cx| {
+        let selected_ix = match subtab {
+            NewsSubTab::MyGames => 0,
+            NewsSubTab::GamingNews => 1,
+            NewsSubTab::Releases => 2,
+        };
+        let switcher = CapsuleTabs::new("news-subtabs")
+            .selected_index(selected_ix)
+            .child(CapsuleTab::new(t("manage.news.subtab.my_games")))
+            .child(CapsuleTab::new(t("manage.news.subtab.gaming")))
+            .child(CapsuleTab::new(t("manage.news.subtab.releases")))
+            .on_click(cx.listener(|this, ix: &usize, window, cx| {
+                let target = match *ix {
+                    0 => NewsSubTab::MyGames,
+                    1 => NewsSubTab::GamingNews,
+                    _ => NewsSubTab::Releases,
+                };
                 if this.subtab != target {
                     this.news_video.update(cx, |host, cx| host.stop(cx));
                     this.subtab = target;
@@ -384,29 +399,71 @@ impl Render for NewsSection {
                     this.gaming.reader_loading = false;
                     cx.notify();
                 }
-            }))
-        };
+            }));
 
-        let switcher = h_flex()
+        let in_gaming_reader =
+            subtab == NewsSubTab::GamingNews && self.gaming.selected_article.is_some();
+        let trailing_controls: Option<AnyElement> = (!in_gaming_reader).then(|| {
+            let (search_entity, refreshing) = match subtab {
+                NewsSubTab::MyGames => (&self.search, self.my_games.refreshing),
+                NewsSubTab::GamingNews => (&self.gaming_search, self.gaming.refreshing),
+                NewsSubTab::Releases => (&self.releases_search, self.releases.refreshing),
+            };
+            let refresh_btn = Button::new("news-header-refresh")
+                .outline()
+                .rounded(ButtonRounded::Large)
+                .icon(IconName::RefreshCw)
+                .loading(refreshing)
+                .tooltip(t("manage.news.refresh"))
+                .accessibility_label(t("manage.news.refresh"))
+                .on_click(cx.listener(move |this, _, window, cx| match subtab {
+                    NewsSubTab::MyGames => this.load_my_games(true, window, cx),
+                    NewsSubTab::GamingNews => this.load_gaming_news(true, window, cx),
+                    NewsSubTab::Releases => this.load_releases(true, window, cx),
+                }));
+            let extra_action: Option<AnyElement> = match subtab {
+                NewsSubTab::MyGames => Some(self.render_my_games_overflow_btn(cx)),
+                NewsSubTab::GamingNews => Some(
+                    Button::new("gaming-sources-btn")
+                        .outline()
+                        .rounded(ButtonRounded::Large)
+                        .icon(IconName::ListFilter)
+                        .label(t("manage.news.gaming.sources"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_sources_dialog(window, cx);
+                        }))
+                        .into_any_element(),
+                ),
+                NewsSubTab::Releases => None,
+            };
+
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div().w(rems(15.)).min_w_0().child(
+                        Input::new(search_entity)
+                            .prefix(Icon::new(IconName::Search).small())
+                            .cleanable(true)
+                            .rounded_full()
+                            .px_3(),
+                    ),
+                )
+                .child(refresh_btn)
+                .children(extra_action)
+                .into_any_element()
+        });
+
+        let header = h_flex()
+            .debug_selector(|| "news-unified-header".into())
             .flex_shrink_0()
+            .w_full()
             .flex_wrap()
             .items_center()
-            .gap_1p5()
-            .child(seg_btn(
-                "news-subtab-my-games",
-                t("manage.news.subtab.my_games"),
-                NewsSubTab::MyGames,
-            ))
-            .child(seg_btn(
-                "news-subtab-gaming",
-                t("manage.news.subtab.gaming"),
-                NewsSubTab::GamingNews,
-            ))
-            .child(seg_btn(
-                "news-subtab-releases",
-                t("manage.news.subtab.releases"),
-                NewsSubTab::Releases,
-            ));
+            .justify_between()
+            .gap_2()
+            .child(switcher)
+            .when_some(trailing_controls, |row, controls| row.child(controls));
 
         let active_body = match self.subtab {
             NewsSubTab::MyGames => self.render_my_games(window, cx),
@@ -417,9 +474,9 @@ impl Render for NewsSection {
         v_flex()
             .size_full()
             .min_h_0()
-            .gap_4()
+            .gap_3()
             .image_cache(self.images.clone())
-            .child(switcher)
+            .child(header)
             .child(div().flex_1().min_h_0().w_full().child(active_body))
     }
 }

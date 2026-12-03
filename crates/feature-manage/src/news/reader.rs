@@ -155,10 +155,15 @@ impl NewsSection {
         let nav_id = game_id.clone();
         let badge = match entry.item.kind {
             NewsKind::PatchNotes => Tag::success()
+                .outline()
                 .xsmall()
                 .child(t("manage.news.filter.patches")),
-            NewsKind::News => Tag::info().xsmall().child(t("manage.news.filter.news")),
+            NewsKind::News => Tag::info()
+                .outline()
+                .xsmall()
+                .child(t("manage.news.filter.news")),
             NewsKind::Promo => Tag::secondary()
+                .outline()
                 .xsmall()
                 .child(t("manage.news.filter.promo")),
         };
@@ -177,10 +182,11 @@ impl NewsSection {
             cx,
         );
 
-        panel(cx)
+        let content = v_flex()
+            .debug_selector(|| "news-my-games-reader-column".into())
             .w_full()
-            .debug_selector(|| "news-my-games-reader-panel".into())
-            .p_5()
+            .max_w(rems(50.))
+            .mx_auto()
             .gap_3p5()
             .child(
                 h_flex()
@@ -241,16 +247,24 @@ impl NewsSection {
                     .pt_2()
                     .child(div().text_xs().text_color(muted).child(source_footer))
                     .when_some(open_url, |r, url| {
-                        r.child(
-                            Button::new("news-reader-open-original")
-                                .small()
-                                .outline()
-                                .icon(IconName::ExternalLink)
-                                .label(t("manage.news.open_original"))
-                                .on_click(move |_, _, cx| cx.open_url(&url)),
-                        )
+                        let tip = irori_ui::web_url_display(&url);
+                        let mut btn = Button::new("news-reader-open-original")
+                            .small()
+                            .outline()
+                            .icon(IconName::ExternalLink)
+                            .label(t("manage.news.open_original"));
+                        if let Some(dest) = tip {
+                            btn = btn.tooltip(dest);
+                        }
+                        r.child(btn.on_click(move |_, _, cx| cx.open_url(&url)))
                     }),
-            )
+            );
+
+        panel(cx)
+            .w_full()
+            .debug_selector(|| "news-my-games-reader-panel".into())
+            .p_5()
+            .child(content)
             .into_any_element()
     }
 }
