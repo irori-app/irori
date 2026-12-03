@@ -296,7 +296,7 @@ impl LibraryView {
         let actions_scrim = linear_gradient(
             180.,
             linear_color_stop(bg.opacity(0.), 0.),
-            linear_color_stop(bg.opacity(0.78), 1.),
+            linear_color_stop(bg.opacity(0.86), 1.),
         );
         let compat_enabled = self.ui_prefs.cover_compat_badges && !state.installed && !focus_view;
         if compat_enabled {
@@ -393,17 +393,19 @@ impl LibraryView {
         // Consistent theme accent keeps rapid cover hovering instant with zero
         // colour-swap flash and avoids generating *-ambient.jpg blur files on disk.
         let hover_glow = (active && lifts).then(|| BoxShadow {
-            color: primary_color.opacity(0.45),
+            color: gpui_kit::black().opacity(0.48),
             offset: point(px(0.), px(10.)),
-            blur_radius: px(28.),
-            spread_radius: px(-6.),
+            blur_radius: px(24.),
+            spread_radius: px(-4.),
             inset: false,
         });
         let draw_badges = show_badges && (active || badges_always) && !selecting;
         let has_top_right_markers = copies > 1
             || (state.has_update && state.installed && !state.sideload)
             || (state.favourite && favourite_star);
-        let hover_caption = (caption_kind == CoverCaption::Hover && active).then(|| {
+        let show_hover_title =
+            caption_kind == CoverCaption::Hover && active && !(focus_view && selected);
+        let hover_caption = show_hover_title.then(|| {
             let fade = linear_gradient(
                 180.,
                 linear_color_stop(bg_color.opacity(0.84), 0.0),

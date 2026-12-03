@@ -11,21 +11,20 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, Global, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window, div,
-    rems, transparent_black,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, Global, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription, Task,
+    WeakEntity, Window, div, rems,
 };
 use irori_core::{InstallPlatform, Runner};
 use irori_services::{EffectiveStatus, StoreFilter};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::{models, play_status};
+
+mod widgets;
+use widgets::{FilterSegment, filter_chip, section, segmented_filter_bar};
 
 use crate::filter::{self, AccountFilter, HiddenMode, InstallFilter, ViewFilter};
 use crate::value_search::{self, Section, ValueCache};
@@ -144,6 +143,8 @@ pub struct FiltersPanel {
     search: Option<Entity<InputState>>,
     /// Every filter value with its count, for the search field.
     values: ValueCache,
+    /// Whether the secondary Sort & Group drawer is expanded (`None` = auto).
+    sort_more_open: Option<bool>,
     _observe: Vec<Subscription>,
 }
 
@@ -189,6 +190,7 @@ impl FiltersPanel {
             anchor_bottom: Rc::new(Cell::new(None)),
             search: None,
             values: ValueCache::default(),
+            sort_more_open: None,
             _observe: vec![
                 cx.observe(&model, |_, _, cx| cx.notify()),
                 cx.observe(&m.library, |_, _, cx| cx.notify()),
@@ -203,6 +205,11 @@ impl FiltersPanel {
     /// in window coordinates.
     pub(crate) fn anchor_bottom(&self) -> Rc<Cell<Option<Pixels>>> {
         self.anchor_bottom.clone()
+    }
+
+    /// Reset the Sort & Group "More options" drawer state when the popover closes.
+    pub(crate) fn reset_sort_drawer(&mut self) {
+        self.sort_more_open = None;
     }
 
     fn set(&self, f: impl FnOnce(&mut ViewFilter) + 'static, cx: &mut Context<Self>) {
@@ -364,163 +371,6 @@ impl FiltersPanel {
             )
             .into_any_element()
     }
-}
-
-fn section(title: SharedString, cx: &App) -> impl IntoElement {
-    div()
-        .text_xs()
-        .font_semibold()
-        .text_color(cx.theme().muted_foreground)
-        .child(title)
-}
-
-/// Readable primary accent colour on the Filters popover surface.
-fn active_accent(cx: &App) -> Hsla {
-    let theme = cx.theme();
-    legible(theme.primary, &[theme.popover], TEXT_CONTRAST, cx)
-}
-
-/// Accent-highlighted toggle chip that caps its width to the popover so long
-/// metadata labels (e.g. genre and Steam tag names) truncate cleanly.
-fn filter_chip(
-    id: impl Into<SharedString>,
-    icon: Option<IconName>,
-    label: impl Into<SharedString>,
-    selected: bool,
-    on_click: impl Fn(&mut Window, &mut App) + 'static,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let border = theme.border;
-    let idle_bg = theme.secondary.opacity(0.35);
-    let hover_bg = theme.secondary.opacity(0.8);
-
-    let id: SharedString = id.into();
-    let debug_id = id.to_string();
-    h_flex()
-        .id(id)
-        .debug_selector(move || debug_id.clone())
-        .max_w_full()
-        .min_w_0()
-        .overflow_hidden()
-        .items_center()
-        .gap_1()
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .border_1()
-        .cursor_pointer()
-        .keyboard_focusable(cx)
-        .text_xs()
-        .when(selected, |el| {
-            el.bg(primary.opacity(0.18))
-                .border_color(primary)
-                .text_color(active_fg)
-                .font_semibold()
-        })
-        .when(!selected, |el| {
-            el.bg(idle_bg)
-                .border_color(border)
-                .text_color(muted)
-                .hover(move |s| s.bg(hover_bg).text_color(fg))
-        })
-        .when_some(icon, |el, glyph| {
-            el.child(Icon::new(glyph).xsmall().flex_shrink_0())
-        })
-        .child(div().max_w_full().min_w_0().truncate().child(label.into()))
-        .on_click(move |_, window, cx| on_click(window, cx))
-        .into_any_element()
-}
-
-type SegmentClick = Box<dyn Fn(&mut Window, &mut App)>;
-
-struct FilterSegment {
-    id: SharedString,
-    icon: Option<IconName>,
-    label: SharedString,
-    selected: bool,
-    on_click: SegmentClick,
-}
-
-impl FilterSegment {
-    fn new(
-        id: impl Into<SharedString>,
-        icon: Option<IconName>,
-        label: impl Into<SharedString>,
-        selected: bool,
-        on_click: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
-        Self {
-            id: id.into(),
-            icon,
-            label: label.into(),
-            selected,
-            on_click: Box::new(on_click),
-        }
-    }
-}
-
-/// Single-choice segmented bar with unmistakable accent styling on the active
-/// segment.
-fn segmented_filter_bar(segments: impl IntoIterator<Item = FilterSegment>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let rail_bg = theme.secondary.opacity(0.45);
-    let hover_bg = theme.secondary.opacity(0.85);
-    let border = theme.border;
-    let radius = theme.radius;
-
-    h_flex()
-        .w_full()
-        .p_0p5()
-        .gap_1()
-        .rounded(radius)
-        .bg(rail_bg)
-        .border_1()
-        .border_color(border)
-        .children(segments.into_iter().map(move |seg| {
-            let on_click = seg.on_click;
-            let debug_id = seg.id.to_string();
-            h_flex()
-                .id(seg.id)
-                .debug_selector(move || debug_id.clone())
-                .flex_auto()
-                .min_w_0()
-                .justify_center()
-                .items_center()
-                .gap_1()
-                .px_1p5()
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .cursor_pointer()
-                .keyboard_focusable(cx)
-                .text_xs()
-                .when(seg.selected, |el| {
-                    el.bg(primary.opacity(0.18))
-                        .border_color(primary)
-                        .text_color(active_fg)
-                        .font_semibold()
-                })
-                .when(!seg.selected, |el| {
-                    el.border_color(transparent_black())
-                        .text_color(muted)
-                        .hover(move |s| s.bg(hover_bg).text_color(fg))
-                })
-                .when_some(seg.icon, |el, glyph| {
-                    el.child(Icon::new(glyph).xsmall().flex_shrink_0())
-                })
-                .child(div().min_w_0().truncate().child(seg.label))
-                .on_click(move |_, window, cx| on_click(window, cx))
-        }))
-        .into_any_element()
 }
 
 /// Whether `library` contains at least one browser / web-app game.
@@ -1044,6 +894,27 @@ impl Render for FiltersPanel {
         let rem = window.rem_size();
         let max_h = filters_body_height(visible, self.anchor_bottom.get(), rem);
 
+        if crate::view::sort::has_secondary_active(f.sort, f.group) && self.sort_more_open.is_none()
+        {
+            self.sort_more_open = Some(true);
+        }
+        let more_expanded = self.sort_more_open.unwrap_or(false);
+        let panel_weak = cx.entity().downgrade();
+        let organize = crate::view::sort::render_organize_section(
+            model.clone(),
+            &f,
+            more_expanded,
+            move |cx| {
+                panel_weak
+                    .update(cx, |this, cx| {
+                        this.sort_more_open = Some(!more_expanded);
+                        cx.notify();
+                    })
+                    .ok();
+            },
+            cx,
+        );
+
         let install_model = model.clone();
         let platform_model = model.clone();
         let sections = v_flex().w_full().min_w_0().max_h(max_h).child(
@@ -1055,6 +926,8 @@ impl Render for FiltersPanel {
                         .overflow_y_scrollbar()
                         .pr_3()
                         .gap_4()
+                        .child(organize)
+                        .child(irori_ui::surface::hairline(cx))
                         .when_some(stores, |el, stores| el.child(stores))
                         .when_some(accounts, |el, accounts| el.child(accounts))
                         .when_some(systems, |el, systems| el.child(systems))
@@ -1140,7 +1013,7 @@ impl Render for FiltersPanel {
                     .justify_between()
                     .pt_2()
                     .border_t_1()
-                    .border_color(cx.theme().border)
+                    .border_color(irori_ui::surface::hairline_color(cx))
                     .child(div().text_xs().text_color(muted).min_w_0().child(
                         match f.active_count() {
                             0 => t("library.filters.active_none"),

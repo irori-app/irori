@@ -75,7 +75,7 @@ pub(super) fn game_menu(
     };
     let id = game.id();
     let plan = layout_commands(&state);
-    let mut menu = menu;
+    let mut menu = menu.min_w(window.rem_size() * 14.5);
 
     // 1. Primary actions: Play/Install, Open game page, Game settings…, user actions.
     for command in plan.primary {
@@ -233,6 +233,47 @@ pub(super) fn game_menu(
             .icon(Icon::new(IconName::ListX))
             .on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| this.remove_picked(window, cx))
+                    .ok();
+            }),
+        );
+    }
+    let is_selecting = view
+        .upgrade()
+        .is_some_and(|v| v.read(cx).selection.is_active());
+    if !is_selecting {
+        let select_view = view.clone();
+        let select_id = id.clone();
+        menu = menu.separator().item(
+            PopupMenuItem::element(move |_, cx| {
+                let theme = cx.theme();
+                gpui_kit::component::h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(div().truncate().child(t("library.menu.select_multiple")))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_sm()
+                            .border_1()
+                            .border_color(irori_ui::surface::hairline_color(cx))
+                            .bg(theme.secondary.opacity(0.6))
+                            .font_family(theme.mono_font_family.clone())
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(t("library.menu.select_shortcut")),
+                    )
+            })
+            .icon(Icon::new(IconName::ListChecks))
+            .on_click(move |_, _, cx| {
+                select_view
+                    .update(cx, |this, cx| {
+                        this.selection.toggle(&select_id);
+                        cx.notify();
+                    })
                     .ok();
             }),
         );

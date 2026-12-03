@@ -2695,27 +2695,37 @@ fn look_popover_slider_clearance_and_single_line_segments(cx: &mut TestAppContex
     }
     settle(cx);
 
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let body = vcx
+            .debug_bounds("library-look-body")
+            .expect("Look body rendered");
+        let slider_wrap = vcx
+            .debug_bounds("look-tile-slider-wrap")
+            .expect("Tile size slider wrap rendered");
+        assert!(
+            slider_wrap.left() - body.left() >= px(12.),
+            "slider must leave clearance for left thumb + hover ring: wrap={slider_wrap:?} body={body:?}"
+        );
+        assert!(
+            body.right() - slider_wrap.right() >= px(12.),
+            "slider must leave clearance on right edge too: wrap={slider_wrap:?} body={body:?}"
+        );
+    }
+
+    // Expand Panels accordion to check Top of page (3 segments: Continue, Favourites, Off).
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let panels = vcx
+            .debug_bounds("look-section-panels")
+            .expect("Panels accordion rendered");
+        vcx.simulate_click(panels.center(), Default::default());
+    }
+    settle(cx);
     let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
     let panel = vcx
         .debug_bounds("library-look-panel")
         .expect("Look panel rendered");
-    let body = vcx
-        .debug_bounds("library-look-body")
-        .expect("Look body rendered");
-    let slider_wrap = vcx
-        .debug_bounds("look-tile-slider-wrap")
-        .expect("Tile size slider wrap rendered");
-    assert!(
-        slider_wrap.left() - body.left() >= px(12.),
-        "slider must leave clearance for left thumb + hover ring: wrap={slider_wrap:?} body={body:?}"
-    );
-    assert!(
-        body.right() - slider_wrap.right() >= px(12.),
-        "slider must leave clearance on right edge too: wrap={slider_wrap:?} body={body:?}"
-    );
-
-    // Top of page (3 segments: Continue, Favourites, Off) stays on one
-    // horizontal line and omits the redundant Installed option.
     assert!(vcx.debug_bounds("look-top-installed").is_none());
     let top_ids = ["look-top-recent", "look-top-favourites", "look-top-none"];
     let top_bounds: Vec<_> = top_ids
@@ -3003,12 +3013,12 @@ fn sort_popover_collapses_more_and_auto_expands_for_secondary(cx: &mut TestAppCo
     };
     settle(cx);
 
-    // Click Sort & Group trigger; More options starts collapsed.
+    // Click unified Filters & Sort trigger; More options starts collapsed.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let trigger = vcx
-            .debug_bounds("library-sort-trigger")
-            .expect("Sort trigger rendered");
+            .debug_bounds("library-filters-trigger")
+            .expect("Filters trigger rendered");
         vcx.simulate_click(trigger.center(), Default::default());
     }
     settle(cx);
@@ -3042,8 +3052,8 @@ fn sort_popover_collapses_more_and_auto_expands_for_secondary(cx: &mut TestAppCo
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let trigger = vcx
-            .debug_bounds("library-sort-trigger")
-            .expect("Sort trigger rendered");
+            .debug_bounds("library-filters-trigger")
+            .expect("Filters trigger rendered");
         vcx.simulate_click(trigger.center(), Default::default());
     }
     settle(cx);
@@ -4049,6 +4059,14 @@ fn look_popover_categories_pill_and_open_look_helper(cx: &mut TestAppContext) {
     settle(cx);
 
     assert!(!backend.settings.app().ui.cover_categories);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let covers = vcx
+            .debug_bounds("look-section-covers")
+            .expect("Covers accordion rendered in Grid Look popover");
+        vcx.simulate_click(covers.center(), Default::default());
+    }
+    settle(cx);
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let pill = vcx

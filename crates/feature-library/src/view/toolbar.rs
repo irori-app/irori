@@ -5,7 +5,7 @@
 //! once the row scrolls away.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, MoveDown, MoveUp};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
@@ -22,10 +22,10 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 
-use super::{Item, LibraryView, item_rem, layout_button};
+use super::{Item, LibraryView, item_rem};
 use crate::chips;
-use crate::filter::ViewFilter;
-use crate::{grid, layouts, views};
+use crate::filter::{Grouping, ViewFilter};
+use crate::{grid, views};
 
 /// Height of the tabs + toolbar block before it was first measured, in rem.
 pub(super) const TOOLBAR_REM: f32 = 5.5;
@@ -63,12 +63,25 @@ impl LibraryView {
         let filter_chips = chips::active_filter_chips(filter, active_tab.as_ref(), &user);
         let active = filter_chips.len();
         let sort = filter.sort;
-        let descending = filter.descending;
         let group = filter.group;
-        let searching = !filter.query.trim().is_empty();
         let panel = self.filters_panel.clone();
-        let layout = self.layout;
-        let sort_popover = self.render_sort_popover(sort, descending, group, searching, cx);
+        let filters_tooltip = {
+            let order = crate::i18n::sort_label(sort);
+            let mut parts = vec![
+                t("library.toolbar.filters_tooltip").to_string(),
+                t_args("library.toolbar.filters_sort_summary", &[("order", &order)]).to_string(),
+            ];
+            if group != Grouping::None {
+                parts.push(
+                    t_args(
+                        "library.toolbar.filters_group_summary",
+                        &[("group", &group.label())],
+                    )
+                    .to_string(),
+                );
+            }
+            SharedString::from(parts.join(" · "))
+        };
 
         let anchor_bottom = panel.read(cx).anchor_bottom();
         let panel_for_anchor = panel.clone();
@@ -180,11 +193,11 @@ impl LibraryView {
                     .child(
                         Input::new(&self.search)
                             .small()
+                            .rounded_full()
                             .prefix(Icon::new(IconName::Search).small())
                             .cleanable(true),
                     ),
             )
-            .child(sort_popover)
             .child(
                 div()
                     .relative()
@@ -196,6 +209,9 @@ impl LibraryView {
                             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                                 if this.filters_open != *open {
                                     this.filters_open = *open;
+                                    if !*open {
+                                        this.filters_panel.update(cx, |p, _| p.reset_sort_drawer());
+                                    }
                                     cx.notify();
                                 }
                             }))
@@ -203,8 +219,10 @@ impl LibraryView {
                                 Button::new("library-filters")
                                     .small()
                                     .outline()
+                                    .rounded_full()
                                     .icon(IconName::ListFilter)
                                     .selected(active > 0)
+                                    .tooltip(filters_tooltip)
                                     .label(if active > 0 {
                                         t_args(
                                             "library.toolbar.filters_active",
@@ -229,36 +247,13 @@ impl LibraryView {
                     .debug_selector(|| "library-random-trigger".into())
                     .small()
                     .outline()
+                    .rounded_full()
                     .icon(IconName::Dices)
                     .label(t("library.random.button"))
                     .tooltip(t("library.random.tooltip"))
                     .on_click(|_, window, cx| {
                         crate::dialogs::shuffle::open_shuffle_dialog(window, cx)
                     }),
-            )
-            .child(
-                div()
-                    .w(px(1.))
-                    .h(rems(1.))
-                    .bg(cx.theme().border)
-                    .flex_shrink_0(),
-            )
-            .child(
-                ButtonGroup::new("library-layout")
-                    .small()
-                    .outline()
-                    .children(layouts::LAYOUTS.into_iter().map(|l| {
-                        let (id, icon, label) = layout_button(l);
-                        Button::new(id)
-                            .icon(icon)
-                            .tooltip(label)
-                            .selected(layout == l)
-                    }))
-                    .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
-                        if let Some(l) = clicked.first().and_then(|ix| layouts::LAYOUTS.get(*ix)) {
-                            this.on_show_layout(*l, window, cx);
-                        }
-                    })),
             )
             .child(self.render_look_popover(cx));
 
@@ -350,7 +345,7 @@ impl LibraryView {
         .left_0()
         .size_full();
         let surface = irori_ui::glass::page(cx.theme().background, cx);
-        let border = cx.theme().border;
+        let border = irori_ui::surface::hairline_color(cx);
         div()
             .id("library-list-toolbar")
             .debug_selector(|| "library-list-toolbar".into())

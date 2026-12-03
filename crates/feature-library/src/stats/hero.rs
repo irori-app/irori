@@ -48,7 +48,7 @@ impl StatsView {
         });
         let tint = ambient.as_ref().map(|a| art_tint(a.rgb, cx));
         let theme = cx.theme();
-        let (bg, radius) = (theme.background, theme.radius_lg);
+        let bg = theme.background;
         let layer = || div().absolute().top_0().left_0().size_full();
         // Darken towards the text: left and bottom carry the words.
         let across = linear_gradient(
@@ -65,11 +65,12 @@ impl StatsView {
             .relative()
             .w_full()
             .h(rems(HERO_REM))
-            .rounded(radius)
+            .rounded(rems(0.85))
             .overflow_hidden()
             .bg(tint.map_or(theme.secondary, |t| t.opacity(0.25)))
             .border_1()
-            .border_color(theme.border)
+            .border_color(irori_ui::surface::hairline_color(cx))
+            .shadow(irori_ui::surface::elevation_shadow(cx))
             .when_some(ambient, |d, a| {
                 d.child(
                     gpui_kit::img(a.backdrop.clone())

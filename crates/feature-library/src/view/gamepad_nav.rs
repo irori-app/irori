@@ -59,7 +59,7 @@ impl LibraryView {
     }
 
     pub(super) fn any_popover_open(&self) -> bool {
-        self.filters_open || self.look_open || self.sort_open || self.tabs_manager_open
+        self.filters_open || self.look_open || self.tabs_manager_open
     }
 
     pub(super) fn has_side_panel(&self) -> bool {

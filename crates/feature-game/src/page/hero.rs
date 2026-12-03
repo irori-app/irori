@@ -73,10 +73,11 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ink = self.ink;
-        let (is_dark, bg, border, rad_lg) = {
+        let (is_dark, bg, rad_lg) = {
             let t = cx.theme();
-            (t.mode.is_dark(), t.background, t.border, t.radius_lg)
+            (t.mode.is_dark(), t.background, t.radius_lg)
         };
+        let border = irori_ui::surface::hairline_color(cx);
         let page_rem = self
             .page_rem(window)
             .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
@@ -154,11 +155,15 @@ impl GamePage {
         .h(px(0.));
         let status = self.render_status_line(game, cx);
         let kpi = self.render_kpi_strip(game, page_rem, compact, cx);
-        let mut cover = div().w(rems(cover_w)).flex_shrink_0().rounded(rad_lg);
-        cover = cover.overflow_hidden().shadow_lg().border_1();
-        cover = cover
-            .border_color(border)
-            .child(GameCover::new(game.clone()).width(rems(cover_w)));
+        let cover = (self.panel != Some(super::GamePanel::Focus)).then(|| {
+            let mut c = div().w(rems(cover_w)).flex_shrink_0().rounded(rad_lg);
+            c = c
+                .overflow_hidden()
+                .shadow_lg()
+                .border_1()
+                .border_color(border);
+            c.child(GameCover::new(game.clone()).width(rems(cover_w)))
+        });
         let meta_row = (meta.is_some() || !badges.is_empty()).then(|| {
             let m = meta.map(|s| div().text_sm().text_color(ink.muted).line_clamp(2).child(s));
             let mut r = h_flex().w_full().items_center().gap_2().flex_wrap();
@@ -179,7 +184,7 @@ impl GamePage {
             let d = h_flex().items_end();
             if tight { d.gap_4() } else { d.gap_6() }
         };
-        main_row = main_row.w_full().child(cover).child(id_col);
+        main_row = main_row.w_full().children(cover).child(id_col);
         let mut top = h_flex().w_full().items_center().justify_between();
         top = top.gap_3().flex_wrap().child(top_left).child(top_right);
         let pad_x = if tight {
@@ -245,7 +250,10 @@ impl GamePage {
         let mark = StoreLogo::of_runner(game.runner()).map(|logo| logo.icon().xsmall());
         let mut p = h_flex().items_center().gap_1p5().px_3().py_1();
         p = p.rounded(PILL).bg(self.ink.panel).border_1();
-        p = p.border_color(cx.theme().border).text_xs().font_bold();
+        p = p
+            .border_color(irori_ui::surface::hairline_color(cx))
+            .text_xs()
+            .font_bold();
         p = p.text_color(self.ink.text).children(mark);
         let lbl: SharedString = store.to_uppercase().into();
         p.child(lbl).into_any_element()

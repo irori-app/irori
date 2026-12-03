@@ -13,7 +13,7 @@ pub(crate) mod quick;
 pub(crate) mod remove;
 mod render_grid;
 mod render_list;
-mod sort;
+pub(crate) mod sort;
 mod tabs_manager;
 mod toolbar;
 
@@ -83,8 +83,7 @@ pub struct LibraryView {
     filters_panel: Entity<FiltersPanel>,
     pub(super) filters_open: bool,
     pub(super) look_open: bool,
-    pub(super) sort_open: bool,
-    pub(super) sort_more_open: Option<bool>,
+    look_section: Option<look::LookAccordion>,
     pub(super) tabs_manager_open: bool,
     tile_slider: Entity<SliderState>,
     scroll: VirtualListScrollHandle,
@@ -340,8 +339,7 @@ impl LibraryView {
             filters_panel,
             filters_open: false,
             look_open: crate::take_pending_open_look(cx),
-            sort_open: false,
-            sort_more_open: None,
+            look_section: None,
             tabs_manager_open: false,
             tile_slider,
             scroll: VirtualListScrollHandle::new(),
@@ -592,8 +590,8 @@ impl LibraryView {
 
     #[cfg(test)]
     pub(crate) fn close_sort_popover_for_test(&mut self, cx: &mut Context<Self>) {
-        self.sort_open = false;
-        self.sort_more_open = None;
+        self.filters_open = false;
+        self.filters_panel.update(cx, |p, _| p.reset_sort_drawer());
         cx.notify();
     }
 
@@ -1096,13 +1094,12 @@ impl LibraryView {
         let list = div()
             .size_full()
             .on_scroll_wheel(cx.listener(|this, _, _, cx| {
-                if this.filters_open || this.look_open || this.sort_open || this.tabs_manager_open {
-                    this.filters_open = false;
-                    this.look_open = false;
-                    if this.sort_open {
-                        this.sort_open = false;
-                        this.sort_more_open = None;
+                if this.filters_open || this.look_open || this.tabs_manager_open {
+                    if this.filters_open {
+                        this.filters_open = false;
+                        this.filters_panel.update(cx, |p, _| p.reset_sort_drawer());
                     }
+                    this.look_open = false;
                     this.tabs_manager_open = false;
                     cx.notify();
                 }

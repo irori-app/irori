@@ -209,10 +209,10 @@ pub const DEFAULT_STEAM_TAG_LIMIT: u32 = 20;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LibraryBackground {
-    #[default]
     None,
     /// The focused game's art, else the last played game's, else the first
     /// game shown, blurred.
+    #[default]
     GameArt,
     /// A picture the user picked (`libraryBackgroundPicture`), blurred.
     Picture,
@@ -526,7 +526,7 @@ impl Default for UiPrefs {
             accent_color: String::new(),
             density: Density::Comfortable,
             font_family: String::new(),
-            library_background: LibraryBackground::None,
+            library_background: LibraryBackground::GameArt,
             library_background_picture: String::new(),
             library_background_strength: 70,
             library_background_dim: 20,
