@@ -805,7 +805,31 @@ impl BigPictureView {
             favourite: lib.is_favourite(&id),
             hidden: lib.is_hidden(&id),
             external: !id.runner.manages_installs(),
+            needs_prepare: false,
         }
+    }
+
+    pub(super) fn page_state(&self, game: &GameInfo, cx: &App) -> GameState {
+        let mut state = Self::game_state(game, cx);
+        if let Some(page) = &self.page
+            && page.id == game.id()
+        {
+            state.needs_prepare =
+                page.extras.needs_prepare || !page.extras.matched_bundled.is_empty();
+        }
+        state
+    }
+
+    fn current_page_rows(&self, game: &GameInfo, cx: &App) -> Vec<PageRow> {
+        let state = self.page_state(game, cx);
+        let (mods_count, mods_expanded) = self.page_mods_state();
+        page_rows(
+            state,
+            install_platforms(game).len(),
+            self.show_log,
+            mods_count,
+            mods_expanded,
+        )
     }
 
     // ---- input ---------------------------------------------------------
@@ -1166,15 +1190,8 @@ impl BigPictureView {
             }
             return;
         }
-        let state = Self::game_state(&game, cx);
-        let (mods_count, mods_expanded) = self.page_mods_state();
-        let rows = page_rows(
-            state,
-            install_platforms(&game).len(),
-            self.show_log,
-            mods_count,
-            mods_expanded,
-        );
+        let state = self.page_state(&game, cx);
+        let rows = self.current_page_rows(&game, cx);
         let Some(page) = &mut self.page else {
             return;
         };
@@ -1215,6 +1232,8 @@ impl BigPictureView {
                 .cached_overrides(&id)
                 .map(|o| page::count_effective_overrides(&defaults, &o)),
             mods: Default::default(),
+            needs_prepare: false,
+            matched_bundled: Vec::new(),
         };
         let game = models(cx)
             .library
@@ -1260,67 +1279,6 @@ impl BigPictureView {
             page.extras.overrides_count =
                 Some(page::count_effective_overrides(&defaults, &overrides));
         }
-    }
-
-    /// Load locally cached compat, achievements, HLTB, and per-game settings
-    /// overrides off the UI thread (zero network calls).
-    fn load_page_extras(
-        id: GameId,
-        game: Option<Arc<GameInfo>>,
-        cx: &mut Context<Self>,
-    ) -> Task<()> {
-        let b = irori_ui::backend(cx);
-        let defaults = models(cx).settings.read(cx).app.game.clone();
-        let (key, read_id) = (id.key(), id.clone());
-        let read_task = irori_ui::run(cx, async move {
-            let compat = match game.as_ref() {
-                Some(g) => b
-                    .cached_compat(g)
-                    .await
-                    .flatten()
-                    .map(|c| page::CachedCompat {
-                        protondb: c
-                            .protondb
-                            .map(|t| t.label())
-                            .filter(|l| !matches!(*l, "Pending" | "Unknown")),
-                        steam_deck: c.steam_deck.map(|d| d.label()).filter(|l| *l != "Unknown"),
-                    }),
-                None => None,
-            };
-            let achievements = b.achievement_index().await.games.get(&key).cloned();
-            let b_set = b.clone();
-            let mods_id = read_id.clone();
-            let overrides_count = b
-                .spawn_blocking(move || b_set.settings.overrides(&read_id))
-                .await
-                .ok()
-                .map(|o| page::count_effective_overrides(&defaults, &o));
-            let b_mods = b.clone();
-            let mods = b
-                .spawn_blocking(move || b_mods.game_mods_summary(&mods_id))
-                .await
-                .unwrap_or_default();
-            let hltb_main_hours = b.hltb_times().hours.get(&key).copied();
-            Ok(page::PageExtras {
-                compat,
-                achievements,
-                hltb_main_hours,
-                overrides_count,
-                mods,
-            })
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(extras) = read_task.await {
-                let _ = this.update(cx, |this, cx| {
-                    if let Some(page) = &mut this.page
-                        && page.id == id
-                    {
-                        page.extras = extras;
-                        cx.notify();
-                    }
-                });
-            }
-        })
     }
 
     /// Alt on a cover: the focused game's main command without opening its

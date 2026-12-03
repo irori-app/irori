@@ -1309,6 +1309,7 @@ fn page_pane_tabs_cycle_and_render_in_dark_and_light_themes(cx: &mut TestAppCont
                 hltb_main_hours: Some(11),
                 overrides_count: Some(2),
                 mods: Default::default(),
+                ..Default::default()
             };
         }
         cx.notify();

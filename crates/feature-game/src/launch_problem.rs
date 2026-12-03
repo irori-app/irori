@@ -168,6 +168,8 @@ pub struct LaunchProblem {
     /// Where the game's own output starts in `tail`.
     output_start: usize,
     diagnosis: Load<Diagnosis>,
+    /// Un-installed bundled redistributables detected inside the game folder.
+    bundled_redists: Vec<irori_services::troubleshoot::BundledRedist>,
     /// The fix being applied.
     fixing: Option<Fix>,
     fix: Option<KnownFix>,
@@ -215,6 +217,7 @@ impl LaunchProblem {
             tail: Load::Loading,
             output_start: 0,
             diagnosis: Load::Loading,
+            bundled_redists: Vec::new(),
             fixing: None,
             fix: None,
             wines: Load::Idle,
@@ -236,12 +239,14 @@ impl LaunchProblem {
         });
         let (diagnose_b, id, exit_code) = (b.clone(), self.id.clone(), self.exit_code);
         let diagnosis = irori_ui::run(cx, async move {
-            diagnose_b.troubleshoot_launch(&id, exit_code).await
+            let diag = diagnose_b.troubleshoot_launch(&id, exit_code).await;
+            let bundled = diagnose_b.bundled_redists(&id).await;
+            Ok((diag, bundled))
         });
         cx.spawn_in(window, async move |this, cx| {
             let tail = tail.await;
             let fix = fix.await.ok().flatten();
-            let diagnosis = diagnosis.await;
+            let result = diagnosis.await;
             let _ = this.update(cx, |this, cx| {
                 this.tail = Load::from_result(tail.map(|t| t.map(Arc::new)));
                 if let Some(Some(tail)) = this.tail.ready() {
@@ -249,10 +254,18 @@ impl LaunchProblem {
                         tail.lines.iter().map(|(_, l)| l.as_ref()),
                     );
                 }
-                if let Ok(d) = &diagnosis {
-                    this.exit_code = d.exit_code;
+                match result {
+                    Ok((diag, bundled)) => {
+                        if let Ok(d) = &diag {
+                            this.exit_code = d.exit_code;
+                        }
+                        this.diagnosis = Load::from_result(diag);
+                        this.bundled_redists = bundled;
+                    }
+                    Err(e) => {
+                        this.diagnosis = Load::Failed(format!("{e:#}").into());
+                    }
                 }
-                this.diagnosis = Load::from_result(diagnosis);
                 this.fix = fix;
                 cx.notify();
             });
@@ -293,7 +306,13 @@ impl LaunchProblem {
 
     fn try_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.close_sheet(cx);
-        ops::play(&self.id, None, window, cx).detach();
+        ops::play_with_direct(
+            &self.id,
+            irori_services::LaunchParams::default(),
+            window,
+            cx,
+        )
+        .detach();
     }
 
     fn try_with_wine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -784,6 +803,71 @@ impl LaunchProblem {
         )
     }
 
+    fn render_bundled_redists(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let pending: Vec<std::path::PathBuf> = self
+            .bundled_redists
+            .iter()
+            .filter(|r| !r.already_installed)
+            .map(|r| r.rel_path.clone())
+            .collect();
+        if pending.is_empty() {
+            return None;
+        }
+        let count = pending.len();
+        let id_install = self.id.clone();
+        let id_choose = self.id.clone();
+        let busy = self.fixing.is_some();
+        Some(
+            Self::section(t("game.menu.bundled_prerequisites"), cx)
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(
+                            Button::new("launch-problem-install-bundled")
+                                .outline()
+                                .icon(IconName::Wrench)
+                                .disabled(busy)
+                                .label(t_args(
+                                    "game.prepare.install_count",
+                                    &[("count", &count.to_string())],
+                                ))
+                                .on_click(move |_, window, cx| {
+                                    let id = id_install.clone();
+                                    let paths = pending.clone();
+                                    let handle = window.window_handle();
+                                    cx.defer(move |cx| {
+                                        let _ = handle.update(cx, |_, window, cx| {
+                                            window.close_sheet(cx);
+                                            ops::install_bundled_redists(&id, paths, window, cx)
+                                                .detach();
+                                        });
+                                    });
+                                }),
+                        )
+                        .child(
+                            Button::new("launch-problem-choose-bundled")
+                                .ghost()
+                                .disabled(busy)
+                                .label(t("game.prepare.choose"))
+                                .on_click(move |_, window, cx| {
+                                    let id = id_choose.clone();
+                                    let handle = window.window_handle();
+                                    cx.defer(move |cx| {
+                                        let _ = handle.update(cx, |_, window, cx| {
+                                            window.close_sheet(cx);
+                                            crate::prepare_sheet::open_bundled_redists_sheet(
+                                                id, window, cx,
+                                            );
+                                        });
+                                    });
+                                }),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn summary(&self) -> SharedString {
         let code = self.exit_code.map(|c| c.to_string());
         match (self.on_request, code) {
@@ -809,6 +893,7 @@ impl Render for LaunchProblem {
             .child(div().text_sm().child(self.summary()))
             .child(self.render_hints(cx))
             .children(self.render_fixes(cx))
+            .children(self.render_bundled_redists(cx))
             .children(self.render_fix(cx))
             .children(self.render_wine(cx))
             .child(self.render_log(cx))
@@ -830,9 +915,7 @@ impl Render for LaunchProblem {
                         Button::new("launch-problem-log-open")
                             .outline()
                             .label(t("game.launch_problem.show_log"))
-                            .on_click(move |_, window, cx| {
-                                open_log_sheet(log_id.clone(), window, cx)
-                            }),
+                            .on_click(move |_, w, cx| open_log_sheet(log_id.clone(), w, cx)),
                     )
                     .child(
                         Button::new("launch-problem-settings")
@@ -849,88 +932,4 @@ impl Render for LaunchProblem {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn findings_say_what_the_checks_found() {
-        crate::i18n::register();
-        let finding = |hint, detail| Finding {
-            hint,
-            evidence: Vec::new(),
-            evidence_line: None,
-            detail,
-            confirmed: true,
-            fixes: Vec::new(),
-        };
-        let dlls = finding(
-            LaunchHint::MissingLibrary,
-            Some(Detail::Libraries {
-                dlls: vec!["msvcp140.dll".into()],
-                installed: vec![],
-            }),
-        );
-        assert!(finding_text(&dlls).contains("msvcp140.dll"));
-        let maps = finding(
-            LaunchHint::MapCount,
-            Some(Detail::MapCount { current: 65_530 }),
-        );
-        assert!(finding_text(&maps).contains("65530"));
-        let ptrace = finding(
-            LaunchHint::PtraceScope,
-            Some(Detail::PtraceScope { current: 2 }),
-        );
-        assert!(finding_text(&ptrace).contains('2'));
-        assert!(!hint_text(LaunchHint::PtraceScope).is_empty());
-        let denied = finding(
-            LaunchHint::AntiCheat,
-            Some(Detail::AntiCheat {
-                names: vec!["BattlEye".into()],
-                status: AntiCheatStatus::Denied,
-            }),
-        );
-        assert!(finding_text(&denied).contains("BattlEye"));
-        let d3d12 = finding(
-            LaunchHint::Direct3D12,
-            Some(Detail::ProgramGraphics {
-                dll: "d3d12.dll".into(),
-            }),
-        );
-        assert!(finding_text(&d3d12).contains("d3d12.dll"));
-        for hint in [
-            LaunchHint::WineserverMismatch,
-            LaunchHint::Direct3D12,
-            LaunchHint::Wined3d,
-            LaunchHint::EsyncLimit,
-        ] {
-            assert!(!hint_text(hint).is_empty());
-        }
-        // Without details, the cause's own text.
-        let plain = finding(LaunchHint::MissingLibrary, None);
-        assert_eq!(finding_text(&plain), hint_text(LaunchHint::MissingLibrary));
-        // Every fix the diagnosis can offer has a label.
-        for fix in [
-            Fix::Winetricks(vec!["vcrun2022"]),
-            Fix::AntiCheatRuntimes,
-            Fix::VerifyFiles,
-            Fix::ClearTargetExe,
-            Fix::SteamRuntime,
-            Fix::ProgramSettings,
-            Fix::MapCount,
-            Fix::PtraceScope(3),
-            Fix::EnableDxvk,
-            Fix::EnableVkd3d,
-            Fix::UseFsync,
-            Fix::StopWineserver,
-            Fix::VulkanDriver("sudo pacman -S vulkan-radeon".into()),
-            Fix::InstallProtontricks("sudo pacman -S protontricks".into()),
-            Fix::NativeLibraryCommand("sudo pacman -S openal".into()),
-            Fix::OpenRedistUrl {
-                label: "Visual C++ Redistributable",
-                url: "https://aka.ms/vs/17/release/vc_redist.x64.exe",
-            },
-        ] {
-            assert!(!LaunchProblem::fix_label(&fix).is_empty());
-        }
-    }
-}
+mod tests;

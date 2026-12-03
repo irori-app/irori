@@ -299,6 +299,7 @@
   "shell.palette.latest_crash_report": "View latest crash report",
   "shell.palette.latest_crash_report_keywords": "crash report log panic backtrace bug",
   "shell.notice.manage_rollback": "Manage / Rollback",
+  "shell.notice.prepare": "Prepare",
   "shell.nav.pinned": "Pinned",
   "shell.palette.group.live": "Running",
   "shell.palette.group.current_game": "This game",

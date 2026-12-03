@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, PathPromptOptions, SharedString, Task, Window};
-use irori_core::{ClientAction, GameId, LaunchOption, Runner, UpdateRequest};
+use irori_core::{ClientAction, GameId, LaunchOption, PrepareMode, Runner, UpdateRequest};
 use irori_extras::shortcuts::{self, ShortcutTargets};
 use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
@@ -87,6 +87,11 @@ pub fn play(
     )
 }
 
+/// Notification key shared between the install-complete toast and the
+/// prepare-ready toast so completing preparation replaces the install notice
+/// cleanly instead of stacking over it.
+pub struct GamePrepareNotice;
+
 /// Launch a game with one-off choices: verbose logs for this session, or
 /// without the store's update check.
 pub fn play_with(
@@ -98,7 +103,28 @@ pub fn play_with(
     if crate::recomp_setup::intercept_before_launch(id, &params, window, cx) {
         return Task::ready(false);
     }
-    play_with_direct(id, params, window, cx)
+    let b = backend(cx);
+    let id = id.clone();
+    let offer_task = {
+        let id = id.clone();
+        irori_ui::run(cx, async move { Ok(b.first_launch_offer(&id).await) })
+    };
+    window.spawn(cx, async move |cx| {
+        let offer = offer_task.await.unwrap_or_default();
+        if offer.should_prompt {
+            let _ = cx.update(|window, cx| {
+                crate::prepare_sheet::open_first_launch_prompt(id, params, offer, window, cx);
+            });
+            return false;
+        }
+        let launch = cx
+            .update(|window, cx| play_with_direct(&id, params, window, cx))
+            .ok();
+        match launch {
+            Some(task) => task.await,
+            None => false,
+        }
+    })
 }
 
 /// Launch a game directly without running the one-time Recomp first-run check
@@ -127,6 +153,107 @@ pub(crate) fn play_with_direct(
                 {
                     notify_error(window, cx, failure, &e);
                 }
+                false
+            }
+        })
+        .unwrap_or(false)
+    })
+}
+
+/// Prepare a game's Wine prefix and store prerequisites without starting it.
+/// On clean success, shows a concise notification; on partial failure, opens
+/// the per-item result sheet with Open log, Play anyway, and Retry failed.
+pub fn prepare_game(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
+    prepare_with_bundled(id, Vec::new(), window, cx)
+}
+
+/// Prepare `id`'s prefix/store prerequisites and, when the user explicitly
+/// approved PE-matched bundled redistributables, install them right afterward.
+pub(crate) fn prepare_with_bundled(
+    id: &GameId,
+    bundled_paths: Vec<PathBuf>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Task<bool> {
+    let b = backend(cx);
+    let title = title_of(id, cx);
+    let failure = t_args("game.prepare.failed_toast", &[("title", &title)]);
+    let ready = t_args("game.prepare.ready", &[("title", &title)]);
+    let id = id.clone();
+    let task = {
+        let id = id.clone();
+        irori_ui::run(cx, async move {
+            let mut report = b.prepare_game(&id, PrepareMode::Interactive).await?;
+            if !bundled_paths.is_empty() {
+                let extra = b.install_bundled_redists(&id, bundled_paths).await?;
+                report.steps.extend(extra.steps);
+                if report.log_file.is_none() {
+                    report.log_file = extra.log_file;
+                }
+            }
+            Ok(report)
+        })
+    };
+    window.spawn(cx, async move |cx| {
+        let result = task.await;
+        cx.update(|window, cx| match result {
+            Ok(report) if report.has_failures() => {
+                crate::prepare_sheet::open_prepare_result_sheet(id, report, window, cx);
+                false
+            }
+            Ok(_) => {
+                window
+                    .push_notification(Notification::success(ready).id::<GamePrepareNotice>(), cx);
+                true
+            }
+            Err(e) if irori_services::LaunchCancelled::of(&e) => false,
+            Err(e) => {
+                notify_error(window, cx, failure, &e);
+                false
+            }
+        })
+        .unwrap_or(false)
+    })
+}
+
+/// Cancel an in-progress first-launch preparation for `id`.
+pub fn cancel_prepare(id: &GameId, cx: &App) {
+    backend(cx).cancel_prepare(id);
+}
+
+/// Install user-selected bundled redistributable installers (`rel_paths`
+/// relative to `id`'s install directory) inside `id`'s prefix.
+pub fn install_bundled_redists(
+    id: &GameId,
+    rel_paths: Vec<PathBuf>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Task<bool> {
+    let b = backend(cx);
+    let title = title_of(id, cx);
+    let failure = t_args("game.prepare.failed_toast", &[("title", &title)]);
+    let ready = t_args("game.prepare.ready", &[("title", &title)]);
+    let id = id.clone();
+    let task = {
+        let id = id.clone();
+        irori_ui::run(cx, async move {
+            b.install_bundled_redists(&id, rel_paths).await
+        })
+    };
+    window.spawn(cx, async move |cx| {
+        let result = task.await;
+        cx.update(|window, cx| match result {
+            Ok(report) if report.has_failures() => {
+                crate::prepare_sheet::open_prepare_result_sheet(id, report, window, cx);
+                false
+            }
+            Ok(_) => {
+                notify_success(window, cx, ready);
+                true
+            }
+            Err(e) if irori_services::LaunchCancelled::of(&e) => false,
+            Err(e) => {
+                notify_error(window, cx, failure, &e);
                 false
             }
         })

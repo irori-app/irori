@@ -22,7 +22,7 @@ use gpui_kit::{
 use irori_core::{GameInfo, StatusKind};
 use irori_services::LaunchParams;
 use irori_services::userdata::MAX_RATING;
-use irori_ui::components::{ArtImage, GameCover, ProgressSummary, StoreLogo, art_image, art_img};
+use irori_ui::components::{ArtImage, GameCover, StoreLogo, art_image, art_img};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, art_tint, legible};
 use irori_ui::{backend, models};
@@ -892,6 +892,24 @@ impl GamePage {
                 })
                 .into_any_element()
             }
+            PrimaryAction::Busy(StatusKind::Redist) if backend(cx).is_preparing(&self.id) => row
+                .child(
+                    Button::new("primary-action")
+                        .primary()
+                        .large()
+                        .icon(IconName::Play)
+                        .label(t("game.prepare.start_when_ready"))
+                        .on_click(cx.listener(|this, _, window, cx| this.play(None, window, cx))),
+                )
+                .child(
+                    Button::new("cancel-prepare")
+                        .large()
+                        .ghost()
+                        .icon(IconName::X)
+                        .label(t("game.common.cancel"))
+                        .on_click(move |_, _, cx| ops::cancel_prepare(&id, cx)),
+                )
+                .into_any_element(),
             PrimaryAction::Busy(kind) => row
                 .child(
                     Button::new("primary-action")
@@ -973,6 +991,7 @@ impl GamePage {
         }
         let current = self.selected_option.clone();
         let emulated = self.id.runner == irori_core::Runner::Emulation;
+        let show_prepare = self.needs_prepare;
         let id = self.id.clone();
         let more = Button::new("play-with")
             .outline()
@@ -983,6 +1002,18 @@ impl GamePage {
             .tooltip(t("game.hero.play_with"))
             .dropdown_menu(move |mut menu, _, cx| {
                 menu = menu.label(t("game.hero.play_with"));
+                if show_prepare {
+                    let i = id.clone();
+                    menu = menu
+                        .item(
+                            PopupMenuItem::new(t("game.menu.prepare_first_launch"))
+                                .icon(IconName::Wrench)
+                                .on_click(move |_, window, cx| {
+                                    ops::prepare_game(&i, window, cx).detach();
+                                }),
+                        )
+                        .separator();
+                }
                 for option in &options {
                     let page = page.clone();
                     let chosen = option.clone();
@@ -1033,79 +1064,6 @@ impl GamePage {
             .child(play)
             .child(more)
             .into_any_element()
-    }
-
-    /// Progress, busy detail or hints below the actions.
-    pub(super) fn render_status_line(
-        &self,
-        game: &GameInfo,
-        cx: &Context<Self>,
-    ) -> Option<AnyElement> {
-        let m = models(cx);
-        let status = m.statuses.read(cx).get(&self.id).cloned();
-        if let Some(status) = status.filter(|s| {
-            s.kind.is_busy() && !matches!(s.kind, StatusKind::Playing | StatusKind::Queued)
-        }) {
-            return Some(
-                div()
-                    .max_w(rems(36.))
-                    .child(ProgressSummary::new("game-progress", status))
-                    .into_any_element(),
-            );
-        }
-        let muted = cx.theme().muted_foreground;
-        let online = m.accounts.read(cx).online;
-        if game.is_installed && !online && !game.can_run_offline {
-            return Some(
-                h_flex()
-                    .gap_2()
-                    .text_sm()
-                    .text_color(cx.theme().warning)
-                    .child(Icon::new(IconName::WifiOff).small())
-                    .child(t("game.page.offline_warning"))
-                    .into_any_element(),
-            );
-        }
-        if game.runner() == irori_core::Runner::Sideload
-            && !game.is_installed
-            && game.browser_url.is_none()
-        {
-            let path = game
-                .install
-                .as_ref()
-                .map(|i| i.executable.clone())
-                .unwrap_or_default();
-            return Some(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().warning)
-                    .child(t_args("game.hero.program_missing", &[("path", &path)]))
-                    .into_any_element(),
-            );
-        }
-        if !self.files_available && game.is_installed {
-            let path = game
-                .install_path()
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
-            return Some(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().warning)
-                    .child(t_args("game.hero.files_missing", &[("path", &path)]))
-                    .into_any_element(),
-            );
-        }
-        if game.is_installed && online && !game.can_run_offline {
-            return Some(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t("game.hero.needs_connection"))
-                    .into_any_element(),
-            );
-        }
-        None
     }
 }
 
