@@ -22,16 +22,17 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window,
-    div,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
+    Subscription, Task, Window, div, px, rems,
 };
 use irori_core::hud::{
-    DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW, DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_PRESET,
-    MAX_FPS_COLOR_THRESHOLD, MIN_FPS_COLOR_THRESHOLD, sanitize_hex6, sanitize_hud_label,
+    DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW, DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING,
+    DEFAULT_TOGGLE_PRESET, MAX_FPS_COLOR_THRESHOLD, MIN_FPS_COLOR_THRESHOLD, sanitize_hex6,
+    sanitize_hud_label,
 };
 use irori_core::{
     GameHudMode, GameHudSettings, GameId, GlobalHudMode, GlobalHudSettings, HudBackend,
@@ -128,6 +129,7 @@ pub struct HudPanel {
     preview: Entity<HudPreview>,
     shortcut: Entity<ShortcutRecorder>,
     preset_shortcut: Entity<ShortcutRecorder>,
+    logging_shortcut: Entity<ShortcutRecorder>,
     gpu_select: Entity<SelectState<Vec<HudOption>>>,
     gpu_label_input: Entity<InputState>,
     cpu_label_input: Entity<InputState>,
@@ -215,6 +217,25 @@ impl HudPanel {
                     let _ = weak_preset.update(cx, |this, cx| {
                         this.edit_mangohud(window, cx, |p| {
                             p.toggle_preset = combo.to_string();
+                        });
+                    });
+                },
+                window,
+                cx,
+            )
+        });
+
+        let weak_logging = cx.entity().downgrade();
+        let logging_shortcut = cx.new(|cx| {
+            ShortcutRecorder::with_options(
+                "hud-logging-shortcut",
+                DEFAULT_TOGGLE_LOGGING,
+                active_profile.toggle_logging.clone(),
+                false,
+                move |combo, window, cx| {
+                    let _ = weak_logging.update(cx, |this, cx| {
+                        this.edit_mangohud(window, cx, |p| {
+                            p.toggle_logging = combo.to_string();
                         });
                     });
                 },
@@ -573,6 +594,7 @@ impl HudPanel {
             preview,
             shortcut,
             preset_shortcut,
+            logging_shortcut,
             gpu_select,
             gpu_label_input,
             cpu_label_input,
@@ -972,6 +994,33 @@ impl HudPanel {
         });
     }
 
+    pub(super) fn choose_log_output_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(self.labels.logging_folder_label.clone()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(dir) = paths.into_iter().next()
+            {
+                let folder = dir.to_string_lossy().to_string();
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.edit_mangohud(window, cx, |p| p.log_output_folder = folder);
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn open_log_output_folder(&self, cx: &mut Context<Self>) {
+        let dir = self.active_mangohud().log_output_folder.trim();
+        if !dir.is_empty() {
+            cx.open_with_system(std::path::Path::new(dir));
+        }
+    }
+
     pub(super) fn reset_layout_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.edit_mangohud(window, cx, |p| {
             p.font_scale = 1.0;
@@ -1124,6 +1173,8 @@ impl HudPanel {
             .update(cx, |s, cx| s.set_combo(profile.toggle_hud.clone(), cx));
         self.preset_shortcut
             .update(cx, |s, cx| s.set_combo(profile.toggle_preset.clone(), cx));
+        self.logging_shortcut
+            .update(cx, |s, cx| s.set_combo(profile.toggle_logging.clone(), cx));
 
         let gpu_key = gpu_selection_key(&profile.gpu_selection, &self.env);
         self.gpu_select
@@ -1294,22 +1345,86 @@ impl Render for HudPanel {
             && self.display.steam_snippet.is_some()
             && self.game.mode != GameHudMode::Disabled;
 
-        let render_mangohud_tab_body = |this: &Self, cx: &mut Context<Self>| match this.active_tab {
-            HudTab::Metrics => this.render_metrics_tab(cx),
-            HudTab::Layout => this.render_layout_tab(cx),
-            HudTab::Appearance => v_flex()
-                .w_full()
-                .gap_2()
-                .child(this.render_colors_section(cx))
-                .child(this.render_hardware_section(cx))
-                .children(this.render_opengl_section(cx))
-                .into_any_element(),
+        let viewport_w = window.viewport_size().width;
+        let split_studio = viewport_w >= px(1240.);
+        let bento_wide = viewport_w >= px(1520.);
+        let left_studio_w = if viewport_w >= px(1600.) {
+            rems(33.)
+        } else {
+            rems(28.)
         };
+
+        let render_mangohud_tab_body =
+            |this: &Self, wide: bool, cx: &mut Context<Self>| match this.active_tab {
+                HudTab::Metrics => this.render_metrics_tab(wide, cx),
+                HudTab::Layout => this.render_layout_tab(wide, cx),
+                HudTab::Appearance => v_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(this.render_colors_section(cx))
+                    .child(this.render_hardware_section(cx))
+                    .children(this.render_opengl_section(cx))
+                    .into_any_element(),
+            };
 
         if self.pinned_preview {
             return match self.backend {
+                HudBackend::MangoHud if editing && split_studio => {
+                    let tab_body = render_mangohud_tab_body(self, bento_wide, cx);
+                    v_flex()
+                        .size_full()
+                        .min_h_0()
+                        .gap_2()
+                        .children(self.render_missing_mangohud(cx))
+                        .children(self.render_scope_notice(cx))
+                        .children(self.render_steam_empty_notice(cx))
+                        .child(
+                            h_flex()
+                                .flex_1()
+                                .min_h_0()
+                                .w_full()
+                                .items_stretch()
+                                .gap_4()
+                                .child(
+                                    div()
+                                        .id("hud-studio-left")
+                                        .w(left_studio_w)
+                                        .flex_shrink_0()
+                                        .h_full()
+                                        .min_h_0()
+                                        .overflow_y_scrollbar()
+                                        .child(
+                                            v_flex()
+                                                .w_full()
+                                                .pb_8()
+                                                .gap_2p5()
+                                                .child(self.preview.clone())
+                                                .child(self.render_top_quick_card(cx))
+                                                .children(self.render_steam_launch_bar(cx)),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("hud-panel-scroll")
+                                        .flex_1()
+                                        .min_w_0()
+                                        .h_full()
+                                        .min_h_0()
+                                        .overflow_y_scrollbar()
+                                        .child(
+                                            v_flex()
+                                                .w_full()
+                                                .pb_8()
+                                                .gap_2p5()
+                                                .child(self.render_tab_bar(cx))
+                                                .child(tab_body),
+                                        ),
+                                ),
+                        )
+                        .into_any_element()
+                }
                 HudBackend::MangoHud if editing => {
-                    let tab_body = render_mangohud_tab_body(self, cx);
+                    let tab_body = render_mangohud_tab_body(self, false, cx);
                     v_flex()
                         .size_full()
                         .min_h_0()
@@ -1397,8 +1512,34 @@ impl Render for HudPanel {
                         .child(self.render_mode_section(cx))
                         .children(self.render_opengl_section(cx))
                 })
-                .when(editing, |v| {
-                    let tab_body = render_mangohud_tab_body(self, cx);
+                .when(editing && split_studio, |v| {
+                    let tab_body = render_mangohud_tab_body(self, bento_wide, cx);
+                    v.child(
+                        h_flex()
+                            .w_full()
+                            .items_start()
+                            .gap_4()
+                            .child(
+                                v_flex()
+                                    .w(left_studio_w)
+                                    .flex_shrink_0()
+                                    .gap_2p5()
+                                    .child(self.preview.clone())
+                                    .child(self.render_top_quick_card(cx))
+                                    .children(self.render_steam_launch_bar(cx)),
+                            )
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_2p5()
+                                    .child(self.render_tab_bar(cx))
+                                    .child(tab_body),
+                            ),
+                    )
+                })
+                .when(editing && !split_studio, |v| {
+                    let tab_body = render_mangohud_tab_body(self, false, cx);
                     v.child(self.preview.clone())
                         .children(self.render_steam_launch_bar(cx))
                         .child(self.render_top_quick_card(cx))

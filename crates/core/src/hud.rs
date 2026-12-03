@@ -13,6 +13,9 @@ pub const DEFAULT_TOGGLE_HUD: &str = "Shift_R+F12";
 /// Default MangoHud preset cycling shortcut matching MangoHud's factory default.
 pub const DEFAULT_TOGGLE_PRESET: &str = "Shift_R+F10";
 
+/// Default MangoHud benchmark CSV logging shortcut matching MangoHud's factory default.
+pub const DEFAULT_TOGGLE_LOGGING: &str = "Shift_L+F2";
+
 /// Default lower FPS threshold (red up to this value) for `fps_color_change`.
 pub const DEFAULT_FPS_COLOR_LOW: u32 = 30;
 
@@ -196,6 +199,44 @@ impl FpsLimitMethod {
     }
 }
 
+/// MangoHud VSync override across Vulkan (`vsync`) and OpenGL (`gl_vsync`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HudVsync {
+    /// Leave VSync untouched (game / driver default).
+    #[default]
+    Default,
+    /// Force VSync off (`vsync=1`, `gl_vsync=0`).
+    Off,
+    /// Fast / Mailbox VSync (`vsync=2`, `gl_vsync=0`).
+    Mailbox,
+    /// Adaptive VSync (`vsync=0`, `gl_vsync=-1`).
+    Adaptive,
+    /// Force VSync on (`vsync=3`, `gl_vsync=1`).
+    On,
+}
+
+impl HudVsync {
+    pub const ALL: [Self; 5] = [
+        Self::Default,
+        Self::Off,
+        Self::Mailbox,
+        Self::Adaptive,
+        Self::On,
+    ];
+
+    /// `(vulkan_vsync, opengl_vsync)` values for `MangoHud.conf`, or `None` for Default.
+    pub const fn as_mangohud_values(self) -> Option<(u8, i8)> {
+        match self {
+            Self::Default => None,
+            Self::Off => Some((1, 0)),
+            Self::Mailbox => Some((2, 0)),
+            Self::Adaptive => Some((0, -1)),
+            Self::On => Some((3, 1)),
+        }
+    }
+}
+
 /// Color palette selection for MangoHud.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -357,6 +398,7 @@ pub struct CustomPresetSnapshot {
     pub gpu_fan: bool,
     pub vram: bool,
     pub cpu_stats: bool,
+    pub core_load: bool,
     pub cpu_temp: bool,
     pub cpu_mhz: bool,
     pub cpu_power: bool,
@@ -364,15 +406,20 @@ pub struct CustomPresetSnapshot {
     pub fps: bool,
     pub fps_avg: bool,
     pub fps_1_low: bool,
+    pub fps_0_1_low: bool,
     pub frametime: bool,
     pub frame_timing: bool,
+    pub histogram: bool,
     pub present_mode: bool,
+    pub resolution: bool,
+    pub refresh_rate: bool,
     pub wine: bool,
     pub winesync: bool,
     pub fsr: bool,
     pub hdr: bool,
     pub gamemode: bool,
     pub throttling_status: bool,
+    pub device_battery: bool,
     pub gamepad_battery: bool,
     pub orientation: HudOrientation,
     pub hud_compact: bool,
@@ -397,6 +444,7 @@ pub struct MangoHudProfile {
 
     // CPU & Memory group
     pub cpu_stats: bool,
+    pub core_load: bool,
     pub cpu_temp: bool,
     pub cpu_mhz: bool,
     pub cpu_power: bool,
@@ -407,17 +455,22 @@ pub struct MangoHudProfile {
     pub fps_use_label: bool,
     pub fps_avg: bool,
     pub fps_1_low: bool,
+    pub fps_0_1_low: bool,
     pub frametime: bool,
     pub frame_timing: bool,
+    pub histogram: bool,
     pub present_mode: bool,
 
-    // Runtime & Extras group
+    // Runtime, Display & Battery group
+    pub resolution: bool,
+    pub refresh_rate: bool,
     pub wine: bool,
     pub winesync: bool,
     pub fsr: bool,
     pub hdr: bool,
     pub gamemode: bool,
     pub throttling_status: bool,
+    pub device_battery: bool,
     pub gamepad_battery: bool,
 
     // Layout & Shortcut
@@ -433,9 +486,15 @@ pub struct MangoHudProfile {
     pub toggle_preset: String,
     pub no_display: bool,
 
-    // Frame Limiter
+    // Benchmark CSV logging
+    pub benchmark_logging: bool,
+    pub toggle_logging: String,
+    pub log_output_folder: String,
+
+    // Frame Limiter & VSync
     pub fps_limit: Option<u32>,
     pub fps_limit_method: FpsLimitMethod,
+    pub vsync: HudVsync,
 
     // Colors & Theme
     pub palette: HudColorPalette,
@@ -487,6 +546,7 @@ impl MangoHudProfile {
             gpu_fan: false,
             vram: false,
             cpu_stats: false,
+            core_load: false,
             cpu_temp: false,
             cpu_mhz: false,
             cpu_power: false,
@@ -495,15 +555,20 @@ impl MangoHudProfile {
             fps_use_label: false,
             fps_avg: false,
             fps_1_low: false,
+            fps_0_1_low: false,
             frametime: false,
             frame_timing: false,
+            histogram: false,
             present_mode: false,
+            resolution: false,
+            refresh_rate: false,
             wine: false,
             winesync: false,
             fsr: false,
             hdr: false,
             gamemode: false,
             throttling_status: false,
+            device_battery: false,
             gamepad_battery: false,
             position: HudPosition::TopLeft,
             orientation: HudOrientation::Vertical,
@@ -516,8 +581,12 @@ impl MangoHudProfile {
             toggle_hud: DEFAULT_TOGGLE_HUD.into(),
             toggle_preset: DEFAULT_TOGGLE_PRESET.into(),
             no_display: false,
+            benchmark_logging: false,
+            toggle_logging: DEFAULT_TOGGLE_LOGGING.into(),
+            log_output_folder: String::new(),
             fps_limit: None,
             fps_limit_method: FpsLimitMethod::Late,
+            vsync: HudVsync::Default,
             palette: HudColorPalette::MangoHudDefault,
             custom_colors: ThemeHudColors::default(),
             fps_color_change: false,
@@ -660,6 +729,7 @@ impl MangoHudProfile {
         self.gpu_fan = false;
         self.vram = false;
         self.cpu_stats = false;
+        self.core_load = false;
         self.cpu_temp = false;
         self.cpu_mhz = false;
         self.cpu_power = false;
@@ -667,15 +737,20 @@ impl MangoHudProfile {
         self.fps = false;
         self.fps_avg = false;
         self.fps_1_low = false;
+        self.fps_0_1_low = false;
         self.frametime = false;
         self.frame_timing = false;
+        self.histogram = false;
         self.present_mode = false;
+        self.resolution = false;
+        self.refresh_rate = false;
         self.wine = false;
         self.winesync = false;
         self.fsr = false;
         self.hdr = false;
         self.gamemode = false;
         self.throttling_status = false;
+        self.device_battery = false;
         self.gamepad_battery = false;
     }
 
@@ -710,7 +785,7 @@ impl MangoHudProfile {
 
     /// True when any CPU sub-sensor requires MangoHud's `cpu_stats` master flag.
     pub const fn cpu_stats_locked(&self) -> bool {
-        self.cpu_temp || self.cpu_mhz || self.cpu_power
+        self.core_load || self.cpu_temp || self.cpu_mhz || self.cpu_power
     }
 
     /// Effective `cpu_stats` state emitted to MangoHud and reflected in the UI.
@@ -728,15 +803,20 @@ impl MangoHudProfile {
             && !self.ram
             && !self.fps_avg
             && !self.fps_1_low
+            && !self.fps_0_1_low
             && !self.frametime
             && !self.frame_timing
+            && !self.histogram
             && !self.present_mode
+            && !self.resolution
+            && !self.refresh_rate
             && !self.wine
             && !self.winesync
             && !self.fsr
             && !self.hdr
             && !self.gamemode
             && !self.throttling_status
+            && !self.device_battery
             && !self.gamepad_battery
     }
 
@@ -886,6 +966,7 @@ impl MangoHudProfile {
             gpu_fan: self.gpu_fan,
             vram: self.vram,
             cpu_stats: self.cpu_stats,
+            core_load: self.core_load,
             cpu_temp: self.cpu_temp,
             cpu_mhz: self.cpu_mhz,
             cpu_power: self.cpu_power,
@@ -893,15 +974,20 @@ impl MangoHudProfile {
             fps: self.fps,
             fps_avg: self.fps_avg,
             fps_1_low: self.fps_1_low,
+            fps_0_1_low: self.fps_0_1_low,
             frametime: self.frametime,
             frame_timing: self.frame_timing,
+            histogram: self.histogram,
             present_mode: self.present_mode,
+            resolution: self.resolution,
+            refresh_rate: self.refresh_rate,
             wine: self.wine,
             winesync: self.winesync,
             fsr: self.fsr,
             hdr: self.hdr,
             gamemode: self.gamemode,
             throttling_status: self.throttling_status,
+            device_battery: self.device_battery,
             gamepad_battery: self.gamepad_battery,
             orientation: self.orientation,
             hud_compact: self.hud_compact,
@@ -920,6 +1006,7 @@ impl MangoHudProfile {
         self.gpu_fan = snapshot.gpu_fan;
         self.vram = snapshot.vram;
         self.cpu_stats = snapshot.cpu_stats;
+        self.core_load = snapshot.core_load;
         self.cpu_temp = snapshot.cpu_temp;
         self.cpu_mhz = snapshot.cpu_mhz;
         self.cpu_power = snapshot.cpu_power;
@@ -927,15 +1014,20 @@ impl MangoHudProfile {
         self.fps = snapshot.fps;
         self.fps_avg = snapshot.fps_avg;
         self.fps_1_low = snapshot.fps_1_low;
+        self.fps_0_1_low = snapshot.fps_0_1_low;
         self.frametime = snapshot.frametime;
         self.frame_timing = snapshot.frame_timing;
+        self.histogram = snapshot.histogram;
         self.present_mode = snapshot.present_mode;
+        self.resolution = snapshot.resolution;
+        self.refresh_rate = snapshot.refresh_rate;
         self.wine = snapshot.wine;
         self.winesync = snapshot.winesync;
         self.fsr = snapshot.fsr;
         self.hdr = snapshot.hdr;
         self.gamemode = snapshot.gamemode;
         self.throttling_status = snapshot.throttling_status;
+        self.device_battery = snapshot.device_battery;
         self.gamepad_battery = snapshot.gamepad_battery;
         self.orientation = snapshot.orientation;
         self.hud_compact = snapshot.hud_compact;

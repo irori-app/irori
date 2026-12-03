@@ -622,6 +622,16 @@ fn apply_launch_env(
     if is_linux && is_nvidia_mode(manifest) && !env.contains_key("PROTON_ENABLE_NVAPI") {
         env.insert("PROTON_ENABLE_NVAPI".into(), "1".into());
     }
+
+    if is_linux
+        && manifest
+            .optiscaler
+            .as_ref()
+            .is_some_and(|cfg| cfg.fsr4_upgrade)
+        && !env.contains_key("PROTON_FSR4_UPGRADE")
+    {
+        env.insert("PROTON_FSR4_UPGRADE".into(), "1".into());
+    }
 }
 
 #[cfg(test)]
@@ -673,6 +683,7 @@ mod tests {
                 proxy_dll: ProxyDll::Dxgi,
                 enable_optipatcher: false,
                 shortcut_key: None,
+                ..Default::default()
             },
             &["dxgi", "nvapi64"],
         );
@@ -716,6 +727,7 @@ mod tests {
                 proxy_dll: ProxyDll::OptiScalerAsi,
                 enable_optipatcher: false,
                 shortcut_key: None,
+                ..Default::default()
             },
             &["OptiScaler.asi", "nvapi64"],
         );
@@ -731,6 +743,7 @@ mod tests {
                 proxy_dll: ProxyDll::OptiScalerAsi,
                 enable_optipatcher: true,
                 shortcut_key: None,
+                ..Default::default()
             },
             &["OptiScaler.asi"],
         );
@@ -749,6 +762,7 @@ mod tests {
                 proxy_dll: ProxyDll::Version,
                 enable_optipatcher: false,
                 shortcut_key: None,
+                ..Default::default()
             },
             &["version"],
         );
@@ -780,6 +794,35 @@ mod tests {
     }
 
     #[test]
+    fn fsr4_upgrade_sets_proton_env_on_linux_without_clobbering_override() {
+        let fsr4_manifest = optiscaler_manifest(
+            OptiscalerConfig {
+                fsr4_upgrade: true,
+                ..Default::default()
+            },
+            &["dxgi", "nvapi64"],
+        );
+
+        let mut env = BTreeMap::new();
+        apply_launch_env(&fsr4_manifest, true, true, &mut env);
+        assert_eq!(
+            env.get("PROTON_FSR4_UPGRADE").map(String::as_str),
+            Some("1")
+        );
+
+        let mut user_off = BTreeMap::from([("PROTON_FSR4_UPGRADE".into(), "0".into())]);
+        apply_launch_env(&fsr4_manifest, true, true, &mut user_off);
+        assert_eq!(
+            user_off.get("PROTON_FSR4_UPGRADE").map(String::as_str),
+            Some("0")
+        );
+
+        let mut mac_env = BTreeMap::new();
+        apply_launch_env(&fsr4_manifest, true, false, &mut mac_env);
+        assert!(!mac_env.contains_key("PROTON_FSR4_UPGRADE"));
+    }
+
+    #[test]
     fn status_detects_available_updates_and_channel_switches() {
         let stable_cfg = OptiscalerConfig {
             channel: OptiscalerChannel::Stable,
@@ -787,6 +830,7 @@ mod tests {
             proxy_dll: ProxyDll::Dxgi,
             enable_optipatcher: false,
             shortcut_key: None,
+            ..Default::default()
         };
         let manifest = optiscaler_manifest(stable_cfg, &["dxgi", "nvapi64"]);
 
@@ -856,6 +900,7 @@ mod tests {
             proxy_dll: ProxyDll::Version,
             enable_optipatcher: true,
             shortcut_key: None,
+            ..Default::default()
         };
         let mut base = optiscaler_manifest(cfg, &["version", "nvapi64"]);
         base.dir = dir.path().to_path_buf();
@@ -907,6 +952,7 @@ mod tests {
                         proxy_dll: ProxyDll::Winmm,
                         enable_optipatcher: true,
                         shortcut_key: None,
+                        ..Default::default()
                     },
                     chosen_exe: None,
                     overwrite_proxy: false,
@@ -931,6 +977,7 @@ mod tests {
                     proxy_dll: ProxyDll::Version,
                     enable_optipatcher: true,
                     shortcut_key: None,
+                    ..Default::default()
                 },
                 chosen_exe: None,
                 overwrite_proxy: false,
@@ -960,6 +1007,7 @@ mod tests {
                     proxy_dll: ProxyDll::Dxgi,
                     enable_optipatcher: true,
                     shortcut_key: None,
+                    ..Default::default()
                 },
                 chosen_exe: None,
                 overwrite_proxy: false,
@@ -982,6 +1030,7 @@ mod tests {
                         proxy_dll: ProxyDll::Dxgi,
                         enable_optipatcher: true,
                         shortcut_key: None,
+                        ..Default::default()
                     },
                     chosen_exe: None,
                     overwrite_proxy: true,
@@ -1006,6 +1055,7 @@ mod tests {
                     proxy_dll: ProxyDll::Version,
                     enable_optipatcher: true,
                     shortcut_key: None,
+                    ..Default::default()
                 },
                 chosen_exe: None,
                 overwrite_proxy: false,
@@ -1119,6 +1169,7 @@ mod tests {
             proxy_dll: ProxyDll::Version,
             enable_optipatcher: false,
             shortcut_key: None,
+            ..Default::default()
         };
         let mut opti_base = optiscaler_manifest(cfg, &["version"]);
         opti_base.dir = dir.path().to_path_buf();

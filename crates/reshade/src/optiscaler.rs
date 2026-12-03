@@ -172,6 +172,161 @@ impl ProxyDll {
     }
 }
 
+/// Preferred upscaler backend for OptiScaler `[Upscalers]` INI keys.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpscalerChoice {
+    #[default]
+    Auto,
+    Xess,
+    Fsr21,
+    Fsr22,
+    Fsr31,
+    Dlss,
+}
+
+impl UpscalerChoice {
+    /// Choices supported for DirectX 12 (`Dx12Upscaler`).
+    pub const ALL_DX12: &'static [UpscalerChoice] = &[
+        UpscalerChoice::Auto,
+        UpscalerChoice::Xess,
+        UpscalerChoice::Fsr21,
+        UpscalerChoice::Fsr22,
+        UpscalerChoice::Fsr31,
+        UpscalerChoice::Dlss,
+    ];
+
+    /// Choices supported for DirectX 11 and Vulkan (`Dx11Upscaler`, `VulkanUpscaler`).
+    pub const ALL_DX11_VK: &'static [UpscalerChoice] = &[
+        UpscalerChoice::Auto,
+        UpscalerChoice::Xess,
+        UpscalerChoice::Fsr22,
+        UpscalerChoice::Fsr31,
+        UpscalerChoice::Dlss,
+    ];
+
+    pub const fn as_ini_value(self) -> &'static str {
+        match self {
+            UpscalerChoice::Auto => "auto",
+            UpscalerChoice::Xess => "xess",
+            UpscalerChoice::Fsr21 => "fsr21",
+            UpscalerChoice::Fsr22 => "fsr22",
+            UpscalerChoice::Fsr31 => "fsr31",
+            UpscalerChoice::Dlss => "dlss",
+        }
+    }
+
+    /// DX11 and Vulkan do not support `fsr21`; map it safely to `fsr22`.
+    pub const fn as_dx11_vk_ini_value(self) -> &'static str {
+        match self {
+            UpscalerChoice::Fsr21 => "fsr22",
+            other => other.as_ini_value(),
+        }
+    }
+
+    pub fn from_ini_value(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(UpscalerChoice::Auto),
+            "xess" => Some(UpscalerChoice::Xess),
+            "fsr21" => Some(UpscalerChoice::Fsr21),
+            "fsr22" => Some(UpscalerChoice::Fsr22),
+            "fsr31" => Some(UpscalerChoice::Fsr31),
+            "dlss" => Some(UpscalerChoice::Dlss),
+            _ => None,
+        }
+    }
+}
+
+/// OptiScaler `[FrameGen] FGInput` selection.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FgInput {
+    #[default]
+    Auto,
+    NoFg,
+    Dlssg,
+    FsrFg,
+    XeFg,
+    Nukems,
+}
+
+impl FgInput {
+    pub const ALL: &'static [FgInput] = &[
+        FgInput::Auto,
+        FgInput::NoFg,
+        FgInput::Dlssg,
+        FgInput::FsrFg,
+        FgInput::XeFg,
+        FgInput::Nukems,
+    ];
+
+    pub const fn as_ini_value(self) -> &'static str {
+        match self {
+            FgInput::Auto => "auto",
+            FgInput::NoFg => "nofg",
+            FgInput::Dlssg => "dlssg",
+            FgInput::FsrFg => "fsrfg",
+            FgInput::XeFg => "xefg",
+            FgInput::Nukems => "nukems",
+        }
+    }
+
+    pub fn from_ini_value(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(FgInput::Auto),
+            "nofg" => Some(FgInput::NoFg),
+            "dlssg" => Some(FgInput::Dlssg),
+            "fsrfg" => Some(FgInput::FsrFg),
+            "xefg" => Some(FgInput::XeFg),
+            "nukems" => Some(FgInput::Nukems),
+            _ => None,
+        }
+    }
+}
+
+/// OptiScaler `[FrameGen] FGOutput` selection.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FgOutput {
+    #[default]
+    Auto,
+    NoFg,
+    OptiFg,
+    FsrFg,
+    Nukems,
+}
+
+impl FgOutput {
+    pub const ALL: &'static [FgOutput] = &[
+        FgOutput::Auto,
+        FgOutput::NoFg,
+        FgOutput::OptiFg,
+        FgOutput::FsrFg,
+        FgOutput::Nukems,
+    ];
+
+    pub const fn as_ini_value(self) -> &'static str {
+        match self {
+            FgOutput::Auto => "auto",
+            FgOutput::NoFg => "nofg",
+            FgOutput::OptiFg => "optifg",
+            FgOutput::FsrFg => "fsrfg",
+            FgOutput::Nukems => "nukems",
+        }
+    }
+
+    pub fn from_ini_value(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(FgOutput::Auto),
+            "nofg" => Some(FgOutput::NoFg),
+            "optifg" => Some(FgOutput::OptiFg),
+            "fsrfg" => Some(FgOutput::FsrFg),
+            "nukems" => Some(FgOutput::Nukems),
+            _ => None,
+        }
+    }
+}
+
 /// Per-game OptiScaler configuration persisted in the install manifest.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -183,6 +338,22 @@ pub struct OptiscalerConfig {
     /// Per-game `[Menu] ShortcutKey` override (`None` = inherit global default / user's INI).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shortcut_key: Option<String>,
+    /// `[Upscalers] Dx12Upscaler` override (`Auto` leaves OptiScaler's default).
+    pub dx12_upscaler: UpscalerChoice,
+    /// `[Upscalers] Dx11Upscaler` and `VulkanUpscaler` override.
+    pub dx11_upscaler: UpscalerChoice,
+    /// `[Spoofing] Dxgi` override (`None` = `auto`, `Some(true)` = `true`, `Some(false)` = `false`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spoof_dxgi: Option<bool>,
+    /// `[Spoofing] StreamlineSpoofing` override (`None` = `auto`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub streamline_spoofing: Option<bool>,
+    /// Set `PROTON_FSR4_UPGRADE=1` on Linux Proton launches.
+    pub fsr4_upgrade: bool,
+    /// `[FrameGen] FGInput` override (`Auto` leaves OptiScaler's default).
+    pub fg_input: FgInput,
+    /// `[FrameGen] FGOutput` override (`Auto` leaves OptiScaler's default).
+    pub fg_output: FgOutput,
 }
 
 impl OptiscalerConfig {
@@ -206,8 +377,21 @@ impl OptiscalerConfig {
             gpu_driver,
             proxy_dll,
             enable_optipatcher: defaults.enable_optipatcher,
-            shortcut_key: None,
+            ..Self::default()
         }
+    }
+
+    /// Whether any setting backed by `OptiScaler.ini` differs from `other`.
+    pub fn ini_differs_from(&self, other: &Self) -> bool {
+        self.gpu_driver != other.gpu_driver
+            || self.enable_optipatcher != other.enable_optipatcher
+            || self.shortcut_key != other.shortcut_key
+            || self.dx12_upscaler != other.dx12_upscaler
+            || self.dx11_upscaler != other.dx11_upscaler
+            || self.spoof_dxgi != other.spoof_dxgi
+            || self.streamline_spoofing != other.streamline_spoofing
+            || self.fg_input != other.fg_input
+            || self.fg_output != other.fg_output
     }
 }
 
@@ -1295,16 +1479,35 @@ fn find_inline_comment(s: &str) -> Option<usize> {
     None
 }
 
+fn opt_bool_ini_value(v: Option<bool>) -> &'static str {
+    match v {
+        None => "auto",
+        Some(true) => "true",
+        Some(false) => "false",
+    }
+}
+
 /// Surgically patch `OptiScaler.ini` for `config`:
 /// - `[Plugins]` `Path=plugins` (when OptiPatcher is enabled) and `LoadAsiPlugins=true|false`
 /// - `[fakenvapi]` `UseFakenvapi=true|false`
 /// - `[Menu]` `ShortcutKey` when configured in `config.shortcut_key`
+/// - `[Upscalers]` `Dx12Upscaler`, `Dx11Upscaler`, `VulkanUpscaler` when non-default (or changed from `previous`)
+/// - `[Spoofing]` `Dxgi`, `StreamlineSpoofing` when set (or changed from `previous`)
+/// - `[FrameGen]` `FGInput`, `FGOutput` when non-default (or changed from `previous`)
 pub fn patch_optiscaler_ini(input: &str, config: &OptiscalerConfig) -> String {
+    patch_optiscaler_ini_with_previous(input, None, config)
+}
+
+fn patch_optiscaler_ini_with_previous(
+    input: &str,
+    previous: Option<&OptiscalerConfig>,
+    config: &OptiscalerConfig,
+) -> String {
     let use_fakenvapi = match config.gpu_driver {
         GpuDriverMode::MesaAuto => "true",
         GpuDriverMode::Nvidia => "false",
     };
-    let mut updates: Vec<(&str, &str, &str)> = Vec::with_capacity(4);
+    let mut updates: Vec<(&str, &str, &str)> = Vec::with_capacity(12);
     if config.enable_optipatcher {
         updates.push(("Plugins", "Path", "plugins"));
         updates.push(("Plugins", "LoadAsiPlugins", "true"));
@@ -1319,6 +1522,43 @@ pub fn patch_optiscaler_ini(input: &str, config: &OptiscalerConfig) -> String {
         .and_then(crate::optiscaler_keys::normalize_shortcut_key);
     if let Some(ref key) = normalized_shortcut {
         updates.push(("Menu", "ShortcutKey", key.as_str()));
+    }
+
+    if config.dx12_upscaler != UpscalerChoice::Auto
+        || previous.is_some_and(|p| p.dx12_upscaler != config.dx12_upscaler)
+    {
+        updates.push((
+            "Upscalers",
+            "Dx12Upscaler",
+            config.dx12_upscaler.as_ini_value(),
+        ));
+    }
+    if config.dx11_upscaler != UpscalerChoice::Auto
+        || previous.is_some_and(|p| p.dx11_upscaler != config.dx11_upscaler)
+    {
+        let v = config.dx11_upscaler.as_dx11_vk_ini_value();
+        updates.push(("Upscalers", "Dx11Upscaler", v));
+        updates.push(("Upscalers", "VulkanUpscaler", v));
+    }
+    if config.spoof_dxgi.is_some() || previous.is_some_and(|p| p.spoof_dxgi != config.spoof_dxgi) {
+        updates.push(("Spoofing", "Dxgi", opt_bool_ini_value(config.spoof_dxgi)));
+    }
+    if config.streamline_spoofing.is_some()
+        || previous.is_some_and(|p| p.streamline_spoofing != config.streamline_spoofing)
+    {
+        updates.push((
+            "Spoofing",
+            "StreamlineSpoofing",
+            opt_bool_ini_value(config.streamline_spoofing),
+        ));
+    }
+    if config.fg_input != FgInput::Auto || previous.is_some_and(|p| p.fg_input != config.fg_input) {
+        updates.push(("FrameGen", "FGInput", config.fg_input.as_ini_value()));
+    }
+    if config.fg_output != FgOutput::Auto
+        || previous.is_some_and(|p| p.fg_output != config.fg_output)
+    {
+        updates.push(("FrameGen", "FGOutput", config.fg_output.as_ini_value()));
     }
 
     patch_ini(input, &updates)
@@ -2105,11 +2345,8 @@ fn apply_reconfigure_companions(
         }
     }
 
-    // 4. Surgical OptiScaler.ini patch when FakeNVAPI, OptiPatcher, or ShortcutKey changed.
-    if old_config.gpu_driver != new_config.gpu_driver
-        || old_config.enable_optipatcher != new_config.enable_optipatcher
-        || old_config.shortcut_key != new_config.shortcut_key
-    {
+    // 4. Surgical OptiScaler.ini patch when any INI-backed option changed.
+    if old_config.ini_differs_from(new_config) {
         let reset_shortcut = old_config.shortcut_key.is_some() && new_config.shortcut_key.is_none();
         let _ = patch_tracked_ini_in_place(dir, manifest, Path::new("OptiScaler.ini"), |raw| {
             let mut cfg = new_config.clone();
@@ -2122,7 +2359,7 @@ fn apply_reconfigure_companions(
                     cfg.shortcut_key = Some(crate::optiscaler_keys::SHORTCUT_AUTO.to_string());
                 }
             }
-            patch_optiscaler_ini(raw, &cfg)
+            patch_optiscaler_ini_with_previous(raw, Some(old_config), &cfg)
         })?;
     }
 

@@ -1268,6 +1268,7 @@ fn patch_ini_applies_shortcut_key_and_preserves_comments() {
         proxy_dll: ProxyDll::Dxgi,
         enable_optipatcher: false,
         shortcut_key: Some("0x2e".into()),
+        ..Default::default()
     };
     let out = patch_optiscaler_ini(opti_in, &cfg);
     assert!(out.contains("ShortcutKey=0x2E\r\n"));
@@ -1282,6 +1283,63 @@ fn patch_ini_applies_shortcut_key_and_preserves_comments() {
         },
     );
     assert!(untouched.contains("ShortcutKey=0x2E\r\n"));
+}
+
+#[test]
+fn patch_ini_applies_upscaler_spoofing_and_framegen_options() {
+    let opti_in = concat!(
+        "[Upscalers]\r\n",
+        "Dx12Upscaler=auto\r\n",
+        "Dx11Upscaler=auto\r\n",
+        "VulkanUpscaler=auto\r\n",
+        "\r\n",
+        "[Spoofing]\r\n",
+        "Dxgi=auto\r\n",
+        "StreamlineSpoofing=auto\r\n",
+        "\r\n",
+        "[FrameGen]\r\n",
+        "FGInput=auto\r\n",
+        "FGOutput=auto\r\n",
+        "\r\n",
+        "[Plugins]\r\n",
+        "LoadAsiPlugins=false\r\n",
+        "\r\n",
+        "[fakenvapi]\r\n",
+        "UseFakenvapi=true\r\n",
+    );
+    let cfg = OptiscalerConfig {
+        dx12_upscaler: UpscalerChoice::Fsr31,
+        dx11_upscaler: UpscalerChoice::Xess,
+        spoof_dxgi: Some(true),
+        streamline_spoofing: Some(false),
+        fg_input: FgInput::Dlssg,
+        fg_output: FgOutput::OptiFg,
+        ..Default::default()
+    };
+    let patched = patch_optiscaler_ini(opti_in, &cfg);
+    assert!(patched.contains("Dx12Upscaler=fsr31\r\n"), "{patched}");
+    assert!(patched.contains("Dx11Upscaler=xess\r\n"), "{patched}");
+    assert!(patched.contains("VulkanUpscaler=xess\r\n"), "{patched}");
+    assert!(patched.contains("Dxgi=true\r\n"), "{patched}");
+    assert!(
+        patched.contains("StreamlineSpoofing=false\r\n"),
+        "{patched}"
+    );
+    assert!(patched.contains("FGInput=dlssg\r\n"), "{patched}");
+    assert!(patched.contains("FGOutput=optifg\r\n"), "{patched}");
+
+    // Backwards-compatible deserialization from legacy JSON without new fields.
+    let legacy: OptiscalerConfig = serde_json::from_str(
+        r#"{"channel":"stable","gpuDriver":"mesaAuto","proxyDll":"dxgi","enableOptipatcher":false}"#,
+    )
+    .unwrap();
+    assert_eq!(legacy.dx12_upscaler, UpscalerChoice::Auto);
+    assert_eq!(legacy.dx11_upscaler, UpscalerChoice::Auto);
+    assert_eq!(legacy.spoof_dxgi, None);
+    assert_eq!(legacy.streamline_spoofing, None);
+    assert!(!legacy.fsr4_upgrade);
+    assert_eq!(legacy.fg_input, FgInput::Auto);
+    assert_eq!(legacy.fg_output, FgOutput::Auto);
 }
 
 #[test]

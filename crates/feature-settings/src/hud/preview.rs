@@ -214,6 +214,7 @@ struct CachedPreview {
     fps_only_value: SharedString,
     fps_only_color: Hsla,
     show_frametime_graph: bool,
+    show_histogram: bool,
     frametime_minmax: SharedString,
     horizontal: bool,
     position: HudPosition,
@@ -573,7 +574,10 @@ impl HudPreview {
                 bar = bar.child(extra_seg);
             }
             if c.show_frametime_graph {
-                bar = bar.child(render_frametime_wave_compact(c.palette.frametime));
+                bar = bar.child(render_frametime_wave_compact(
+                    c.palette.frametime,
+                    c.show_histogram,
+                ));
             }
             bar
         } else {
@@ -637,6 +641,7 @@ impl HudPreview {
                     c.palette.text,
                     c.palette.frametime,
                     c.frametime_minmax.clone(),
+                    c.show_histogram,
                     scale,
                 ));
             }
@@ -1003,9 +1008,33 @@ fn render_frametime_graph_block(
     text_color: Hsla,
     line_color: Hsla,
     minmax: SharedString,
+    histogram: bool,
     scale: f32,
 ) -> impl IntoElement {
     let caption_px = (10.0 * scale).max(8.5);
+    let plot = if histogram {
+        h_flex()
+            .w_full()
+            .h(px(18.))
+            .items_end()
+            .gap(px(1.))
+            .children(FRAMETIME_WAVE_TOP_PX.iter().map(|&top| {
+                let h = (18.0 - top).clamp(3.0, 16.0);
+                div().flex_1().h(px(h)).rounded_t(px(1.)).bg(line_color)
+            }))
+    } else {
+        h_flex()
+            .w_full()
+            .h(px(18.))
+            .items_start()
+            .children(FRAMETIME_WAVE_TOP_PX.iter().map(|&top| {
+                div()
+                    .flex_1()
+                    .h_full()
+                    .pt(px(top))
+                    .child(div().w_full().h(px(1.5)).bg(line_color))
+            }))
+    };
     v_flex()
         .w_full()
         .pt_1()
@@ -1033,27 +1062,31 @@ fn render_frametime_graph_block(
                         .child(minmax),
                 ),
         )
-        .child(h_flex().w_full().h(px(18.)).items_start().children(
-            FRAMETIME_WAVE_TOP_PX.iter().map(|&top| {
+        .child(plot)
+}
+
+fn render_frametime_wave_compact(color: Hsla, histogram: bool) -> impl IntoElement {
+    if histogram {
+        h_flex()
+            .w(px(48.))
+            .h(px(14.))
+            .items_end()
+            .gap(px(1.))
+            .children(FRAMETIME_WAVE_TOP_PX.iter().take(16).map(|&top| {
+                let h = (14.0 - (top - 2.0).max(1.0)).clamp(3.0, 12.0);
+                div().flex_1().h(px(h)).rounded_t(px(1.)).bg(color)
+            }))
+    } else {
+        h_flex().w(px(48.)).h(px(14.)).items_start().children(
+            FRAMETIME_WAVE_TOP_PX.iter().take(16).map(|&top| {
                 div()
                     .flex_1()
                     .h_full()
-                    .pt(px(top))
-                    .child(div().w_full().h(px(1.5)).bg(line_color))
+                    .pt(px((top - 2.0).max(1.0)))
+                    .child(div().w_full().h(px(1.5)).bg(color))
             }),
-        ))
-}
-
-fn render_frametime_wave_compact(color: Hsla) -> impl IntoElement {
-    h_flex().w(px(48.)).h(px(14.)).items_start().children(
-        FRAMETIME_WAVE_TOP_PX.iter().take(16).map(|&top| {
-            div()
-                .flex_1()
-                .h_full()
-                .pt(px((top - 2.0).max(1.0)))
-                .child(div().w_full().h(px(1.5)).bg(color))
-        }),
-    )
+        )
+    }
 }
 
 fn render_metal_bars(color: Hsla) -> impl IntoElement {
@@ -1367,6 +1400,28 @@ fn build_cache(
             label_color: palette.cpu,
             cells: h_cells,
         });
+        if profile.core_load {
+            grid_rows.push(PreviewGridRow {
+                label: SharedString::new_static("CPU0/1"),
+                label_color: palette.cpu,
+                col2: Some(PreviewCell::plain(
+                    SharedString::new_static("24%"),
+                    palette.text,
+                )),
+                col3: Some(PreviewCell::plain(
+                    SharedString::new_static("18%"),
+                    palette.text,
+                )),
+            });
+            horizontal_segments.push(PreviewHorizontalSegment {
+                label: SharedString::new_static("CORES"),
+                label_color: palette.cpu,
+                cells: vec![PreviewCell::plain(
+                    SharedString::new_static("24% 18%"),
+                    palette.text,
+                )],
+            });
+        }
     }
 
     // RAM row.
@@ -1426,9 +1481,10 @@ fn build_cache(
         });
     }
 
-    if profile.fps_avg || profile.fps_1_low {
+    if profile.fps_avg || profile.fps_1_low || profile.fps_0_1_low {
         let avg_fps = ((sim_fps as f32) * 0.94).round().max(1.0) as u32;
         let low_1_fps = ((sim_fps as f32) * 0.78).round().max(1.0) as u32;
+        let low_0_1_fps = ((sim_fps as f32) * 0.64).round().max(1.0) as u32;
         let mut h_cells = Vec::new();
         if profile.fps_avg {
             let avg_num: SharedString = format!("{avg_fps}").into();
@@ -1466,6 +1522,24 @@ fn build_cache(
                 palette.text,
             ));
         }
+        if profile.fps_0_1_low {
+            let low_num: SharedString = format!("{low_0_1_fps}").into();
+            grid_rows.push(PreviewGridRow {
+                label: SharedString::new_static("0.1%"),
+                label_color: palette.engine,
+                col2: Some(PreviewCell::with_unit(
+                    low_num,
+                    SharedString::new_static("FPS"),
+                    palette.text,
+                )),
+                col3: None,
+            });
+            h_cells.push(PreviewCell::with_unit(
+                format!("0.1% {low_0_1_fps}"),
+                SharedString::new_static("FPS"),
+                palette.text,
+            ));
+        }
         horizontal_segments.push(PreviewHorizontalSegment {
             label: SharedString::new_static(""),
             label_color: palette.engine,
@@ -1473,6 +1547,18 @@ fn build_cache(
         });
     }
 
+    if profile.resolution {
+        extras.push(PreviewCell::plain(
+            SharedString::new_static("2560x1440"),
+            palette.text,
+        ));
+    }
+    if profile.refresh_rate {
+        extras.push(PreviewCell::plain(
+            SharedString::new_static("144Hz"),
+            palette.text,
+        ));
+    }
     if profile.wine {
         extras.push(PreviewCell::plain(
             SharedString::new_static("Proton 9.0"),
@@ -1509,6 +1595,12 @@ fn build_cache(
             palette.text,
         ));
     }
+    if profile.device_battery {
+        extras.push(PreviewCell::plain(
+            SharedString::new_static("BAT 82% · 18.4W"),
+            palette.battery,
+        ));
+    }
     if profile.gamepad_battery {
         extras.push(PreviewCell::plain(
             SharedString::new_static("PAD 85%"),
@@ -1534,6 +1626,7 @@ fn build_cache(
         fps_only_value: fps_num,
         fps_only_color: fps_color,
         show_frametime_graph,
+        show_histogram: profile.histogram,
         frametime_minmax,
         horizontal: profile.orientation == HudOrientation::Horizontal,
         position: profile.position,

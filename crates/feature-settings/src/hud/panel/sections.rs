@@ -14,7 +14,7 @@ use gpui_kit::{
     AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use irori_core::{FpsLimitMethod, GameHudMode, GlobalHudMode, HudPreset};
+use irori_core::{FpsLimitMethod, GameHudMode, GlobalHudMode, HudPreset, HudVsync};
 use irori_ui::backend;
 use irori_ui::components::{CapsuleTab, CapsuleTabs, StoreLogo};
 
@@ -662,6 +662,72 @@ impl HudPanel {
                     .child(fps_method_group),
             );
 
+        let vsync_section = v_flex()
+            .w_full()
+            .px_4()
+            .py_2p5()
+            .gap_1p5()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .child(self.labels.vsync_label.clone()),
+                    )
+                    .child(info_button(
+                        "hud-vsync-info",
+                        self.labels.vsync_help.clone(),
+                    )),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_1p5()
+                    .child(choice_button(
+                        "hud-vsync-default",
+                        self.labels.vsync_default.clone(),
+                        p.vsync == HudVsync::Default,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Default);
+                        }),
+                    ))
+                    .child(choice_button(
+                        "hud-vsync-off",
+                        self.labels.vsync_off.clone(),
+                        p.vsync == HudVsync::Off,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Off);
+                        }),
+                    ))
+                    .child(choice_button(
+                        "hud-vsync-mailbox",
+                        self.labels.vsync_mailbox.clone(),
+                        p.vsync == HudVsync::Mailbox,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Mailbox);
+                        }),
+                    ))
+                    .child(choice_button(
+                        "hud-vsync-adaptive",
+                        self.labels.vsync_adaptive.clone(),
+                        p.vsync == HudVsync::Adaptive,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Adaptive);
+                        }),
+                    ))
+                    .child(choice_button(
+                        "hud-vsync-on",
+                        self.labels.vsync_on.clone(),
+                        p.vsync == HudVsync::On,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::On);
+                        }),
+                    )),
+            );
+
         group_panel(cx)
             .child(mode_row)
             .child(
@@ -671,6 +737,7 @@ impl HudPanel {
                     .child(preset_section),
             )
             .child(div().border_t_1().border_color(border).child(fps_section))
+            .child(div().border_t_1().border_color(border).child(vsync_section))
             .into_any_element()
     }
 

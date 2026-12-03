@@ -1850,14 +1850,17 @@ pub(crate) mod title_bar_tests {
         let _tour_guard = lock_tour_test();
         let _ = start(cx);
         let bubbled_downs = Arc::new(AtomicUsize::new(0));
-        let window = cx.open_window(size(px(1100.), px(34.)), |_, cx| DragProbeHarness {
-            downloads: cx.new(irori_manage::DownloadsPill::new),
-            rail: crate::title_bar::RailConfig {
-                show: true,
-                collapsed: false,
-                left_inset_px: 0.,
-            },
-            bubbled_downs: bubbled_downs.clone(),
+        let window = cx.open_window(size(px(1100.), px(34.)), |window, cx| {
+            let body = cx.new(|cx| DragProbeHarness {
+                downloads: cx.new(irori_manage::DownloadsPill::new),
+                rail: crate::title_bar::RailConfig {
+                    show: true,
+                    collapsed: false,
+                    left_inset_px: 0.,
+                },
+                bubbled_downs: bubbled_downs.clone(),
+            });
+            gpui_kit::component::Root::new(body, window, cx)
         });
         let mut vcx = VisualTestContext::from_window(window.into(), cx);
         let draw = |vcx: &mut VisualTestContext| {
@@ -1893,6 +1896,14 @@ pub(crate) mod title_bar_tests {
         vcx.simulate_click(toggle.center(), gpui_kit::Modifiers::none());
         vcx.simulate_click(search.center(), gpui_kit::Modifiers::none());
         vcx.simulate_click(downloads.center(), gpui_kit::Modifiers::none());
+        draw(&mut vcx);
+        vcx.update(|window, cx| {
+            assert!(
+                window.has_active_dialog(cx),
+                "clicking the idle downloads button should open the Add Download dialog directly"
+            );
+            window.close_all_dialogs(cx);
+        });
         draw(&mut vcx);
         assert_eq!(
             vcx.read(|cx| navigator(cx).read(cx).current().clone()),

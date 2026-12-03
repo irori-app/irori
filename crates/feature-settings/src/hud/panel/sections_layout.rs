@@ -16,7 +16,8 @@ use gpui_kit::{
     Window, div, px, rems, rgb,
 };
 use irori_core::hud::{
-    DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW, DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_PRESET,
+    DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW, DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING,
+    DEFAULT_TOGGLE_PRESET,
 };
 use irori_core::{HudColorPalette, HudOrientation, HudPreset, ThemeHudColors};
 
@@ -135,10 +136,22 @@ impl HudPanel {
             "" => DEFAULT_TOGGLE_PRESET,
             s => s,
         };
-        hud.eq_ignore_ascii_case(preset)
+        if hud.eq_ignore_ascii_case(preset) {
+            return true;
+        }
+        if p.benchmark_logging {
+            let logging = match p.toggle_logging.trim() {
+                "" => DEFAULT_TOGGLE_LOGGING,
+                s => s,
+            };
+            if logging.eq_ignore_ascii_case(hud) || logging.eq_ignore_ascii_case(preset) {
+                return true;
+            }
+        }
+        false
     }
 
-    pub(super) fn render_layout_tab(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_layout_tab(&self, wide: bool, cx: &mut Context<Self>) -> AnyElement {
         let (border, muted_fg, bg, primary_fg, warning, radius) = {
             let t = cx.theme();
             (
@@ -588,12 +601,117 @@ impl HudPanel {
                     ),
             );
 
-        v_flex()
+        let logging_enable_row = metric_switch_row(
+            "hud-logging-enabled",
+            self.labels.logging_enable_label.clone(),
+            self.labels.logging_enable_help.clone(),
+            p.benchmark_logging,
+            cx.listener(|this, on: &bool, w, cx| {
+                this.edit_mangohud(w, cx, |p| p.benchmark_logging = *on);
+            }),
+            cx,
+        );
+        let logging_shortcut_row = field_row(
+            RowState {
+                label: self.labels.logging_shortcut_label.clone(),
+                help: self.labels.logging_shortcut_help.clone(),
+                ..Default::default()
+            },
+            self.logging_shortcut.clone().into_any_element(),
+            cx,
+        );
+        let has_custom_log_dir = !p.log_output_folder.trim().is_empty();
+        let logging_folder_controls = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1p5()
+            .child(
+                Button::new("hud-logging-choose-folder")
+                    .outline()
+                    .small()
+                    .icon(IconName::FolderOpen)
+                    .label(self.labels.logging_choose_folder.clone())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.choose_log_output_folder(window, cx);
+                    })),
+            )
+            .when(has_custom_log_dir, |row| {
+                row.child(
+                    Button::new("hud-logging-open-folder")
+                        .ghost()
+                        .small()
+                        .label(self.labels.logging_open_folder.clone())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.open_log_output_folder(cx);
+                        })),
+                )
+                .child(
+                    Button::new("hud-logging-reset-folder")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::RotateCcw)
+                        .tooltip(self.labels.logging_reset_folder.clone())
+                        .accessibility_label(self.labels.logging_reset_folder.clone())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.log_output_folder.clear());
+                        })),
+                )
+            });
+        let logging_folder_row = field_row(
+            RowState {
+                label: self.labels.logging_folder_label.clone(),
+                help: self.display.log_output_display.clone(),
+                ..Default::default()
+            },
+            logging_folder_controls.into_any_element(),
+            cx,
+        );
+        let logging_section = v_flex()
             .w_full()
-            .gap_2()
-            .child(layout_section)
-            .child(shortcuts_section)
-            .into_any_element()
+            .child(group_heading(self.labels.group_logging.clone(), cx))
+            .child(
+                group_panel(cx)
+                    .child(logging_enable_row)
+                    .when(p.benchmark_logging, |panel| {
+                        panel
+                            .child(
+                                div()
+                                    .border_t_1()
+                                    .border_color(border)
+                                    .child(logging_shortcut_row),
+                            )
+                            .child(
+                                div()
+                                    .border_t_1()
+                                    .border_color(border)
+                                    .child(logging_folder_row),
+                            )
+                    }),
+            );
+
+        if wide {
+            v_flex()
+                .w_full()
+                .gap_3()
+                .child(layout_section)
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_start()
+                        .gap_3()
+                        .child(div().flex_1().min_w_0().child(shortcuts_section))
+                        .child(div().flex_1().min_w_0().child(logging_section)),
+                )
+                .into_any_element()
+        } else {
+            v_flex()
+                .w_full()
+                .gap_2()
+                .child(layout_section)
+                .child(shortcuts_section)
+                .child(logging_section)
+                .into_any_element()
+        }
     }
 
     pub(super) fn render_hardware_section(&self, cx: &mut Context<Self>) -> AnyElement {

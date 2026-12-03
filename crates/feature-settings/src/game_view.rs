@@ -1103,6 +1103,10 @@ impl Render for GameSettingsView {
                 } else {
                     self.form.clone().into_any_element()
                 };
+            let wide_panel = !searching && self.section == GameSection::Performance;
+            let max_w = if wide_panel { rems(104.) } else { rems(48.) };
+            let narrow_perf_subtab =
+                wide_panel && !matches!(self.performance_tab, "performance" | "optiscaler");
             v_flex()
                 .flex_1()
                 .min_w_0()
@@ -1115,7 +1119,7 @@ impl Render for GameSettingsView {
                         .child(
                             div()
                                 .w_full()
-                                .max_w(rems(48.))
+                                .max_w(max_w)
                                 .px_6()
                                 .pt_6()
                                 .pb_4()
@@ -1132,7 +1136,7 @@ impl Render for GameSettingsView {
                         .child(
                             v_flex()
                                 .w_full()
-                                .max_w(rems(48.))
+                                .max_w(max_w)
                                 .px_6()
                                 .pt_4()
                                 .pb_12()
@@ -1143,7 +1147,12 @@ impl Render for GameSettingsView {
                                 .children(performance_tabs)
                                 .children(wine_note)
                                 .children(steam_note)
-                                .child(body),
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .when(narrow_perf_subtab, |d| d.max_w(rems(48.)))
+                                        .child(body),
+                                ),
                         ),
                 )
                 .into_any_element()

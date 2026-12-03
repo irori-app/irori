@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use irori_core::hud::{
-    DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_PRESET, sanitize_hex6, sanitize_hud_label,
-    truncate_hud_label,
+    DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING, DEFAULT_TOGGLE_PRESET, sanitize_hex6,
+    sanitize_hud_label, truncate_hud_label,
 };
 use irori_core::{
     HardwareVendor, HudColorPalette, HudOrientation, HudPreset, MangoHudProfile, ThemeHudColors,
@@ -125,6 +125,24 @@ pub fn render_mangohud_conf(profile: &MangoHudProfile, ctx: &ConfRenderContext) 
         "fps_limit_method={}",
         profile.fps_limit_method.as_mangohud_value()
     );
+    if let Some((vk_vsync, gl_vsync)) = profile.vsync.as_mangohud_values() {
+        let _ = writeln!(out, "vsync={vk_vsync}");
+        let _ = writeln!(out, "gl_vsync={gl_vsync}");
+    }
+    if profile.benchmark_logging {
+        let toggle_log = sanitize_shortcut(&profile.toggle_logging, DEFAULT_TOGGLE_LOGGING);
+        let _ = writeln!(out, "toggle_logging={toggle_log}");
+        let folder: String = profile
+            .log_output_folder
+            .chars()
+            .filter(|&c| !matches!(c, '\r' | '\n'))
+            .collect::<String>()
+            .trim()
+            .to_string();
+        if !folder.is_empty() {
+            let _ = writeln!(out, "output_folder={folder}");
+        }
+    }
 
     // (b) Palette colors + optional FPS color change
     if let Some(colors) = resolve_effective_colors(profile, ctx) {
@@ -315,6 +333,9 @@ fn render_preset_body(out: &mut String, profile: &MangoHudProfile) {
     // CPU & RAM block
     if profile.effective_cpu_stats() {
         out.push_str("cpu_stats\n");
+        if profile.core_load {
+            out.push_str("core_load\n");
+        }
         if profile.cpu_temp {
             out.push_str("cpu_temp\n");
         }
@@ -333,11 +354,18 @@ fn render_preset_body(out: &mut String, profile: &MangoHudProfile) {
     if profile.fps {
         out.push_str("fps\n");
     }
-    match (profile.fps_avg, profile.fps_1_low) {
-        (true, true) => out.push_str("fps_metrics=avg,0.01\n"),
-        (true, false) => out.push_str("fps_metrics=avg\n"),
-        (false, true) => out.push_str("fps_metrics=0.01\n"),
-        (false, false) => {}
+    let mut metrics: Vec<&str> = Vec::with_capacity(3);
+    if profile.fps_avg {
+        metrics.push("avg");
+    }
+    if profile.fps_1_low {
+        metrics.push("0.01");
+    }
+    if profile.fps_0_1_low {
+        metrics.push("0.001");
+    }
+    if !metrics.is_empty() {
+        let _ = writeln!(out, "fps_metrics={}", metrics.join(","));
     }
     // MangoHud defaults `frametime=true`; emit `frametime=0` explicitly when off.
     if profile.frametime {
@@ -348,11 +376,20 @@ fn render_preset_body(out: &mut String, profile: &MangoHudProfile) {
     if profile.frame_timing {
         out.push_str("frame_timing\n");
     }
+    if profile.histogram {
+        out.push_str("histogram\n");
+    }
     if profile.present_mode {
         out.push_str("present_mode\n");
     }
 
-    // Runtime block
+    // Runtime, Display & Battery block
+    if profile.resolution {
+        out.push_str("resolution\n");
+    }
+    if profile.refresh_rate {
+        out.push_str("refresh_rate\n");
+    }
     if profile.wine {
         out.push_str("wine\n");
     }
@@ -370,6 +407,11 @@ fn render_preset_body(out: &mut String, profile: &MangoHudProfile) {
     }
     if profile.throttling_status {
         out.push_str("throttling_status\n");
+    }
+    if profile.device_battery {
+        out.push_str("battery\n");
+        out.push_str("battery_watt\n");
+        out.push_str("battery_time\n");
     }
     if profile.gamepad_battery {
         out.push_str("device_battery=gamepad\n");
@@ -717,5 +759,47 @@ mod tests {
         p.fps_color_high = 60;
         let clamped = render_mangohud_conf(&p, &ConfRenderContext::default());
         assert!(lines(&clamped).contains(&"fps_value=144,145"));
+    }
+
+    #[test]
+    fn renders_vsync_benchmark_logging_and_extended_metrics() {
+        let mut p = MangoHudProfile::from_preset(HudPreset::BalancedGaming);
+        p.vsync = irori_core::HudVsync::Mailbox;
+        p.core_load = true;
+        p.fps_avg = true;
+        p.fps_1_low = true;
+        p.fps_0_1_low = true;
+        p.histogram = true;
+        p.resolution = true;
+        p.refresh_rate = true;
+        p.device_battery = true;
+        p.benchmark_logging = true;
+        p.toggle_logging = "Shift_L+F4".into();
+        p.log_output_folder = "/tmp/mh-logs".into();
+        p.mark_custom();
+
+        let conf = render_mangohud_conf(&p, &ConfRenderContext::default());
+        let l = lines(&conf);
+        assert!(l.contains(&"vsync=2"));
+        assert!(l.contains(&"gl_vsync=0"));
+        assert!(l.contains(&"toggle_logging=Shift_L+F4"));
+        assert!(l.contains(&"output_folder=/tmp/mh-logs"));
+
+        let presets = render_mangohud_presets(&p);
+        let s = preset_section(&presets, 5);
+        assert!(s.contains(&"core_load"));
+        assert!(s.contains(&"fps_metrics=avg,0.01,0.001"));
+        assert!(s.contains(&"histogram"));
+        assert!(s.contains(&"resolution"));
+        assert!(s.contains(&"refresh_rate"));
+        assert!(s.contains(&"battery"));
+        assert!(s.contains(&"battery_watt"));
+        assert!(s.contains(&"battery_time"));
+
+        // Default VSync should omit vsync directives entirely.
+        p.vsync = irori_core::HudVsync::Default;
+        let conf_default = render_mangohud_conf(&p, &ConfRenderContext::default());
+        assert!(!conf_default.contains("vsync="));
+        assert!(!conf_default.contains("gl_vsync="));
     }
 }

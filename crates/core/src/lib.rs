@@ -49,8 +49,8 @@ pub use game_mode::GameMode;
 pub use hud::{
     CustomPresetSnapshot, FpsLimitMethod, GameHudMode, GameHudSettings, GlobalHudMode,
     GlobalHudSettings, GpuSelection, HardwareVendor, HudBackend, HudColorPalette, HudOrientation,
-    HudPosition, HudPreset, MangoHudProfile, MetalHudAlignment, MetalHudSettings, ModifierSide,
-    ResolvedHud, ThemeHudColors,
+    HudPosition, HudPreset, HudVsync, MangoHudProfile, MetalHudAlignment, MetalHudSettings,
+    ModifierSide, ResolvedHud, ThemeHudColors,
 };
 pub use install::*;
 pub use launch::*;

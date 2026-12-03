@@ -21,8 +21,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, RenderOnce, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, Window, div, rems,
+    MouseButton, ParentElement as _, Render, RenderOnce, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, rems,
 };
 use irori_core::InstallProgress;
 use irori_services::{
@@ -362,6 +362,8 @@ fn sync_tick<V: 'static>(tick: &mut Option<Task<()>>, counting: bool, cx: &mut C
     }
 }
 
+type PillClickHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// Custom pill trigger for [`DownloadsPill`] so it renders exact theme-token
 /// fills and hover states matching `open-palette` without `ButtonCustomVariant`
 /// mixing translucent alpha or clobbering the pill border on hover.
@@ -376,6 +378,7 @@ struct PillTrigger {
     hover_border: Hsla,
     tooltip: SharedString,
     content: AnyElement,
+    on_click: Option<PillClickHandler>,
 }
 
 impl Selectable for PillTrigger {
@@ -421,6 +424,10 @@ impl RenderOnce for PillTrigger {
                     .border_color(hover_border)
                     .text_color(hover_fg)
             })
+            .when_some(self.on_click, |el, handler| {
+                el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, window, cx| handler(window, cx))
+            })
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             .child(self.content)
     }
@@ -457,6 +464,7 @@ impl Render for DownloadsPill {
                     )
                 }
             }
+            PillMode::Idle => t("manage.downloads.add.title"),
             _ => t("manage.downloads.pill.title"),
         };
         let extra = s.also_running + s.waiting;
@@ -593,6 +601,28 @@ impl Render for DownloadsPill {
                 .into_any_element(),
             PillMode::Idle => Icon::new(IconName::Download).xsmall().into_any_element(),
         };
+        let direct_action: Option<PillClickHandler> = match mode {
+            PillMode::Idle => Some(Rc::new(|window, cx| {
+                open_add_download_dialog(None, window, cx)
+            })),
+            PillMode::Updates => Some(Rc::new(|_, cx| navigate(Route::Downloads, cx))),
+            _ => None,
+        };
+        if let Some(direct_action) = direct_action {
+            return PillTrigger {
+                selected: false,
+                bg: pill_bg,
+                hover_bg: pill_hover,
+                fg: pill_fg,
+                hover_fg,
+                border,
+                hover_border,
+                tooltip,
+                content,
+                on_click: Some(direct_action),
+            }
+            .into_any_element();
+        }
         let trigger = PillTrigger {
             selected: self.open,
             bg: pill_bg,
@@ -603,6 +633,7 @@ impl Render for DownloadsPill {
             hover_border,
             tooltip,
             content,
+            on_click: None,
         };
         let pill = cx.entity().downgrade();
         let panel = self.panel.clone();
@@ -618,6 +649,7 @@ impl Render for DownloadsPill {
             })
             .trigger(trigger)
             .content(move |_, _, _| panel.clone())
+            .into_any_element()
     }
 }
 

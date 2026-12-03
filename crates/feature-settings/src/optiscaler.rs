@@ -10,23 +10,26 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
+    WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, ElementId, Entity, EventEmitter, IntoElement,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, IntoElement,
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
-    div,
+    div, px, rems,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, Runner};
 use irori_reshade::optiscaler::{
-    GpuDriverMode, OptiscalerChannel, OptiscalerConfig, ProxyDll, default_shortcut_from,
+    FgInput, FgOutput, GpuDriverMode, OptiscalerChannel, OptiscalerConfig, ProxyDll,
+    UpscalerChoice, default_shortcut_from,
 };
 use irori_reshade::optiscaler_keys::vk_display_name;
 use irori_reshade::{ExistingDllKind, GraphicsMod, Manifest, ReshadeError, Step};
@@ -96,6 +99,42 @@ struct Labels {
     shortcut_help: SharedString,
     shortcut_apply_all: SharedString,
     shortcut_apply_all_tip: SharedString,
+    status_installed: SharedString,
+    status_not_installed: SharedString,
+    status_incomplete: SharedString,
+    card_main: SharedString,
+    card_upscaler: SharedString,
+    card_framegen: SharedString,
+    dx12_upscaler_label: SharedString,
+    dx12_upscaler_help: SharedString,
+    dx11_upscaler_label: SharedString,
+    dx11_upscaler_help: SharedString,
+    upscaler_auto: SharedString,
+    upscaler_xess: SharedString,
+    upscaler_fsr21: SharedString,
+    upscaler_fsr22: SharedString,
+    upscaler_fsr31: SharedString,
+    upscaler_dlss: SharedString,
+    spoof_dxgi_label: SharedString,
+    spoof_dxgi_help: SharedString,
+    fsr4_upgrade_label: SharedString,
+    fsr4_upgrade_help: SharedString,
+    fg_input_label: SharedString,
+    fg_input_help: SharedString,
+    fg_output_label: SharedString,
+    fg_output_help: SharedString,
+    fg_auto: SharedString,
+    fg_nofg: SharedString,
+    fg_dlssg: SharedString,
+    fg_fsrfg: SharedString,
+    fg_xefg: SharedString,
+    fg_optifg: SharedString,
+    fg_nukems: SharedString,
+    streamline_label: SharedString,
+    streamline_help: SharedString,
+    tri_auto: SharedString,
+    tri_on: SharedString,
+    tri_off: SharedString,
 }
 
 impl Labels {
@@ -133,6 +172,42 @@ impl Labels {
             shortcut_help: t("settings.optiscaler.shortcut.help"),
             shortcut_apply_all: t("settings.optiscaler.shortcut.apply_all"),
             shortcut_apply_all_tip: t("settings.optiscaler.defaults.shortcut_help"),
+            status_installed: t("settings.optiscaler.status.installed"),
+            status_not_installed: t("settings.optiscaler.status.not_installed"),
+            status_incomplete: t("settings.optiscaler.status.incomplete"),
+            card_main: t("settings.optiscaler.card.main"),
+            card_upscaler: t("settings.optiscaler.card.upscaler"),
+            card_framegen: t("settings.optiscaler.card.framegen"),
+            dx12_upscaler_label: t("settings.optiscaler.dx12_upscaler.label"),
+            dx12_upscaler_help: t("settings.optiscaler.dx12_upscaler.help"),
+            dx11_upscaler_label: t("settings.optiscaler.dx11_upscaler.label"),
+            dx11_upscaler_help: t("settings.optiscaler.dx11_upscaler.help"),
+            upscaler_auto: t("settings.optiscaler.upscaler.auto"),
+            upscaler_xess: t("settings.optiscaler.upscaler.xess"),
+            upscaler_fsr21: t("settings.optiscaler.upscaler.fsr21"),
+            upscaler_fsr22: t("settings.optiscaler.upscaler.fsr22"),
+            upscaler_fsr31: t("settings.optiscaler.upscaler.fsr31"),
+            upscaler_dlss: t("settings.optiscaler.upscaler.dlss"),
+            spoof_dxgi_label: t("settings.optiscaler.spoof_dxgi.label"),
+            spoof_dxgi_help: t("settings.optiscaler.spoof_dxgi.help"),
+            fsr4_upgrade_label: t("settings.optiscaler.fsr4_upgrade.label"),
+            fsr4_upgrade_help: t("settings.optiscaler.fsr4_upgrade.help"),
+            fg_input_label: t("settings.optiscaler.fg_input.label"),
+            fg_input_help: t("settings.optiscaler.fg_input.help"),
+            fg_output_label: t("settings.optiscaler.fg_output.label"),
+            fg_output_help: t("settings.optiscaler.fg_output.help"),
+            fg_auto: t("settings.optiscaler.fg.auto"),
+            fg_nofg: t("settings.optiscaler.fg.nofg"),
+            fg_dlssg: t("settings.optiscaler.fg.dlssg"),
+            fg_fsrfg: t("settings.optiscaler.fg.fsrfg"),
+            fg_xefg: t("settings.optiscaler.fg.xefg"),
+            fg_optifg: t("settings.optiscaler.fg.optifg"),
+            fg_nukems: t("settings.optiscaler.fg.nukems"),
+            streamline_label: t("settings.optiscaler.streamline.label"),
+            streamline_help: t("settings.optiscaler.streamline.help"),
+            tri_auto: t("settings.optiscaler.tri.auto"),
+            tri_on: t("settings.optiscaler.tri.on"),
+            tri_off: t("settings.optiscaler.tri.off"),
         }
     }
 }
@@ -201,6 +276,74 @@ fn proxy_items() -> Vec<ChoiceItem> {
         .map(|dll| {
             let name = SharedString::new_static(dll.file_name());
             ChoiceItem::new(name.clone(), name)
+        })
+        .collect()
+}
+
+fn upscaler_label(choice: UpscalerChoice, labels: &Labels) -> SharedString {
+    match choice {
+        UpscalerChoice::Auto => labels.upscaler_auto.clone(),
+        UpscalerChoice::Xess => labels.upscaler_xess.clone(),
+        UpscalerChoice::Fsr21 => labels.upscaler_fsr21.clone(),
+        UpscalerChoice::Fsr22 => labels.upscaler_fsr22.clone(),
+        UpscalerChoice::Fsr31 => labels.upscaler_fsr31.clone(),
+        UpscalerChoice::Dlss => labels.upscaler_dlss.clone(),
+    }
+}
+
+fn dx12_upscaler_items(labels: &Labels) -> Vec<ChoiceItem> {
+    UpscalerChoice::ALL_DX12
+        .iter()
+        .map(|&c| {
+            ChoiceItem::new(
+                SharedString::new_static(c.as_ini_value()),
+                upscaler_label(c, labels),
+            )
+        })
+        .collect()
+}
+
+fn dx11_upscaler_items(labels: &Labels) -> Vec<ChoiceItem> {
+    UpscalerChoice::ALL_DX11_VK
+        .iter()
+        .map(|&c| {
+            ChoiceItem::new(
+                SharedString::new_static(c.as_ini_value()),
+                upscaler_label(c, labels),
+            )
+        })
+        .collect()
+}
+
+fn fg_input_items(labels: &Labels) -> Vec<ChoiceItem> {
+    FgInput::ALL
+        .iter()
+        .map(|&c| {
+            let label = match c {
+                FgInput::Auto => labels.fg_auto.clone(),
+                FgInput::NoFg => labels.fg_nofg.clone(),
+                FgInput::Dlssg => labels.fg_dlssg.clone(),
+                FgInput::FsrFg => labels.fg_fsrfg.clone(),
+                FgInput::XeFg => labels.fg_xefg.clone(),
+                FgInput::Nukems => labels.fg_nukems.clone(),
+            };
+            ChoiceItem::new(SharedString::new_static(c.as_ini_value()), label)
+        })
+        .collect()
+}
+
+fn fg_output_items(labels: &Labels) -> Vec<ChoiceItem> {
+    FgOutput::ALL
+        .iter()
+        .map(|&c| {
+            let label = match c {
+                FgOutput::Auto => labels.fg_auto.clone(),
+                FgOutput::NoFg => labels.fg_nofg.clone(),
+                FgOutput::OptiFg => labels.fg_optifg.clone(),
+                FgOutput::FsrFg => labels.fg_fsrfg.clone(),
+                FgOutput::Nukems => labels.fg_nukems.clone(),
+            };
+            ChoiceItem::new(SharedString::new_static(c.as_ini_value()), label)
         })
         .collect()
 }
@@ -350,6 +493,10 @@ pub(crate) struct OptiscalerPanel {
     channel_select: Entity<SelectState<Vec<ChoiceItem>>>,
     driver_select: Entity<SelectState<Vec<ChoiceItem>>>,
     proxy_select: Entity<SelectState<Vec<ChoiceItem>>>,
+    dx12_upscaler_select: Entity<SelectState<Vec<ChoiceItem>>>,
+    dx11_upscaler_select: Entity<SelectState<Vec<ChoiceItem>>>,
+    fg_input_select: Entity<SelectState<Vec<ChoiceItem>>>,
+    fg_output_select: Entity<SelectState<Vec<ChoiceItem>>>,
     key_capture: Entity<OptiscalerKeyCapture>,
     labels: Labels,
     language: LanguageStamp,
@@ -403,6 +550,42 @@ impl OptiscalerPanel {
             let mut s = SelectState::new(proxy_items(), None, window, cx);
             s.set_selected_value(
                 &SharedString::new_static(config.proxy_dll.file_name()),
+                window,
+                cx,
+            );
+            s
+        });
+        let dx12_upscaler_select = cx.new(|cx| {
+            let mut s = SelectState::new(dx12_upscaler_items(&labels), None, window, cx);
+            s.set_selected_value(
+                &SharedString::new_static(config.dx12_upscaler.as_ini_value()),
+                window,
+                cx,
+            );
+            s
+        });
+        let dx11_upscaler_select = cx.new(|cx| {
+            let mut s = SelectState::new(dx11_upscaler_items(&labels), None, window, cx);
+            s.set_selected_value(
+                &SharedString::new_static(config.dx11_upscaler.as_dx11_vk_ini_value()),
+                window,
+                cx,
+            );
+            s
+        });
+        let fg_input_select = cx.new(|cx| {
+            let mut s = SelectState::new(fg_input_items(&labels), None, window, cx);
+            s.set_selected_value(
+                &SharedString::new_static(config.fg_input.as_ini_value()),
+                window,
+                cx,
+            );
+            s
+        });
+        let fg_output_select = cx.new(|cx| {
+            let mut s = SelectState::new(fg_output_items(&labels), None, window, cx);
+            s.set_selected_value(
+                &SharedString::new_static(config.fg_output.as_ini_value()),
                 window,
                 cx,
             );
@@ -462,6 +645,62 @@ impl OptiscalerPanel {
                 }
             },
         );
+        let sub_dx12_upscaler = cx.subscribe_in(
+            &dx12_upscaler_select,
+            window,
+            |this, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
+                let SelectEvent::Confirm(key) = event;
+                if let Some(key) = key
+                    && let Some(choice) = UpscalerChoice::from_ini_value(key.as_ref())
+                {
+                    this.config.dx12_upscaler = choice;
+                    this.config_initialized = true;
+                    cx.notify();
+                }
+            },
+        );
+        let sub_dx11_upscaler = cx.subscribe_in(
+            &dx11_upscaler_select,
+            window,
+            |this, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
+                let SelectEvent::Confirm(key) = event;
+                if let Some(key) = key
+                    && let Some(choice) = UpscalerChoice::from_ini_value(key.as_ref())
+                {
+                    this.config.dx11_upscaler = choice;
+                    this.config_initialized = true;
+                    cx.notify();
+                }
+            },
+        );
+        let sub_fg_input = cx.subscribe_in(
+            &fg_input_select,
+            window,
+            |this, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
+                let SelectEvent::Confirm(key) = event;
+                if let Some(key) = key
+                    && let Some(choice) = FgInput::from_ini_value(key.as_ref())
+                {
+                    this.config.fg_input = choice;
+                    this.config_initialized = true;
+                    cx.notify();
+                }
+            },
+        );
+        let sub_fg_output = cx.subscribe_in(
+            &fg_output_select,
+            window,
+            |this, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
+                let SelectEvent::Confirm(key) = event;
+                if let Some(key) = key
+                    && let Some(choice) = FgOutput::from_ini_value(key.as_ref())
+                {
+                    this.config.fg_output = choice;
+                    this.config_initialized = true;
+                    cx.notify();
+                }
+            },
+        );
         let sub_key = cx.subscribe_in(
             &key_capture,
             window,
@@ -494,10 +733,24 @@ impl OptiscalerPanel {
             channel_select,
             driver_select,
             proxy_select,
+            dx12_upscaler_select,
+            dx11_upscaler_select,
+            fg_input_select,
+            fg_output_select,
             key_capture,
             labels,
             language: LanguageStamp::new(),
-            _subscriptions: vec![sub_channel, sub_driver, sub_proxy, sub_key, sub_settings],
+            _subscriptions: vec![
+                sub_channel,
+                sub_driver,
+                sub_proxy,
+                sub_dx12_upscaler,
+                sub_dx11_upscaler,
+                sub_fg_input,
+                sub_fg_output,
+                sub_key,
+                sub_settings,
+            ],
         }
     }
 
@@ -557,12 +810,24 @@ impl OptiscalerPanel {
         let channel = SharedString::new_static(channel_key(self.config.channel));
         let driver = SharedString::new_static(driver_key(self.config.gpu_driver));
         let proxy = SharedString::new_static(self.config.proxy_dll.file_name());
+        let dx12_up = SharedString::new_static(self.config.dx12_upscaler.as_ini_value());
+        let dx11_up = SharedString::new_static(self.config.dx11_upscaler.as_dx11_vk_ini_value());
+        let fg_in = SharedString::new_static(self.config.fg_input.as_ini_value());
+        let fg_out = SharedString::new_static(self.config.fg_output.as_ini_value());
         self.channel_select
             .update(cx, |s, cx| s.set_selected_value(&channel, window, cx));
         self.driver_select
             .update(cx, |s, cx| s.set_selected_value(&driver, window, cx));
         self.proxy_select
             .update(cx, |s, cx| s.set_selected_value(&proxy, window, cx));
+        self.dx12_upscaler_select
+            .update(cx, |s, cx| s.set_selected_value(&dx12_up, window, cx));
+        self.dx11_upscaler_select
+            .update(cx, |s, cx| s.set_selected_value(&dx11_up, window, cx));
+        self.fg_input_select
+            .update(cx, |s, cx| s.set_selected_value(&fg_in, window, cx));
+        self.fg_output_select
+            .update(cx, |s, cx| s.set_selected_value(&fg_out, window, cx));
         let shortcut = self.config.shortcut_key.clone();
         self.key_capture
             .update(cx, |k, cx| k.set_value(shortcut, cx));
@@ -572,8 +837,16 @@ impl OptiscalerPanel {
         self.labels = Labels::load();
         let ch_items = channel_items(&self.labels);
         let dr_items = driver_items(&self.labels);
+        let dx12_items = dx12_upscaler_items(&self.labels);
+        let dx11_items = dx11_upscaler_items(&self.labels);
+        let fg_in_items = fg_input_items(&self.labels);
+        let fg_out_items = fg_output_items(&self.labels);
         let channel = SharedString::new_static(channel_key(self.config.channel));
         let driver = SharedString::new_static(driver_key(self.config.gpu_driver));
+        let dx12_up = SharedString::new_static(self.config.dx12_upscaler.as_ini_value());
+        let dx11_up = SharedString::new_static(self.config.dx11_upscaler.as_dx11_vk_ini_value());
+        let fg_in = SharedString::new_static(self.config.fg_input.as_ini_value());
+        let fg_out = SharedString::new_static(self.config.fg_output.as_ini_value());
         self.channel_select.update(cx, |s, cx| {
             s.set_items(ch_items, window, cx);
             s.set_selected_value(&channel, window, cx);
@@ -581,6 +854,22 @@ impl OptiscalerPanel {
         self.driver_select.update(cx, |s, cx| {
             s.set_items(dr_items, window, cx);
             s.set_selected_value(&driver, window, cx);
+        });
+        self.dx12_upscaler_select.update(cx, |s, cx| {
+            s.set_items(dx12_items, window, cx);
+            s.set_selected_value(&dx12_up, window, cx);
+        });
+        self.dx11_upscaler_select.update(cx, |s, cx| {
+            s.set_items(dx11_items, window, cx);
+            s.set_selected_value(&dx11_up, window, cx);
+        });
+        self.fg_input_select.update(cx, |s, cx| {
+            s.set_items(fg_in_items, window, cx);
+            s.set_selected_value(&fg_in, window, cx);
+        });
+        self.fg_output_select.update(cx, |s, cx| {
+            s.set_items(fg_out_items, window, cx);
+            s.set_selected_value(&fg_out, window, cx);
         });
         cx.notify();
     }
@@ -1074,23 +1363,46 @@ impl OptiscalerPanel {
 
     fn render_status_row(&self, status: &OptiscalerStatus, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.busy.is_some();
+        let (primary, muted_fg, danger, radius) = {
+            let t = cx.theme();
+            (t.primary, t.muted_foreground, t.danger, t.radius)
+        };
+
+        let emblem = div()
+            .size(px(38.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(radius)
+            .bg(primary.opacity(0.14))
+            .border_1()
+            .border_color(primary.opacity(0.32))
+            .text_color(primary)
+            .child(Icon::new(IconName::Sparkles).small());
+
         match &status.manifest {
             Some(manifest) => {
                 let incomplete = !manifest.complete;
-                let row = RowState {
-                    label: t_args(
-                        "settings.optiscaler.installed_label",
-                        &[("version", &manifest.version)],
-                    ),
-                    help: installed_help(
-                        status,
-                        manifest,
-                        self.id.runner,
-                        self.global_shortcut.as_deref(),
-                    )
-                    .into(),
-                    error: incomplete.then(|| self.labels.incomplete.clone()),
-                    ..Default::default()
+                let title = t_args(
+                    "settings.optiscaler.installed_label",
+                    &[("version", &manifest.version)],
+                );
+                let help: SharedString = installed_help(
+                    status,
+                    manifest,
+                    self.id.runner,
+                    self.global_shortcut.as_deref(),
+                )
+                .into();
+                let status_tag = if incomplete {
+                    Tag::danger()
+                        .xsmall()
+                        .child(self.labels.status_incomplete.clone())
+                } else {
+                    Tag::primary()
+                        .xsmall()
+                        .child(self.labels.status_installed.clone())
                 };
                 let toggle =
                     Switch::new("optiscaler-enabled")
@@ -1114,14 +1426,17 @@ impl OptiscalerPanel {
                 let pending = !incomplete
                     && !channel_changed
                     && has_pending_changes(status, &self.config, self.chosen_exe.as_deref());
-                let control =
+
+                let actions =
                     h_flex()
+                        .flex_wrap()
+                        .flex_shrink_0()
                         .gap_2()
                         .items_center()
                         .when(pending, |row| {
                             row.child(
                                 Button::new("optiscaler-apply")
-                                    .outline()
+                                    .primary()
                                     .small()
                                     .label(self.labels.apply.clone())
                                     .disabled(busy)
@@ -1156,34 +1471,129 @@ impl OptiscalerPanel {
                                     this.confirm_remove(window, cx)
                                 })),
                         )
-                        .when(!incomplete, |row| row.child(toggle))
-                        .into_any_element();
-                field_row(row, control, cx).into_any_element()
+                        .when(!incomplete, |row| row.child(toggle));
+
+                group_panel(cx)
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_4()
+                            .px_4()
+                            .py_3p5()
+                            .child(
+                                h_flex()
+                                    .flex_1()
+                                    .min_w(rems(16.))
+                                    .items_start()
+                                    .gap_3()
+                                    .child(emblem)
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap_1()
+                                            .child(
+                                                h_flex()
+                                                    .flex_wrap()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .child(
+                                                        div()
+                                                            .text_sm()
+                                                            .font_semibold()
+                                                            .child(title),
+                                                    )
+                                                    .child(status_tag),
+                                            )
+                                            .child(div().text_xs().text_color(muted_fg).child(help))
+                                            .when(incomplete, |col| {
+                                                col.child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(danger)
+                                                        .child(self.labels.incomplete.clone()),
+                                                )
+                                            }),
+                                    ),
+                            )
+                            .child(actions),
+                    )
+                    .into_any_element()
             }
             None => {
-                let help =
-                    not_installed_help(status, &self.config, self.global_shortcut.as_deref());
-                let row = RowState {
-                    label: self.labels.label.clone(),
-                    help: help.into(),
-                    ..Default::default()
-                };
-                let control = Button::new("optiscaler-install")
-                    .outline()
+                let help: SharedString =
+                    not_installed_help(status, &self.config, self.global_shortcut.as_deref())
+                        .into();
+                let install_btn = Button::new("optiscaler-install")
+                    .primary()
                     .small()
+                    .icon(IconName::Download)
                     .label(self.labels.install.clone())
                     .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.ask_install(window, cx)))
-                    .into_any_element();
-                field_row(row, control, cx).into_any_element()
+                    .on_click(cx.listener(|this, _, window, cx| this.ask_install(window, cx)));
+
+                group_panel(cx)
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_4()
+                            .px_4()
+                            .py_3p5()
+                            .child(
+                                h_flex()
+                                    .flex_1()
+                                    .min_w(rems(16.))
+                                    .items_start()
+                                    .gap_3()
+                                    .child(emblem)
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap_1()
+                                            .child(
+                                                h_flex()
+                                                    .flex_wrap()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .child(
+                                                        div()
+                                                            .text_sm()
+                                                            .font_semibold()
+                                                            .child(self.labels.label.clone()),
+                                                    )
+                                                    .child(
+                                                        Tag::secondary().xsmall().outline().child(
+                                                            self.labels
+                                                                .status_not_installed
+                                                                .clone(),
+                                                        ),
+                                                    ),
+                                            )
+                                            .child(
+                                                div().text_xs().text_color(muted_fg).child(help),
+                                            ),
+                                    ),
+                            )
+                            .child(div().flex_shrink_0().child(install_btn)),
+                    )
+                    .into_any_element()
             }
         }
     }
 
     fn render_ready(&self, status: &OptiscalerStatus, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.busy.is_some();
-        let border = cx.theme().border;
-        let divider = |el: AnyElement| div().border_t_1().border_color(border).child(el);
+        let (border, muted_fg, primary) = {
+            let t = cx.theme();
+            (t.border, t.muted_foreground, t.primary)
+        };
 
         let reset_btn = |id: &'static str,
                          overridden: bool,
@@ -1202,11 +1612,85 @@ impl OptiscalerPanel {
             })
         };
 
-        let channel_row = field_row(
-            RowState {
-                label: self.labels.channel_label.clone(),
-                help: self.labels.channel_help.clone(),
-                reset: reset_btn(
+        let bento_card = |icon: IconName, title: SharedString, body: gpui_kit::Div, cx: &App| {
+            div().flex_1().min_w(rems(18.5)).child(
+                group_panel(cx)
+                    .h_full()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2p5()
+                            .border_b_1()
+                            .border_color(border)
+                            .child(Icon::new(icon).xsmall().text_color(primary))
+                            .child(div().text_sm().font_semibold().child(title)),
+                    )
+                    .child(body),
+            )
+        };
+
+        let stacked_field = |label: SharedString,
+                             help: SharedString,
+                             reset: Option<AnyElement>,
+                             control: AnyElement| {
+            v_flex()
+                .w_full()
+                .gap_1p5()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(div().text_xs().font_semibold().child(label))
+                        .children(reset),
+                )
+                .child(control)
+                .child(div().text_xs().text_color(muted_fg).child(help))
+        };
+
+        let switch_field = |label: SharedString,
+                            help: SharedString,
+                            reset: Option<AnyElement>,
+                            control: AnyElement| {
+            v_flex()
+                .w_full()
+                .pt_2p5()
+                .border_t_1()
+                .border_color(border.opacity(0.65))
+                .gap_1()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .min_w_0()
+                                .child(div().text_xs().font_semibold().child(label))
+                                .children(reset),
+                        )
+                        .child(div().flex_shrink_0().child(control)),
+                )
+                .child(div().text_xs().text_color(muted_fg).child(help))
+        };
+
+        // Card 1: Main
+        let can_apply_all = self.config.shortcut_key != self.global_shortcut;
+        let main_body = v_flex()
+            .w_full()
+            .p_4()
+            .gap_3()
+            .child(stacked_field(
+                self.labels.channel_label.clone(),
+                self.labels.channel_help.clone(),
+                reset_btn(
                     "optiscaler-reset-channel",
                     self.config.channel != self.global_config.channel,
                     |this, window, cx| {
@@ -1221,23 +1705,17 @@ impl OptiscalerPanel {
                     },
                     cx,
                 ),
-                ..Default::default()
-            },
-            Select::new(&self.channel_select)
-                .id("optiscaler-channel")
-                .accessibility_label(self.labels.channel_label.clone())
-                .disabled(busy)
-                .w_48()
-                .into_any_element(),
-            cx,
-        )
-        .into_any_element();
-
-        let driver_row = field_row(
-            RowState {
-                label: self.labels.driver_label.clone(),
-                help: self.labels.driver_help.clone(),
-                reset: reset_btn(
+                Select::new(&self.channel_select)
+                    .id("optiscaler-channel")
+                    .accessibility_label(self.labels.channel_label.clone())
+                    .disabled(busy)
+                    .w_full()
+                    .into_any_element(),
+            ))
+            .child(stacked_field(
+                self.labels.driver_label.clone(),
+                self.labels.driver_help.clone(),
+                reset_btn(
                     "optiscaler-reset-driver",
                     self.config.gpu_driver != self.global_config.gpu_driver,
                     |this, window, cx| {
@@ -1247,23 +1725,17 @@ impl OptiscalerPanel {
                     },
                     cx,
                 ),
-                ..Default::default()
-            },
-            Select::new(&self.driver_select)
-                .id("optiscaler-gpu-driver")
-                .accessibility_label(self.labels.driver_label.clone())
-                .disabled(busy)
-                .w_48()
-                .into_any_element(),
-            cx,
-        )
-        .into_any_element();
-
-        let proxy_row = field_row(
-            RowState {
-                label: self.labels.proxy_label.clone(),
-                help: self.labels.proxy_help.clone(),
-                reset: reset_btn(
+                Select::new(&self.driver_select)
+                    .id("optiscaler-gpu-driver")
+                    .accessibility_label(self.labels.driver_label.clone())
+                    .disabled(busy)
+                    .w_full()
+                    .into_any_element(),
+            ))
+            .child(stacked_field(
+                self.labels.proxy_label.clone(),
+                self.labels.proxy_help.clone(),
+                reset_btn(
                     "optiscaler-reset-proxy",
                     self.config.proxy_dll != self.global_config.proxy_dll,
                     |this, window, cx| {
@@ -1273,23 +1745,17 @@ impl OptiscalerPanel {
                     },
                     cx,
                 ),
-                ..Default::default()
-            },
-            Select::new(&self.proxy_select)
-                .id("optiscaler-proxy-dll")
-                .accessibility_label(self.labels.proxy_label.clone())
-                .disabled(busy)
-                .w_48()
-                .into_any_element(),
-            cx,
-        )
-        .into_any_element();
-
-        let optipatcher_row = field_row(
-            RowState {
-                label: self.labels.optipatcher_label.clone(),
-                help: self.labels.optipatcher_help.clone(),
-                reset: reset_btn(
+                Select::new(&self.proxy_select)
+                    .id("optiscaler-proxy-dll")
+                    .accessibility_label(self.labels.proxy_label.clone())
+                    .disabled(busy)
+                    .w_full()
+                    .into_any_element(),
+            ))
+            .child(switch_field(
+                self.labels.optipatcher_label.clone(),
+                self.labels.optipatcher_help.clone(),
+                reset_btn(
                     "optiscaler-reset-optipatcher",
                     self.config.enable_optipatcher != self.global_config.enable_optipatcher,
                     |this, _, cx| {
@@ -1298,51 +1764,291 @@ impl OptiscalerPanel {
                     },
                     cx,
                 ),
-                ..Default::default()
-            },
-            Switch::new("optiscaler-optipatcher")
-                .checked(self.config.enable_optipatcher)
-                .disabled(busy)
-                .accessibility_label(self.labels.optipatcher_label.clone())
-                .on_change(cx.listener(|this, on: &bool, _, cx| {
-                    this.config.enable_optipatcher = *on;
-                    this.config_initialized = true;
-                    cx.notify();
-                }))
-                .into_any_element(),
-            cx,
-        )
-        .into_any_element();
-
-        let can_apply_all = self.config.shortcut_key != self.global_shortcut;
-        let shortcut_row = field_row(
-            RowState {
-                label: self.labels.shortcut_label.clone(),
-                help: self.labels.shortcut_help.clone(),
-                ..Default::default()
-            },
-            h_flex()
-                .gap_2()
-                .items_center()
-                .when(can_apply_all, |row| {
-                    row.child(
-                        Button::new("optiscaler-shortcut-apply-all")
-                            .ghost()
-                            .small()
-                            .label(self.labels.shortcut_apply_all.clone())
-                            .tooltip(self.labels.shortcut_apply_all_tip.clone())
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.apply_shortcut_to_all_games(window, cx)
-                            })),
+                Switch::new("optiscaler-optipatcher")
+                    .checked(self.config.enable_optipatcher)
+                    .disabled(busy)
+                    .accessibility_label(self.labels.optipatcher_label.clone())
+                    .on_change(cx.listener(|this, on: &bool, _, cx| {
+                        this.config.enable_optipatcher = *on;
+                        this.config_initialized = true;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            ))
+            .child(
+                v_flex()
+                    .w_full()
+                    .pt_2p5()
+                    .border_t_1()
+                    .border_color(border.opacity(0.65))
+                    .gap_1p5()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .child(self.labels.shortcut_label.clone()),
+                            )
+                            .when(can_apply_all, |row| {
+                                row.child(
+                                    Button::new("optiscaler-shortcut-apply-all")
+                                        .ghost()
+                                        .xsmall()
+                                        .label(self.labels.shortcut_apply_all.clone())
+                                        .tooltip(self.labels.shortcut_apply_all_tip.clone())
+                                        .disabled(busy)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.apply_shortcut_to_all_games(window, cx)
+                                        })),
+                                )
+                            }),
                     )
-                })
-                .child(self.key_capture.clone())
-                .into_any_element(),
-            cx,
-        )
-        .into_any_element();
+                    .child(self.key_capture.clone())
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted_fg)
+                            .child(self.labels.shortcut_help.clone()),
+                    ),
+            );
 
+        // Card 2: Upscaler
+        let spoof_dxgi_group = ButtonGroup::new("optiscaler-spoof-dxgi")
+            .outline()
+            .xsmall()
+            .child(
+                Button::new("optiscaler-spoof-dxgi-auto")
+                    .label(self.labels.tri_auto.clone())
+                    .disabled(busy)
+                    .selected(self.config.spoof_dxgi.is_none()),
+            )
+            .child(
+                Button::new("optiscaler-spoof-dxgi-on")
+                    .label(self.labels.tri_on.clone())
+                    .disabled(busy)
+                    .selected(self.config.spoof_dxgi == Some(true)),
+            )
+            .child(
+                Button::new("optiscaler-spoof-dxgi-off")
+                    .label(self.labels.tri_off.clone())
+                    .disabled(busy)
+                    .selected(self.config.spoof_dxgi == Some(false)),
+            )
+            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
+                this.config.spoof_dxgi = match clicked.first().copied() {
+                    Some(1) => Some(true),
+                    Some(2) => Some(false),
+                    _ => None,
+                };
+                this.config_initialized = true;
+                cx.notify();
+            }));
+
+        let upscaler_body = v_flex()
+            .w_full()
+            .p_4()
+            .gap_3()
+            .child(stacked_field(
+                self.labels.dx12_upscaler_label.clone(),
+                self.labels.dx12_upscaler_help.clone(),
+                reset_btn(
+                    "optiscaler-reset-dx12-upscaler",
+                    self.config.dx12_upscaler != UpscalerChoice::Auto,
+                    |this, window, cx| {
+                        this.config.dx12_upscaler = UpscalerChoice::Auto;
+                        this.sync_selects(window, cx);
+                        cx.notify();
+                    },
+                    cx,
+                ),
+                Select::new(&self.dx12_upscaler_select)
+                    .id("optiscaler-dx12-upscaler")
+                    .accessibility_label(self.labels.dx12_upscaler_label.clone())
+                    .disabled(busy)
+                    .w_full()
+                    .into_any_element(),
+            ))
+            .child(stacked_field(
+                self.labels.dx11_upscaler_label.clone(),
+                self.labels.dx11_upscaler_help.clone(),
+                reset_btn(
+                    "optiscaler-reset-dx11-upscaler",
+                    self.config.dx11_upscaler != UpscalerChoice::Auto,
+                    |this, window, cx| {
+                        this.config.dx11_upscaler = UpscalerChoice::Auto;
+                        this.sync_selects(window, cx);
+                        cx.notify();
+                    },
+                    cx,
+                ),
+                Select::new(&self.dx11_upscaler_select)
+                    .id("optiscaler-dx11-upscaler")
+                    .accessibility_label(self.labels.dx11_upscaler_label.clone())
+                    .disabled(busy)
+                    .w_full()
+                    .into_any_element(),
+            ))
+            .child(switch_field(
+                self.labels.spoof_dxgi_label.clone(),
+                self.labels.spoof_dxgi_help.clone(),
+                reset_btn(
+                    "optiscaler-reset-spoof-dxgi",
+                    self.config.spoof_dxgi.is_some(),
+                    |this, _, cx| {
+                        this.config.spoof_dxgi = None;
+                        cx.notify();
+                    },
+                    cx,
+                ),
+                spoof_dxgi_group.into_any_element(),
+            ))
+            .when(cfg!(target_os = "linux"), |col| {
+                col.child(switch_field(
+                    self.labels.fsr4_upgrade_label.clone(),
+                    self.labels.fsr4_upgrade_help.clone(),
+                    reset_btn(
+                        "optiscaler-reset-fsr4-upgrade",
+                        self.config.fsr4_upgrade,
+                        |this, _, cx| {
+                            this.config.fsr4_upgrade = false;
+                            cx.notify();
+                        },
+                        cx,
+                    ),
+                    Switch::new("optiscaler-fsr4-upgrade")
+                        .checked(self.config.fsr4_upgrade)
+                        .disabled(busy)
+                        .accessibility_label(self.labels.fsr4_upgrade_label.clone())
+                        .on_change(cx.listener(|this, on: &bool, _, cx| {
+                            this.config.fsr4_upgrade = *on;
+                            this.config_initialized = true;
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ))
+            });
+
+        // Card 3: Frame generation
+        let streamline_group = ButtonGroup::new("optiscaler-streamline-spoofing")
+            .outline()
+            .xsmall()
+            .child(
+                Button::new("optiscaler-streamline-auto")
+                    .label(self.labels.tri_auto.clone())
+                    .disabled(busy)
+                    .selected(self.config.streamline_spoofing.is_none()),
+            )
+            .child(
+                Button::new("optiscaler-streamline-on")
+                    .label(self.labels.tri_on.clone())
+                    .disabled(busy)
+                    .selected(self.config.streamline_spoofing == Some(true)),
+            )
+            .child(
+                Button::new("optiscaler-streamline-off")
+                    .label(self.labels.tri_off.clone())
+                    .disabled(busy)
+                    .selected(self.config.streamline_spoofing == Some(false)),
+            )
+            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
+                this.config.streamline_spoofing = match clicked.first().copied() {
+                    Some(1) => Some(true),
+                    Some(2) => Some(false),
+                    _ => None,
+                };
+                this.config_initialized = true;
+                cx.notify();
+            }));
+
+        let framegen_body = v_flex()
+            .w_full()
+            .p_4()
+            .gap_3()
+            .child(stacked_field(
+                self.labels.fg_input_label.clone(),
+                self.labels.fg_input_help.clone(),
+                reset_btn(
+                    "optiscaler-reset-fg-input",
+                    self.config.fg_input != FgInput::Auto,
+                    |this, window, cx| {
+                        this.config.fg_input = FgInput::Auto;
+                        this.sync_selects(window, cx);
+                        cx.notify();
+                    },
+                    cx,
+                ),
+                Select::new(&self.fg_input_select)
+                    .id("optiscaler-fg-input")
+                    .accessibility_label(self.labels.fg_input_label.clone())
+                    .disabled(busy)
+                    .w_full()
+                    .into_any_element(),
+            ))
+            .child(stacked_field(
+                self.labels.fg_output_label.clone(),
+                self.labels.fg_output_help.clone(),
+                reset_btn(
+                    "optiscaler-reset-fg-output",
+                    self.config.fg_output != FgOutput::Auto,
+                    |this, window, cx| {
+                        this.config.fg_output = FgOutput::Auto;
+                        this.sync_selects(window, cx);
+                        cx.notify();
+                    },
+                    cx,
+                ),
+                Select::new(&self.fg_output_select)
+                    .id("optiscaler-fg-output")
+                    .accessibility_label(self.labels.fg_output_label.clone())
+                    .disabled(busy)
+                    .w_full()
+                    .into_any_element(),
+            ))
+            .child(switch_field(
+                self.labels.streamline_label.clone(),
+                self.labels.streamline_help.clone(),
+                reset_btn(
+                    "optiscaler-reset-streamline",
+                    self.config.streamline_spoofing.is_some(),
+                    |this, _, cx| {
+                        this.config.streamline_spoofing = None;
+                        cx.notify();
+                    },
+                    cx,
+                ),
+                streamline_group.into_any_element(),
+            ));
+
+        let bento_grid = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_stretch()
+            .gap_3()
+            .child(bento_card(
+                IconName::SlidersVertical,
+                self.labels.card_main.clone(),
+                main_body,
+                cx,
+            ))
+            .child(bento_card(
+                IconName::Gpu,
+                self.labels.card_upscaler.clone(),
+                upscaler_body,
+                cx,
+            ))
+            .child(bento_card(
+                IconName::Layers,
+                self.labels.card_framegen.clone(),
+                framegen_body,
+                cx,
+            ));
+
+        // Footer card: Game program & folder
         let target_folder = self.target_dir(status, cx);
         let open_folder_btn = {
             let folder = target_folder.clone();
@@ -1358,17 +2064,18 @@ impl OptiscalerPanel {
                     }
                 })
         };
-        let target_row = field_row(
+        let target_card = group_panel(cx).child(field_row(
             RowState {
                 label: self.labels.target_label.clone(),
                 help: target_summary(status, self.chosen_exe.as_deref(), &self.labels.target_auto),
                 ..Default::default()
             },
             h_flex()
+                .flex_wrap()
                 .gap_2()
                 .child(
                     Button::new("optiscaler-choose")
-                        .ghost()
+                        .outline()
                         .small()
                         .label(self.labels.choose_program.clone())
                         .disabled(busy)
@@ -1379,18 +2086,14 @@ impl OptiscalerPanel {
                 .child(open_folder_btn)
                 .into_any_element(),
             cx,
-        )
-        .into_any_element();
+        ));
 
         v_flex()
             .w_full()
+            .gap_3()
             .child(self.render_status_row(status, cx))
-            .child(divider(channel_row))
-            .child(divider(driver_row))
-            .child(divider(proxy_row))
-            .child(divider(optipatcher_row))
-            .child(divider(shortcut_row))
-            .child(divider(target_row))
+            .child(bento_grid)
+            .child(target_card)
             .into_any_element()
     }
 }
@@ -1409,13 +2112,18 @@ impl Render for OptiscalerPanel {
                 .into_any_element();
         }
         let body: AnyElement = if self.busy == Some(Busy::Installing) {
-            self.render_installing(cx)
+            group_panel(cx)
+                .child(self.render_installing(cx))
+                .into_any_element()
         } else {
             match &self.load {
-                Load::Idle | Load::Loading => div()
-                    .px_4()
-                    .py_3()
-                    .child(muted(self.labels.checking.clone(), cx))
+                Load::Idle | Load::Loading => group_panel(cx)
+                    .child(
+                        div()
+                            .px_4()
+                            .py_3()
+                            .child(muted(self.labels.checking.clone(), cx)),
+                    )
                     .into_any_element(),
                 Load::Failed(e) => {
                     let row = RowState {
@@ -1429,15 +2137,14 @@ impl Render for OptiscalerPanel {
                         .label(self.labels.try_again.clone())
                         .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx)))
                         .into_any_element();
-                    field_row(row, retry, cx).into_any_element()
+                    group_panel(cx)
+                        .child(field_row(row, retry, cx))
+                        .into_any_element()
                 }
                 Load::Ready(status) => self.render_ready(status, cx),
             }
         };
-        v_flex()
-            .pt_2()
-            .child(group_panel(cx).child(body))
-            .into_any_element()
+        v_flex().w_full().pt_2().child(body).into_any_element()
     }
 }
 
@@ -1502,6 +2209,18 @@ mod tests {
         let mut modified = base.clone();
         modified.enable_optipatcher = true;
         assert!(has_pending_changes(&status, &modified, None));
+
+        let mut upscaler_mod = base.clone();
+        upscaler_mod.dx12_upscaler = UpscalerChoice::Fsr31;
+        assert!(has_pending_changes(&status, &upscaler_mod, None));
+
+        let mut fg_mod = base.clone();
+        fg_mod.fg_output = FgOutput::OptiFg;
+        assert!(has_pending_changes(&status, &fg_mod, None));
+
+        let mut fsr4_mod = base.clone();
+        fsr4_mod.fsr4_upgrade = true;
+        assert!(has_pending_changes(&status, &fsr4_mod, None));
 
         let same_exe = PathBuf::from("/games/Foo/Binaries/Win64/Foo-Win64-Shipping.exe");
         assert!(!has_pending_changes(&status, &base, Some(&same_exe)));
