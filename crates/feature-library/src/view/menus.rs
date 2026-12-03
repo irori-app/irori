@@ -75,7 +75,7 @@ pub(super) fn game_menu(
     };
     let id = game.id();
     let plan = layout_commands(&state);
-    let mut menu = menu.min_w(window.rem_size() * 14.5);
+    let mut menu = menu;
 
     // 1. Primary actions: Play/Install, Open game page, Game settings…, user actions.
     for command in plan.primary {
