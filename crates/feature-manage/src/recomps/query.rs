@@ -10,14 +10,16 @@ use irori_ui::models;
 
 use super::{CardStatus, DisplayGroup, RecompSort, is_native_on_host, recomp_store};
 
-/// Per-render in-memory snapshot of installed ports, active downloads, and
-/// ports still waiting for BYOD ROM setup. Captured once per render pass so
+/// Per-render in-memory snapshot of installed ports, active downloads,
+/// ports still waiting for BYOD ROM setup, and catalog entries with a
+/// matching ROM already detected on disk. Captured once per render pass so
 /// filtering and cards avoid repeated library/store scans.
 #[derive(Debug, Default)]
 pub(crate) struct StoreSnapshot {
     pub installed: HashSet<String>,
     pub active_downloads: HashSet<String>,
     pub pending_setup: HashSet<String>,
+    pub rom_ready: HashSet<String>,
 }
 
 /// Resolved card state for a grouped title (checking primary and alternatives).
@@ -26,10 +28,11 @@ pub(crate) struct GroupState<'a> {
     pub status: CardStatus,
     pub active_entry: &'a CatalogEntry,
     pub pending_setup: bool,
+    pub rom_ready: bool,
 }
 
 impl StoreSnapshot {
-    pub(crate) fn capture(cx: &App) -> Self {
+    pub(crate) fn capture(cx: &App, rom_ready: &HashSet<String>) -> Self {
         let installed: HashSet<String> = models(cx)
             .library
             .read(cx)
@@ -55,6 +58,7 @@ impl StoreSnapshot {
             installed,
             active_downloads,
             pending_setup,
+            rom_ready: rom_ready.clone(),
         }
     }
 
@@ -66,10 +70,19 @@ impl StoreSnapshot {
                 .any(|alt| self.installed.contains(alt.id.as_str()))
     }
 
+    pub(crate) fn group_has_rom_ready(&self, group: &DisplayGroup) -> bool {
+        self.rom_ready.contains(group.primary.id.as_str())
+            || group
+                .alternatives
+                .iter()
+                .any(|alt| self.rom_ready.contains(alt.id.as_str()))
+    }
+
     /// Resolve the active status and target entry for a grouped title.
     /// Downloading variants take priority, followed by installed variants (even
     /// if the player chose an alternative port), then `group.primary`.
     pub(crate) fn resolve_group<'a>(&self, group: &'a DisplayGroup) -> GroupState<'a> {
+        let rom_ready = self.group_has_rom_ready(group);
         let variants = std::iter::once(&group.primary).chain(group.alternatives.iter());
         for entry in variants.clone() {
             if self.active_downloads.contains(entry.id.as_str()) {
@@ -77,6 +90,7 @@ impl StoreSnapshot {
                     status: CardStatus::Busy,
                     active_entry: entry,
                     pending_setup: false,
+                    rom_ready,
                 };
             }
         }
@@ -86,6 +100,7 @@ impl StoreSnapshot {
                     status: CardStatus::Installed,
                     active_entry: entry,
                     pending_setup: self.pending_setup.contains(entry.id.as_str()),
+                    rom_ready,
                 };
             }
         }
@@ -93,6 +108,7 @@ impl StoreSnapshot {
             status: CardStatus::Available,
             active_entry: &group.primary,
             pending_setup: false,
+            rom_ready,
         }
     }
 }
@@ -104,9 +120,7 @@ pub(crate) struct FilterState<'a> {
     pub query: &'a str,
     pub sort: RecompSort,
     pub native_only: bool,
-    pub hide_installed: bool,
     pub consoles_only: bool,
-    pub steam_deck_only: bool,
 }
 
 pub(crate) fn is_console_entry(entry: &CatalogEntry) -> bool {
@@ -115,14 +129,6 @@ pub(crate) fn is_console_entry(entry: &CatalogEntry) -> bool {
         .as_deref()
         .map(str::trim)
         .is_some_and(|o| !o.is_empty() && !o.eq_ignore_ascii_case("pc"))
-}
-
-pub(crate) fn group_supports_steam_deck(group: &DisplayGroup) -> bool {
-    group.primary.supports_steam_deck()
-        || group
-            .alternatives
-            .iter()
-            .any(CatalogEntry::supports_steam_deck)
 }
 
 pub(crate) fn entry_rating(entry: &CatalogEntry) -> Option<u64> {
@@ -196,12 +202,11 @@ fn group_matches_terms(
     })
 }
 
-/// Filter and sort catalog groups according to `filter` and `snap`.
+/// Filter and sort catalog groups according to `filter`.
 pub(crate) fn filter_and_sort<'a>(
     groups: &'a [DisplayGroup],
     origin_names: &HashMap<String, String>,
     filter: &FilterState<'_>,
-    snap: &StoreSnapshot,
 ) -> Vec<&'a DisplayGroup> {
     let terms: Vec<String> = filter
         .query
@@ -224,13 +229,7 @@ pub(crate) fn filter_and_sort<'a>(
             if filter.consoles_only && !is_console_entry(&g.primary) {
                 return false;
             }
-            if filter.steam_deck_only && !group_supports_steam_deck(g) {
-                return false;
-            }
             if filter.native_only && !is_native_on_host(&g.primary) {
-                return false;
-            }
-            if filter.hide_installed && snap.group_has_installed(g) {
                 return false;
             }
             if !terms.is_empty() && !group_matches_terms(g, origin_names, &terms) {
@@ -401,16 +400,13 @@ mod tests {
             query: "",
             sort: RecompSort::Popular,
             native_only: false,
-            hide_installed: false,
             consoles_only: false,
-            steam_deck_only: false,
         }
     }
 
     #[test]
     fn search_matches_console_name_series_author_genre_tags_and_adds() {
         let (groups, origins) = sample_groups();
-        let snap = StoreSnapshot::default();
 
         for q in [
             "Nintendo 64",
@@ -423,19 +419,18 @@ mod tests {
         ] {
             let mut f = default_filter();
             f.query = q;
-            let got = filter_and_sort(&groups, &origins, &f, &snap);
+            let got = filter_and_sort(&groups, &origins, &f);
             assert_eq!(got.len(), 1, "query `{q}` should match one group");
         }
     }
 
     #[test]
-    fn sorts_by_downloads_and_rating_and_filters_consoles_and_steam_deck() {
+    fn sorts_by_downloads_and_rating_and_filters_consoles() {
         let (groups, origins) = sample_groups();
-        let snap = StoreSnapshot::default();
 
         let mut by_dl = default_filter();
         by_dl.sort = RecompSort::Downloads;
-        let ids: Vec<&str> = filter_and_sort(&groups, &origins, &by_dl, &snap)
+        let ids: Vec<&str> = filter_and_sort(&groups, &origins, &by_dl)
             .into_iter()
             .map(|g| g.primary.id.as_str())
             .collect();
@@ -443,7 +438,7 @@ mod tests {
 
         let mut by_rating = default_filter();
         by_rating.sort = RecompSort::Rating;
-        let ids: Vec<&str> = filter_and_sort(&groups, &origins, &by_rating, &snap)
+        let ids: Vec<&str> = filter_and_sort(&groups, &origins, &by_rating)
             .into_iter()
             .map(|g| g.primary.id.as_str())
             .collect();
@@ -451,43 +446,30 @@ mod tests {
 
         let mut consoles = default_filter();
         consoles.consoles_only = true;
-        let ids: Vec<&str> = filter_and_sort(&groups, &origins, &consoles, &snap)
+        let ids: Vec<&str> = filter_and_sort(&groups, &origins, &consoles)
             .into_iter()
             .map(|g| g.primary.id.as_str())
             .collect();
         assert!(!ids.contains(&"openra"));
         assert_eq!(ids.len(), 2);
-
-        let mut deck = default_filter();
-        deck.steam_deck_only = true;
-        let ids: Vec<&str> = filter_and_sort(&groups, &origins, &deck, &snap)
-            .into_iter()
-            .map(|g| g.primary.id.as_str())
-            .collect();
-        assert_eq!(ids, vec!["shipwright"]);
     }
 
     #[test]
-    fn alternative_installed_port_is_hidden_and_resolved_with_pending_flag() {
-        let (groups, origins) = sample_groups();
+    fn alternative_installed_port_and_rom_ready_are_resolved() {
+        let (groups, _origins) = sample_groups();
         let snap = StoreSnapshot {
             installed: HashSet::from(["oot-recomp".into()]),
             active_downloads: HashSet::new(),
             pending_setup: HashSet::from(["oot-recomp".into()]),
+            rom_ready: HashSet::from(["shipwright".into()]),
         };
 
         let resolved = snap.resolve_group(&groups[0]);
         assert_eq!(resolved.status, CardStatus::Installed);
         assert_eq!(resolved.active_entry.id, "oot-recomp");
         assert!(resolved.pending_setup);
-
-        let mut hide = default_filter();
-        hide.hide_installed = true;
-        let ids: Vec<&str> = filter_and_sort(&groups, &origins, &hide, &snap)
-            .into_iter()
-            .map(|g| g.primary.id.as_str())
-            .collect();
-        assert!(!ids.contains(&"shipwright"));
-        assert_eq!(ids.len(), 2);
+        assert!(resolved.rom_ready);
+        assert!(snap.group_has_installed(&groups[0]));
+        assert!(!snap.group_has_installed(&groups[1]));
     }
 }

@@ -67,12 +67,15 @@ pub fn origin_hints(origin: &str) -> &'static [&'static str] {
     }
 }
 
-fn origin_extensions(origin: &str) -> &'static [&'static str] {
+pub(crate) fn origin_extensions(origin: &str) -> &'static [&'static str] {
     match origin.to_ascii_lowercase().as_str() {
         "n64" => &["z64", "n64", "v64"],
         "gc" | "wii" => &["iso", "gcm", "rvz", "gcz", "ciso", "wbfs"],
+        "wiiu" => &["wux", "wud", "wua", "rpx"],
         "ps1" => &["bin", "cue", "chd", "iso", "pbp"],
         "ps2" => &["iso", "chd", "bin", "gz"],
+        "ps3" => &["iso", "pkg", "bin"],
+        "ps4" => &["pkg"],
         "x360" | "xbox" => &["iso", "xex", "xiso", "god"],
         "snes" => &["sfc", "smc"],
         "nes" => &["nes"],
@@ -82,14 +85,20 @@ fn origin_extensions(origin: &str) -> &'static [&'static str] {
         "ds" => &["nds"],
         "3ds" => &["3ds", "cia", "cci"],
         "psp" => &["iso", "cso", "chd"],
+        "vita" => &["vpk", "zip"],
+        "dc" => &["gdi", "cdi", "chd", "cue", "bin"],
+        "saturn" => &["chd", "cue", "bin", "iso"],
+        "genesis" => &["md", "gen", "bin", "smd"],
         "switch" | "switch2" => &["nsp", "xci"],
-        _ => &["iso", "rom", "z64", "bin", "chd", "nsp", "xci", "rvz"],
+        _ => &[
+            "iso", "rom", "z64", "bin", "chd", "nsp", "xci", "rvz", "gdi",
+        ],
     }
 }
 
 /// Normalize a game or ROM name into comparable tokens (stripping region tags
 /// like `(USA)` and port suffixes like `Recompiled`).
-fn match_tokens(raw: &str) -> Vec<String> {
+pub(crate) fn match_tokens(raw: &str) -> Vec<String> {
     let mut cleaned = String::with_capacity(raw.len());
     let mut depth = 0u32;
     for ch in raw.chars() {
@@ -130,6 +139,17 @@ pub fn find_rom_candidates(
     origin: Option<&str>,
     title: &str,
 ) -> Vec<RomCandidate> {
+    find_rom_candidates_with_extras(app, &[], origin, title)
+}
+
+/// Like [`find_rom_candidates`], also searching `extra_roots` (such as
+/// auto-discovered ROM folders across mounted drives).
+pub fn find_rom_candidates_with_extras(
+    app: &AppSettings,
+    extra_roots: &[PathBuf],
+    origin: Option<&str>,
+    title: &str,
+) -> Vec<RomCandidate> {
     let target_tokens = match_tokens(title);
     if target_tokens.is_empty() {
         return Vec::new();
@@ -149,6 +169,11 @@ pub fn find_rom_candidates(
         let p = paths::expand_home(raw.trim());
         if p.is_dir() && seen_roots.insert(p.clone()) {
             roots.push((p, true));
+        }
+    }
+    for extra in extra_roots {
+        if extra.is_dir() && seen_roots.insert(extra.clone()) {
+            roots.push((extra.clone(), true));
         }
     }
 
@@ -270,7 +295,7 @@ fn scan_candidates(
     }
 }
 
-fn has_game_dump_marker(dir: &Path) -> bool {
+pub(crate) fn has_game_dump_marker(dir: &Path) -> bool {
     ["default.xex", "eboot.bin", "PS3_DISC.SFB", "PS3_GAME"]
         .iter()
         .any(|m| dir.join(m).exists())
