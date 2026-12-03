@@ -105,7 +105,12 @@ class CiChangesTests(unittest.TestCase):
             mocked.assert_called_once_with("aaa", "bbb", event="push")
             self.assertEqual(
                 out_file.read_text(encoding="utf-8").splitlines(),
-                ["code_changed=false", "packaging_changed=false", "cargo_scope_args=--workspace"],
+                [
+                    "code_changed=false",
+                    "packaging_changed=false",
+                    "cargo_scope_args=--workspace",
+                    "has_lib_targets=true",
+                ],
             )
 
     def test_push_event_zero_sha_fails_safe(self):
@@ -121,7 +126,12 @@ class CiChangesTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(
                 out_file.read_text(encoding="utf-8").splitlines(),
-                ["code_changed=true", "packaging_changed=true", "cargo_scope_args=--workspace"],
+                [
+                    "code_changed=true",
+                    "packaging_changed=true",
+                    "cargo_scope_args=--workspace",
+                    "has_lib_targets=true",
+                ],
             )
 
     def test_pr_event_emits_scoped_cargo_package_args(self):
@@ -146,6 +156,33 @@ class CiChangesTests(unittest.TestCase):
             self.assertTrue(lines[2].startswith("cargo_scope_args=-p "), lines)
             self.assertIn("-p irori-zoom", lines[2])
             self.assertIn("-p irori", lines[2])
+            self.assertEqual(lines[3], "has_lib_targets=true")
+
+    def test_pr_event_binary_only_crate_marks_no_lib_targets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / "github_output"
+            with (
+                mock.patch.dict(os.environ, {"GITHUB_OUTPUT": str(out_file)}),
+                mock.patch.object(
+                    ci_changes,
+                    "git_changed_paths",
+                    return_value=["crates/irori/src/shell.rs"],
+                ),
+                redirect_stdout(io.StringIO()),
+            ):
+                rc = ci_changes.main(
+                    ["--event", "pull_request", "--base-sha", "aaa", "--head-sha", "bbb"]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                out_file.read_text(encoding="utf-8").splitlines(),
+                [
+                    "code_changed=true",
+                    "packaging_changed=false",
+                    "cargo_scope_args=-p irori",
+                    "has_lib_targets=false",
+                ],
+            )
 
 
 if __name__ == "__main__":

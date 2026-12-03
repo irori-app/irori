@@ -26,6 +26,7 @@ jobs:
       code_changed: ${{ steps.filter.outputs.code_changed }}
       packaging_changed: ${{ steps.filter.outputs.packaging_changed }}
       cargo_scope_args: ${{ steps.filter.outputs.cargo_scope_args }}
+      has_lib_targets: ${{ steps.filter.outputs.has_lib_targets }}
     steps:
       - name: Checkout git history for path classification
         if: github.event_name == 'pull_request' || github.event_name == 'push'
@@ -42,9 +43,11 @@ jobs:
             echo "code_changed=true" >> "$GITHUB_OUTPUT"
             echo "packaging_changed=true" >> "$GITHUB_OUTPUT"
             echo "cargo_scope_args=--workspace" >> "$GITHUB_OUTPUT"
+            echo "has_lib_targets=true" >> "$GITHUB_OUTPUT"
             echo "code_changed=true"
             echo "packaging_changed=true"
             echo "cargo_scope_args=--workspace"
+            echo "has_lib_targets=true"
           else
             python3 .github/scripts/ci_changes.py
           fi
@@ -152,7 +155,7 @@ jobs:
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
         run: xvfb-run -a cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci
       - name: Doc tests (Linux)
-        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
+        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux' && needs.changes.outputs.has_lib_targets != 'false'
         run: cargo test --doc --locked ${{ needs.changes.outputs.cargo_scope_args }} --profile ci
       - name: Tests
         if: needs.changes.outputs.code_changed == 'true' && runner.os != 'Linux'

@@ -119,9 +119,10 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args(argv)
 
-    from ci_affected import compute_cargo_scope
+    from ci_affected import compute_cargo_scope, has_library_targets
 
     cargo_scope_args = "--workspace"
+    has_lib_targets = True
     if (
         args.event not in ("pull_request", "push")
         or not args.base_sha
@@ -136,10 +137,15 @@ def main(argv: list[str]) -> int:
             changed = needs_code_ci(paths)
             packaging_changed = needs_packaging_ci(paths)
             if changed:
-                cargo_scope_args, _ = compute_cargo_scope(
+                cargo_scope_args, affected = compute_cargo_scope(
                     args.root.resolve(),
                     paths,
                     event=args.event,
+                )
+                has_lib_targets = (
+                    True
+                    if cargo_scope_args == "--workspace"
+                    else has_library_targets(args.root.resolve(), affected)
                 )
         except subprocess.CalledProcessError as exc:
             print(
@@ -149,18 +155,22 @@ def main(argv: list[str]) -> int:
             changed = True
             packaging_changed = True
             cargo_scope_args = "--workspace"
+            has_lib_targets = True
 
     code_val = "true" if changed else "false"
     pkg_val = "true" if packaging_changed else "false"
+    lib_val = "true" if has_lib_targets else "false"
     print(f"code_changed={code_val}")
     print(f"packaging_changed={pkg_val}")
     print(f"cargo_scope_args={cargo_scope_args}")
+    print(f"has_lib_targets={lib_val}")
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output:
         with open(github_output, "a", encoding="utf-8") as fh:
             fh.write(f"code_changed={code_val}\n")
             fh.write(f"packaging_changed={pkg_val}\n")
             fh.write(f"cargo_scope_args={cargo_scope_args}\n")
+            fh.write(f"has_lib_targets={lib_val}\n")
     return 0
 
 
