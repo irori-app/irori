@@ -159,6 +159,7 @@ pub(crate) struct InstallerRun {
     pub(crate) snapshot: Arc<PrefixSnapshot>,
     pub(crate) installer: PathBuf,
     pub(crate) extra_dir: Option<PathBuf>,
+    pub(crate) log_file: Option<PathBuf>,
 }
 
 /// Progress of "Run installer…".

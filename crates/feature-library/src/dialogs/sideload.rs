@@ -607,6 +607,11 @@ impl SideloadDialog {
     }
 
     #[cfg(test)]
+    pub(crate) fn error_for_test(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    #[cfg(test)]
     pub(crate) fn picker_for_test(&self) -> Option<Entity<ArtPicker>> {
         self.picker.clone()
     }

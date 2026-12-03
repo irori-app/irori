@@ -459,6 +459,8 @@
   "library.sideload.installer_picked.change": "Choose another executable…",
   "library.sideload.installer_choose.title": "Choose the game executable",
   "library.sideload.installer_choose.body": "More than one executable was installed. Pick the one that starts the game:",
+  "library.sideload.installer_failed_exit": "The installer closed without installing the app ({reason}).",
+  "library.sideload.installer_open_log": "Open log",
   "library.sideload.installer_scan_again": "Scan again",
   "library.sideload.notify.added": "Added “{title}” to your library",
   "library.sideload.notify.saved": "Saved “{title}”",

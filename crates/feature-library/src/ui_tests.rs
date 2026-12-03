@@ -1198,6 +1198,7 @@ fn installer_detection_fills_single_executable_and_asks_for_multiple(cx: &mut Te
         snapshot: Arc::new(PrefixSnapshot::default()),
         installer: "/tmp/setup.exe".into(),
         extra_dir: None,
+        log_file: None,
     };
 
     // 1. Single detected executable fills Executable, Install folder and Arguments automatically.
@@ -1254,6 +1255,91 @@ fn installer_detection_fills_single_executable_and_asks_for_multiple(cx: &mut Te
     assert_eq!(
         chosen.executable.as_deref(),
         Some(Path::new("/pfx/drive_c/Games/Skyrim/SkyrimSELauncher.exe"))
+    );
+}
+
+#[gpui_kit::test]
+fn installer_failure_without_detected_exe_surfaces_error_and_open_log(cx: &mut TestAppContext) {
+    use crate::dialogs::sideload::InstallerRun;
+    use gpui_kit::VisualTestContext;
+    use irori_sideload::scan::{DetectionOutcome, InstalledCandidate, PrefixSnapshot};
+
+    crate::i18n::register();
+    let _backend = start(cx);
+    let prefill = SideloadApp {
+        title: "WebPosto".into(),
+        platform: SideloadPlatform::Windows,
+        ..Default::default()
+    };
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| SideloadDialog::with_app(None, Some(prefill), window, cx))
+            })
+        })
+        .expect("window opens");
+    cx.run_until_parked();
+
+    let run = InstallerRun {
+        prefix: "/pfx".into(),
+        snapshot: Arc::new(PrefixSnapshot::default()),
+        installer: "/Users/test/Downloads/WebPostoSetup.exe".into(),
+        extra_dir: None,
+        log_file: Some("/tmp/webposto-op.log".into()),
+    };
+
+    // 1. Non-zero exit + nothing installed surfaces the error reason and Open log.
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.apply_detection_with_exit(
+                run.clone(),
+                DetectionOutcome::None,
+                Some("installer exited with code 1 (Operation not permitted)".into()),
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    let mut vcx = VisualTestContext::from_window(window, cx);
+    vcx.run_until_parked();
+    let err = cx.read(|cx| dialog.read(cx).error_for_test().map(str::to_string));
+    assert!(
+        err.as_deref()
+            .is_some_and(|m| m.contains("Operation not permitted")),
+        "expected failure message in dialog error, got {err:?}"
+    );
+    assert!(
+        vcx.debug_bounds("sideload-installer-open-log").is_some(),
+        "Open log button should be visible when an operation log file exists"
+    );
+
+    // 2. A benign non-zero exit (e.g. 3010 reboot-required) with a detected exe still succeeds.
+    let single = InstalledCandidate {
+        executable: "/pfx/drive_c/WebPosto/WebPosto.exe".into(),
+        args: String::new(),
+        install_folder: Some("/pfx/drive_c/WebPosto".into()),
+        label: None,
+        from_shortcut: false,
+    };
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.apply_detection_with_exit(
+                run.clone(),
+                DetectionOutcome::Picked(single),
+                Some("installer exited with code 3010".into()),
+                window,
+                cx,
+            );
+        });
+    })
+    .unwrap();
+    let err_after = cx.read(|cx| dialog.read(cx).error_for_test().map(str::to_string));
+    assert_eq!(err_after, None);
+    let app = cx.read(|cx| dialog.read(cx).collect(cx));
+    assert_eq!(
+        app.executable.as_deref(),
+        Some(Path::new("/pfx/drive_c/WebPosto/WebPosto.exe"))
     );
 }
 

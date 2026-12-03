@@ -59,7 +59,47 @@ impl Backend {
                 game: &game,
                 platform: InstallPlatform::Windows,
             };
-            let argv = irori_runtime::windows_file::installer_command(installer);
+            #[cfg(target_os = "macos")]
+            let _staged: Option<crate::installer_run::StagedInstaller> = {
+                let staging_root = Paths::get().cache.join("installer-staging");
+                let home = dirs::home_dir().unwrap_or_default();
+                let meta = match tokio::fs::metadata(installer).await {
+                    Ok(m) => Some(m),
+                    Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+                        bail!(
+                            "macOS denied access to {}. Allow access in System Settings → Privacy & Security → Files and Folders → Irori, or move the installer out of Downloads.",
+                            installer.display()
+                        );
+                    }
+                    Err(_) => None,
+                };
+                if let Some(m) = meta
+                    && crate::installer_run::should_stage_macos_installer(installer, &home, m.len())
+                {
+                    let src = installer.to_path_buf();
+                    match self
+                        .spawn_blocking(move || {
+                            crate::installer_run::stage_installer_in_dir(&src, &staging_root)
+                        })
+                        .await?
+                    {
+                        Ok(staged) => Some(staged),
+                        Err(err) => {
+                            tracing::warn!(
+                                "macOS installer staging failed, running in place: {err:#}"
+                            );
+                            None
+                        }
+                    }
+                } else {
+                    None
+                }
+            };
+            #[cfg(target_os = "macos")]
+            let effective_installer = _staged.as_ref().map_or(installer, |s| s.path());
+            #[cfg(not(target_os = "macos"))]
+            let effective_installer = installer;
+            let argv = irori_runtime::windows_file::installer_command(effective_installer);
             let ctx = self.op_context(id, cancel);
             irori_runtime::run_in_prefix(&app, &settings, target, argv, true, ctx).await
         }
