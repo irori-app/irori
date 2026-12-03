@@ -1,0 +1,405 @@
+use super::*;
+
+fn ctx_for(kind: WineKind, umu: bool) -> WineContext {
+    WineContext::new(
+        WineInstallation {
+            bin: "'/p/GE/proton'".into(),
+            name: "GE".into(),
+            kind,
+            ..Default::default()
+        },
+        "/pfx".into(),
+        umu,
+        "/usr/bin/umu-run".into(),
+    )
+}
+
+#[test]
+fn bootstrap_addon_override_is_temporary_and_preserves_game_dlls() {
+    assert_eq!(
+        bootstrap_overrides("d3d11,dxgi=n;MSCOREE.dll=n;mshtml,other=b"),
+        "d3d11,dxgi=n;other=b;mscoree,mshtml=d"
+    );
+    let app = AppSettings::default();
+    let settings = GameSettings::default();
+    let wc = ctx_for(WineKind::Wine, false);
+    let mut cmd = WineCommand::new(["wineboot", "--init"]);
+    cmd.initialize_prefix = true;
+    let boot = wine_spec(&app, &settings, &wc, &cmd, &HostEnv::default());
+    if cfg!(target_os = "macos") {
+        assert!(boot.env["WINEDLLOVERRIDES"].contains("mscoree,mshtml=d"));
+    }
+    let game = wine_spec(
+        &app,
+        &settings,
+        &wc,
+        &WineCommand::new(["game.exe"]),
+        &HostEnv::default(),
+    );
+    assert!(
+        !game
+            .env
+            .get("WINEDLLOVERRIDES")
+            .is_some_and(|v| v.contains("mscoree"))
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn failed_wineboot_is_not_accepted_as_a_complete_prefix() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("wine");
+    std::fs::write(&bin, b"#!/bin/sh\nmkdir -p \"$WINEPREFIX/drive_c\" \"$WINEPREFIX/dosdevices\"\ntouch \"$WINEPREFIX/system.reg\" \"$WINEPREFIX/user.reg\" \"$WINEPREFIX/userdef.reg\"\nexit 17\n").unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let wc = WineContext::new(
+        WineInstallation {
+            bin: bin.to_string_lossy().into_owned(),
+            wineserver: Some("/usr/bin/true".into()),
+            kind: WineKind::Wine,
+            ..Default::default()
+        },
+        dir.path().join("prefix"),
+        false,
+        PathBuf::new(),
+    );
+    assert!(
+        verify_prefix(
+            &AppSettings::default(),
+            &GameSettings::default(),
+            &wc,
+            &OpContext::detached()
+        )
+        .await
+        .is_err()
+    );
+    assert!(wc.prefix.join("system.reg").exists());
+    assert!(!prefix_complete(&wc), "failed setup must remain retryable");
+    std::fs::write(&bin, b"#!/bin/sh\nexit 0\n").unwrap();
+    assert!(
+        verify_prefix(
+            &AppSettings::default(),
+            &GameSettings::default(),
+            &wc,
+            &OpContext::detached()
+        )
+        .await
+        .unwrap()
+    );
+    assert!(prefix_complete(&wc));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn prefix_failures_say_what_went_wrong_past_wine_fixme_lines() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("wine");
+    let wc = WineContext::new(
+        WineInstallation {
+            bin: bin.to_string_lossy().into_owned(),
+            wineserver: Some("/usr/bin/true".into()),
+            kind: WineKind::Wine,
+            ..Default::default()
+        },
+        dir.path().join("prefix"),
+        false,
+        PathBuf::new(),
+    );
+    let fixme = "00f0:fixme:winediag:loader_init Please mention your exact version when filing bug reports on winehq.org.";
+    async fn attempt(bin: &Path, wc: &WineContext, script: String) -> String {
+        std::fs::write(bin, script).unwrap();
+        std::fs::set_permissions(bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let e = verify_prefix(
+            &AppSettings::default(),
+            &GameSettings::default(),
+            wc,
+            &OpContext::detached(),
+        )
+        .await
+        .unwrap_err();
+        format!("{e:#}")
+    }
+
+    let msg = attempt(
+        &bin,
+        &wc,
+        format!("#!/bin/sh\necho '{fixme}' >&2\nexit 0\n"),
+    )
+    .await;
+    assert!(msg.contains("finished, but the prefix is missing"), "{msg}");
+    assert!(msg.contains("system.reg"), "{msg}");
+    assert!(!msg.contains("fixme"), "{msg}");
+
+    let msg = attempt(
+        &bin,
+        &wc,
+        format!(
+        "#!/bin/sh\necho 'wine: could not load kernel32.dll, status c0000135' >&2\necho '{fixme}' >&2\nexit 3\n"
+        ),
+    )
+    .await;
+    assert!(msg.contains("exited with code 3"), "{msg}");
+    assert!(msg.contains("could not load kernel32.dll"), "{msg}");
+    assert!(!msg.contains("fixme"), "{msg}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn umu_createprefix_is_judged_by_the_files_it_leaves() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let proton = dir.path().join("proton");
+    std::fs::write(&proton, b"").unwrap();
+    let umu = dir.path().join("umu-run");
+    let mut wc = WineContext::new(
+        discovery::proton_build(dir.path(), "GE-Proton"),
+        dir.path().join("prefix"),
+        true,
+        umu.clone(),
+    );
+    std::fs::write(&umu, b"#!/bin/sh\nmkdir -p \"$WINEPREFIX/drive_c\" \"$WINEPREFIX/dosdevices\"\ntouch \"$WINEPREFIX/system.reg\" \"$WINEPREFIX/user.reg\" \"$WINEPREFIX/userdef.reg\"\necho 'Command exited with status: 1' >&2\nexit 1\n").unwrap();
+    std::fs::set_permissions(&umu, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let verify = |wc: WineContext| async move {
+        verify_prefix(
+            &AppSettings::default(),
+            &GameSettings::default(),
+            &wc,
+            &OpContext::detached(),
+        )
+        .await
+    };
+
+    assert!(verify(wc.clone()).await.unwrap());
+    assert!(prefix_complete(&wc));
+
+    wc.prefix = dir.path().join("empty");
+    std::fs::write(&umu, b"#!/bin/sh\nexit 1\n").unwrap();
+    let e = verify(wc.clone()).await.unwrap_err();
+    assert!(format!("{e:#}").contains("exited with code 1"), "{e:#}");
+    assert!(!prefix_complete(&wc), "failed setup must remain retryable");
+}
+
+fn flat_prefix(dir: &Path) {
+    std::fs::create_dir_all(dir.join("drive_c")).unwrap();
+    std::fs::create_dir_all(dir.join("dosdevices")).unwrap();
+    std::fs::write(dir.join("system.reg"), "").unwrap();
+}
+
+#[tokio::test]
+async fn direct_proton_never_nests_a_prefix_in_a_flat_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("proton");
+    std::fs::write(&bin, "").unwrap();
+    let prefix = dir.path().join("prefix");
+    flat_prefix(&prefix);
+    let wc = WineContext::new(
+        WineInstallation {
+            bin: bin.to_string_lossy().into_owned(),
+            name: "GE-Proton".into(),
+            kind: WineKind::Proton,
+            ..Default::default()
+        },
+        prefix.clone(),
+        false,
+        PathBuf::new(),
+    );
+    assert_eq!(
+        prefix_layout(&prefix),
+        PrefixLayout::Flat { pfx_link: false }
+    );
+    let e = verify_prefix(
+        &AppSettings::default(),
+        &GameSettings::default(),
+        &wc,
+        &OpContext::detached(),
+    )
+    .await
+    .unwrap_err();
+    assert!(format!("{e:#}").contains("umu"), "{e:#}");
+    assert!(!prefix.join("pfx").exists());
+    assert!(!prefix.join(BOOTSTRAP_MARKER).exists());
+    // With umu the same prefix is the right one.
+    assert!(
+        check_layout(&WineContext {
+            uses_umu: true,
+            ..wc
+        })
+        .is_ok()
+    );
+}
+
+#[test]
+fn layouts_match_their_runners() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut wine = ctx_for(WineKind::Wine, false);
+    wine.prefix = dir.path().join("p");
+    let direct = WineContext {
+        wine: WineInstallation {
+            kind: WineKind::Proton,
+            ..wine.wine.clone()
+        },
+        ..wine.clone()
+    };
+    assert_eq!(prefix_layout(&wine.prefix), PrefixLayout::Empty);
+    assert!(check_layout(&wine).is_ok() && check_layout(&direct).is_ok());
+
+    flat_prefix(&wine.prefix.join("pfx"));
+    assert_eq!(prefix_layout(&wine.prefix), PrefixLayout::Proton);
+    assert!(check_layout(&direct).is_ok());
+    assert!(check_layout(&wine).is_err());
+    let umu = WineContext {
+        uses_umu: true,
+        ..direct.clone()
+    };
+    assert!(check_layout(&umu).is_err());
+    let crossover = WineContext {
+        wine: WineInstallation {
+            kind: WineKind::Crossover,
+            ..wine.wine.clone()
+        },
+        ..wine.clone()
+    };
+    assert!(check_layout(&crossover).is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_umu_prefix_serves_proton_run_directly() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut direct = ctx_for(WineKind::Proton, false);
+    direct.prefix = dir.path().to_path_buf();
+    flat_prefix(dir.path());
+    std::os::unix::fs::symlink(dir.path(), dir.path().join("pfx")).unwrap();
+    assert_eq!(
+        prefix_layout(dir.path()),
+        PrefixLayout::Flat { pfx_link: true }
+    );
+    assert!(check_layout(&direct).is_ok());
+}
+
+#[test]
+fn umu_and_direct_proton_prefix_layouts_remain_distinct() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut umu = ctx_for(WineKind::Proton, true);
+    umu.prefix = dir.path().into();
+    for name in ["drive_c", "dosdevices"] {
+        std::fs::create_dir_all(dir.path().join(name)).unwrap();
+    }
+    for name in ["system.reg", "user.reg", "userdef.reg"] {
+        std::fs::write(dir.path().join(name), "").unwrap();
+    }
+    assert!(prefix_complete(&umu));
+    assert_eq!(umu.wine_prefix_dir(), dir.path());
+    let direct = WineContext {
+        uses_umu: false,
+        ..umu
+    };
+    assert!(!prefix_complete(&direct));
+}
+
+#[test]
+fn command_lines() {
+    let app = AppSettings::default();
+    let gs = GameSettings::default();
+    let host = HostEnv::default();
+    let mut cmd = WineCommand::new(["winecfg"]);
+    cmd.verb = "run";
+    cmd.cwd = Some("/g".into());
+    cmd.env.insert("PROTON_VERB".into(), "x".into());
+
+    let wc = ctx_for(WineKind::Proton, false);
+    let spec = wine_spec(&app, &gs, &wc, &cmd, &host);
+    assert_eq!(spec.program, PathBuf::from("/p/GE/proton"));
+    assert_eq!(spec.args, vec!["run", "winecfg"]);
+    assert_eq!(spec.env["PROTON_VERB"], "run");
+    if cfg!(target_os = "linux") {
+        assert_eq!(spec.env["STEAM_COMPAT_DATA_PATH"], "/pfx");
+    } else {
+        assert!(!spec.env.contains_key("STEAM_COMPAT_DATA_PATH"));
+    }
+    assert_eq!(spec.cwd.as_deref(), Some(Path::new("/g")));
+    assert!(!spec.env.contains_key("GAMEID"));
+
+    let wc = ctx_for(WineKind::Proton, true);
+    let spec = wine_spec(&app, &gs, &wc, &cmd, &host);
+    assert_eq!(spec.program, PathBuf::from("/usr/bin/umu-run"));
+    assert_eq!(spec.args, vec!["winecfg"]);
+    assert_eq!(spec.env["GAMEID"], "umu-0");
+    if cfg!(target_os = "linux") {
+        assert_eq!(spec.env["PROTONPATH"], "/p/GE");
+    }
+
+    let mut wc = ctx_for(WineKind::Wine, false);
+    wc.wine.bin = "/w/bin/wine".into();
+    let spec = wine_spec(&app, &gs, &wc, &cmd, &host);
+    assert_eq!(spec.program, PathBuf::from("/w/bin/wine"));
+    assert_eq!(spec.args, vec!["winecfg"]);
+    if cfg!(windows) {
+        assert!(!spec.env.contains_key("WINEPREFIX"));
+    } else {
+        assert_eq!(spec.env["WINEPREFIX"], "/pfx");
+    }
+}
+
+#[tokio::test]
+async fn installed_games_bookkeeping() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("pfx");
+    assert!(register_game(&prefix, "a").await.unwrap());
+    assert!(!register_game(&prefix, "a").await.unwrap());
+    assert!(register_game(&prefix, "b").await.unwrap());
+    let text = std::fs::read_to_string(prefix.join("installed_games")).unwrap();
+    assert_eq!(text, r#"["a","b"]"#);
+}
+
+#[tokio::test]
+async fn spawn_failure_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin/wine");
+    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    std::fs::write(&bin, b"not executable").unwrap();
+    std::fs::write(dir.path().join("bin/wineserver"), b"").unwrap();
+    let wc = WineContext::new(
+        discovery::wine_build(dir.path(), "broken"),
+        dir.path().join("prefix"),
+        false,
+        PathBuf::new(),
+    );
+    let mut cmd = WineCommand::new(["winecfg"]);
+    cmd.skip_prefix_check = true;
+    let res = run_wine(
+        &AppSettings::default(),
+        &GameSettings::default(),
+        &wc,
+        cmd,
+        &OpContext::detached(),
+    )
+    .await;
+    assert!(res.is_err());
+}
+
+#[test]
+fn proton_inner_wine() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("files/bin")).unwrap();
+    std::fs::write(dir.path().join("proton"), b"").unwrap();
+    std::fs::write(dir.path().join("files/bin/wine"), b"").unwrap();
+    std::fs::write(dir.path().join("files/bin/wineserver"), b"").unwrap();
+    let wc = WineContext::new(
+        discovery::proton_build(dir.path(), "GE"),
+        "/games/pfx".into(),
+        false,
+        PathBuf::new(),
+    );
+    let (w, p) = wine_from_proton(&wc);
+    assert_eq!(w.kind, WineKind::Wine);
+    assert!(Path::new(&w.bin).ends_with("files/bin/wine"));
+    assert!(Path::new(&w.wineserver.unwrap()).ends_with("files/bin/wineserver"));
+    assert_eq!(p, PathBuf::from("/games/pfx/pfx"));
+    let umu = WineContext {
+        uses_umu: true,
+        ..wc
+    };
+    assert_eq!(wine_from_proton(&umu).1, PathBuf::from("/games/pfx"));
+}

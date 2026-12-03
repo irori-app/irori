@@ -1500,24 +1500,7 @@ impl Backend {
     }
 }
 
-/// Split a total download speed cap (`0` = unlimited) across the native `depot`
-/// engine and `aria2c` so their combined throughput stays within `1x` cap.
-pub(crate) fn split_bandwidth_budget(
-    total_cap: u64,
-    depot_active: bool,
-    aria2_active: bool,
-) -> (u64, u64) {
-    if total_cap == 0 {
-        return (0, 0);
-    }
-    if depot_active && aria2_active {
-        let depot = (total_cap / 2).max(1);
-        let aria2 = total_cap.saturating_sub(depot).max(1);
-        (depot, aria2)
-    } else {
-        (total_cap, total_cap)
-    }
-}
+pub(crate) use downloads::split_bandwidth_budget;
 
 #[cfg(test)]
 mod tests;
