@@ -175,3 +175,32 @@ def compute_cargo_scope(
 
     scope_args = " ".join(f"-p {pkg}" for pkg in affected)
     return scope_args, affected
+
+
+def has_library_targets(
+    repo_root: Path,
+    affected_packages: Iterable[str],
+) -> bool:
+    """Return True if workspace or any affected crate exposes a Rust library target."""
+    pkgs = set(affected_packages)
+    if not pkgs:
+        return True
+    try:
+        dir_to_pkg, _ = load_workspace_graph(repo_root)
+    except (OSError, tomllib.TOMLDecodeError):
+        return True
+    for rel, pkg in dir_to_pkg.items():
+        if pkg not in pkgs:
+            continue
+        crate_dir = repo_root / rel
+        if (crate_dir / "src" / "lib.rs").is_file():
+            return True
+        try:
+            crate_toml = tomllib.loads(
+                (crate_dir / "Cargo.toml").read_text(encoding="utf-8")
+            )
+        except (OSError, tomllib.TOMLDecodeError):
+            return True
+        if isinstance(crate_toml.get("lib"), dict):
+            return True
+    return False

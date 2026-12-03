@@ -11,7 +11,12 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from ci_affected import compute_cargo_scope, load_workspace_graph, transitive_reverse_deps  # noqa: E402
+from ci_affected import (  # noqa: E402
+    compute_cargo_scope,
+    has_library_targets,
+    load_workspace_graph,
+    transitive_reverse_deps,
+)
 
 REPO_ROOT = SCRIPT_DIR.parents[1]
 
@@ -128,6 +133,17 @@ class CiAffectedTests(unittest.TestCase):
         self.assertNotIn("irori-library", affected)
         self.assertNotIn("irori-settings", affected)
         self.assertTrue(scope.startswith("-p "))
+        self.assertTrue(has_library_targets(REPO_ROOT, affected))
+
+    def test_live_repository_binary_only_crate_has_no_lib_targets(self) -> None:
+        scope, affected = compute_cargo_scope(
+            REPO_ROOT,
+            ["crates/irori/src/shell.rs"],
+            event="pull_request",
+        )
+        self.assertEqual(affected, ["irori"])
+        self.assertEqual(scope, "-p irori")
+        self.assertFalse(has_library_targets(REPO_ROOT, affected))
 
 
 if __name__ == "__main__":
