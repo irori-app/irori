@@ -133,7 +133,8 @@ pub use drives::{
 pub use engines::EngineStatus;
 pub use files::{FileDownload, FileState, key_of as file_download_key};
 pub use games::{
-    LaunchCancelled, LaunchParams, MoveReport, PrefixChoice, RunningGame, SAVE_SYNC_TIMEOUT,
+    FirstLaunchOffer, LaunchCancelled, LaunchParams, MoveReport, PrefixChoice, RunningGame,
+    SAVE_SYNC_TIMEOUT,
 };
 pub use igdb::IgdbStatus;
 pub use installer_run::format_installer_failure;
@@ -256,6 +257,15 @@ pub struct Inner {
     aria2: Arc<web_downloads::aria2::Aria2Supervisor>,
     sideload_bridge: RwLock<Option<Arc<dyn web_downloads::SideloadBridge>>>,
     running: Mutex<BTreeMap<irori_core::GameId, games::RunningGame>>,
+    /// Per-prefix async locks so concurrent preparations never race on the
+    /// same Wine prefix / wineserver.
+    prefix_locks: Mutex<std::collections::HashMap<std::path::PathBuf, Arc<tokio::sync::Mutex<()>>>>,
+    /// Games currently running [`Backend::prepare_game`], notified when done so
+    /// a `Play` click can wait and launch automatically ("Start when ready").
+    preparing: Mutex<std::collections::HashMap<irori_core::GameId, Arc<Notify>>>,
+    /// Most recent preparation report per game, surfaced by Troubleshooter.
+    last_prepare_reports:
+        Mutex<std::collections::HashMap<irori_core::GameId, irori_core::PrepareReport>>,
     /// Game sessions running or still ending (saves, mods), which powering
     /// off waits for ([`power::OpenSession`]).
     open_sessions: tokio::sync::watch::Sender<usize>,
@@ -411,6 +421,9 @@ impl Backend {
             aria2: web_downloads::aria2::Aria2Supervisor::new(),
             sideload_bridge: RwLock::new(None),
             running: Mutex::new(BTreeMap::new()),
+            prefix_locks: Mutex::new(std::collections::HashMap::new()),
+            preparing: Mutex::new(std::collections::HashMap::new()),
+            last_prepare_reports: Mutex::new(std::collections::HashMap::new()),
             open_sessions: tokio::sync::watch::Sender::new(0),
             power_system: RwLock::new(Arc::new(power::ThisSystem)),
             updates: RwLock::new(Arc::default()),
@@ -1487,24 +1500,7 @@ impl Backend {
     }
 }
 
-/// Split a total download speed cap (`0` = unlimited) across the native `depot`
-/// engine and `aria2c` so their combined throughput stays within `1x` cap.
-pub(crate) fn split_bandwidth_budget(
-    total_cap: u64,
-    depot_active: bool,
-    aria2_active: bool,
-) -> (u64, u64) {
-    if total_cap == 0 {
-        return (0, 0);
-    }
-    if depot_active && aria2_active {
-        let depot = (total_cap / 2).max(1);
-        let aria2 = total_cap.saturating_sub(depot).max(1);
-        (depot, aria2)
-    } else {
-        (total_cap, total_cap)
-    }
-}
+pub(crate) use downloads::split_bandwidth_budget;
 
 #[cfg(test)]
 mod tests;

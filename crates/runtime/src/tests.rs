@@ -1,0 +1,518 @@
+use super::*;
+use irori_core::Runner;
+
+fn game() -> GameInfo {
+    GameInfo {
+        app_name: "app".into(),
+        title: "My: Game".into(),
+        install: Some(irori_core::InstalledInfo {
+            install_path: "/games/my".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn knows_shared_prefixes() {
+    let root = irori_core::paths::expand_home("~/Games/Prefixes");
+    let mut app = AppSettings {
+        default_wine_prefix_dir: "~/Games/Prefixes".into(),
+        ..Default::default()
+    };
+    assert!(prefix_is_shared(&app, &game(), &root));
+    assert!(!prefix_is_shared(&app, &game(), &root.join("My Game")));
+    app.game.wine_prefix = "/data/shared".into();
+    assert!(prefix_is_shared(&app, &game(), Path::new("/data/shared")));
+    app.game.wine_prefix.clear();
+    assert!(
+        !prefix_is_shared(&app, &game(), Path::new("")),
+        "no setting, no match"
+    );
+}
+
+#[test]
+fn prefixes() {
+    let app = AppSettings {
+        default_wine_prefix_dir: "/p".into(),
+        ..Default::default()
+    };
+    let mut gs = GameSettings::default();
+    assert_eq!(
+        prefix_path(&app, &gs, &game()),
+        PathBuf::from("/p/My_ Game")
+    );
+    gs.wine_prefix = "/x/y".into();
+    assert_eq!(prefix_path(&app, &gs, &game()), PathBuf::from("/x/y"));
+}
+
+/// Heroic #6001: a game imported from the Epic Games Launcher's prefix
+/// plays there unless the user chose a prefix, and that prefix (EGL's
+/// own) is never deleted with the game.
+#[test]
+fn games_from_another_launcher_use_its_prefix() {
+    let mut app = AppSettings {
+        default_wine_prefix_dir: "/p".into(),
+        ..Default::default()
+    };
+    let mut imported = game();
+    if let Some(install) = imported.install.as_mut() {
+        install.store_prefix = Some("/egl".into());
+    }
+    let mut gs = GameSettings::default();
+    assert_eq!(default_prefix(&app, &imported), PathBuf::from("/egl"));
+    assert_eq!(prefix_path(&app, &gs, &imported), PathBuf::from("/egl"));
+    assert!(prefix_is_shared(&app, &imported, Path::new("/egl")));
+    assert!(!prefix_is_shared(&app, &game(), Path::new("/egl")));
+    app.egs_linked_path = " /egl ".into();
+    assert!(prefix_is_shared(&app, &game(), Path::new("/egl")));
+    gs.wine_prefix = "/mine".into();
+    assert_eq!(prefix_path(&app, &gs, &imported), PathBuf::from("/mine"));
+}
+
+#[test]
+fn lists_the_prefixes_in_the_prefixes_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("zeta")).unwrap();
+    std::fs::write(root.join("zeta/system.reg"), "").unwrap();
+    std::fs::create_dir_all(root.join("Alpha/pfx")).unwrap();
+    std::fs::write(root.join("Alpha/pfx/system.reg"), "").unwrap();
+    // Not prefixes: an empty folder and a file.
+    std::fs::create_dir_all(root.join("empty")).unwrap();
+    std::fs::write(root.join("notes.txt"), "").unwrap();
+    assert_eq!(
+        prefixes_in(root),
+        vec![root.join("Alpha"), root.join("zeta")]
+    );
+    assert!(prefixes_in(&root.join("missing")).is_empty());
+
+    let app = AppSettings {
+        default_wine_prefix_dir: " /p ".into(),
+        ..Default::default()
+    };
+    assert_eq!(prefixes_root(&app), PathBuf::from("/p"));
+    let app = AppSettings {
+        default_install_path: "/games".into(),
+        default_wine_prefix_dir: String::new(),
+        ..Default::default()
+    };
+    assert_eq!(prefixes_root(&app), PathBuf::from("/games/Prefixes"));
+}
+
+#[test]
+fn enclosing_wine_prefix_detects_flat_proton_and_umu_prefixes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    // Flat Wine prefix.
+    let wine = root.join("wine");
+    let wine_exe = wine.join("drive_c/Program Files/App/app.exe");
+    std::fs::create_dir_all(wine_exe.parent().unwrap()).unwrap();
+    std::fs::write(wine.join("system.reg"), "").unwrap();
+    std::fs::write(&wine_exe, b"MZ").unwrap();
+    assert_eq!(enclosing_wine_prefix(&wine_exe), Some(wine.clone()));
+
+    // Direct Proton prefix (`<dir>/pfx/drive_c/...` with Proton metadata).
+    let proton = root.join("proton");
+    let proton_exe = proton.join("pfx/drive_c/Program Files/App/app.exe");
+    std::fs::create_dir_all(proton_exe.parent().unwrap()).unwrap();
+    std::fs::write(proton.join("pfx/system.reg"), "").unwrap();
+    std::fs::write(proton.join("version"), "9.0").unwrap();
+    std::fs::write(&proton_exe, b"MZ").unwrap();
+    assert_eq!(enclosing_wine_prefix(&proton_exe), Some(proton.clone()));
+
+    // Flat Wine prefix literally named `pfx` (no Proton metadata in grandparent).
+    let literal_pfx = root.join("holder/pfx");
+    let literal_exe = literal_pfx.join("drive_c/game.exe");
+    std::fs::create_dir_all(literal_exe.parent().unwrap()).unwrap();
+    std::fs::write(literal_pfx.join("system.reg"), "").unwrap();
+    std::fs::write(&literal_exe, b"MZ").unwrap();
+    assert_eq!(
+        enclosing_wine_prefix(&literal_exe),
+        Some(literal_pfx.clone())
+    );
+
+    // Plain folder containing `drive_c` without `system.reg` is not a prefix.
+    let not_prefix = root.join("plain");
+    let plain_exe = not_prefix.join("drive_c/game.exe");
+    std::fs::create_dir_all(plain_exe.parent().unwrap()).unwrap();
+    std::fs::write(&plain_exe, b"MZ").unwrap();
+    assert_eq!(enclosing_wine_prefix(&plain_exe), None);
+
+    // umu symlink (`<dir>/pfx -> <dir>`).
+    #[cfg(unix)]
+    {
+        let umu = root.join("umu");
+        std::fs::create_dir_all(umu.join("drive_c")).unwrap();
+        std::fs::write(umu.join("system.reg"), "").unwrap();
+        std::fs::write(umu.join("drive_c/game.exe"), b"MZ").unwrap();
+        std::os::unix::fs::symlink(&umu, umu.join("pfx")).unwrap();
+        assert_eq!(
+            enclosing_wine_prefix(&umu.join("pfx/drive_c/game.exe")),
+            Some(umu.clone())
+        );
+    }
+}
+
+#[test]
+fn a_deleted_prefix_is_not_suggested_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = AppSettings {
+        default_wine_prefix_dir: dir.path().display().to_string(),
+        ..Default::default()
+    };
+    let mut gs = GameSettings {
+        wine_prefix: dir.path().join("old").display().to_string(),
+        ..Default::default()
+    };
+    assert_eq!(
+        install_prefix(&app, &gs, &game()),
+        dir.path().join("My_ Game")
+    );
+    std::fs::create_dir(dir.path().join("old")).unwrap();
+    assert_eq!(install_prefix(&app, &gs, &game()), dir.path().join("old"));
+    gs.wine_prefix.clear();
+    assert_eq!(
+        install_prefix(&app, &gs, &game()),
+        dir.path().join("My_ Game")
+    );
+}
+
+#[test]
+fn crossover_bottles_can_live_elsewhere() {
+    let mut app = AppSettings::default();
+    assert!(
+        locations::crossover_bottles_dir(&app)
+            .ends_with("Library/Application Support/CrossOver/Bottles")
+    );
+    app.crossover_bottles_path = " /Volumes/Games/Bottles ".into();
+    assert_eq!(
+        locations::crossover_bottles_dir(&app),
+        PathBuf::from("/Volumes/Games/Bottles")
+    );
+    if cfg!(target_os = "macos") {
+        let gs = GameSettings {
+            wine_version: WineInstallation {
+                bin: "/Applications/CrossOver.app/wine".into(),
+                name: "CrossOver".into(),
+                kind: WineKind::Crossover,
+                ..Default::default()
+            },
+            wine_crossover_bottle: "Steam".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            prefix_path(&app, &gs, &game()),
+            PathBuf::from("/Volumes/Games/Bottles/Steam")
+        );
+    }
+}
+
+#[tokio::test]
+async fn native_launch_environment() {
+    let id = GameId::new(Runner::Gog, "app");
+    let g = game();
+    let gs = GameSettings {
+        wrapper_options: vec![irori_core::Wrapper {
+            exe: "env".into(),
+            args: "-u X".into(),
+        }],
+        environment_options: vec![irori_core::EnvVar {
+            key: "A".into(),
+            value: "1".into(),
+        }],
+        ..Default::default()
+    };
+    let target = Target {
+        id: &id,
+        game: &g,
+        platform: irori_core::HostPlatform::current().native(),
+    };
+    let le = prepare_launch(&AppSettings::default(), &gs, target, &OpContext::detached())
+        .await
+        .unwrap();
+    assert!(le.wine.is_none());
+    assert_eq!(le.wrappers, vec![vec!["env", "-u", "X"]]);
+    assert_eq!(le.env["A"], "1");
+    assert_eq!(le.env["HEROIC_APP_RUNNER"], "gog");
+    if cfg!(target_os = "linux") {
+        assert_eq!(le.env["STEAM_COMPAT_INSTALL_PATH"], "/games/my");
+    }
+    assert!(!le.env.contains_key("WINEPREFIX"));
+}
+
+#[tokio::test]
+async fn the_preview_shows_what_the_launch_gets() {
+    let id = GameId::new(Runner::Gog, "app");
+    let g = game();
+    let gs = GameSettings {
+        wrapper_options: vec![irori_core::Wrapper {
+            exe: "env".into(),
+            args: "-u X".into(),
+        }],
+        environment_options: vec![irori_core::EnvVar {
+            key: "TOKEN".into(),
+            value: "s3cret".into(),
+        }],
+        ..Default::default()
+    };
+    let target = Target {
+        id: &id,
+        game: &g,
+        platform: irori_core::HostPlatform::current().native(),
+    };
+    let app = AppSettings::default();
+    let launch = prepare_launch(&app, &gs, target, &OpContext::detached())
+        .await
+        .unwrap();
+    let preview = preview_launch(&app, &gs, target).await.unwrap();
+    let launch_env: Vec<(String, String)> = launch.env.into_iter().collect();
+    assert_eq!(preview.env, launch_env);
+    assert_eq!(preview.wrappers, launch.wrappers);
+    assert!(preview.runner.is_empty() && preview.prefix.is_none());
+    assert!(!preview.sandboxed);
+}
+
+// On Windows every build starts without Wine; the script is a Unix one.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_preview_of_a_build_started_without_wine_matches_its_launch() {
+    // A Windows build whose program is a native script starts it
+    // directly: no Wine layer in either.
+    let dir = std::env::temp_dir().join(format!("irori-no-wine-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("start.sh"), b"#!/bin/sh\nexec true\n").unwrap();
+    let id = GameId::new(Runner::Sideload, "native");
+    let g = GameInfo {
+        app_name: "native".into(),
+        title: "Native".into(),
+        install: Some(irori_core::InstalledInfo {
+            install_path: dir.to_string_lossy().into_owned(),
+            executable: "start.sh".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let target = Target {
+        id: &id,
+        game: &g,
+        platform: InstallPlatform::Windows,
+    };
+    let app = AppSettings::default();
+    let gs = GameSettings::default();
+    let launch = prepare_launch(&app, &gs, target, &OpContext::detached())
+        .await
+        .unwrap();
+    let preview = preview_launch(&app, &gs, target).await.unwrap();
+    assert!(launch.without_wine && launch.wine.is_none());
+    assert!(preview.without_wine && preview.runner.is_empty());
+    assert_eq!(preview.env, launch.env.into_iter().collect::<Vec<_>>());
+    assert_eq!(preview.wrappers, launch.wrappers);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn metalfx_is_planned_as_it_is_applied() {
+    let wine = WineInstallation {
+        bin: "/nowhere/bin/wine".into(),
+        ..Default::default()
+    };
+    assert_eq!(metalfx::planned(&wine, false), metalfx::Applied::default());
+    let asked = metalfx::planned(&wine, true);
+    assert!(asked.switch.is_none() && asked.unavailable.is_some());
+}
+
+fn facts(wine: Option<WineContext>) -> LaunchFacts {
+    LaunchFacts {
+        host: HostEnv::from_pairs([("HOME", "/home/me")]),
+        settings: GameSettings {
+            environment_options: vec![
+                irori_core::EnvVar {
+                    key: "SHARED".into(),
+                    value: "user".into(),
+                },
+                irori_core::EnvVar {
+                    key: "WINEDLLOVERRIDES".into(),
+                    value: "dinput8=n,b".into(),
+                },
+            ],
+            ..Default::default()
+        },
+        limit: None,
+        mango: MangoUse::default(),
+        hud_plan: Default::default(),
+        parts: WrapperParts::default(),
+        graphics: [("SHARED".to_string(), "graphics".to_string())].into(),
+        fixes: [
+            ("SHARED".to_string(), "fix".to_string()),
+            ("FIXED".to_string(), "1".to_string()),
+        ]
+        .into(),
+        runtime: None,
+        wine,
+        umu_game_id: Some("umu-123".into()),
+        without_wine: false,
+        appimage: None,
+        metalfx: metalfx::Applied::default(),
+    }
+}
+
+#[test]
+fn composes_variables_in_the_launch_s_order() {
+    let id = GameId::new(Runner::Gog, "app");
+    let g = game();
+    let target = Target {
+        id: &id,
+        game: &g,
+        platform: InstallPlatform::Linux,
+    };
+    let app = AppSettings::default();
+    // Fixes come after the graphics options and the user's variables.
+    let native = compose_env(&app, target, &facts(None));
+    assert_eq!(native["SHARED"], "fix");
+    assert_eq!(native["FIXED"], "1");
+    assert_eq!(native["HEROIC_APP_RUNNER"], "gog");
+    assert!(!native.contains_key("WINEPREFIX"));
+
+    let wine = |uses_umu| {
+        WineContext::new(
+            WineInstallation {
+                bin: "/w/proton".into(),
+                name: "Proton".into(),
+                kind: WineKind::Proton,
+                ..Default::default()
+            },
+            PathBuf::from("/prefixes/app"),
+            uses_umu,
+            PathBuf::from("/usr/bin/umu-run"),
+        )
+    };
+    let windows = Target {
+        platform: InstallPlatform::Windows,
+        ..target
+    };
+    let direct = compose_env(&app, windows, &facts(Some(wine(false))));
+    assert_eq!(direct["FIXED"], "1");
+    // The database's GAMEID only goes to umu.
+    assert_ne!(direct.get("GAMEID").map(String::as_str), Some("umu-123"));
+    let umu = compose_env(&app, windows, &facts(Some(wine(true))));
+    assert_eq!(umu["GAMEID"], "umu-123");
+
+    // DLSS through MetalFX: the build's switch and its DLLs after the
+    // user's own overrides.
+    let mut mac = facts(Some(wine(false)));
+    mac.metalfx = metalfx::Applied {
+        switch: Some("D3DM_ENABLE_METALFX"),
+        unavailable: None,
+    };
+    let with_metalfx = compose_env(&app, windows, &mac);
+    assert_eq!(with_metalfx["D3DM_ENABLE_METALFX"], "1");
+    let overrides = &with_metalfx["WINEDLLOVERRIDES"];
+    assert!(overrides.contains("nvngx=n") && overrides.contains("dinput8=n,b"));
+
+    // An AppImage FUSE can't mount unpacks itself, unless the game's
+    // variables say otherwise.
+    let mut appimage = facts(None);
+    appimage.appimage = Some(("APPIMAGE_EXTRACT_AND_RUN".into(), "1".into()));
+    assert_eq!(
+        compose_env(&app, target, &appimage)["APPIMAGE_EXTRACT_AND_RUN"],
+        "1"
+    );
+    appimage
+        .settings
+        .environment_options
+        .push(irori_core::EnvVar {
+            key: "APPIMAGE_EXTRACT_AND_RUN".into(),
+            value: "0".into(),
+        });
+    assert_eq!(
+        compose_env(&app, target, &appimage)["APPIMAGE_EXTRACT_AND_RUN"],
+        "0"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn missing_gamemode_fails() {
+    if which::which("gamemoderun").is_ok() {
+        return;
+    }
+    let gs = GameSettings {
+        use_game_mode: true,
+        ..Default::default()
+    };
+    let err = wrapper_parts(&gs, &hud::launch_env::HudLaunchPlan::default(), false)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("gamemoderun"));
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn missing_gamescope_fails() {
+    if which::which("gamescope").is_ok() {
+        return;
+    }
+    let gs = GameSettings {
+        gamescope: irori_core::GamescopeSettings {
+            enabled: Some(true),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let err = wrapper_parts(&gs, &hud::launch_env::HudLaunchPlan::default(), false)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("gamescope"));
+}
+
+#[tokio::test]
+async fn native_launch_applies_disabled_hud_env_and_removals() {
+    let id = GameId::new(Runner::Gog, "app");
+    let g = game();
+    let mut gs = GameSettings::default();
+    gs.game_hud.mode = irori_core::GameHudMode::Disabled;
+    gs.environment_options.push(irori_core::EnvVar {
+        key: "MANGOHUD_CONFIG".into(),
+        value: "fps".into(),
+    });
+    let target = Target {
+        id: &id,
+        game: &g,
+        platform: irori_core::HostPlatform::current().native(),
+    };
+    let le = prepare_launch(&AppSettings::default(), &gs, target, &OpContext::detached())
+        .await
+        .unwrap();
+    if cfg!(target_os = "linux") {
+        assert_eq!(le.env["DISABLE_MANGOHUD"], "1");
+        assert_eq!(le.env["MANGOHUD"], "0");
+        assert!(!le.env.contains_key("MANGOHUD_CONFIG"));
+        assert!(le.env_remove.contains(&"MANGOHUD_CONFIG".into()));
+        assert!(le.env_remove.contains(&"MANGOHUD_CONFIGFILE".into()));
+        assert!(le.env_remove.contains(&"MANGOHUD_PRESETSFILE".into()));
+    } else if cfg!(target_os = "macos") {
+        assert_eq!(le.env["MTL_HUD_ENABLED"], "0");
+        assert!(le.env_remove.contains(&"MTL_HUD_ALIGNMENT".into()));
+    }
+}
+
+#[test]
+fn settings_lookup_uses_recorded_prefix() {
+    let gs = GameSettings {
+        launcher_args: "unique-for-test".into(),
+        ..Default::default()
+    };
+    assert!(resolve_for_settings(&gs).is_none());
+    let wine = WineInstallation {
+        bin: "/w/bin/wine".into(),
+        ..Default::default()
+    };
+    ACTIVE
+        .lock()
+        .insert(fingerprint(&gs), (wine.clone(), "/pfx/a".into()));
+    let (w, p) = resolve_for_settings(&gs).unwrap();
+    assert_eq!(w, wine);
+    assert_eq!(p, PathBuf::from("/pfx/a"));
+}

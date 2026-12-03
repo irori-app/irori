@@ -446,8 +446,9 @@ impl Backend {
         self.statuses.set(&id, kind);
 
         let ctx = self.op_context(&id, cancel.clone());
+        let prefetch_ctx = ctx.clone();
         let work = async {
-            match self.store(id.runner) {
+            let outcome = match self.store(id.runner) {
                 None => Err(anyhow::anyhow!("{} is not available", id.runner)),
                 Some(store) => match &item.kind {
                     DownloadKind::Install(_)
@@ -461,7 +462,11 @@ impl Backend {
                     DownloadKind::Install(req) => store.install(&id.app_name, req, ctx).await,
                     DownloadKind::Update(req) => store.update(&id.app_name, req, ctx).await,
                 },
+            };
+            if matches!(outcome, Ok(Outcome::Done)) && !self.isolated && !cancel.is_cancelled() {
+                Box::pin(self.prefetch_for_install(&id, &prefetch_ctx)).await;
             }
+            outcome
         };
         let result = match stop_within(work, &cancel, STOP_GRACE).await {
             Some(result) => result,
@@ -612,6 +617,25 @@ pub(crate) async fn stop_within<T>(
             cancel.cancelled().await;
             tokio::time::sleep(grace).await;
         } => None,
+    }
+}
+
+/// Split a total download speed cap (`0` = unlimited) across the native `depot`
+/// engine and `aria2c` so their combined throughput stays within `1x` cap.
+pub(crate) fn split_bandwidth_budget(
+    total_cap: u64,
+    depot_active: bool,
+    aria2_active: bool,
+) -> (u64, u64) {
+    if total_cap == 0 {
+        return (0, 0);
+    }
+    if depot_active && aria2_active {
+        let depot = (total_cap / 2).max(1);
+        let aria2 = total_cap.saturating_sub(depot).max(1);
+        (depot, aria2)
+    } else {
+        (total_cap, total_cap)
     }
 }
 

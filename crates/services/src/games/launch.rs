@@ -56,6 +56,15 @@ impl Backend {
         if self.is_running(id) {
             bail!("already running");
         }
+        // "Start when ready": if first-launch preparation is already running
+        // for this game, wait for it to finish rather than refusing the click.
+        if let Some(notify) = self.preparing_waiter(id) {
+            self.statuses.context(id, "Starting once setup finishes");
+            notify.notified().await;
+            if self.is_running(id) {
+                bail!("already running");
+            }
+        }
         if self.statuses.is_busy(id) {
             bail!("another operation is in progress");
         }
@@ -597,6 +606,9 @@ impl Backend {
         let status = exit.flatten();
         let crashed = exit.is_some() && failed_start(status, seconds, stopped);
         let exit_code = status.and_then(|s| s.code());
+        if crashed {
+            self.last_prepare_reports.lock().remove(&id);
+        }
         self.troubleshoot
             .record_exit(&id, exit_code.filter(|_| crashed));
         self.statuses.clear(&id);
@@ -692,7 +704,7 @@ impl Backend {
     }
 }
 
-fn write_log_header(
+pub(super) fn write_log_header(
     path: &Path,
     game: &GameInfo,
     settings: &irori_core::GameSettings,
