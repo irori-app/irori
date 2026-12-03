@@ -451,7 +451,7 @@ impl Remote {
                     }
                     Ok(())
                 };
-                let result = failure::run_or_cancel(failure_signal, operation).await;
+                let result = Box::pin(failure::run_or_cancel(failure_signal, operation)).await;
                 let result = failure::settle(&mut fout, result, || {
                     journal
                         .lock()

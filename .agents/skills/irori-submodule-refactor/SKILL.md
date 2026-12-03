@@ -13,9 +13,9 @@ Use this skill whenever refactoring a growing `.rs` file (above roughly 600 to 8
 - Avoid deleting `<name>.rs` to create `<name>/mod.rs` unless the folder already uses `mod.rs` (such as `crates/feature-settings/src/registry/mod.rs` or `crates/extras/src/discounts/mod.rs`). Preserving `<name>.rs` keeps git blame intact and keeps existing documentation paths valid.
 - Preserve the exact `pub` and `pub(crate)` surface re-exported by `<name>.rs` so callers in sibling modules and downstream crates require zero edits.
 - Use `pub(super)` (or `pub(crate)` only when needed outside `<name>/`) for helpers and fields shared across `<name>/*.rs`.
-- Move inline `#[cfg(test)] mod tests { ... }` into `crates/<crate>/src/<name>/tests.rs` and declare `#[cfg(test)] mod tests;` in `<name>.rs`. Never delete, weaken, or skip existing assertions during a structural split.
+- Move inline `#[cfg(test)] mod tests { ... }` into `crates/<crate>/src/<name>/tests.rs` and declare `#[cfg(test)] mod tests;` in `<name>.rs` (and start new modules past roughly 300 lines with a separate `tests.rs` from day one). Never delete, weaken, or skip existing assertions during a structural split.
 - Keep pure structural splits in their own pull request (`refactor(<scope>): split <file> into submodules`) without mixing behavior changes. When a single file exceeds 1,500 lines, split it incrementally or coordinate the `large-pr-approved` label required by `.github/scripts/pr_rules.py`.
-- Run `python3 .github/scripts/check_agent_docs.py` after moving or renaming any file so stale paths in `AGENTS.md`, `docs/`, or `.agents/skills/` fail fast locally instead of in CI.
+- Run `python3 .github/scripts/check_agent_docs.py` and `python3 -m unittest discover -s .github/scripts -p "test_*.py"` after splitting, moving, or renaming any file. Whenever a split brings a file listed in `.github/scripts/large_rs_baseline.json` down to 800 lines or fewer, delete its entry from `.github/scripts/large_rs_baseline.json` to lock in the reduction.
 
 ## Recommended slice boundaries
 

@@ -1020,8 +1020,7 @@ impl Store for XboxStore {
             .map(|c| c.content_id.clone())
             .context("The chosen package is not one this game offers for PC")?;
         let dir = self.install_dir(request, &game.title);
-        self.install_into(app_name, &game.title, &content, dir, &ctx)
-            .await
+        Box::pin(self.install_into(app_name, &game.title, &content, dir, &ctx)).await
     }
 
     async fn update(
@@ -1031,13 +1030,13 @@ impl Store for XboxStore {
         ctx: OpContext,
     ) -> Result<Outcome> {
         let record = self.require_record(app_name)?;
-        self.install_into(
+        Box::pin(self.install_into(
             app_name,
             &record.title,
             &record.content_id,
             PathBuf::from(&record.install_path),
             &ctx,
-        )
+        ))
         .await
     }
 

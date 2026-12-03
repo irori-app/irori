@@ -45,6 +45,10 @@ impl Backend {
     /// Launch with one-off choices (skip the store's version check, verbose
     /// logs for this session).
     pub async fn launch_with(&self, id: &GameId, params: LaunchParams) -> Result<()> {
+        Box::pin(self.launch_with_inner(id, params)).await
+    }
+
+    async fn launch_with_inner(&self, id: &GameId, params: LaunchParams) -> Result<()> {
         let LaunchParams {
             option,
             extra_args,
