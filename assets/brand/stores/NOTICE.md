@@ -25,6 +25,17 @@ theme's text colour), at the size of an icon.
 | `retroarch.svg` | RetroArch | https://github.com/libretro/RetroArch/blob/b01aabf7d1f025999ad0f7812e6e6816d011e631/media/retroarch.svg | none listed |
 | `dolphin.svg` | Dolphin (emulator) | https://github.com/dolphin-emu/dolphin/blob/6851ed73f41f43b9a2da23e7f4cb58f58a904fe2/Data/dolphin-emu.svg | none listed |
 | `lutris.svg` | Lutris | https://github.com/lutris/lutris/blob/f62feaef063868cb39afddefbb9ba7a5928bd978/share/icons/hicolor/scalable/apps/lutris.svg | none listed |
+| `heroicgameslauncher.svg` | Heroic Games Launcher | https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher | none listed |
+
+### Upstream project marks (not in Simple Icons)
+
+The following marks come directly from their open-source launcher repositories and are normalized to a plain single-colour `viewBox="0 0 24 24"` SVG so they render in the active theme's text colour:
+
+| File | Brand | Upstream source |
+| --- | --- | --- |
+| `faugus.svg` | Faugus Launcher | https://github.com/Faugus/faugus-launcher/blob/main/assets/faugus-launcher.svg |
+| `bottles.svg` | Bottles | https://github.com/bottlesdevs/Bottles/blob/main/data/icons/hicolor/symbolic/apps/com.usebottles.bottles-symbolic.svg |
+| `playnite.svg` | Playnite | Stylized monochrome play mark (Playnite has no Simple Icons entry) |
 
 Not here because the current Simple Icons release no longer carries them (removed at the
 brand owner's request) or never did: Xbox, Amazon / Prime Gaming, ZOOM Platform (Simple
