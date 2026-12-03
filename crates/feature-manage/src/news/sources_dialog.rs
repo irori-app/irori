@@ -2,17 +2,23 @@
 //! built-in gaming-only RSS presets and adds or removes custom RSS/Atom feeds.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
-use gpui_kit::{AppContext as _, Context, ElementId, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AppContext as _, Context, ElementId, InteractiveElement as _, ParentElement as _, Styled as _,
+    Window, div,
+};
 use irori_services::{CustomFeed, PRESET_FEEDS, validate_feed_url};
 use irori_ui::i18n::t;
+use irori_ui::style::visible_size;
 
 use super::{NewsSection, now_unix};
 use crate::common::notify_success;
@@ -24,37 +30,56 @@ impl NewsSection {
         let url_input = cx
             .new(|cx| InputState::new(window, cx).placeholder(t("manage.news.gaming.custom_url")));
         let view = cx.entity();
+        let vis = visible_size(window);
+        let rem = window.rem_size();
+        let max_body_h = (vis.height - rem * 14.).clamp(rem * 16., rem * 34.);
 
         window.open_dialog(cx, move |dialog, _, cx| {
             let cfg = view.read(cx).gaming.config.clone();
-            let muted = cx.theme().muted_foreground;
-            let border = cx.theme().border;
+            let theme = cx.theme();
+            let muted = theme.muted_foreground;
+            let border = theme.border;
+            let list_bg = theme.group_box.opacity(0.45);
+            let radius = theme.radius_lg;
             let name_in = name_input.clone();
             let url_in = url_input.clone();
 
-            let mut presets_list = v_flex().w_full().gap_2();
-            for preset in PRESET_FEEDS {
+            let mut presets_list = v_flex()
+                .w_full()
+                .rounded(radius)
+                .border_1()
+                .border_color(border)
+                .bg(list_bg)
+                .overflow_hidden();
+            for (ix, preset) in PRESET_FEEDS.iter().enumerate() {
                 let enabled = !cfg.disabled_presets.iter().any(|d| d == preset.id);
                 let preset_id = preset.id.to_string();
                 let view_toggle = view.clone();
+                let display_url =
+                    irori_ui::web_url_display(preset.url).unwrap_or_else(|| preset.url.to_string());
                 presets_list = presets_list.child(
                     h_flex()
                         .w_full()
                         .items_center()
                         .justify_between()
                         .gap_3()
-                        .py_1()
+                        .px_3()
+                        .py_2p5()
+                        .when(ix > 0, |row| {
+                            row.border_t_1().border_color(border.opacity(0.6))
+                        })
                         .child(
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
+                                .gap_0p5()
                                 .child(div().text_sm().font_medium().child(preset.name))
                                 .child(
                                     div()
                                         .text_xs()
                                         .text_color(muted)
                                         .truncate()
-                                        .child(preset.url),
+                                        .child(display_url),
                                 ),
                         )
                         .child(
@@ -76,33 +101,57 @@ impl NewsSection {
                 );
             }
 
-            let mut custom_list = v_flex().w_full().gap_2();
-            for custom in &cfg.custom_feeds {
-                let remove_id = custom.id.clone();
-                let view_rm = view.clone();
-                custom_list = custom_list.child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(div().text_sm().font_medium().child(custom.name.clone()))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .truncate()
-                                        .child(custom.url.clone()),
-                                ),
-                        )
-                        .child(
-                            Button::new(ElementId::Name(format!("custom-rm-{}", custom.id).into()))
+            let custom_list = (!cfg.custom_feeds.is_empty()).then(|| {
+                let mut list = v_flex()
+                    .w_full()
+                    .rounded(radius)
+                    .border_1()
+                    .border_color(border)
+                    .bg(list_bg)
+                    .overflow_hidden();
+                for (ix, custom) in cfg.custom_feeds.iter().enumerate() {
+                    let remove_id = custom.id.clone();
+                    let view_rm = view.clone();
+                    let display_url = irori_ui::web_url_display(&custom.url)
+                        .unwrap_or_else(|| custom.url.clone());
+                    list = list.child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .px_3()
+                            .py_2()
+                            .when(ix > 0, |row| {
+                                row.border_t_1().border_color(border.opacity(0.6))
+                            })
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_medium()
+                                            .truncate()
+                                            .child(custom.name.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .truncate()
+                                            .child(display_url),
+                                    ),
+                            )
+                            .child(
+                                Button::new(ElementId::Name(
+                                    format!("custom-rm-{}", custom.id).into(),
+                                ))
                                 .xsmall()
                                 .ghost()
+                                .rounded(ButtonRounded::Large)
                                 .icon(IconName::Trash)
                                 .label(t("manage.news.gaming.remove_feed"))
                                 .on_click(move |_, window, cx| {
@@ -113,9 +162,11 @@ impl NewsSection {
                                         this.save_config_and_reload(next, window, cx);
                                     });
                                 }),
-                        ),
-                );
-            }
+                            ),
+                    );
+                }
+                list
+            });
 
             let view_add = view.clone();
             let add_name = name_in.clone();
@@ -124,92 +175,111 @@ impl NewsSection {
             dialog
                 .title(t("manage.news.gaming.sources_title"))
                 .child(
-                    v_flex()
+                    div()
+                        .id("news-sources-dialog-scroll")
                         .w_full()
-                        .gap_4()
+                        .max_h(max_body_h)
+                        .overflow_y_scrollbar()
+                        .pr_1()
                         .child(
                             v_flex()
                                 .w_full()
-                                .gap_1p5()
+                                .gap_4()
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(muted)
-                                        .child(t("manage.news.gaming.presets_heading")),
+                                    v_flex()
+                                        .w_full()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_semibold()
+                                                .text_color(muted)
+                                                .child(t("manage.news.gaming.presets_heading")),
+                                        )
+                                        .child(presets_list),
                                 )
-                                .child(presets_list),
-                        )
-                        .child(div().w_full().border_t_1().border_color(border))
-                        .child(
-                            v_flex()
-                                .w_full()
-                                .gap_2()
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(muted)
-                                        .child(t("manage.news.gaming.custom_heading")),
-                                )
-                                .child(custom_list)
-                                .child(Input::new(&name_in).small())
-                                .child(Input::new(&url_in).small())
-                                .child(
-                                    Button::new("gaming-add-custom")
-                                        .small()
-                                        .outline()
-                                        .icon(IconName::Plus)
-                                        .label(t("manage.news.gaming.add_feed"))
-                                        .on_click(move |_, window, cx| {
-                                            let raw_url = add_url.read(cx).value().to_string();
-                                            let valid_url = match validate_feed_url(&raw_url) {
-                                                Ok(u) => u,
-                                                Err(_) => {
-                                                    window.push_notification(
-                                                        Notification::error(t(
-                                                            "manage.news.gaming.invalid_url",
-                                                        )),
-                                                        cx,
-                                                    );
-                                                    return;
-                                                }
-                                            };
-                                            let raw_name =
-                                                add_name.read(cx).value().trim().to_string();
-                                            let label = if raw_name.is_empty() {
-                                                valid_url.clone()
-                                            } else {
-                                                raw_name
-                                            };
-                                            let id = format!("custom-{}", now_unix());
-                                            view_add.update(cx, |this, cx| {
-                                                let mut next = this.gaming.config.clone();
-                                                if !next
-                                                    .custom_feeds
-                                                    .iter()
-                                                    .any(|f| f.url == valid_url)
-                                                {
-                                                    next.custom_feeds.push(CustomFeed {
-                                                        id,
-                                                        name: label,
-                                                        url: valid_url,
-                                                    });
-                                                }
-                                                this.save_config_and_reload(next, window, cx);
-                                            });
-                                            add_name.update(cx, |i, cx| {
-                                                i.set_value("", window, cx);
-                                            });
-                                            add_url.update(cx, |i, cx| {
-                                                i.set_value("", window, cx);
-                                            });
-                                            notify_success(
-                                                t("manage.news.gaming.feed_saved"),
-                                                window,
-                                                cx,
-                                            );
-                                        }),
+                                    v_flex()
+                                        .w_full()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_semibold()
+                                                .text_color(muted)
+                                                .child(t("manage.news.gaming.custom_heading")),
+                                        )
+                                        .children(custom_list)
+                                        .child(Input::new(&name_in).rounded_full().px_3())
+                                        .child(Input::new(&url_in).rounded_full().px_3())
+                                        .child(
+                                            h_flex().w_full().justify_end().pt_0p5().child(
+                                                Button::new("gaming-add-custom")
+                                                    .outline()
+                                                    .rounded(ButtonRounded::Large)
+                                                    .icon(IconName::Plus)
+                                                    .label(t("manage.news.gaming.add_feed"))
+                                                    .on_click(move |_, window, cx| {
+                                                        let raw_url =
+                                                            add_url.read(cx).value().to_string();
+                                                        let valid_url =
+                                                            match validate_feed_url(&raw_url) {
+                                                                Ok(u) => u,
+                                                                Err(_) => {
+                                                                    window.push_notification(
+                                                                    Notification::error(t(
+                                                                        "manage.news.gaming.invalid_url",
+                                                                    )),
+                                                                    cx,
+                                                                );
+                                                                    return;
+                                                                }
+                                                            };
+                                                        let raw_name = add_name
+                                                            .read(cx)
+                                                            .value()
+                                                            .trim()
+                                                            .to_string();
+                                                        let label = if raw_name.is_empty() {
+                                                            valid_url.clone()
+                                                        } else {
+                                                            raw_name
+                                                        };
+                                                        let id = format!("custom-{}", now_unix());
+                                                        view_add.update(cx, |this, cx| {
+                                                            let mut next =
+                                                                this.gaming.config.clone();
+                                                            if !next
+                                                                .custom_feeds
+                                                                .iter()
+                                                                .any(|f| f.url == valid_url)
+                                                            {
+                                                                next.custom_feeds.push(
+                                                                    CustomFeed {
+                                                                        id,
+                                                                        name: label,
+                                                                        url: valid_url,
+                                                                    },
+                                                                );
+                                                            }
+                                                            this.save_config_and_reload(
+                                                                next, window, cx,
+                                                            );
+                                                        });
+                                                        add_name.update(cx, |i, cx| {
+                                                            i.set_value("", window, cx);
+                                                        });
+                                                        add_url.update(cx, |i, cx| {
+                                                            i.set_value("", window, cx);
+                                                        });
+                                                        notify_success(
+                                                            t("manage.news.gaming.feed_saved"),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    }),
+                                            ),
+                                        ),
                                 ),
                         ),
                 )
@@ -217,6 +287,7 @@ impl NewsSection {
                     DialogFooter::new().child(
                         Button::new("gaming-sources-done")
                             .primary()
+                            .rounded(ButtonRounded::Large)
                             .label(t("manage.news.gaming.close"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),

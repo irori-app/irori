@@ -57,7 +57,7 @@ Run all commands from the repository root:
 5. Put every new or changed user-facing UI string in `crates/<crate>/locales/en.json` using intent-based keys with `t()`/`t_args()` and matching `{placeholder}` names. English is the source catalog and runtime fallback; updating the other 18 locales is optional in code PRs and flows through Weblate or `i18n` PRs (`docs/TRANSLATING.md`). Each crate's i18n tests reject missing English keys, orphan non-English keys, blank strings, and placeholder mismatches.
 6. Never rename Heroic-compatible settings keys (including existing typos like `enviromentOptions`), never delete files recursively without `fs_guard::ensure_deletable`, and never write credentials outside `irori-secrets`.
 7. Never enable `gpui-kit`'s `test-support` feature (it conflicts with `gpui-pre`); use `gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }` as a dev-dependency.
-8. Keep vendored crates (`crates/comet`, `crates/gpui-pre-windows`, `crates/gilrs-core`) out of workspace lints and in lockstep with their `PATCHES.md` or `README.md`.
+8. Keep vendored crates (`crates/comet`, `crates/gpui-pre-windows`, `crates/gpui-pre-linux`, `crates/gilrs-core`) out of workspace lints and in lockstep with their `PATCHES.md` or `README.md`.
 
 ## Code efficiency and transparency contract
 
@@ -83,7 +83,10 @@ Load only the document or skill that matches your task:
 | [docs/UI_CONVENTIONS.md](docs/UI_CONVENTIONS.md) | GPUI / `gpui-kit = "0.8.0"` views, models, layout, themes, translucency, accessibility, tooltips, i18n, Big Picture, controllers, in-game overlay, and UI tests |
 | [docs/TRANSLATING.md](docs/TRANSLATING.md) | `en.json`-first localization workflow, crate catalog namespaces, `{placeholder}` rules, and Hosted Weblate setup |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Virtualization, LRU GPU and disk art caches, startup budget, runtime concurrency, build profiles, profiling with `--profile profiling`, and benchmarks |
-| [docs/PLATFORMS.md](docs/PLATFORMS.md) | OS paths, desktop integration, Wayland/X11/macOS/Windows quirks, translucency matrix, sandboxing, and packaging |
+| [docs/PLATFORMS.md](docs/PLATFORMS.md) | OS paths, macOS layers, packaging (AppImage/Flatpak/NixOS/Portable), updates, Linux sandboxing, displays, power, and machine verification |
+| [docs/DESKTOP_THEMING.md](docs/DESKTOP_THEMING.md) | Window translucency, Omarchy/COSMIC/KDE integration, wallpaper palettes, `appearance.json`, accent colours, and font/size scaling |
+| [docs/OVERLAY_AND_CAPTURE.md](docs/OVERLAY_AND_CAPTURE.md) | Screenshots, trailers, replay buffer, clip/screenshot hotkeys, in-game overlay, achievement popups, and MangoHud |
+| [docs/RUNTIME_AND_STORES.md](docs/RUNTIME_AND_STORES.md) | Wine/Proton/umu paths, Linux/Windows GPU preferences and hiding, Steam/itch/Xbox/Playnite behavior, troubleshoot, mods, ReShade/RenoDX, storage, backups/sync, and Sunshine |
 | [docs/FEATURES.md](docs/FEATURES.md) | User-facing feature catalog (update when adding, changing, or removing visible capabilities) |
 | [docs/RELEASING.md](docs/RELEASING.md) | Release workflow, `SHA256SUMS`, SLSA attestations, and package channels (AUR, Homebrew, Scoop, winget, COPR, Flathub) |
 | [docs/RELEASE_QA.md](docs/RELEASE_QA.md) | Pre-release hardware QA checklist attached to release notes |
@@ -99,6 +102,7 @@ Load only the document or skill that matches your task:
 | [.agents/skills/irori-runtime-launch/SKILL.md](.agents/skills/irori-runtime-launch/SKILL.md) | Modifying Wine/Proton/umu launch env, bubblewrap sandboxing, emulators, or Lutris scripts in `crates/runtime`, `crates/engines`, or `crates/scripts` |
 | [.agents/skills/irori-pr-checks/SKILL.md](.agents/skills/irori-pr-checks/SKILL.md) | Running pre-PR lints, `pr_rules.py`, `check_agent_docs.py`, cross-OS `#[cfg]` audits, opening Issues, and writing PR summaries |
 | [.agents/skills/irori-release-website/SKILL.md](.agents/skills/irori-release-website/SKILL.md) | Auditing and updating `website/`, `README.md`, and `docs/FEATURES.md` whenever preparing or cutting a new release |
+| [.agents/skills/irori-packaging-ci/SKILL.md](.agents/skills/irori-packaging-ci/SKILL.md) | Modifying `packaging/`, release manifests, `SHA256SUMS` coverage, or `.github/workflows/` CI/release pipelines |
 
 ## Branches, commits, and pull requests
 

@@ -155,6 +155,36 @@ impl EmulationStore {
         self.scanning.load(Ordering::Relaxed)
     }
 
+    /// Preview the ROMs and console games in `folder` without adding the
+    /// folder to the library. Also resolves LaunchBox covers when its index
+    /// is already downloaded. Blocking; call off the UI thread.
+    pub fn scan_folder_preview(&self, folder: &Path) -> Vec<RomEntry> {
+        let entries = scan::scan(
+            &[folder.to_path_buf()],
+            &scan::ScanCache::default(),
+            &self.playlists,
+            &|_| {},
+        )
+        .entries;
+        self.launchbox.match_entries(&entries);
+        entries
+    }
+
+    /// Preview the box-art URL Irori shows for `entry` (eXo local art,
+    /// LaunchBox box art when matched, else libretro thumbnail).
+    pub fn preview_cover(&self, entry: &RomEntry) -> Option<String> {
+        let local = entry
+            .exo
+            .as_ref()
+            .and_then(|x| x.local_cover.as_deref())
+            .map(exo::media::path_to_file_url);
+        local.or_else(|| self.launchbox.cover(entry)).or_else(|| {
+            systems::get(&entry.system)
+                .filter(|s| !s.libretro.is_empty())
+                .and_then(|s| thumbnail_url(&s.libretro, entry.stem.trim()))
+        })
+    }
+
     /// The library entry of `app_name`.
     pub fn entry(&self, app_name: &str) -> Option<RomEntry> {
         let s = self.state.read();
@@ -621,7 +651,7 @@ fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
     let box_art = local_cover.or(cover).or_else(|| {
         system
             .filter(|s| !s.libretro.is_empty())
-            .and_then(|s| thumbnail_url(&s.libretro, &e.stem))
+            .and_then(|s| thumbnail_url(&s.libretro, e.stem.trim()))
     });
     let slot = box_art
         .as_deref()
@@ -1029,15 +1059,38 @@ impl Store for EmulationStore {
 
         // Checked first: no emulator download helps a game without its BIOS.
         let app = (self.settings)();
-        let bios_root = (!app.bios_folder.trim().is_empty())
-            .then(|| irori_core::paths::expand_home(&app.bios_folder));
+        let mut bios_roots: Vec<PathBuf> = Vec::new();
+        if !app.bios_folder.trim().is_empty() {
+            bios_roots.push(irori_core::paths::expand_home(&app.bios_folder));
+        }
+        for folder in app.system_bios_folders.values() {
+            if !folder.trim().is_empty() {
+                let p = irori_core::paths::expand_home(folder);
+                if !bios_roots.contains(&p) {
+                    bios_roots.push(p);
+                }
+            }
+        }
+        let preferred_root = app
+            .system_bios_folders
+            .get(&entry.system)
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| irori_core::paths::expand_home(s));
         let sys_id = entry.system.clone();
         let index = tokio::task::spawn_blocking(move || -> Result<bios::BiosIndex> {
             let mut index = bios::cached_index();
-            if let Some(root) = &bios_root
-                && &index.root != root
-            {
-                index = bios::scan(root, &index)?;
+            let current_roots: Vec<PathBuf> = index
+                .all_roots()
+                .into_iter()
+                .map(Path::to_path_buf)
+                .collect();
+            if !bios_roots.is_empty() && current_roots != bios_roots {
+                index = bios::scan_roots(&bios_roots, &index)?;
+            }
+            // Prefer files inside the system's own BIOS folder when both a
+            // per-system folder and the shared folder contain matching files.
+            if let Some(pref) = &preferred_root {
+                index.files.sort_by_key(|f| !f.path.starts_with(pref));
             }
             let system = systems::get(&sys_id).context("unknown system")?;
             BiosMissing::check(system, &index)?;

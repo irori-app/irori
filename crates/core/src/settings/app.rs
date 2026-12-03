@@ -175,8 +175,15 @@ pub struct AppSettings {
     pub start_with_system_minimized: bool,
     pub allow_installation_broken_anticheat: bool,
     pub show_valve_proton: bool,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub steam_grid_db_api_key: String,
+    /// Legacy SteamGridDB API key from pre-secrets builds (migrated to
+    /// `<config>/steamgriddb.json` on load and cleared). Read the active key
+    /// through `Backend::cached_steamgrid_api_key` instead.
+    #[serde(
+        rename = "steamGridDbApiKey",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub legacy_steam_grid_db_api_key: String,
     pub comet_support: bool,
     pub zoom_platform: bool,
     /// The itch.io store (off until turned on). Irori-only.
@@ -225,9 +232,14 @@ pub struct AppSettings {
     /// Folders scanned for console and retro games.
     #[serde(rename = "iroriRomFolders", alias = "emberRomFolders")]
     pub rom_folders: Vec<String>,
-    /// Where the user keeps BIOS files ("" = not chosen).
+    /// Where the user keeps shared BIOS files ("" = not chosen).
     #[serde(rename = "iroriBiosFolder", alias = "emberBiosFolder")]
     pub bios_folder: String,
+    /// Optional per-system BIOS folders (`ps2` -> `/path/to/ps2-bios`).
+    /// Files in a system's folder are indexed alongside `bios_folder` and
+    /// checked first for that system.
+    #[serde(rename = "iroriSystemBiosFolders", default)]
+    pub system_bios_folders: BTreeMap<String, String>,
     /// List games of Battle.net, EA app, Ubisoft Connect and Rockstar
     /// (off until turned on). Irori-only.
     #[serde(
@@ -274,6 +286,16 @@ pub struct AppSettings {
     /// (`iroriDealsHideOwned`). Irori-only.
     #[serde(rename = "iroriDealsHideOwned")]
     pub deals_hide_owned: bool,
+    /// Deal stores hidden by the user on the Stores Deals tab
+    /// (`iroriDealsHiddenStores`), stored as normalized store keys
+    /// (`"steam"`, `"gog"`, `"epic"`, `"gmg"`, `"fanatical"`, `"humble"`,
+    /// `"gamesplanet"`, etc.). Irori-only.
+    #[serde(
+        rename = "iroriDealsHiddenStores",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub deals_hidden_stores: Vec<String>,
     /// Show the Recomp catalog tab on the Stores page; off, it is neither
     /// shown nor requested. Irori-only.
     #[serde(rename = "iroriRecomps")]
@@ -427,6 +449,7 @@ impl Default for AppSettings {
             system_engines: BTreeMap::new(),
             rom_folders: Vec::new(),
             bios_folder: String::new(),
+            system_bios_folders: BTreeMap::new(),
             third_party_launchers: false,
             launchers_rescan: 5,
             auto_update_components: false,
@@ -438,6 +461,7 @@ impl Default for AppSettings {
             deals_region: String::new(),
             deals_layout: DealsLayout::Grid,
             deals_hide_owned: true,
+            deals_hidden_stores: Vec::new(),
             recomps: true,
             recomp_sources: Vec::new(),
             recomps_catalog_url: String::new(),
@@ -515,7 +539,7 @@ impl Default for AppSettings {
             start_with_system_minimized: true,
             allow_installation_broken_anticheat: false,
             show_valve_proton: false,
-            steam_grid_db_api_key: String::new(),
+            legacy_steam_grid_db_api_key: String::new(),
             comet_support: true,
             zoom_platform: true,
             itch_io: false,
@@ -538,6 +562,18 @@ impl Default for AppSettings {
 pub const DISCORD_APPLICATION_ID: &str = "1568789394926870640";
 
 impl AppSettings {
+    /// Root folder holding each game's own Wine prefix (`<root>/<name>`):
+    /// `default_wine_prefix_dir` when set, else `Prefixes` inside
+    /// `default_install_path`, with a leading `~` expanded.
+    pub fn wine_prefixes_root(&self) -> PathBuf {
+        let dir = self.default_wine_prefix_dir.trim();
+        if dir.is_empty() {
+            crate::paths::expand_home(&self.default_install_path).join("Prefixes")
+        } else {
+            crate::paths::expand_home(dir)
+        }
+    }
+
     /// Active system tray icon mode derived from `no_tray_icon`,
     /// `dark_tray_icon`, and `generic_tray_icon` for the current host platform.
     pub fn tray_icon_mode(&self) -> TrayIconMode {

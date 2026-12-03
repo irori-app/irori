@@ -9,11 +9,12 @@ use std::collections::HashMap;
 
 use chrono::{Duration, NaiveDate};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
+use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::tag::Tag;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -32,10 +33,15 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::style::panel;
 use irori_ui::{Route, backend, navigate};
 
-use self::model::{CachedCalendarDay, day_column_label, today_utc};
+use self::model::{
+    CachedCalendarDay, day_column_label, day_short_parts, is_collapsed_empty_day, today_utc,
+};
 pub(crate) use self::model::{PlatformFilter, ReleasesState, monday_of_week, row_major_art_urls};
 #[cfg(test)]
-pub(crate) use self::model::{build_calendar_week, build_search_days, filter_releases};
+pub(crate) use self::model::{
+    build_calendar_week, build_search_days, filter_releases,
+    is_collapsed_empty_day as is_collapsed_empty_day_for_test,
+};
 use super::{NewsSection, now_unix};
 use crate::common::card;
 
@@ -173,147 +179,147 @@ impl NewsSection {
         let toolbar = self.render_releases_toolbar(today, cx);
         let notice = self.render_releases_notice(cx);
 
-        let body: AnyElement =
-            if self.releases.initial_loading && self.releases.combined.is_empty() {
-                h_flex()
-                    .w_full()
-                    .items_start()
-                    .gap_2p5()
-                    .children((0..7).map(|_| {
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2()
-                            .child(Skeleton::new().h(rems(2.)).w_full())
-                            .child(Skeleton::new().h(rems(8.)).w_full())
-                            .child(Skeleton::new().h(rems(8.)).w_full())
-                    }))
-                    .into_any_element()
-            } else if self.releases.combined.is_empty() {
-                panel(cx)
-                    .w_full()
-                    .p_6()
-                    .gap_2()
-                    .items_start()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_medium()
-                            .child(t("manage.news.releases.empty")),
-                    )
-                    .child(
-                        Button::new("releases-empty-refresh")
-                            .small()
-                            .outline()
-                            .icon(IconName::RefreshCw)
-                            .label(t("manage.news.refresh"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.load_releases(true, window, cx);
-                            })),
-                    )
-                    .into_any_element()
-            } else if self.releases.derived().filtered_empty {
-                panel(cx)
-                    .w_full()
-                    .p_6()
-                    .gap_3()
-                    .items_start()
-                    .child(div().text_sm().child(t("manage.news.releases.no_match")))
-                    .child(
-                        Button::new("releases-clear-filters")
-                            .small()
-                            .outline()
-                            .label(t("manage.news.clear_filters"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.releases.platform = PlatformFilter::All;
-                                this.releases.genre = None;
-                                this.releases.query.clear();
-                                this.releases_search.update(cx, |input, cx| {
-                                    input.set_value("", window, cx);
-                                });
-                                cx.notify();
-                            })),
-                    )
-                    .into_any_element()
-            } else {
-                let derived = self.releases.derived();
-                let searching = derived.searching;
-                let measured = self.releases_width.get();
-                let wide =
-                    measured <= px(0.) || (measured / window.rem_size()) >= CALENDAR_WIDE_REM;
-                let width_tracker = self.releases_width.clone();
-                let items = &self.releases.combined;
-                let owned = &self.releases.owned_steam;
+        let body: AnyElement = if self.releases.initial_loading && self.releases.combined.is_empty()
+        {
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap_2p5()
+                .children((0..7).map(|_| {
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .child(Skeleton::new().h(rems(2.)).w_full())
+                        .child(Skeleton::new().h(rems(8.)).w_full())
+                        .child(Skeleton::new().h(rems(8.)).w_full())
+                }))
+                .into_any_element()
+        } else if self.releases.combined.is_empty() {
+            panel(cx)
+                .w_full()
+                .p_6()
+                .gap_2()
+                .items_start()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_medium()
+                        .child(t("manage.news.releases.empty")),
+                )
+                .child(
+                    Button::new("releases-empty-refresh")
+                        .small()
+                        .outline()
+                        .icon(IconName::RefreshCw)
+                        .label(t("manage.news.refresh"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.load_releases(true, window, cx);
+                        })),
+                )
+                .into_any_element()
+        } else if self.releases.derived().filtered_empty {
+            panel(cx)
+                .w_full()
+                .p_6()
+                .gap_3()
+                .items_start()
+                .child(div().text_sm().child(t("manage.news.releases.no_match")))
+                .child(
+                    Button::new("releases-clear-filters")
+                        .small()
+                        .outline()
+                        .label(t("manage.news.clear_filters"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.releases.platform = PlatformFilter::All;
+                            this.releases.genre = None;
+                            this.releases.query.clear();
+                            this.releases_search.update(cx, |input, cx| {
+                                input.set_value("", window, cx);
+                            });
+                            cx.notify();
+                        })),
+                )
+                .into_any_element()
+        } else {
+            let derived = self.releases.derived();
+            let searching = derived.searching;
+            let measured = self.releases_width.get();
+            let wide = measured <= px(0.) || (measured / window.rem_size()) >= CALENDAR_WIDE_REM;
+            let width_tracker = self.releases_width.clone();
+            let items = &self.releases.combined;
+            let owned = &self.releases.owned_steam;
 
-                let grid: AnyElement =
-                    if visible_total == 0 {
-                        panel(cx)
-                            .w_full()
-                            .p_6()
-                            .gap_2()
-                            .items_start()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(t("manage.news.releases.week_empty")),
-                            )
-                            .into_any_element()
-                    } else if searching && wide {
-                        h_flex()
-                            .w_full()
-                            .flex_wrap()
-                            .items_start()
-                            .gap_2p5()
-                            .children(derived.days.iter().map(|day| {
-                                self.render_calendar_column(day, items, owned, true, cx)
-                            }))
-                            .into_any_element()
-                    } else if wide {
-                        h_flex()
-                            .w_full()
-                            .items_stretch()
-                            .gap_2p5()
-                            .children(derived.days.iter().map(|day| {
-                                self.render_calendar_column(day, items, owned, false, cx)
-                            }))
-                            .into_any_element()
-                    } else {
-                        v_flex()
-                            .w_full()
-                            .gap_3()
-                            .children(
-                                derived
-                                    .days
-                                    .iter()
-                                    .filter(|day| !day.item_indices.is_empty() || day.is_today)
-                                    .map(|day| {
-                                        self.render_calendar_column(day, items, owned, false, cx)
-                                    }),
-                            )
-                            .into_any_element()
-                    };
-
-                div()
-                    .relative()
-                    .w_full()
-                    .child(
-                        canvas(
-                            move |bounds, window, _| {
-                                if width_tracker.replace(bounds.size.width) != bounds.size.width {
-                                    window.refresh();
-                                }
-                            },
-                            |_, _, _, _| {},
+            let grid: AnyElement =
+                if visible_total == 0 {
+                    panel(cx)
+                        .w_full()
+                        .p_6()
+                        .gap_2()
+                        .items_start()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(t("manage.news.releases.week_empty")),
                         )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
+                        .into_any_element()
+                } else if searching && wide {
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .items_start()
+                        .gap_2p5()
+                        .children(derived.days.iter().map(|day| {
+                            self.render_calendar_column(day, items, owned, true, false, cx)
+                        }))
+                        .into_any_element()
+                } else if wide {
+                    h_flex()
+                        .w_full()
+                        .items_stretch()
+                        .gap_2p5()
+                        .children(derived.days.iter().map(|day| {
+                            let collapsed = is_collapsed_empty_day(day, false);
+                            self.render_calendar_column(day, items, owned, false, collapsed, cx)
+                        }))
+                        .into_any_element()
+                } else {
+                    v_flex()
+                        .w_full()
+                        .gap_3()
+                        .children(
+                            derived
+                                .days
+                                .iter()
+                                .filter(|day| !day.item_indices.is_empty() || day.is_today)
+                                .map(|day| {
+                                    self.render_calendar_column(day, items, owned, false, false, cx)
+                                }),
+                        )
+                        .into_any_element()
+                };
+
+            div()
+                .relative()
+                .w_full()
+                .child(
+                    canvas(
+                        move |bounds, window, _| {
+                            if width_tracker.replace(bounds.size.width) != bounds.size.width {
+                                window.refresh();
+                            }
+                        },
+                        |_, _, _, _| {},
                     )
-                    .child(grid)
-                    .into_any_element()
-            };
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+                .child(grid)
+                .into_any_element()
+        };
 
         v_flex()
             .size_full()
@@ -340,11 +346,48 @@ impl NewsSection {
         items: &[StoreReleaseItem],
         owned: &HashMap<u32, GameId>,
         fixed_width: bool,
+        collapsed: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
+        let muted = theme.muted_foreground;
+
+        if collapsed {
+            let (weekday, md) = day_short_parts(day.date);
+            let empty_tip = t("manage.news.releases.day_empty");
+            return v_flex()
+                .id(ElementId::Name(format!("release-day-empty-{md}").into()))
+                .debug_selector(|| "release-col-collapsed".into())
+                .w(rems(4.5))
+                .flex_shrink_0()
+                .items_center()
+                .rounded(theme.radius_lg)
+                .border_1()
+                .border_color(theme.border.opacity(0.6))
+                .bg(theme.group_box.opacity(0.32))
+                .p_2()
+                .gap_1()
+                .tooltip(move |window, cx| Tooltip::new(empty_tip.clone()).build(window, cx))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(muted)
+                        .child(weekday),
+                )
+                .child(div().text_xs().text_color(muted).child(md))
+                .child(
+                    div()
+                        .pt_2()
+                        .text_xs()
+                        .text_color(muted.opacity(0.75))
+                        .child("0"),
+                )
+                .into_any_element();
+        }
+
         let border = if day.is_today {
-            theme.primary
+            theme.primary.opacity(0.65)
         } else {
             theme.border
         };
@@ -353,12 +396,12 @@ impl NewsSection {
         } else {
             theme.foreground
         };
-        let muted = theme.muted_foreground;
         let bg = if day.is_today {
-            theme.accent.opacity(0.35)
+            theme.list_active.opacity(0.55)
         } else {
-            theme.group_box.opacity(0.6)
+            theme.group_box.opacity(0.55)
         };
+        let count_label = day.item_indices.len().to_string();
 
         v_flex()
             .when(fixed_width, |col| col.w(rems(16.)).flex_shrink_0())
@@ -389,9 +432,13 @@ impl NewsSection {
                     .when(day.is_today, |r| {
                         r.child(
                             Tag::primary()
+                                .outline()
                                 .xsmall()
                                 .child(t("manage.news.releases.today")),
                         )
+                    })
+                    .when(!day.is_today, |r| {
+                        r.child(div().text_xs().text_color(muted).child(count_label))
                     }),
             )
             .when(day.item_indices.is_empty(), |col| {
@@ -450,6 +497,10 @@ impl NewsSection {
         let open_url = irori_ui::web_url(&item.store_url);
         let click_owned = owned_id.clone();
         let click_url = open_url.clone();
+        let store_tip = owned_id
+            .is_none()
+            .then(|| open_url.as_deref().and_then(irori_ui::web_url_display))
+            .flatten();
         let first_genre = item.genres.first().cloned();
 
         card(cx)
@@ -460,6 +511,9 @@ impl NewsSection {
             .p_0()
             .gap_0()
             .overflow_hidden()
+            .when_some(store_tip, |el, dest| {
+                el.tooltip(move |window, cx| Tooltip::new(dest.clone()).build(window, cx))
+            })
             .on_click(move |_, _, cx| {
                 if let Some(id) = &click_owned {
                     navigate(Route::Game(id.clone()), cx);
@@ -485,11 +539,12 @@ impl NewsSection {
                                     .items_center()
                                     .gap_1()
                                     .when(item.is_full_release, |r| {
-                                        r.child(Tag::info().xsmall().child("1.0"))
+                                        r.child(Tag::info().outline().xsmall().child("1.0"))
                                     })
                                     .when_some(owned_id, |r, _| {
                                         r.child(
                                             Tag::success()
+                                                .outline()
                                                 .xsmall()
                                                 .child(t("manage.news.releases.in_library")),
                                         )
@@ -503,7 +558,7 @@ impl NewsSection {
                                     .items_center()
                                     .gap_1()
                                     .when_some(item.discount_pct, |r, pct| {
-                                        r.child(Tag::success().xsmall().child(t_args(
+                                        r.child(Tag::success().outline().xsmall().child(t_args(
                                             "manage.deals.discount",
                                             &[("percent", &pct.to_string())],
                                         )))
@@ -539,20 +594,89 @@ impl NewsSection {
 
     fn render_releases_toolbar(&self, today: NaiveDate, cx: &mut Context<Self>) -> AnyElement {
         let platform = self.releases.platform;
-        let plat_btn = |id: &'static str, label: SharedString, target: PlatformFilter| {
-            let btn = Button::new(id).small().label(label);
-            let btn = if platform == target {
-                btn.primary()
-            } else {
-                btn.outline()
-            };
-            btn.on_click(cx.listener(move |this, _, _, cx| {
-                if this.releases.platform != target {
-                    this.releases.platform = target;
-                    cx.notify();
-                }
-            }))
+        let platform_label = match platform {
+            PlatformFilter::All => t("manage.news.releases.all_platforms"),
+            PlatformFilter::Windows => t("manage.news.releases.windows"),
+            PlatformFilter::Linux => t("manage.news.releases.linux"),
+            PlatformFilter::MacOs => t("manage.news.releases.macos"),
         };
+        let view_plat = cx.entity().downgrade();
+        let platform_dropdown = Button::new("releases-platform-dropdown")
+            .outline()
+            .rounded(ButtonRounded::Large)
+            .dropdown_caret(true)
+            .label(platform_label)
+            .dropdown_menu(move |mut menu, _, _| {
+                let options = [
+                    (PlatformFilter::All, t("manage.news.releases.all_platforms")),
+                    (PlatformFilter::Windows, t("manage.news.releases.windows")),
+                    (PlatformFilter::Linux, t("manage.news.releases.linux")),
+                    (PlatformFilter::MacOs, t("manage.news.releases.macos")),
+                ];
+                for (target, label) in options {
+                    let v = view_plat.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(label)
+                            .checked(platform == target)
+                            .on_click(move |_, _, cx| {
+                                let _ = v.update(cx, |this, cx| {
+                                    if this.releases.platform != target {
+                                        this.releases.platform = target;
+                                        cx.notify();
+                                    }
+                                });
+                            }),
+                    );
+                }
+                menu
+            });
+
+        let selected_genre = self.releases.genre.clone();
+        let genre_dropdown = (!self.releases.top_genres.is_empty()).then(|| {
+            let genre_label: SharedString = selected_genre
+                .as_deref()
+                .map(|g| SharedString::from(g.to_string()))
+                .unwrap_or_else(|| t("manage.news.releases.all_genres"));
+            let genres = self.releases.top_genres.clone();
+            let current_genre = selected_genre.clone();
+            let view_genre = cx.entity().downgrade();
+            Button::new("releases-genre-dropdown")
+                .outline()
+                .rounded(ButtonRounded::Large)
+                .dropdown_caret(true)
+                .label(genre_label)
+                .dropdown_menu(move |mut menu, _, _| {
+                    let v_all = view_genre.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(t("manage.news.releases.all_genres"))
+                            .checked(current_genre.is_none())
+                            .on_click(move |_, _, cx| {
+                                let _ = v_all.update(cx, |this, cx| {
+                                    if this.releases.genre.is_some() {
+                                        this.releases.genre = None;
+                                        cx.notify();
+                                    }
+                                });
+                            }),
+                    );
+                    for g in &genres {
+                        let v_g = view_genre.clone();
+                        let val = g.clone();
+                        let checked = current_genre.as_deref() == Some(g.as_str());
+                        menu = menu.item(PopupMenuItem::new(g.clone()).checked(checked).on_click(
+                            move |_, _, cx| {
+                                let _ = v_g.update(cx, |this, cx| {
+                                    if this.releases.genre.as_deref() != Some(val.as_str()) {
+                                        this.releases.genre = Some(val.clone());
+                                        cx.notify();
+                                    }
+                                });
+                            },
+                        ));
+                    }
+                    menu
+                })
+        });
 
         let week_start =
             monday_of_week(today) + Duration::days(i64::from(self.releases.week_offset) * 7);
@@ -565,166 +689,62 @@ impl NewsSection {
             ],
         );
 
-        let selected_genre = self.releases.genre.clone();
-
-        v_flex()
+        h_flex()
+            .debug_selector(|| "news-releases-toolbar".into())
             .w_full()
+            .flex_wrap()
+            .items_center()
             .gap_2()
             .child(
                 h_flex()
-                    .w_full()
-                    .flex_wrap()
                     .items_center()
-                    .justify_between()
-                    .gap_2()
+                    .gap_1()
                     .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(
-                                        Button::new("releases-prev-week")
-                                            .small()
-                                            .outline()
-                                            .icon(IconName::ChevronLeft)
-                                            .tooltip(t("manage.news.releases.prev_week"))
-                                            .accessibility_label(t(
-                                                "manage.news.releases.prev_week",
-                                            ))
-                                            .disabled(self.releases.week_offset <= MIN_WEEK_OFFSET)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                if this.releases.week_offset > MIN_WEEK_OFFSET {
-                                                    this.releases.week_offset -= 1;
-                                                    cx.notify();
-                                                }
-                                            })),
-                                    )
-                                    .child(
-                                        div().px_2().text_sm().font_semibold().child(range_label),
-                                    )
-                                    .child(
-                                        Button::new("releases-next-week")
-                                            .small()
-                                            .outline()
-                                            .icon(IconName::ChevronRight)
-                                            .tooltip(t("manage.news.releases.next_week"))
-                                            .accessibility_label(t(
-                                                "manage.news.releases.next_week",
-                                            ))
-                                            .disabled(self.releases.week_offset >= MAX_WEEK_OFFSET)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                if this.releases.week_offset < MAX_WEEK_OFFSET {
-                                                    this.releases.week_offset += 1;
-                                                    cx.notify();
-                                                }
-                                            })),
-                                    )
-                                    .when(self.releases.week_offset != 0, |row| {
-                                        row.child(
-                                            Button::new("releases-this-week")
-                                                .small()
-                                                .ghost()
-                                                .label(t("manage.news.releases.this_week"))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.releases.week_offset = 0;
-                                                    cx.notify();
-                                                })),
-                                        )
-                                    }),
-                            )
-                            .child(
-                                h_flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(plat_btn(
-                                        "rel-plat-all",
-                                        t("manage.news.releases.all_platforms"),
-                                        PlatformFilter::All,
-                                    ))
-                                    .child(plat_btn(
-                                        "rel-plat-win",
-                                        t("manage.news.releases.windows"),
-                                        PlatformFilter::Windows,
-                                    ))
-                                    .child(plat_btn(
-                                        "rel-plat-linux",
-                                        t("manage.news.releases.linux"),
-                                        PlatformFilter::Linux,
-                                    ))
-                                    .child(plat_btn(
-                                        "rel-plat-mac",
-                                        t("manage.news.releases.macos"),
-                                        PlatformFilter::MacOs,
-                                    )),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .w(rems(13.))
-                                    .child(Input::new(&self.releases_search).small()),
-                            )
-                            .child(
-                                Button::new("releases-refresh")
-                                    .small()
-                                    .outline()
-                                    .icon(IconName::RefreshCw)
-                                    .loading(self.releases.refreshing)
-                                    .tooltip(t("manage.news.refresh"))
-                                    .accessibility_label(t("manage.news.refresh"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.load_releases(true, window, cx);
-                                    })),
-                            ),
-                    ),
-            )
-            .when(!self.releases.top_genres.is_empty(), |v| {
-                let all_genre_btn = {
-                    let btn = Button::new("rel-genre-all")
-                        .xsmall()
-                        .label(t("manage.news.releases.all_genres"));
-                    let btn = if selected_genre.is_none() {
-                        btn.primary()
-                    } else {
-                        btn.ghost()
-                    };
-                    btn.on_click(cx.listener(|this, _, _, cx| {
-                        if this.releases.genre.is_some() {
-                            this.releases.genre = None;
-                            cx.notify();
-                        }
-                    }))
-                };
-                v.child(
-                    h_flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_1()
-                        .child(all_genre_btn)
-                        .children(self.releases.top_genres.iter().map(|g| {
-                            let active = selected_genre.as_deref() == Some(g.as_str());
-                            let btn = Button::new(ElementId::Name(format!("rel-genre-{g}").into()))
-                                .xsmall()
-                                .label(g.clone());
-                            let btn = if active { btn.primary() } else { btn.ghost() };
-                            let genre_val = g.clone();
-                            btn.on_click(cx.listener(move |this, _, _, cx| {
-                                if this.releases.genre.as_deref() != Some(genre_val.as_str()) {
-                                    this.releases.genre = Some(genre_val.clone());
+                        Button::new("releases-prev-week")
+                            .outline()
+                            .rounded(ButtonRounded::Large)
+                            .icon(IconName::ChevronLeft)
+                            .tooltip(t("manage.news.releases.prev_week"))
+                            .accessibility_label(t("manage.news.releases.prev_week"))
+                            .disabled(self.releases.week_offset <= MIN_WEEK_OFFSET)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.releases.week_offset > MIN_WEEK_OFFSET {
+                                    this.releases.week_offset -= 1;
                                     cx.notify();
                                 }
-                            }))
-                        })),
-                )
-            })
+                            })),
+                    )
+                    .child(div().px_2().text_sm().font_semibold().child(range_label))
+                    .child(
+                        Button::new("releases-next-week")
+                            .outline()
+                            .rounded(ButtonRounded::Large)
+                            .icon(IconName::ChevronRight)
+                            .tooltip(t("manage.news.releases.next_week"))
+                            .accessibility_label(t("manage.news.releases.next_week"))
+                            .disabled(self.releases.week_offset >= MAX_WEEK_OFFSET)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.releases.week_offset < MAX_WEEK_OFFSET {
+                                    this.releases.week_offset += 1;
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .when(self.releases.week_offset != 0, |row| {
+                        row.child(
+                            Button::new("releases-this-week")
+                                .ghost()
+                                .rounded(ButtonRounded::Large)
+                                .label(t("manage.news.releases.this_week"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.releases.week_offset = 0;
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            )
+            .child(platform_dropdown)
+            .children(genre_dropdown)
             .into_any_element()
     }
 }

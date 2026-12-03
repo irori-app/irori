@@ -158,7 +158,7 @@
   "ui.appearance.invalid": "Seu arquivo de aparência não foi aplicado",
   "ui.appearance.invalid_detail": "O Irori mantém a aparência atual até que {file} seja corrigido: {error}",
   "ui.engine.missing_title": "{engine} não está instalado",
-  "ui.engine.missing": "“{title}” roda com {engine}, que ainda não está neste computador. O Irori pode baixá-lo do projeto oficial e iniciar o jogo.",
+  "ui.engine.missing": "“{title}” precisa do {engine} para rodar. O Irori pode instalar automaticamente e iniciar o jogo.",
   "ui.engine.core_missing_title": "O núcleo {core} não está instalado",
   "ui.engine.core_missing": "{engine} precisa do núcleo {core} para este jogo, e o Irori não conseguiu baixá-lo. Verifique sua conexão e tente de novo.",
   "ui.engine.version_missing_title": "{engine} {version} não está instalado",
@@ -172,9 +172,9 @@
   "ui.engine.install_failed": "Não foi possível instalar {engine}",
   "ui.engine.launch_failed": "Não foi possível iniciar “{title}”",
   "ui.engine.bios_title": "{system} precisa de um BIOS",
-  "ui.engine.bios": "Jogos de {system} precisam de um arquivo de inicialização do seu próprio console, chamado BIOS. Escolha a pasta onde você o guarda; qualquer um destes arquivos serve:",
+  "ui.engine.bios": "Jogos de {system} precisam de um arquivo de BIOS do seu próprio console. Adicione o arquivo ou escolha a pasta onde ele está e o jogo abre automaticamente:",
   "ui.engine.bios_never": "O Irori nunca baixa arquivos de BIOS. Eles são protegidos por direitos autorais e precisam vir de um console seu.",
-  "ui.engine.choose_bios": "Escolher pasta de BIOS…",
+  "ui.engine.choose_bios": "Escolher pasta e jogar",
   "ui.engine.bios_failed": "Não foi possível ler essa pasta",
   "ui.engine.unavailable_title": "O {engine} não funciona aqui",
   "ui.engine.no_build": "“{title}” roda com {engine}, que ainda não tem versão para este computador. Ele funciona em {hosts}.",
@@ -537,5 +537,9 @@
   "ui.logs.show_launch_header": "Mostrar cabeçalho de inicialização",
   "ui.logs.summary_exit": "Código de saída {code}",
   "ui.logs.summary_noise_hidden": "{count} linhas fixme do Wine ocultas",
-  "ui.logs.summary_runtime": "Runtime: {runtime}"
+  "ui.logs.summary_runtime": "Runtime: {runtime}",
+  "ui.engine.bios_then_install": "O Irori também vai instalar o {engine} automaticamente e iniciar o jogo.",
+  "ui.engine.bios_found": "BIOS encontrada em {source}",
+  "ui.engine.use_bios_and_play": "Usar e jogar",
+  "ui.engine.choose_bios_file": "Adicionar arquivo de BIOS…"
 }

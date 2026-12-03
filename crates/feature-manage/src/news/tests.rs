@@ -10,7 +10,10 @@ use super::gaming_news::{
     should_load_more,
 };
 use super::my_games::{TimeBucket, filter_entries, group_rows};
-use super::releases::{PlatformFilter, ReleasesState, filter_releases, row_major_art_urls};
+use super::releases::{
+    PlatformFilter, ReleasesState, filter_releases, is_collapsed_empty_day_for_test,
+    row_major_art_urls,
+};
 use super::{MAX_NEWS_IMAGE_CACHE, NEWS_IMAGE_CACHE_CAPACITY, image_cache_capacity_for};
 
 fn sample_entry(
@@ -471,4 +474,48 @@ fn releases_derived_cache_reuses_unchanged_inputs_and_orders_art_row_major() {
     state.ensure_derived(today);
     assert_eq!(state.derived().rebuilds, 2);
     assert_eq!(state.derived().visible_total, 5);
+}
+
+#[test]
+fn releases_collapses_empty_non_today_days_only_outside_search() {
+    use chrono::NaiveDate;
+
+    let today = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+    let ts = |y, m, d| {
+        NaiveDate::from_ymd_opt(y, m, d)
+            .unwrap()
+            .and_hms_opt(17, 0, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp() as u64
+    };
+    let snap = ReleasesSnapshot {
+        new_this_week: vec![StoreReleaseItem {
+            appid: 10,
+            name: "Monday Release".into(),
+            release_date: Some(ts(2026, 11, 30)),
+            windows: true,
+            ..Default::default()
+        }],
+        coming_soon: Vec::new(),
+        offline: false,
+        rate_limited: false,
+    };
+
+    let mut state = ReleasesState::default();
+    state.apply_snapshot(snap);
+    state.ensure_derived(today);
+    let days = &state.derived().days;
+    assert_eq!(days.len(), 7);
+    // Monday has a release -> stays expanded.
+    assert!(!is_collapsed_empty_day_for_test(&days[0], false));
+    // Tuesday is empty and not today -> collapses to compact rail.
+    assert!(is_collapsed_empty_day_for_test(&days[1], false));
+    // Thursday is today even when empty -> stays expanded.
+    assert!(!is_collapsed_empty_day_for_test(&days[3], false));
+    // Saturday and Sunday are empty -> collapse to compact rails.
+    assert!(is_collapsed_empty_day_for_test(&days[5], false));
+    assert!(is_collapsed_empty_day_for_test(&days[6], false));
+    // Search mode never collapses columns.
+    assert!(!is_collapsed_empty_day_for_test(&days[5], true));
 }

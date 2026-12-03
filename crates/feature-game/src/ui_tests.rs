@@ -235,9 +235,9 @@ fn installed_game(install_dir: &Path) -> Arc<GameInfo> {
     )
 }
 
-fn backend() -> Backend {
+fn test_root() -> &'static std::path::Path {
     static ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
-    let root = ROOT.get_or_init(|| {
+    ROOT.get_or_init(|| {
         let root = tempfile::tempdir().expect("temp dir").keep();
         Paths::init(Paths::under(&root));
         // No catalogue refresh at startup: it would emit events from the
@@ -248,7 +248,11 @@ fn backend() -> Backend {
         )
         .expect("write settings");
         root
-    });
+    })
+}
+
+fn backend() -> Backend {
+    let root = test_root();
     let game = test_game();
     let installed = installed_game(root);
     let id = game.id();
@@ -379,6 +383,7 @@ fn modify_dialog_auto_expands_more_options(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("more-options-toggle").is_some());
     assert!(vcx.debug_bounds("more-options-body").is_some());
     assert!(vcx.debug_bounds("import-instead").is_none());
+    assert!(vcx.debug_bounds("run-offline-installer").is_none());
 
     cx.update_window(handle, |_, window, cx| window.close_dialog(cx))
         .expect("window");
@@ -472,6 +477,13 @@ fn import_instead_transitions_from_install_to_import_dialog(cx: &mut TestAppCont
     let import_btn = vcx
         .debug_bounds("import-instead")
         .expect("import button should be visible in install mode");
+    let offline_btn = vcx
+        .debug_bounds("run-offline-installer")
+        .expect("run offline installer button should be visible in install mode");
+    assert!(
+        offline_btn.left() >= import_btn.right(),
+        "run offline installer button should sit beside Locate… in the install footer"
+    );
     vcx.simulate_click(import_btn.center(), gpui_kit::Modifiers::default());
     vcx.run_until_parked();
 
@@ -485,6 +497,100 @@ fn import_instead_transitions_from_install_to_import_dialog(cx: &mut TestAppCont
         "install modal should have closed before opening import"
     );
     assert!(vcx.debug_bounds("install-header").is_none());
+}
+
+#[gpui_kit::test]
+fn offline_installer_detection_shows_manual_choose_and_auto_imports(cx: &mut TestAppContext) {
+    use gpui_kit::ParentElement as _;
+
+    let game = test_game();
+    let id = game.id();
+    let (_b, handle, _page) = open_page(cx, id.clone());
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let first = tmp.path().join("GameA");
+    let second = tmp.path().join("GameB");
+    std::fs::create_dir_all(&first).expect("dir a");
+    std::fs::create_dir_all(&second).expect("dir b");
+
+    let sheet = cx
+        .update_window(handle, |_, window, cx| {
+            let sheet = cx.new(|cx| {
+                crate::InstallSheet::new(game.clone(), crate::InstallMode::Install, window, cx)
+            });
+            let footer = cx.new(|cx| crate::InstallFooter::new(sheet.clone(), cx));
+            let dialog_sheet = sheet.clone();
+            window.open_dialog(cx, move |d, _, _| {
+                d.child(dialog_sheet.clone()).footer(footer.clone())
+            });
+            sheet
+        })
+        .expect("window");
+    settle();
+    cx.run_until_parked();
+
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("run-offline-installer").is_some());
+
+    // Non-zero exit + zero folders -> error alert with Open log, Locate folder…, and Scan again.
+    cx.update_window(handle, |_, window, cx| {
+        sheet.update(cx, |s, cx| {
+            s.apply_offline_detection_for_test(
+                tmp.path().to_path_buf(),
+                Vec::new(),
+                Some(tmp.path().join("setup.log")),
+                Some("installer exited with code 1 (Operation not permitted)".into()),
+                window,
+                cx,
+            );
+        });
+    })
+    .expect("window");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("offline-installer-manual").is_some());
+    assert!(vcx.debug_bounds("offline-installer-failed-exit").is_some());
+    assert!(vcx.debug_bounds("offline-installer-open-log").is_some());
+    assert!(vcx.debug_bounds("offline-installer-locate").is_some());
+    assert!(vcx.debug_bounds("offline-installer-scan-again").is_some());
+
+    // Multiple folders detected -> inline chooser list.
+    cx.update_window(handle, |_, window, cx| {
+        sheet.update(cx, |s, cx| {
+            s.apply_offline_detection_for_test(
+                tmp.path().to_path_buf(),
+                vec![first.clone(), second.clone()],
+                None,
+                None,
+                window,
+                cx,
+            );
+        });
+    })
+    .expect("window");
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("offline-installer-choose").is_some());
+
+    // Exactly one folder detected (even after a benign non-zero exit like 3010) -> auto-imports.
+    cx.update_window(handle, |_, window, cx| {
+        sheet.update(cx, |s, cx| {
+            s.apply_offline_detection_for_test(
+                tmp.path().to_path_buf(),
+                vec![first.clone()],
+                None,
+                Some("installer exited with code 3010".into()),
+                window,
+                cx,
+            );
+        });
+    })
+    .expect("window");
+    settle();
+    cx.run_until_parked();
+    assert!(
+        !cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx))
+            .expect("window"),
+        "auto-importing a single detected folder should close the install dialog"
+    );
 }
 
 #[gpui_kit::test]
@@ -950,5 +1056,146 @@ fn more_actions_dropdown_stays_within_visible_bounds_below_trigger(cx: &mut Test
         "menu top ({:?}) overlapped above trigger bottom ({:?})",
         menu_bounds.top(),
         trigger.bottom(),
+    );
+}
+
+#[gpui_kit::test]
+fn copy_switcher_remembers_the_selected_default_copy(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let _ = test_root();
+
+    let epic_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "dual-epic".into(),
+            title: "Dual Copy Quest".into(),
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let steam_copy = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "dual-steam".into(),
+            title: "Dual Copy Quest".into(),
+            platforms: vec![InstallPlatform::Linux],
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let epic = epic_game.id();
+    let steam = steam_copy.id();
+
+    let b = Backend::start_for_tests(move |_, _| {
+        vec![
+            Arc::new(FakeStore {
+                game: epic_game.clone(),
+            }) as DynStore,
+            Arc::new(FakeStore {
+                game: steam_copy.clone(),
+            }) as DynStore,
+        ]
+    })
+    .expect("backend");
+    for _ in 0..400 {
+        if b.library().copies_of(&epic).len() == 2 {
+            break;
+        }
+        settle();
+    }
+    settle();
+
+    struct Cleanup {
+        backend: Backend,
+        keys: [String; 2],
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            self.backend.userdata.update(None, |d| {
+                for key in &self.keys {
+                    d.overrides.remove(key);
+                }
+            });
+        }
+    }
+    let _cleanup = Cleanup {
+        backend: b.clone(),
+        keys: [epic.key(), steam.key()],
+    };
+    b.userdata.update(Some(&epic), |d| {
+        d.overrides.remove(&epic.key());
+        d.overrides.remove(&steam.key());
+    });
+    for _ in 0..100 {
+        if b.library().entry_of(&epic).map(|g| g.id()) == Some(epic.clone()) {
+            break;
+        }
+        settle();
+    }
+
+    // Without a user choice, Epic leads Steam when neither copy is installed.
+    assert_eq!(
+        b.library().entry_of(&epic).map(|g| g.id()),
+        Some(epic.clone())
+    );
+
+    let shared = b.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        crate::install_hooks(
+            crate::GameHooks::new().with_compatibility(Arc::new(|_, _| {
+                gpui_kit::Task::ready(Ok(crate::CompatibilityInfo::default()))
+            })),
+            cx,
+        );
+    });
+    let epic_open = epic.clone();
+    let (handle, _page) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| GamePage::new(epic_open, window, cx))
+        })
+        .expect("open window")
+    });
+    settle();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .expect("draw");
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    let steam_pill = vcx
+        .debug_bounds("game-copy-steam:dual-steam")
+        .expect("Steam copy switcher button should be visible");
+    vcx.simulate_click(steam_pill.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+
+    let route = cx.update(|cx| irori_ui::nav::navigator(cx).read(cx).current().clone());
+    assert_eq!(route, irori_ui::Route::Game(steam.clone()));
+
+    for _ in 0..100 {
+        if b.library().entry_of(&epic).map(|g| g.id()) == Some(steam.clone()) {
+            break;
+        }
+        settle();
+    }
+    assert!(
+        b.userdata
+            .snapshot()
+            .overrides
+            .get(&steam.key())
+            .is_some_and(|o| o.default_copy),
+        "copy switcher should persist default_copy for the chosen copy"
+    );
+    assert_eq!(
+        b.library().entry_of(&epic).map(|g| g.id()),
+        Some(steam),
+        "Steam should now lead the grouped entry"
     );
 }

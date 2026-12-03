@@ -1,14 +1,14 @@
 //! SteamGridDB: game search and artwork listings for picking custom art.
 //!
-//! The API key comes from `AppSettings::steam_grid_db_api_key`. It is wrapped
-//! in [`ApiKey`], whose `Debug` output is redacted, and it is never logged or
-//! put into error messages.
+//! The API key is stored in `<config>/steamgriddb.json` through `irori_secrets`
+//! and exposed by `Backend::cached_steamgrid_api_key`. It is wrapped in
+//! [`ApiKey`], whose `Debug` output is redacted, and it is never logged or put
+//! into error messages.
 
 use std::fmt;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::AppSettings;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -35,11 +35,6 @@ impl ApiKey {
         let key = key.trim();
         (!key.is_empty() && !key.starts_with(HEROIC_ENCRYPTED_PREFIX))
             .then(|| Self(key.to_string()))
-    }
-
-    /// The key from settings, if one is set.
-    pub fn from_settings(app: &AppSettings) -> Option<Self> {
-        Self::new(&app.steam_grid_db_api_key)
     }
 }
 

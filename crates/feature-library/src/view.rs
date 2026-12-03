@@ -193,6 +193,9 @@ impl LibraryView {
         // After the saved criteria, so a change asked for before the view
         // existed (a game page's mode chip) wins over them.
         crate::filters_panel::apply_pending(&filters, cx);
+        if let Some(pending) = crate::take_pending_emulated_filter(cx) {
+            filters.update(cx, |m, cx| m.update(|f| *f = pending, cx));
+        }
         let filters_panel = cx.new(|cx| FiltersPanel::new(filters.clone(), cx));
         let art = irori_ui::art::art_store(cx);
         let saved_views = crate::views::saved_views(cx);
@@ -782,6 +785,10 @@ impl LibraryView {
                     .frame
                     .chip_counts
                     .preset(crate::chips::PresetChip::Favourites),
+                Some(crate::views::TabKey::Emulated) => self
+                    .frame
+                    .chip_counts
+                    .preset(crate::chips::PresetChip::Emulated),
                 Some(crate::views::TabKey::Collection(id)) => {
                     Some(self.frame.chip_counts.collection(id))
                 }

@@ -4,6 +4,8 @@
 
 mod chrome;
 mod fetch;
+mod offline;
+mod offline_detect;
 mod proton;
 mod sections;
 mod submit;
@@ -31,6 +33,7 @@ use irori_ui::wine_installs;
 
 pub use self::chrome::InstallFooter;
 use self::chrome::InstallHeader;
+use self::offline::OfflineInstallerState;
 use self::proton::ProtonDownload;
 use crate::choice::{Choice, ChoiceSelect, choice_select};
 use crate::hooks::CompatibilityInfo;
@@ -99,6 +102,7 @@ pub struct InstallSheet {
     compat: Option<CompatibilityInfo>,
     anticheat_ack: bool,
     submitting: bool,
+    offline: OfflineInstallerState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -134,7 +138,11 @@ fn open_sheet(id: GameId, mode: InstallMode, window: &mut Window, cx: &mut App) 
         );
         return;
     };
-    let sheet = cx.new(|cx| InstallSheet::new(game, mode, window, cx));
+    let sheet = cx.new(|cx| {
+        cx.on_release(|this: &mut InstallSheet, _| this.cancel_offline_installer())
+            .detach();
+        InstallSheet::new(game, mode, window, cx)
+    });
     let header = cx.new(|cx| InstallHeader::new(sheet.clone(), cx));
     let footer = cx.new(|cx| InstallFooter::new(sheet.clone(), cx));
     window.open_dialog(cx, move |d, window, cx| {
@@ -427,6 +435,7 @@ impl InstallSheet {
             compat: None,
             anticheat_ack: false,
             submitting: false,
+            offline: OfflineInstallerState::Idle,
             game,
             _subscriptions: subscriptions,
         };
@@ -503,6 +512,7 @@ impl InstallSheet {
 impl Render for InstallSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let notices = self.render_notices(cx);
+        let offline = self.render_offline_installer(cx);
         let platform = self.render_platform(cx);
         let account = self.render_account(cx);
         let location = self.render_location(cx);
@@ -535,6 +545,7 @@ impl Render for InstallSheet {
             .pb_5()
             .gap_4()
             .children(notices)
+            .children(offline)
             .children(platform)
             .children(account)
             .children(location)

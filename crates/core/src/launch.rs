@@ -65,6 +65,129 @@ impl LaunchEnvironment {
     }
 }
 
+/// Default per-installer timeout during first-launch preparation so a stalled
+/// Windows dialog cannot hang a prefix forever.
+pub const DEFAULT_PREPARE_STEP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// How first-launch preparation is being driven.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PrepareMode {
+    /// Explicitly triggered by the user (Prepare action or Play): interactive
+    /// installers and Windows UAC elevation are allowed.
+    #[default]
+    Interactive,
+    /// Triggered unattended in the background: interactive installers, Windows
+    /// UAC elevation, Rosetta installs, and shared CrossOver bottles are skipped
+    /// and never marked as complete.
+    Background,
+}
+
+/// What the services layer hands a store to prepare a game without starting it.
+#[derive(Debug, Clone)]
+pub struct PrepareRequest {
+    pub settings: GameSettings,
+    pub environment: LaunchEnvironment,
+    pub offline: bool,
+    pub log_file: PathBuf,
+    pub mode: PrepareMode,
+    /// Per-installer wall-clock timeout.
+    pub step_timeout: std::time::Duration,
+}
+
+/// Outcome of one prerequisite or prefix-preparation step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrepareStepOutcome {
+    /// Step ran and completed cleanly.
+    Installed,
+    /// Prerequisite was already installed or superseded (e.g. VC++ exit 1638).
+    AlreadyDone,
+    /// Step was intentionally skipped (e.g. interactive step in background mode).
+    Skipped { reason: String },
+    /// Step failed or timed out.
+    Failed { reason: String },
+}
+
+/// One recorded item inside a [`PrepareReport`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrepareStep {
+    pub label: String,
+    pub outcome: PrepareStepOutcome,
+    /// Whether this step requires user interaction (e.g. EA App, Ubisoft
+    /// Connect, or Windows UAC) and must not be marked complete when skipped
+    /// in [`PrepareMode::Background`].
+    pub interactive: bool,
+}
+
+/// Structured per-item result of preparing a game for first launch.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PrepareReport {
+    pub steps: Vec<PrepareStep>,
+    pub log_file: Option<PathBuf>,
+}
+
+impl PrepareReport {
+    pub fn push(&mut self, label: impl Into<String>, outcome: PrepareStepOutcome) {
+        self.steps.push(PrepareStep {
+            label: label.into(),
+            outcome,
+            interactive: false,
+        });
+    }
+
+    pub fn push_interactive_skipped(
+        &mut self,
+        label: impl Into<String>,
+        reason: impl Into<String>,
+    ) {
+        self.steps.push(PrepareStep {
+            label: label.into(),
+            outcome: PrepareStepOutcome::Skipped {
+                reason: reason.into(),
+            },
+            interactive: true,
+        });
+    }
+
+    pub fn extend(&mut self, other: PrepareReport) {
+        self.steps.extend(other.steps);
+        if self.log_file.is_none() {
+            self.log_file = other.log_file;
+        }
+    }
+
+    pub fn has_failures(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|s| matches!(s.outcome, PrepareStepOutcome::Failed { .. }))
+    }
+
+    pub fn failed_steps(&self) -> impl Iterator<Item = &PrepareStep> {
+        self.steps
+            .iter()
+            .filter(|s| matches!(s.outcome, PrepareStepOutcome::Failed { .. }))
+    }
+
+    pub fn skipped_interactive(&self) -> bool {
+        self.steps
+            .iter()
+            .any(|s| s.interactive && matches!(s.outcome, PrepareStepOutcome::Skipped { .. }))
+    }
+}
+
+/// Classify a Windows installer exit code into a benign [`PrepareStepOutcome`].
+///
+/// `0`, `3010` (`ERROR_SUCCESS_REBOOT_REQUIRED`), and `1641`
+/// (`ERROR_SUCCESS_REBOOT_INITIATED`) count as [`PrepareStepOutcome::Installed`].
+/// `1638` (`ERROR_PRODUCT_VERSION`: another, usually newer, version is already
+/// installed) counts as [`PrepareStepOutcome::AlreadyDone`].
+pub fn classify_installer_exit(code: Option<i32>) -> Option<PrepareStepOutcome> {
+    match code {
+        Some(0 | 3010 | 1641) => Some(PrepareStepOutcome::Installed),
+        Some(1638) => Some(PrepareStepOutcome::AlreadyDone),
+        _ => None,
+    }
+}
+
 /// What the services layer asks a store to launch.
 #[derive(Debug, Clone)]
 pub struct LaunchRequest {
@@ -241,5 +364,53 @@ impl XboxUnavailable {
 impl fmt::Debug for dyn GameWatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("GameWatch")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_installer_exit_codes() {
+        assert_eq!(
+            classify_installer_exit(Some(0)),
+            Some(PrepareStepOutcome::Installed)
+        );
+        assert_eq!(
+            classify_installer_exit(Some(3010)),
+            Some(PrepareStepOutcome::Installed)
+        );
+        assert_eq!(
+            classify_installer_exit(Some(1641)),
+            Some(PrepareStepOutcome::Installed)
+        );
+        assert_eq!(
+            classify_installer_exit(Some(1638)),
+            Some(PrepareStepOutcome::AlreadyDone)
+        );
+        assert_eq!(classify_installer_exit(Some(1)), None);
+        assert_eq!(classify_installer_exit(None), None);
+    }
+
+    #[test]
+    fn prepare_report_tracks_failures_and_skipped_interactive() {
+        let mut report = PrepareReport::default();
+        report.push("VC++ 2022", PrepareStepOutcome::Installed);
+        assert!(!report.has_failures());
+        assert!(!report.skipped_interactive());
+
+        report.push_interactive_skipped("EA App", "interactive installer skipped in background");
+        assert!(report.skipped_interactive());
+        assert!(!report.has_failures());
+
+        report.push(
+            "DirectX",
+            PrepareStepOutcome::Failed {
+                reason: "exit 1".into(),
+            },
+        );
+        assert!(report.has_failures());
+        assert_eq!(report.failed_steps().count(), 1);
     }
 }

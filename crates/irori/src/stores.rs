@@ -229,6 +229,8 @@ pub fn hooks() -> Hooks {
             irori_ui::navigate(irori_ui::Route::Stores, cx);
         })),
         add_to_library: Some(Arc::new(irori_library::open_sideload_dialog_for_path)),
+        open_emulated_library: Some(Arc::new(irori_library::open_emulated)),
+        open_add_emulated_game: Some(Arc::new(irori_library::open_add_emulated_game_dialog)),
     }
 }
 

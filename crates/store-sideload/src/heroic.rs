@@ -59,7 +59,11 @@ pub(crate) fn import_into(heroic_config_dir: &Path, target: &Path) -> Result<usi
         let app_name = entry.app_name.clone();
         match convert(entry).and_then(SideloadApp::normalized) {
             Ok(app) => {
-                library.apps.push(StoredApp { app_name, app });
+                library.apps.push(StoredApp {
+                    app_name,
+                    prefix_name: None,
+                    app,
+                });
                 added += 1;
             }
             Err(e) => tracing::warn!("skipping Heroic sideloaded app {app_name}: {e:#}"),
@@ -188,6 +192,7 @@ mod tests {
         let target = irori.path().join("library.json");
         let existing = StoredApp {
             app_name: "existing".into(),
+            prefix_name: None,
             app: SideloadApp {
                 title: "Mine".into(),
                 executable: Some("/a/b".into()),

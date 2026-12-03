@@ -5,12 +5,11 @@
 use std::collections::HashSet;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
+use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
-use gpui_kit::component::tag::Tag;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -20,6 +19,7 @@ use gpui_kit::{
 use irori_core::{GameId, Runner};
 use irori_services::{CategoryRef, GameNewsEntry, NewsFeedSnapshot, NewsKind, NewsScope};
 use irori_ui::categories::{CategoryEntry, entries as category_entries};
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
@@ -375,11 +375,9 @@ impl NewsSection {
         )
     }
 
-    fn render_my_games_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn muted_news_games(cx: &gpui_kit::App) -> Vec<(GameId, String)> {
         let lib = models(cx).library.read(cx);
-        let collections: Vec<CategoryEntry> = category_entries(&lib.user, &lib.categories);
-        let muted_games: Vec<(GameId, String)> = lib
-            .user
+        lib.user
             .news_muted
             .iter()
             .filter_map(|key| {
@@ -393,7 +391,59 @@ impl NewsSection {
                     .unwrap_or_else(|| app.to_string());
                 Some((id, title))
             })
-            .collect();
+            .collect()
+    }
+
+    pub(super) fn render_my_games_overflow_btn(&self, cx: &mut Context<Self>) -> AnyElement {
+        let muted_games = Self::muted_news_games(cx);
+
+        let view_more = cx.entity().downgrade();
+        Button::new("news-more-menu")
+            .ghost()
+            .rounded(ButtonRounded::Large)
+            .icon(IconName::Ellipsis)
+            .tooltip(t("manage.news.more"))
+            .accessibility_label(t("manage.news.more"))
+            .dropdown_menu(move |mut menu, _, _| {
+                let v_read = view_more.clone();
+                menu = menu.item(PopupMenuItem::new(t("manage.news.mark_all_read")).on_click(
+                    move |_, _, cx| {
+                        let _ = v_read.update(cx, |this, cx| this.mark_all_read(cx));
+                    },
+                ));
+                if !muted_games.is_empty() {
+                    menu = menu.separator().label(t("manage.news.muted_header"));
+                    for (id, title) in &muted_games {
+                        let id_copy = id.clone();
+                        let v_unmute = view_more.clone();
+                        let label = t_args("manage.news.unmute_game", &[("game", title.as_str())]);
+                        menu =
+                            menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                                let id_inner = id_copy.clone();
+                                backend_op(cx, move |b| b.mute_news(&id_inner, false));
+                                let _ = v_unmute
+                                    .update(cx, |this, cx| this.reload_cached_my_games(window, cx));
+                            }));
+                    }
+                }
+                menu =
+                    menu.separator()
+                        .item(PopupMenuItem::new(t("manage.news.hide_tab")).on_click(
+                            move |_, window, cx| {
+                                set_news_shown(false, window, cx);
+                            },
+                        ));
+                menu
+            })
+            .into_any_element()
+    }
+
+    fn render_my_games_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let collections: Vec<CategoryEntry> = {
+            let lib = models(cx).library.read(cx);
+            category_entries(&lib.user, &lib.categories)
+        };
+        let muted_games = Self::muted_news_games(cx);
 
         let scope = self.my_games.scope.clone();
         let scope_name: SharedString = match &scope {
@@ -416,8 +466,8 @@ impl NewsSection {
         let view = cx.entity().downgrade();
         let scope_menu_scope = scope.clone();
         let scope_button = Button::new("news-scope-dropdown")
-            .small()
             .outline()
+            .rounded(ButtonRounded::Large)
             .dropdown_caret(true)
             .label(scope_button_label)
             .dropdown_menu(move |mut menu, _, _| {
@@ -461,47 +511,52 @@ impl NewsSection {
                 menu
             });
 
-        let kind_filter = self.my_games.kind_filter;
-        let kind_btn = |id: &'static str, label: SharedString, target: Option<NewsKind>| {
-            let active = kind_filter == target;
-            let btn = Button::new(id).small().label(label);
-            let btn = if active { btn.primary() } else { btn.outline() };
-            btn.on_click(cx.listener(move |this, _, _, cx| {
+        let kind_ix = match self.my_games.kind_filter {
+            None => 0,
+            Some(NewsKind::PatchNotes) => 1,
+            Some(NewsKind::News) => 2,
+            Some(NewsKind::Promo) => 0,
+        };
+        let kind_tabs = CapsuleTabs::new("news-kind-tabs")
+            .selected_index(kind_ix)
+            .child(CapsuleTab::new(t("manage.news.filter.all")))
+            .child(CapsuleTab::new(t("manage.news.filter.patches")))
+            .child(CapsuleTab::new(t("manage.news.filter.news")))
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                let target = match *ix {
+                    1 => Some(NewsKind::PatchNotes),
+                    2 => Some(NewsKind::News),
+                    _ => None,
+                };
                 if this.my_games.kind_filter != target {
                     this.my_games.kind_filter = target;
                     this.my_games.sync_selection();
                     cx.notify();
                 }
-            }))
-        };
+            }));
 
-        let hide_promos = self.my_games.hide_promos;
-        let hide_promos_btn = {
-            let btn = Button::new("news-hide-promos")
-                .small()
-                .label(t("manage.news.filter.hide_promos"));
-            let btn = if hide_promos {
-                btn.primary()
-            } else {
-                btn.outline()
-            };
-            btn.on_click(cx.listener(|this, _, _, cx| {
-                let next = !this.my_games.hide_promos;
-                this.my_games.hide_promos = next;
-                this.my_games.sync_selection();
-                backend_op(cx, move |b| {
-                    b.settings.update_app(|s| s.news_hide_promos = next);
-                });
-                cx.notify();
-            }))
-        };
+        let hide_promos_switch = Switch::new("news-hide-promos")
+            .small()
+            .label(t("manage.news.filter.hide_promos"))
+            .checked(self.my_games.hide_promos)
+            .on_change(cx.listener(|this, on: &bool, _, cx| {
+                let next = *on;
+                if this.my_games.hide_promos != next {
+                    this.my_games.hide_promos = next;
+                    this.my_games.sync_selection();
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| s.news_hide_promos = next);
+                    });
+                    cx.notify();
+                }
+            }));
 
         let muted_chip = (!muted_games.is_empty()).then(|| {
             let muted_list = muted_games.clone();
             let v_muted = cx.entity().downgrade();
             Button::new("news-muted-dropdown")
-                .small()
                 .outline()
+                .rounded(ButtonRounded::Large)
                 .icon(IconName::EyeOff)
                 .dropdown_caret(true)
                 .label(t_args(
@@ -526,46 +581,8 @@ impl NewsSection {
                 })
         });
 
-        let view_more = cx.entity().downgrade();
-        let overflow_btn = Button::new("news-more-menu")
-            .small()
-            .ghost()
-            .icon(IconName::Ellipsis)
-            .tooltip(t("manage.news.more"))
-            .accessibility_label(t("manage.news.more"))
-            .dropdown_menu(move |mut menu, _, _| {
-                let v_read = view_more.clone();
-                menu = menu.item(PopupMenuItem::new(t("manage.news.mark_all_read")).on_click(
-                    move |_, _, cx| {
-                        let _ = v_read.update(cx, |this, cx| this.mark_all_read(cx));
-                    },
-                ));
-                if !muted_games.is_empty() {
-                    menu = menu.separator().label(t("manage.news.muted_header"));
-                    for (id, title) in &muted_games {
-                        let id_copy = id.clone();
-                        let v_unmute = view_more.clone();
-                        let label = t_args("manage.news.unmute_game", &[("game", title.as_str())]);
-                        menu =
-                            menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                                let id_inner = id_copy.clone();
-                                backend_op(cx, move |b| b.mute_news(&id_inner, false));
-                                let _ = v_unmute
-                                    .update(cx, |this, cx| this.reload_cached_my_games(window, cx));
-                            }));
-                    }
-                }
-                menu =
-                    menu.separator()
-                        .item(PopupMenuItem::new(t("manage.news.hide_tab")).on_click(
-                            move |_, window, cx| {
-                                set_news_shown(false, window, cx);
-                            },
-                        ));
-                menu
-            });
-
         h_flex()
+            .debug_selector(|| "news-my-games-toolbar".into())
             .w_full()
             .flex_wrap()
             .items_center()
@@ -577,44 +594,10 @@ impl NewsSection {
                     .items_center()
                     .gap_2()
                     .child(scope_button)
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .child(kind_btn("news-kind-all", t("manage.news.filter.all"), None))
-                            .child(kind_btn(
-                                "news-kind-patches",
-                                t("manage.news.filter.patches"),
-                                Some(NewsKind::PatchNotes),
-                            ))
-                            .child(kind_btn(
-                                "news-kind-general",
-                                t("manage.news.filter.news"),
-                                Some(NewsKind::News),
-                            ))
-                            .child(hide_promos_btn),
-                    )
+                    .child(kind_tabs)
                     .children(muted_chip),
             )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1p5()
-                    .child(div().w(rems(13.)).child(Input::new(&self.search).small()))
-                    .child(
-                        Button::new("news-refresh")
-                            .small()
-                            .outline()
-                            .icon(IconName::RefreshCw)
-                            .loading(self.my_games.refreshing)
-                            .tooltip(t("manage.news.refresh"))
-                            .accessibility_label(t("manage.news.refresh"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.load_my_games(true, window, cx);
-                            })),
-                    )
-                    .child(overflow_btn),
-            )
+            .child(hide_promos_switch)
             .into_any_element()
     }
 
@@ -703,14 +686,14 @@ impl NewsSection {
     ) -> AnyElement {
         let theme = cx.theme();
         let bg = if selected {
-            theme.accent
+            theme.list_active
         } else {
-            theme.group_box
+            theme.group_box.opacity(0.45)
         };
         let border = if selected {
-            theme.primary
+            theme.list_active_border
         } else {
-            theme.border
+            theme.border.opacity(0.65)
         };
         let muted = theme.muted_foreground;
         let primary = theme.primary;
@@ -719,14 +702,10 @@ impl NewsSection {
             && entry.item.date > self.my_games.session_last_visited_at;
         let gid = entry.item.gid.clone();
         let date = format_date(entry.item.date, now_ts);
-        let badge = match entry.item.kind {
-            NewsKind::PatchNotes => Tag::success()
-                .xsmall()
-                .child(t("manage.news.filter.patches")),
-            NewsKind::News => Tag::info().xsmall().child(t("manage.news.filter.news")),
-            NewsKind::Promo => Tag::secondary()
-                .xsmall()
-                .child(t("manage.news.filter.promo")),
+        let (kind_dot, kind_label) = match entry.item.kind {
+            NewsKind::PatchNotes => (theme.success, t("manage.news.filter.patches")),
+            NewsKind::News => (theme.info, t("manage.news.filter.news")),
+            NewsKind::Promo => (muted, t("manage.news.filter.promo")),
         };
 
         v_flex()
@@ -800,13 +779,23 @@ impl NewsSection {
                     .items_center()
                     .flex_wrap()
                     .gap_1p5()
-                    .child(badge)
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(store_chip_label(entry.store, entry.via_steam)),
-                    ),
+                            .w(px(6.))
+                            .h(px(6.))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .bg(kind_dot),
+                    )
+                    .child(div().text_xs().text_color(muted).child(kind_label))
+                    .when(entry.via_steam, |r| {
+                        r.child(div().text_xs().text_color(muted).child("·")).child(
+                            div()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(store_chip_label(entry.store, true)),
+                        )
+                    }),
             )
             .into_any_element()
     }

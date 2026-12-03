@@ -354,13 +354,41 @@ impl Backend {
         self.bus.emit(Event::EnginesChanged);
     }
 
+    /// All configured BIOS directories: the optional shared folder followed by
+    /// each unique per-system BIOS folder.
+    fn configured_bios_roots(&self) -> Vec<PathBuf> {
+        let app = self.settings.app();
+        let mut roots: Vec<PathBuf> = Vec::new();
+        if !app.bios_folder.trim().is_empty() {
+            roots.push(irori_core::paths::expand_home(&app.bios_folder));
+        }
+        for folder in app.system_bios_folders.values() {
+            if !folder.trim().is_empty() {
+                let p = irori_core::paths::expand_home(folder);
+                if !roots.contains(&p) {
+                    roots.push(p);
+                }
+            }
+        }
+        roots
+    }
+
     /// BIOS status of every system from the saved index.
     pub async fn bios_statuses(&self) -> Vec<SystemBios> {
-        self.spawn_blocking(|| {
+        let app = self.settings.app();
+        let per_system: std::collections::BTreeMap<String, PathBuf> = app
+            .system_bios_folders
+            .iter()
+            .filter(|(_, v)| !v.trim().is_empty())
+            .map(|(k, v)| (k.clone(), irori_core::paths::expand_home(v)))
+            .collect();
+        self.spawn_blocking(move || {
             let index = bios::cached_index();
             irori_engines::systems::all()
                 .iter()
-                .map(|s| bios::status(s, &index))
+                .map(|s| {
+                    bios::status_with_root(s, &index, per_system.get(&s.id).map(PathBuf::as_path))
+                })
                 .collect()
         })
         .await
@@ -368,12 +396,26 @@ impl Backend {
     }
 
     /// Index the BIOS folder `root` again (only new or changed files are
-    /// hashed).
+    /// hashed), keeping any other configured BIOS folders in the index.
     pub async fn rescan_bios(&self, root: PathBuf) -> Result<BiosIndex> {
+        let mut roots = self.configured_bios_roots();
+        if !root.as_os_str().is_empty() && !roots.contains(&root) {
+            roots.insert(0, root);
+        }
+        self.rescan_bios_roots(roots).await
+    }
+
+    /// Index every configured BIOS folder (shared + per-system).
+    pub async fn rescan_all_bios(&self) -> Result<BiosIndex> {
+        let roots = self.configured_bios_roots();
+        self.rescan_bios_roots(roots).await
+    }
+
+    async fn rescan_bios_roots(&self, roots: Vec<PathBuf>) -> Result<BiosIndex> {
         let index = self
             .spawn_blocking(move || {
                 let previous = bios::cached_index();
-                bios::scan(&root, &previous)
+                bios::scan_roots(&roots, &previous)
             })
             .await
             .context("scanning stopped")??;
@@ -476,12 +518,65 @@ impl Backend {
             .await
     }
 
-    /// Use `folder` for BIOS files and index it.
+    /// Use `folder` as the shared BIOS folder and index all configured BIOS folders.
     pub async fn set_bios_folder(&self, folder: PathBuf) -> Result<BiosIndex> {
         anyhow::ensure!(folder.is_dir(), "{} is not a folder", folder.display());
         let text = folder.display().to_string();
         self.settings.update_app(|s| s.bios_folder = text);
-        self.rescan_bios(folder).await
+        self.rescan_all_bios().await
+    }
+
+    /// Clear the shared BIOS folder and re-index any remaining per-system folders.
+    pub async fn clear_bios_folder(&self) -> Result<BiosIndex> {
+        self.settings.update_app(|s| s.bios_folder.clear());
+        self.rescan_all_bios().await
+    }
+
+    /// Save `folder` as the BIOS folder for a specific console (`system_id`) and
+    /// index all configured BIOS folders.
+    pub async fn set_system_bios_folder(
+        &self,
+        system_id: String,
+        folder: PathBuf,
+    ) -> Result<BiosIndex> {
+        anyhow::ensure!(folder.is_dir(), "{} is not a folder", folder.display());
+        let text = folder.display().to_string();
+        self.settings.update_app(|s| {
+            s.system_bios_folders.insert(system_id, text);
+        });
+        self.rescan_all_bios().await
+    }
+
+    /// Clear the per-console BIOS folder for `system_id` and re-index remaining folders.
+    pub async fn clear_system_bios_folder(&self, system_id: &str) -> Result<BiosIndex> {
+        self.settings.update_app(|s| {
+            s.system_bios_folders.remove(system_id);
+        });
+        self.rescan_all_bios().await
+    }
+
+    /// Copy individual BIOS file(s) into Irori's managed folder for `system_id`,
+    /// save that folder for the console, and re-index all configured BIOS folders.
+    pub async fn import_system_bios_files(
+        &self,
+        system_id: String,
+        files: Vec<PathBuf>,
+    ) -> Result<BiosIndex> {
+        let id = system_id.clone();
+        let dest = self
+            .spawn_blocking(move || bios::import_files_for_system(&id, &files))
+            .await
+            .context("importing BIOS files stopped")??;
+        self.set_system_bios_folder(system_id, dest).await
+    }
+
+    /// Detect existing BIOS folders on this computer (EmuDeck, RetroDECK,
+    /// standalone emulators, or `BIOS` folders) not yet configured in Irori.
+    pub async fn detected_bios_folders(&self) -> Vec<bios::DetectedBiosFolder> {
+        let existing = self.configured_bios_roots();
+        self.spawn_blocking(move || bios::detect_bios_folders(&existing))
+            .await
+            .unwrap_or_default()
     }
 
     /// Emulated games in the library per system id.

@@ -2170,19 +2170,19 @@ fn emulators_page_opens_retroarch_cores_and_custom_emulator_dialogs(cx: &mut Tes
     let mut vcx = open_emulators_window(cx, 1200., 1200.);
     for _ in 0..200 {
         vcx.run_until_parked();
-        if vcx.debug_bounds("manage-retroarch-cores").is_some() {
+        if vcx.debug_bounds("setup-emulation").is_some() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert!(
-        vcx.debug_bounds("manage-retroarch-cores").is_some(),
-        "hero renders Manage cores button"
+        vcx.debug_bounds("setup-emulation").is_some(),
+        "hero renders Add games primary button"
     );
-    click(&mut vcx, "manage-retroarch-cores");
+    click(&mut vcx, "setup-emulation");
     assert!(
-        vcx.debug_bounds("retroarch-cores-dialog").is_some(),
-        "clicking Cores opens the dedicated RetroArch cores modal"
+        vcx.debug_bounds("emulation-setup-dialog").is_some(),
+        "clicking Add games opens the single-screen emulation setup modal"
     );
     vcx.update(|window, cx| {
         use gpui_kit::component::WindowExt as _;
@@ -2192,7 +2192,7 @@ fn emulators_page_opens_retroarch_cores_and_custom_emulator_dialogs(cx: &mut Tes
 
     assert!(
         vcx.debug_bounds("emulators-more-btn").is_some(),
-        "hero renders the overflow menu button for Find ROMs and Add emulator"
+        "hero renders the overflow menu button for RetroArch cores, Find ROMs and Add emulator"
     );
 }
 
@@ -2226,6 +2226,38 @@ fn emulators_page_avoids_false_bios_badge_and_opens_achievements_dialog(cx: &mut
             "Achievements dialog lists supported emulator {id} even before sign-in"
         );
     }
+}
+
+#[gpui_kit::test]
+fn emulators_page_opens_bios_folders_dialog_and_offers_one_click_card_install(
+    cx: &mut TestAppContext,
+) {
+    setup(cx);
+    let mut vcx = open_emulators_window(cx, 1400., 1200.);
+    for _ in 0..200 {
+        vcx.run_until_parked();
+        if vcx.debug_bounds("platform-card-ps2").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    assert!(
+        vcx.debug_bounds("emulators-bios-btn").is_some(),
+        "hero renders the BIOS folders button"
+    );
+    click(&mut vcx, "emulators-bios-btn");
+    for _ in 0..200 {
+        vcx.run_until_parked();
+        if vcx.debug_bounds("bios-dialog").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        vcx.debug_bounds("bios-dialog").is_some(),
+        "clicking BIOS folders opens the per-console BIOS folders modal"
+    );
 }
 
 #[gpui_kit::test]
@@ -2990,4 +3022,192 @@ fn deals_free_claim_and_store_deals_open_default_browser(cx: &mut TestAppContext
         Some("https://www.gog.com/en/game/hades"),
         "clicking a connected GOG deal opens the default browser"
     );
+}
+
+#[gpui_kit::test]
+fn news_section_caps_reader_width_and_collapses_empty_release_days(cx: &mut TestAppContext) {
+    use chrono::{Datelike as _, Duration, Utc};
+    use irori_services::{
+        GameNewsEntry, NewsFeedSnapshot, NewsKind, ReleasesSnapshot, SteamNewsItem,
+        StoreReleaseItem,
+    };
+
+    use crate::news::{NewsSection, NewsSubTab};
+
+    setup(cx);
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1920.), px(1080.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| NewsSection::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    // Seed one Steam patch note so the My games reader renders immediately offline.
+    let now_ts = u64::try_from(Utc::now().timestamp().max(0)).unwrap_or(0);
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            // Invalidate the initial background load spawned by `NewsSection::new`
+            // so it cannot overwrite the seeded offline snapshot mid-test.
+            this.load_gen = this.load_gen.wrapping_add(1);
+            this.my_games.initial_loading = false;
+            this.my_games.loaded = true;
+            this.my_games.snapshot = NewsFeedSnapshot {
+                entries: vec![GameNewsEntry {
+                    game_id: GameId::new(Runner::Steam, "570"),
+                    title: "Dota 2".into(),
+                    store: Runner::Steam,
+                    via_steam: false,
+                    app_id: 570,
+                    is_installed: true,
+                    item: SteamNewsItem {
+                        gid: "g1".into(),
+                        title: "Cosmic Chaos Update".into(),
+                        url: "https://store.steampowered.com/news/app/570/view/g1".into(),
+                        author: "Valve".into(),
+                        contents: "Patch notes body paragraph.".into(),
+                        feedlabel: "Community Announcements".into(),
+                        feedname: "steam_community_announcements".into(),
+                        appid: 570,
+                        is_external_url: false,
+                        tags: Vec::new(),
+                        date: now_ts,
+                        kind: NewsKind::PatchNotes,
+                    },
+                }],
+                ..NewsFeedSnapshot::default()
+            };
+            this.my_games.sync_selection();
+            cx.notify();
+        });
+    });
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("news-unified-header").is_some());
+    assert!(vcx.debug_bounds("news-my-games-toolbar").is_some());
+    let reader_panel = vcx
+        .debug_bounds("news-my-games-reader-panel")
+        .expect("reader panel renders");
+    let reader_col = vcx
+        .debug_bounds("news-my-games-reader-column")
+        .expect("reader column renders");
+    assert!(
+        reader_col.size.width < reader_panel.size.width,
+        "reading column stays capped inside a 1920px window: col={reader_col:?}, panel={reader_panel:?}"
+    );
+    assert!(
+        reader_col.size.width <= px(840.),
+        "reading column width stays within 50rem cap: col={reader_col:?}"
+    );
+
+    // Switch to Releases with one release on Monday of the current week so empty
+    // non-today columns collapse into compact rails.
+    let today = Utc::now().date_naive();
+    let monday = today - Duration::days(i64::from(today.weekday().num_days_from_monday()));
+    let monday_ts = monday
+        .and_hms_opt(12, 0, 0)
+        .expect("valid noon")
+        .and_utc()
+        .timestamp() as u64;
+
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.subtab = NewsSubTab::Releases;
+            this.releases.loaded = true;
+            this.releases.initial_loading = false;
+            this.releases.apply_snapshot(ReleasesSnapshot {
+                new_this_week: vec![StoreReleaseItem {
+                    appid: 42,
+                    name: "Monday Launch".into(),
+                    release_date: Some(monday_ts),
+                    windows: true,
+                    genres: vec!["Action".into()],
+                    store_url: "https://store.steampowered.com/app/42".into(),
+                    ..Default::default()
+                }],
+                coming_soon: Vec::new(),
+                offline: false,
+                rate_limited: false,
+            });
+            cx.notify();
+        });
+    });
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+
+    assert!(vcx.debug_bounds("news-releases-toolbar").is_some());
+    let collapsed = vcx
+        .debug_bounds("release-col-collapsed")
+        .expect("empty non-today day should render as a collapsed rail");
+    assert!(
+        collapsed.size.width <= px(100.),
+        "empty non-today day collapses to a narrow rail: {collapsed:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn deals_hide_stores_filters_hidden_store_cards(cx: &mut TestAppContext) {
+    use irori_extras::discounts::{CatalogProduct, DealStore};
+
+    let make_deal = |id: &str, title: &str, store: DealStore| CatalogProduct {
+        id: id.into(),
+        title: title.into(),
+        store,
+        store_link: "https://example.com/deal".into(),
+        ..Default::default()
+    };
+
+    setup_with(cx, Vec::new);
+    let _settings_guard = write_settings_lock();
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.deals_hidden_stores = vec!["fanatical".into()]);
+        crate::deals::seed_deals_cache_for_test(
+            Vec::new(),
+            vec![
+                make_deal("fanatical-deal", "Hades II", DealStore::Fanatical),
+                make_deal("steam-deal", "It Takes Two", DealStore::Steam),
+            ],
+            cx,
+        );
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| crate::deals::DealsSection::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("deal-grid-art-steam-deal").is_some());
+    assert!(vcx.debug_bounds("deal-grid-art-fanatical-deal").is_none());
+    assert!(vcx.debug_bounds("deals-stores-menu").is_some());
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.deals_hidden_stores.clear());
+    });
 }

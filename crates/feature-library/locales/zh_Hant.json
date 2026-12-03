@@ -744,7 +744,6 @@
   "library.empty.set_up_emulation": "設定模擬遊戲",
   "library.sideload.rom_hint.title": "這是主機遊戲",
   "library.sideload.rom_hint.body": "Irori 識別出此檔案是 {system} 遊戲。將其加入主機遊戲中，Irori 會用合適的模擬器執行它。",
-  "library.sideload.rom_hint.add": "加入為主機遊戲",
   "library.lutris.title": "使用 Lutris 指令碼安裝",
   "library.lutris.step.find": "尋找指令碼",
   "library.lutris.step.version": "選擇版本",

@@ -875,6 +875,7 @@ fn tab_default_filter(tab: &TabKey) -> ViewFilter {
         TabKey::All | TabKey::View(_) => PresetChip::All.filter(),
         TabKey::Installed => PresetChip::Installed.filter(),
         TabKey::Favorites => PresetChip::Favourites.filter(),
+        TabKey::Emulated => PresetChip::Emulated.filter(),
         TabKey::RecentlyAdded => PresetChip::RecentlyAdded.filter(),
         TabKey::Collection(id) => chips::collection_filter(id),
     }

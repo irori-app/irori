@@ -1,0 +1,17 @@
+[package]
+name = "irori-troubleshoot"
+description = "Launch diagnostics, safe PE import reader, log analysis, and fix recommendations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+irori-extras.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -103,7 +103,7 @@ impl InstallSheet {
     /// Why the primary button is disabled, if it is (a `game.install.blocker`
     /// key).
     pub(super) fn blocker(&self, cx: &App) -> Option<&'static str> {
-        if self.submitting {
+        if self.submitting || self.offline.is_busy() {
             return Some("game.install.blocker.working");
         }
         if !matches!(self.info, Load::Ready(_)) {

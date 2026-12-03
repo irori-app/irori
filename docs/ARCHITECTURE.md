@@ -46,6 +46,7 @@ Directory names and Cargo package names differ; always pass the package name to 
 | `crates/web-downloads` | `irori-web-downloads` | Direct HTTP probing, torrent/magnet metadata parsing, and on-demand `aria2c` discovery and loopback WebSocket RPC (`#![forbid(unsafe_code)]`) |
 | `crates/file-achievements` | `irori-file-achievements` | Steam API emulator achievement file discovery, parsing, and public schema merging (`#![forbid(unsafe_code)]`) |
 | `crates/sync` | `irori-sync` | Multi-device sync transports (folder, WebDAV, rclone) and generic LWW hybrid-clock register primitives (`#![forbid(unsafe_code)]`) |
+| `crates/troubleshoot` | `irori-troubleshoot` | Launch diagnostics, safe PE import reader, Wine/Proton log hints, and fix recommendations (`#![forbid(unsafe_code)]`) |
 | `crates/extras` | `irori-extras` | Shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat metadata, known fixes, SteamGridDB, IGDB, VNDB, LaunchBox, deals, Heroic/Lutris/Bottles/Faugus/Playnite import planners |
 | `crates/services` | `irori-services` | `Backend` facade: library, settings, user data, download queue, launching, playtime, sync, backups, Sunshine, storage, audio, capture, Steam launch composer, PC Mod Store, Lutris script hosting |
 | `crates/ui` | `irori-ui` | Shared UI bridge, reactive models, navigation, art cache, themes, translucency, shared components, Easy/Raw log viewer, i18n |
@@ -57,6 +58,7 @@ Directory names and Cargo package names differ; always pass the package name to 
 | `crates/irori` | `irori` | Application shell and binary: window, sidebar, routing, command palette, quick launch, tray, single instance, CLI |
 | `crates/sign-in` | `irori-sign-in` | Standalone store sign-in and store browser window (Wry/Tao) |
 | `crates/gpui-pre-windows` | `gpui-pre-windows` | Patched GPUI Windows backend via `[patch.crates-io]`, excluded from workspace (Apache-2.0, see `PATCHES.md`) |
+| `crates/gpui-pre-linux` | `gpui-pre-linux` | Patched GPUI Linux backend via `[patch.crates-io]`, excluded from workspace (Apache-2.0, see `PATCHES.md`) |
 | `crates/gilrs-core` | `gilrs-core` | Patched gilrs Windows.Gaming.Input layer via `[patch.crates-io]`, excluded from workspace (MIT, see `PATCHES.md`) |
 
 Other top-level paths: `assets/` (bundled theme JSONs, Manrope font, `assets/engines/` manifests, `assets/brand/stores/` Simple Icons), `packaging/` (`package.py`, tests, installers, icons, entitlements, channel scripts), `docs/` (technical docs and `design/`), `website/` (project site), and `.github/` (CI, PR rules, templates).
@@ -80,6 +82,7 @@ irori-core                        (zero internal deps)
   |- irori-web-downloads (core, runtime; HTTP probing, torrent/magnet parsing, aria2c RPC/discovery)
   |- irori-file-achievements (core, irori-steam-api; Steam API emulator unlock discovery and parsing)
   |- irori-sync (core; folder/WebDAV/rclone sync transports and generic LWW register CRDTs)
+  |- irori-troubleshoot (extras; safe PE import reader, log analysis, and launch fix recommendations)
   |- protocol crates: irori-epic-api, irori-gog-api, irori-amazon-api, irori-itch-api,
   |                   irori-steam-api, irori-retroachievements-api, irori-xbox-api,
   |                   irori-msstore-api, irori-msixvc, irori-recomp-api
@@ -163,7 +166,7 @@ Read `crates/core/src/{store,events,paths,settings,process,launch}.rs` before mo
   - Sunshine and Apollo (`sunshine/`): loopback or TOFU-pinned remote HTTPS (`PinVerifier`) syncing `irori --launch <runner>/<app> --wait` entries tagged with `irori-id` without clobbering user fields, plus client resolution/FPS/HDR forwarding (`SUNSHINE_CLIENT_*`).
   - Steam shortcuts (`irori-extras::shortcuts::steam`): writes `shortcuts.vdf` only while Steam is closed (with `.irori-backup` and read-back validation), queueing requests in `state/steam-shortcut-queue.json` while Steam runs, syncing `grid/` art, and forwarding Steam's Linux overlay (`steam_overlay.rs`) only when started from a Steam shortcut.
   - Discord Rich Presence (`discord.rs`, opt-in `discordRPC`): single worker over local IPC socket, active only while a game runs.
-  - Screenshots, replay buffer, storage, prefixes, displays, Windows GPU controls, power, and troubleshooting: read-only screenshot/clip indexing (`screenshots.rs`), Linux `gpu-screen-recorder` replay buffer (`replay/`, XDG GlobalShortcuts portal / X11 `XGrabKey` / compositor bindings; never read `/dev/input` keyboards), storage cleanup (`storage.rs`, using OS trash for potentially save-bearing folders), prefix sharing guard (`prefixes.rs`), display EDID/HDR/VRR detection (`displays/`), Windows per-app GPU preference (`gpu_preference.rs`) and elevated GPU hiding (`gpu_hide/`, `--gpu-helper`), `PowerSystem` trait (`power/`, stopping games and awaiting `OpenSession` release before power actions), and launch troubleshooter (`troubleshoot/`, PE import reader, wineserver checks, `vm.max_map_count`, Yama `ptrace_scope`, default `WINEDEBUG=-all,err+module,err+mscoree`).
+  - Screenshots, replay buffer, storage, prefixes, displays, Windows GPU controls, power, and troubleshooting: read-only screenshot/clip indexing (`screenshots.rs`), Linux `gpu-screen-recorder` replay buffer (`replay/`, XDG GlobalShortcuts portal / X11 `XGrabKey` / compositor bindings; never read `/dev/input` keyboards), storage cleanup (`storage.rs`, using OS trash for potentially save-bearing folders), prefix sharing guard (`prefixes.rs`), display EDID/HDR/VRR detection (`displays/`), Windows per-app GPU preference (`gpu_preference.rs`) and elevated GPU hiding (`gpu_hide/`, `--gpu-helper`), `PowerSystem` trait (`power/`, stopping games and awaiting `OpenSession` release before power actions), and launch troubleshooter (`irori-troubleshoot` via `troubleshoot.rs`, PE import reader, wineserver checks, `vm.max_map_count`, Yama `ptrace_scope`, default `WINEDEBUG=-all,err+module,err+mscoree`).
 - Launch pipeline (`games.rs`): cancellable via `Backend::cancel_launch` (`LaunchCancelled`) up to game spawn; records active PIDs and process start times in `state/running.json` for post-restart `adopt_sessions`. Order:
   1. Busy and install-files checks (`GameFilesMissing`).
   2. Cloud-save sync (`SAVE_SYNC_TIMEOUT` 3 min, `SaveDownloadFailed`, `iroriSavesPathFound`).
@@ -256,7 +259,8 @@ Key environment variables: `IRORI_HOME` (relocate config/data/cache), `IRORI_LOG
 - Concurrency: never block Tokio workers; use `tokio::fs`, `irori_core::process`, or `spawn_blocking`. Never hold `parking_lot` locks across `.await`.
 - Dependencies: declare shared crates in `[workspace.dependencies]` (`default-features = false` where practical), keep `Cargo.lock` committed (`--locked` in CI), and keep `deny.toml` (`cargo deny check` in CI) passing.
 - Platform code: isolate OS-specific logic in dedicated modules gated with `#[cfg(target_os = "...")]` and ensure every branch builds on Linux, macOS, and Windows.
-- Docs and naming: start modules with `//!`, document public items with `///`, explain *why* in comments, avoid TODOs without issues, and follow `irori-<area>` / `*View` / `*Event` / `open_*_dialog` / `init(cx)` naming.
+- Docs and naming: start modules with `//!`, document public items with `///`, avoid TODOs without issues, and follow `irori-<area>` / `*View` / `*Event` / `open_*_dialog` / `init(cx)` naming.
+- Comment hygiene: write comments only to explain *why* a non-obvious decision, OS quirk, protocol invariant, or `// SAFETY:` block exists. Never write comments that merely narrate the next line or record historical archaeology (`// moved from ...`, `// was ...`, `// Phase 2`, `// added for PR #...`); git history holds that context.
 - Workspace lints (`[workspace.lints.clippy]` in root `Cargo.toml`, inherited by all non-vendored crates via `[lints] workspace = true`): `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`, `large_futures = "warn"`, `needless_collect = "warn"`. Root `clippy.toml` sets `allow-unwrap-in-tests = true` and `allow-expect-in-tests = true`.
 
 ### Splitting large modules into submodules
@@ -315,6 +319,6 @@ Things that have bitten this codebase before:
 12. Windows builds use `windows_subsystem = "windows"` (no console). Any parent-child output must travel over explicit pipes.
 13. `WindowHandle::update` fails re-entrantly inside that window's own update, and `let _ =` masks the error. Use `cx.defer` from dialog callbacks.
 14. Never block the GPUI UI thread on filesystem, network, or keyring I/O.
-15. Upgrading `gpui-pre` or `gilrs` requires updating the vendored `crates/gpui-pre-windows` or `crates/gilrs-core` version to match and reapplying their `PATCHES.md`, or Cargo's `[patch.crates-io]` silently stops applying.
+15. Upgrading `gpui-pre` or `gilrs` requires updating the vendored `crates/gpui-pre-windows`, `crates/gpui-pre-linux`, or `crates/gilrs-core` version to match and reapplying their `PATCHES.md`, or Cargo's `[patch.crates-io]` silently stops applying.
 16. Checking Windows targets from macOS requires the rustup toolchain first on `PATH` (Homebrew Rust lacks Windows std) plus Homebrew LLVM's `llvm-rc`: `PATH="$(dirname "$(rustup which rustc)"):/opt/homebrew/opt/llvm/bin:$PATH" cargo check --target x86_64-pc-windows-msvc -p <package>`.
 17. Every release must keep publishing `SHA256SUMS` over all `package.py` package names (`self_update.rs` tests `release.yml` for this), and `packaging/package.py` requires both `irori` and `irori-sign-in`.

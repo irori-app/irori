@@ -377,9 +377,19 @@ impl RecompStore {
                     let title_c = title.clone();
                     let dir_c = install_dir.to_path_buf();
                     let boot_c = entry.boot.clone();
+                    let auto_discover = self.auto_discover_roms;
                     Self::blocking(move || {
-                        let cands =
-                            byod::find_rom_candidates(&app_s, origin_c.as_deref(), &title_c);
+                        let extra = if auto_discover {
+                            crate::rom_index::discover_rom_roots()
+                        } else {
+                            Vec::new()
+                        };
+                        let cands = byod::find_rom_candidates_with_extras(
+                            &app_s,
+                            &extra,
+                            origin_c.as_deref(),
+                            &title_c,
+                        );
                         let exact: Vec<_> = cands.into_iter().filter(|c| c.exact_match).collect();
                         if exact.len() == 1
                             && let Ok(linked) =

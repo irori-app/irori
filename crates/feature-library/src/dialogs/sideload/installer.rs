@@ -105,23 +105,6 @@ impl SideloadDialog {
             let app_settings = b.settings.app();
             let game_settings = b.settings.game(&id);
             let prefix = irori_runtime::prefix_path(&app_settings, &game_settings, &game);
-            let is_crossover = {
-                let wine = if game_settings.wine_version.is_set() {
-                    &game_settings.wine_version
-                } else {
-                    &app_settings.game.wine_version
-                };
-                wine.kind == irori_core::WineKind::Crossover
-            };
-            if created.is_some() && !is_crossover {
-                b.settings.set_game_value(
-                    &id,
-                    "winePrefix",
-                    Some(serde_json::Value::String(
-                        prefix.to_string_lossy().into_owned(),
-                    )),
-                );
-            }
             let log_file = (!app_settings.disable_logs)
                 .then(|| irori_core::Paths::get().operation_log_file(&id));
             let snap_prefix = prefix.clone();
@@ -140,9 +123,9 @@ impl SideloadDialog {
                         if created.is_some() {
                             this.provisional = created;
                         }
-                        // The prefix is pinned now; saving keeps it.
+                        // Keep the prefix placeholder showing the prefix the installer uses.
                         if let Some(wine) = &this.wine {
-                            wine.update(cx, |w, cx| w.set_prefix(&prefix, window, cx));
+                            wine.update(cx, |w, cx| w.set_default_prefix(&prefix, window, cx));
                         }
                         let cancel = CancellationToken::new();
                         let run_info = InstallerRun {

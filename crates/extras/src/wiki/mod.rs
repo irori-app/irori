@@ -753,13 +753,44 @@ async fn steam_storesearch_items_in(
     steam_storesearch_items_at(store_base, query, "english", "US").await
 }
 
+/// Alternate search query swapping standalone `" and "` and `" & "` when a
+/// store indexes only one form (e.g. `"Bread and Fred"` vs `"Bread & Fred"`).
+fn alternate_conjunction_title(title: &str) -> Option<String> {
+    let trimmed = title.trim();
+    if trimmed.contains('&') {
+        let collapsed = trimmed
+            .replace('&', " and ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        return (collapsed != trimmed).then_some(collapsed);
+    }
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if words.iter().any(|w| w.eq_ignore_ascii_case("and")) {
+        let swapped = words
+            .into_iter()
+            .map(|w| {
+                if w.eq_ignore_ascii_case("and") {
+                    "&"
+                } else {
+                    w
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        return (swapped != trimmed).then_some(swapped);
+    }
+    None
+}
+
 /// Lowercased alphanumeric words of `s`, preserving word boundaries so
 /// prefix matching never confuses `"Halo"` with `"Shalom"` or `"Fall"` with
 /// `"Fall Guys"`.
 fn title_words(s: &str) -> Vec<String> {
+    let normalized = s.replace('&', " and ");
     let mut words = Vec::new();
     let mut cur = String::new();
-    for ch in s.chars() {
+    for ch in normalized.chars() {
         if ch.is_alphanumeric() {
             for lc in ch.to_lowercase() {
                 cur.push(lc);
@@ -777,7 +808,8 @@ fn title_words(s: &str) -> Vec<String> {
 /// Pick the best matching Steam app ID from `storesearch` `items` for `title`.
 fn pick_steam_search_match(items: &[serde_json::Value], title: &str) -> Option<String> {
     let squash = |s: &str| -> String {
-        s.chars()
+        s.replace('&', " and ")
+            .chars()
             .filter(|c| c.is_alphanumeric())
             .flat_map(char::to_lowercase)
             .collect()
@@ -865,6 +897,16 @@ async fn steam_search_app_id_in(title: &str, ui_language: &str) -> Result<Option
     let items = steam_storesearch_items_in(STEAM_STORE_BASE, &query, ui_language).await?;
     if let Some(found) = pick_steam_search_match(&items, title) {
         return Ok(Some(found));
+    }
+    if let Some(alt) = alternate_conjunction_title(title) {
+        let alt_query = steam_search_query(&alt);
+        if !alt_query.is_empty() && alt_query != query {
+            let alt_items =
+                steam_storesearch_items_in(STEAM_STORE_BASE, &alt_query, ui_language).await?;
+            if let Some(found) = pick_steam_search_match(&alt_items, title) {
+                return Ok(Some(found));
+            }
+        }
     }
     if let Some(prefix) = subtitle_prefix(title) {
         let prefix_query = steam_search_query(&prefix);
@@ -1176,20 +1218,30 @@ enum ResolveOutcome {
     Retry(String),
 }
 
-async fn protondb_tier_valid(id: &str) -> Option<ProtonDbTier> {
-    sources::protondb_cached(id)
-        .await
-        .ok()
-        .flatten()
-        .filter(|t| !matches!(t, ProtonDbTier::Unknown | ProtonDbTier::Pending))
+async fn protondb_tier_valid(id: &str) -> Result<Option<ProtonDbTier>> {
+    Ok(sources::protondb_cached(id)
+        .await?
+        .filter(|t| !matches!(t, ProtonDbTier::Unknown | ProtonDbTier::Pending)))
 }
 
 /// Resolve Steam app IDs (for non-Steam deals/giveaways via GOG GamesDB or
 /// Steam Store Search, cached on disk) and fetch ProtonDB tiers with bounded
 /// concurrency.
 pub async fn resolve_protondb_batch(items: Vec<ProtonDbLookup>) -> ProtonDbBatchResult {
+    resolve_protondb_batch_with(items, |id| async move { protondb_tier_valid(&id).await }).await
+}
+
+async fn resolve_protondb_batch_with<F, Fut>(
+    items: Vec<ProtonDbLookup>,
+    fetch_tier: F,
+) -> ProtonDbBatchResult
+where
+    F: Fn(String) -> Fut + Sync,
+    Fut: std::future::Future<Output = Result<Option<ProtonDbTier>>>,
+{
     use futures::stream::{self, StreamExt as _};
 
+    let fetch_tier = &fetch_tier;
     let outcomes: Vec<ResolveOutcome> = stream::iter(items)
         .map(|item| async move {
             let had_explicit_id = item.steam_app_id.as_deref().is_some_and(|s| {
@@ -1210,12 +1262,21 @@ pub async fn resolve_protondb_batch(items: Vec<ProtonDbLookup>) -> ProtonDbBatch
                     }
                 }
             };
-            let mut tier = protondb_tier_valid(&id).await;
+            let mut tier = match fetch_tier(id.clone()).await {
+                Ok(t) => t,
+                Err(e) => {
+                    tracing::debug!(
+                        "ProtonDB lookup for {} ({id}) failed transiently: {e:#}",
+                        item.title
+                    );
+                    return ResolveOutcome::Retry(item.key);
+                }
+            };
             if tier.is_none() && !had_explicit_id {
                 for cand in base_game_candidates(&item.title) {
                     if let Ok(Some(base_id)) = resolve_deal_steam_app_id(&cand, None).await
                         && base_id != id
-                        && let Some(base_tier) = protondb_tier_valid(&base_id).await
+                        && let Ok(Some(base_tier)) = fetch_tier(base_id.clone()).await
                     {
                         id = base_id;
                         tier = Some(base_tier);
@@ -1246,435 +1307,4 @@ pub async fn resolve_protondb_batch(items: Vec<ProtonDbLookup>) -> ProtonDbBatch
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn title_cleaning() {
-        assert_eq!(
-            clean_title("Tom Clancy's: R6™ <Siege>!"),
-            "Tom Clancys R6 Siege"
-        );
-        assert_eq!(
-            clean_title("S.T.A.L.K.E.R. - Shadow"),
-            "S.T.A.L.K.E.R. - Shadow"
-        );
-    }
-
-    #[test]
-    fn steam_id_preference() {
-        let mut info = WikiInfo {
-            pcgamingwiki: Some(PcGamingWikiInfo {
-                steam_id: "2".into(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        assert_eq!(info.steam_app_id(), Some("2"));
-        info.gamesdb_steam_id = Some("1".into());
-        assert_eq!(info.steam_app_id(), Some("1"));
-        info.gamesdb_steam_id = Some(String::new());
-        assert_eq!(info.steam_app_id(), Some("2"));
-        // The user's link wins, and "none" means none.
-        info.steam_link = Some("620".into());
-        assert_eq!(info.steam_app_id(), Some("620"));
-        assert_eq!(info.found_steam_app_id(), Some("2"));
-        info.steam_link = Some(STEAM_NONE.into());
-        assert_eq!(info.steam_app_id(), None);
-    }
-
-    #[test]
-    fn answers_read_before_pc_facts_are_asked_again() {
-        let old: WikiInfo =
-            serde_json::from_value(serde_json::json!({"pcgamingwiki": {"page_id": 1}})).unwrap();
-        assert!(!is_current(&old));
-        let new = WikiInfo {
-            pcgamingwiki: Some(pcgamingwiki::parse_wikitext(1, "")),
-            ..Default::default()
-        };
-        assert!(is_current(&new));
-        assert!(is_current(&WikiInfo::default()), "no page at all");
-    }
-
-    #[test]
-    fn wiki_info_json_roundtrip() {
-        let info = WikiInfo {
-            steam: Some(SteamCompat {
-                protondb: Some(ProtonDbTier::Gold),
-                steam_deck: Some(SteamDeckCompat::Playable),
-            }),
-            umu_id: Some("umu-1".into()),
-            ..Default::default()
-        };
-        let json = serde_json::to_value(&info).unwrap();
-        assert_eq!(json["steam"]["protondb"], "gold");
-        assert_eq!(json["steam"]["steam_deck"], "playable");
-        assert_eq!(serde_json::from_value::<WikiInfo>(json).unwrap(), info);
-    }
-
-    #[test]
-    fn store_ids_from_game() {
-        let game = GameInfo {
-            runner: Some(Runner::Gog),
-            app_name: "1".into(),
-            extra: Some(irori_core::ExtraInfo {
-                store_url: Some("https://www.gog.com/game/x".into()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let ids = StoreIds::of(&game);
-        assert_eq!(ids.store_url.as_deref(), Some("https://www.gog.com/game/x"));
-        assert!(cache_file(&ids).ends_with("wiki/gog-1.json"));
-        // Each choice reads its own answer.
-        let linked = StoreIds {
-            steam_link: Some("620".into()),
-            ..ids.clone()
-        };
-        assert!(cache_file(&linked).ends_with("wiki/gog-1-steam620.json"));
-        let guessed = StoreIds {
-            steam_guess: Some("400".into()),
-            ..ids
-        };
-        assert!(cache_file(&guessed).ends_with("wiki/gog-1-guess400.json"));
-    }
-
-    #[test]
-    fn steam_search_normalizes_windows_folder_separators() {
-        assert_eq!(
-            steam_search_query("Shambles - Sons of Apocalypse"),
-            "Shambles Sons of Apocalypse"
-        );
-    }
-
-    #[test]
-    fn strips_edition_and_key_suffixes() {
-        assert_eq!(
-            strip_edition_suffix("Fallout 4: Game of the Year Edition"),
-            "Fallout 4"
-        );
-        assert_eq!(
-            strip_edition_suffix("The Elder Scrolls III: Morrowind GOTY Edition"),
-            "The Elder Scrolls III: Morrowind"
-        );
-        assert_eq!(
-            strip_edition_suffix("Dwarven Realms (Steam) Key"),
-            "Dwarven Realms"
-        );
-        assert_eq!(
-            strip_edition_suffix("The Elder Scrolls V: Skyrim Special Edition"),
-            "The Elder Scrolls V: Skyrim"
-        );
-        assert_eq!(
-            strip_edition_suffix(
-                "The Elder Scrolls IV: Oblivion - Game of the Year Edition Deluxe"
-            ),
-            "The Elder Scrolls IV: Oblivion"
-        );
-        assert_eq!(
-            strip_edition_suffix("Heroes of Might and Magic 3: Complete"),
-            "Heroes of Might and Magic 3"
-        );
-        assert_eq!(
-            strip_edition_suffix("The Wardrobe - Complete Bundle"),
-            "The Wardrobe"
-        );
-        assert_eq!(strip_edition_suffix("Fallout Franchise Bundle"), "Fallout");
-    }
-
-    #[test]
-    fn parses_steam_storesearch_and_builds_public_cdn_artwork_urls() {
-        let payload = serde_json::json!({
-            "total": 3,
-            "items": [
-                {"id": 570, "name": "Dota 2"},
-                {"id": 570, "name": "Dota 2"},
-                {"id": 1245620, "name": "  ELDEN RING  "},
-                {"id": 999, "name": "   "},
-                {"name": "Missing id"}
-            ]
-        });
-        let matches = parse_steam_storesearch(&payload);
-        assert_eq!(matches.len(), 2);
-        assert_eq!(matches[0].app_id, 570);
-        assert_eq!(matches[0].name, "Dota 2");
-        assert_eq!(
-            matches[0].cover_url,
-            "https://cdn.cloudflare.steamstatic.com/steam/apps/570/library_600x900_2x.jpg"
-        );
-        assert_eq!(
-            matches[0].hero_url,
-            "https://cdn.cloudflare.steamstatic.com/steam/apps/570/library_hero.jpg"
-        );
-        assert_eq!(
-            matches[0].header_url,
-            "https://cdn.cloudflare.steamstatic.com/steam/apps/570/header.jpg"
-        );
-        assert_eq!(matches[1].app_id, 1245620);
-        assert_eq!(matches[1].name, "ELDEN RING");
-        assert!(parse_steam_storesearch(&serde_json::json!({})).is_empty());
-    }
-
-    #[test]
-    fn subtitle_prefix_and_base_candidates_handle_colons_before_cleaning() {
-        assert_eq!(
-            subtitle_prefix("AK-xolotl: Together").as_deref(),
-            Some("AK-xolotl")
-        );
-        assert_eq!(
-            subtitle_prefix("Shambles - Sons of Apocalypse").as_deref(),
-            Some("Shambles")
-        );
-        // Too-short prefixes are ignored to avoid noisy matches.
-        assert_eq!(subtitle_prefix("X: Rebirth"), None);
-        assert_eq!(
-            base_game_candidates("AK-xolotl: Together"),
-            vec!["AK-xolotl".to_string()]
-        );
-        assert_eq!(
-            base_game_candidates("Fallout 4: Game of the Year Edition"),
-            vec!["Fallout 4".to_string()]
-        );
-    }
-
-    #[test]
-    fn steam_search_match_avoids_false_positives_and_matches_subtitles() {
-        let items = vec![
-            serde_json::json!({"id": 999999, "name": "3"}),
-            serde_json::json!({"id": 999998, "name": "3 out"}),
-            serde_json::json!({"id": 888888, "name": "Fall"}),
-            serde_json::json!({"id": 777777, "name": "Shalom"}),
-            serde_json::json!({"id": 2594170, "name": "AK-xolotl Soundtrack"}),
-            serde_json::json!({"id": 1479140, "name": "AK-xolotl"}),
-        ];
-        assert_eq!(pick_steam_search_match(&items, "3 out of 10"), None);
-        assert_eq!(pick_steam_search_match(&items, "Fall Guys"), None);
-        assert_eq!(pick_steam_search_match(&items, "Halo"), None);
-        assert_eq!(
-            pick_steam_search_match(&items, "AK-xolotl: Together").as_deref(),
-            Some("1479140")
-        );
-        assert_eq!(
-            pick_steam_search_match(&items, "AK-xolotl").as_deref(),
-            Some("1479140")
-        );
-        // Steam returning the subtitled title when searching by base title.
-        let subtitled = vec![
-            serde_json::json!({"id": 2594170, "name": "AK-xolotl Soundtrack"}),
-            serde_json::json!({"id": 1479140, "name": "AK-xolotl: Together"}),
-        ];
-        assert_eq!(
-            pick_steam_search_match(&subtitled, "AK-xolotl").as_deref(),
-            Some("1479140")
-        );
-        assert_eq!(
-            pick_steam_search_match(&subtitled, "AK-xolotl: Together").as_deref(),
-            Some("1479140")
-        );
-    }
-
-    #[test]
-    fn negative_compat_cache_persists_when_steam_search_confirms_miss() {
-        // Explicit STEAM_NONE always persists.
-        assert!(should_cache_missing_steam_id(true, false));
-        // Steam store search returned Ok(None) even if PCGamingWiki returned 403 -> persists.
-        assert!(should_cache_missing_steam_id(false, true));
-        // Steam store search itself failed transiently (offline/5xx) -> does not poison cache.
-        assert!(!should_cache_missing_steam_id(false, false));
-    }
-
-    #[tokio::test]
-    async fn compat_cache_persists_positive_and_negative_results() {
-        let tmp = tempfile::tempdir().unwrap();
-        irori_core::Paths::init(irori_core::Paths::under(tmp.path()));
-
-        let epic_excl = StoreIds {
-            runner: Runner::Legendary,
-            app_name: "three-out-of-ten-compat-test".into(),
-            store_url: None,
-            hltb_id: None,
-            release_year: None,
-            steam_link: Some(STEAM_NONE.into()),
-            steam_guess: None,
-        };
-        forget(&epic_excl).await;
-        assert_eq!(cached_compat(&epic_excl).await, None);
-        // Explicit STEAM_NONE resolves locally without network and writes negative cache.
-        assert_eq!(fetch_compat("3 out of 10", &epic_excl).await, None);
-        assert_eq!(cached_compat(&epic_excl).await, Some(None));
-        assert!(compat_cache_file(&epic_excl).exists());
-        forget(&epic_excl).await;
-
-        // Plain StoreIds use `compat/{runner}-{app}.json` and read back cleanly.
-        let plain = StoreIds {
-            runner: Runner::Legendary,
-            app_name: "ak-xolotl-compat-test".into(),
-            store_url: None,
-            hltb_id: None,
-            release_year: None,
-            steam_link: None,
-            steam_guess: None,
-        };
-        forget(&plain).await;
-        assert!(compat_cache_file(&plain).ends_with("compat/legendary-ak-xolotl-compat-test.json"));
-        let compat = SteamCompat {
-            protondb: Some(ProtonDbTier::Platinum),
-            steam_deck: Some(SteamDeckCompat::Verified),
-        };
-        util::cache_write(&compat_cache_file(&plain), &Some(compat.clone()))
-            .await
-            .unwrap();
-        assert_eq!(cached_compat(&plain).await, Some(Some(compat.clone())));
-        assert_eq!(
-            fetch_compat("AK-xolotl: Together", &plain).await,
-            Some(compat.clone())
-        );
-
-        // `forget` clears the dedicated compat cache file too.
-        forget(&plain).await;
-        assert_eq!(cached_compat(&plain).await, None);
-
-        // Existing `wiki::cached` steam compat is picked up without touching `compat/`.
-        let wiki = WikiInfo {
-            steam: Some(compat.clone()),
-            ..Default::default()
-        };
-        util::cache_write(&cache_file(&plain), &wiki).await.unwrap();
-        assert_eq!(cached_compat(&plain).await, Some(Some(compat)));
-        forget(&plain).await;
-    }
-
-    #[test]
-    fn steam_locale_maps_ui_languages_to_store_language_and_country() {
-        assert_eq!(steam_locale("zh_Hans"), ("schinese", "CN"));
-        assert_eq!(steam_locale("zh-CN"), ("schinese", "CN"));
-        assert_eq!(steam_locale("zh_Hant"), ("tchinese", "TW"));
-        assert_eq!(steam_locale("ja"), ("japanese", "JP"));
-        assert_eq!(steam_locale("ko"), ("koreana", "KR"));
-        assert_eq!(steam_locale("pt_BR"), ("brazilian", "BR"));
-        assert_eq!(steam_locale("en"), ("english", "US"));
-        assert_eq!(steam_locale(""), ("english", "US"));
-    }
-
-    #[tokio::test]
-    async fn steam_artwork_search_uses_ui_locale_and_falls_back_to_english() {
-        use irori_depot::test_server::{Resp, TestServer};
-
-        let server = TestServer::start(|req| {
-            if !req.path.starts_with("/api/storesearch/?") {
-                return Resp::status(404);
-            }
-            let query = req.path.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let params: std::collections::HashMap<_, _> =
-                url::form_urlencoded::parse(query.as_bytes()).collect();
-            let term = params.get("term").map(|s| s.as_ref()).unwrap_or("");
-            let lang = params.get("l").map(|s| s.as_ref()).unwrap_or("");
-            let cc = params.get("cc").map(|s| s.as_ref()).unwrap_or("");
-            if term == "无限暖暖" && lang == "schinese" && cc == "CN" {
-                Resp::json(serde_json::json!({
-                    "total": 1,
-                    "items": [{"id": 3164330, "name": "无限暖暖"}]
-                }))
-            } else if term == "Region Locked Game" && lang == "english" && cc == "US" {
-                Resp::json(serde_json::json!({
-                    "total": 1,
-                    "items": [{"id": 424242, "name": "Region Locked Game"}]
-                }))
-            } else {
-                Resp::json(serde_json::json!({"total": 0, "items": []}))
-            }
-        });
-
-        let cn_matches = search_steam_artwork_at(&server.base(), "无限暖暖", "zh_Hans")
-            .await
-            .unwrap();
-        assert_eq!(cn_matches.len(), 1);
-        assert_eq!(cn_matches[0].app_id, 3164330);
-        assert_eq!(cn_matches[0].name, "无限暖暖");
-
-        // When localized storesearch returns empty, falls back to English/US.
-        let fallback_matches =
-            search_steam_artwork_at(&server.base(), "Region Locked Game", "zh_Hans")
-                .await
-                .unwrap();
-        assert_eq!(fallback_matches.len(), 1);
-        assert_eq!(fallback_matches[0].app_id, 424242);
-    }
-
-    #[tokio::test]
-    async fn resolve_steam_artwork_in_returns_localized_assets_and_handles_country_fallback() {
-        use irori_depot::test_server::{Resp, TestServer};
-
-        let server = TestServer::start(|req| {
-            if !req.path.starts_with("/IStoreBrowseService/GetItems/v1/?") {
-                return Resp::status(404);
-            }
-            let query = req.path.split_once('?').map(|(_, q)| q).unwrap_or("");
-            let input_str = url::form_urlencoded::parse(query.as_bytes())
-                .find(|(k, _)| k == "input_json")
-                .map(|(_, v)| v.into_owned())
-                .unwrap_or_default();
-            let input: serde_json::Value = serde_json::from_str(&input_str).unwrap();
-            let appid = input["ids"][0]["appid"].as_u64().unwrap_or(0);
-            let lang = input["context"]["language"].as_str().unwrap_or("");
-            let cc = input["context"]["country_code"].as_str().unwrap_or("");
-
-            if appid == 3164330 && lang == "schinese" && cc == "CN" {
-                Resp::json(serde_json::json!({
-                    "response": {
-                        "store_items": [{
-                            "appid": 3164330,
-                            "name": "无限暖暖",
-                            "assets": {
-                                "asset_url_format": "steam/apps/3164330/${FILENAME}?t=1",
-                                "library_capsule_2x": "abc/library_capsule_schinese_2x.jpg",
-                                "library_hero_2x": "def/library_hero_schinese_2x.jpg",
-                                "header_2x": "ghi/header_schinese_2x.jpg"
-                            }
-                        }]
-                    }
-                }))
-            } else if appid == 777777 && lang == "schinese" && cc == "US" {
-                // Hidden under CN, but localized assets still resolve under US.
-                Resp::json(serde_json::json!({
-                    "response": {
-                        "store_items": [{
-                            "appid": 777777,
-                            "name": "中文测试",
-                            "assets": {
-                                "asset_url_format": "steam/apps/777777/${FILENAME}",
-                                "library_capsule": "c/library_capsule_schinese.jpg",
-                                "library_hero": "h/library_hero_schinese.jpg",
-                                "header": "e/header_schinese.jpg"
-                            }
-                        }]
-                    }
-                }))
-            } else {
-                Resp::json(serde_json::json!({"response": {"store_items": []}}))
-            }
-        });
-
-        let art = resolve_steam_artwork_at(&server.base(), 3164330, "zh_Hans").await;
-        assert_eq!(art.name.as_deref(), Some("无限暖暖"));
-        assert!(
-            art.cover_url
-                .ends_with("abc/library_capsule_schinese_2x.jpg?t=1")
-        );
-        assert!(
-            art.hero_url
-                .ends_with("def/library_hero_schinese_2x.jpg?t=1")
-        );
-        assert!(art.header_url.ends_with("ghi/header_schinese_2x.jpg?t=1"));
-
-        let fallback = resolve_steam_artwork_at(&server.base(), 777777, "zh_Hans").await;
-        assert_eq!(fallback.name.as_deref(), Some("中文测试"));
-        assert!(
-            fallback
-                .cover_url
-                .ends_with("c/library_capsule_schinese.jpg")
-        );
-        assert!(fallback.hero_url.ends_with("h/library_hero_schinese.jpg"));
-        assert!(fallback.header_url.ends_with("e/header_schinese.jpg"));
-    }
-}
+mod tests;

@@ -1282,23 +1282,19 @@ impl WineManagerView {
         )
     }
 
-    fn build_counts(&self) -> (usize, usize, usize) {
+    fn build_counts(&self) -> (usize, usize) {
         let Some(SystemState::Loaded {
             managed, detected, ..
         }) = &self.system
         else {
-            return (0, 0, 0);
+            return (0, 0);
         };
         let det: usize = detected.iter().map(|(_, l)| l.len()).sum();
-        let upd = managed
-            .iter()
-            .filter(|r| r.has_update == Some(true))
-            .count();
         let pr = managed
             .iter()
             .filter(|r| r.release_kind().is_some_and(ReleaseKind::is_proton))
             .count();
-        (managed.len() + det, upd, pr)
+        (managed.len() + det, pr)
     }
 
     fn render_controls_strip(
@@ -1420,7 +1416,7 @@ impl WineManagerView {
     }
 
     fn render_builds(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let (total_installed, _, irori_protons) = self.build_counts();
+        let (total_installed, irori_protons) = self.build_counts();
         let measured = self.viewport_width.get();
         let width = if measured > px(0.) {
             measured
@@ -1605,36 +1601,8 @@ impl Render for WineManagerView {
             (theme.foreground, theme.border, theme.warning)
         };
         let running = self.ops.read(cx).running.len();
-        let (total_installed, updates_count, _) = self.build_counts();
+        let (total_installed, _) = self.build_counts();
         let prefix_counts = self.prefix_counts();
-
-        let summary_text = [
-            (total_installed > 0).then(|| {
-                t_args(
-                    "manage.wine.summary.installed",
-                    &[("count", &total_installed.to_string())],
-                )
-                .to_string()
-            }),
-            match updates_count {
-                0 => None,
-                1 => Some(t("manage.wine.summary.updates_one").to_string()),
-                n => Some(
-                    t_args(
-                        "manage.wine.summary.updates_other",
-                        &[("count", &n.to_string())],
-                    )
-                    .to_string(),
-                ),
-            },
-            prefix_counts.map(|(n, _)| {
-                t_args("manage.wine.summary.prefixes", &[("count", &n.to_string())]).to_string()
-            }),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
 
         let description = if cfg!(target_os = "macos") {
             t("manage.wine.description_macos")
@@ -1735,25 +1703,11 @@ impl Render for WineManagerView {
                                     .min_w_0()
                                     .gap_1()
                                     .child(
-                                        h_flex()
-                                            .gap_2p5()
-                                            .flex_wrap()
-                                            .items_center()
-                                            .child(
-                                                div()
-                                                    .text_2xl()
-                                                    .font_bold()
-                                                    .text_color(fg)
-                                                    .child(t("manage.wine.title")),
-                                            )
-                                            .when(!summary_text.is_empty(), |r| {
-                                                r.child(pill(
-                                                    summary_text.into(),
-                                                    PillTone::Muted,
-                                                    false,
-                                                    cx,
-                                                ))
-                                            }),
+                                        div()
+                                            .text_2xl()
+                                            .font_bold()
+                                            .text_color(fg)
+                                            .child(t("manage.wine.title")),
                                     )
                                     .child(div().text_sm().text_color(muted).child(description)),
                             )

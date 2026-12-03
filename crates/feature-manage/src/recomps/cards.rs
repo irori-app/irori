@@ -9,7 +9,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
+    AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems,
 };
@@ -20,13 +20,10 @@ use irori_ui::i18n::{t, t_args};
 
 use crate::common::card;
 
-use super::actions::build_card_menu;
+use super::actions::{action_button, build_card_menu, runtime_dot_label, status_indicator};
 use super::detail::{open_detail_dialog, truncate_ellipsis};
 use super::query::{GroupState, StoreSnapshot};
-use super::{
-    CardStatus, DisplayGroup, compat_tag, format_stars, is_native_on_host,
-    trigger_one_click_install,
-};
+use super::{CardStatus, DisplayGroup, compat_tag, format_stars, trigger_one_click_install};
 
 fn monogram(name: &str) -> String {
     let mut chars = name
@@ -41,6 +38,38 @@ fn monogram(name: &str) -> String {
     chars
 }
 
+fn render_art_or_monogram(
+    art_url: Option<&str>,
+    name: &str,
+    target_w: gpui_kit::Rems,
+    large_monogram: bool,
+    window: &Window,
+    cx: &mut App,
+) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    match art_url.and_then(|url| art_img(url, physical_width(target_w, window), false, cx)) {
+        Some(img) => img
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+            .into_any_element(),
+        None => {
+            let el = div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_semibold()
+                .text_color(muted)
+                .child(monogram(name));
+            if large_monogram {
+                el.text_2xl().into_any_element()
+            } else {
+                el.text_lg().into_any_element()
+            }
+        }
+    }
+}
+
 fn cover_box(
     entry: &CatalogEntry,
     width: gpui_kit::Rems,
@@ -48,16 +77,15 @@ fn cover_box(
     window: &Window,
     cx: &mut App,
 ) -> AnyElement {
-    let (muted, muted_bg, radius) = {
+    let (muted_bg, radius) = {
         let theme = cx.theme();
-        (theme.muted_foreground, theme.muted, theme.radius)
+        (theme.muted, theme.radius)
     };
-    let art = entry
+    let url = entry
         .cover
         .as_deref()
         .or(entry.hero.as_deref())
-        .or(entry.icon.as_deref())
-        .and_then(|url| art_img(url, physical_width(width, window), false, cx));
+        .or(entry.icon.as_deref());
     div()
         .w(width)
         .h(height)
@@ -65,84 +93,61 @@ fn cover_box(
         .rounded(radius)
         .overflow_hidden()
         .bg(muted_bg)
-        .child(match art {
-            Some(img) => img
-                .size_full()
-                .object_fit(ObjectFit::Cover)
-                .into_any_element(),
-            None => div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_lg()
-                .font_semibold()
-                .text_color(muted)
-                .child(monogram(&entry.name))
-                .into_any_element(),
-        })
+        .child(render_art_or_monogram(
+            url,
+            &entry.name,
+            width,
+            false,
+            window,
+            cx,
+        ))
         .into_any_element()
 }
 
-fn action_button(state: GroupState<'_>, id_prefix: &str) -> AnyElement {
-    let entry = state.active_entry;
-    let btn_id = ElementId::Name(format!("{id_prefix}-act-{}", entry.id).into());
-    match state.status {
-        CardStatus::Installed => {
-            let gid = GameId::new(Runner::Recomp, entry.id.clone());
-            Button::new(btn_id)
-                .primary()
-                .small()
-                .icon(IconName::Play)
-                .label(t("manage.recomps.action.play"))
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    irori_ui::hooks::play_game(gid.clone(), window, cx);
-                })
-                .into_any_element()
-        }
-        CardStatus::Busy => Button::new(btn_id)
-            .outline()
-            .small()
-            .disabled(true)
-            .label(t("manage.recomps.action.installing"))
-            .into_any_element(),
-        CardStatus::Available => {
-            let e = entry.clone();
-            Button::new(btn_id)
-                .primary()
-                .small()
-                .icon(IconName::Download)
-                .label(t("manage.recomps.action.install"))
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
-                    trigger_one_click_install(e.clone(), window, cx);
-                })
-                .into_any_element()
-        }
-    }
+fn meta_dot_label(dot_color: Hsla, text_color: Hsla, label: SharedString) -> AnyElement {
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .items_center()
+        .gap_1()
+        .child(
+            div()
+                .w(rems(0.4))
+                .h(rems(0.4))
+                .flex_shrink_0()
+                .rounded_full()
+                .bg(dot_color),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(text_color)
+                .truncate()
+                .child(label),
+        )
+        .into_any_element()
 }
 
-fn status_tag(entry: &CatalogEntry, state: GroupState<'_>) -> Tag {
-    if state.status == CardStatus::Installed && state.pending_setup {
-        return Tag::warning()
-            .xsmall()
-            .child(t("manage.recomps.badge.setup_needed"));
-    }
-    let needs_copy = entry.requirement_text().is_some()
-        || !matches!(
-            entry.file_mode(),
-            irori_recomp_api::FileMode::None | irori_recomp_api::FileMode::Unknown
-        );
-    if needs_copy {
-        Tag::secondary()
-            .xsmall()
-            .child(t("manage.recomps.badge.needs_copy"))
-    } else {
-        Tag::success()
-            .xsmall()
-            .child(t("manage.recomps.badge.standalone"))
-    }
+fn card_tags_row(
+    entry: &CatalogEntry,
+    origin_label: Option<String>,
+    alt_count: usize,
+    cx: &App,
+) -> AnyElement {
+    h_flex()
+        .flex_wrap()
+        .gap_1()
+        .when_some(origin_label, |row, orig| {
+            row.child(Tag::secondary().xsmall().child(orig))
+        })
+        .when_some(compat_tag(entry, cx), |row, tag| row.child(tag))
+        .when(alt_count > 0, |row| {
+            row.child(Tag::secondary().xsmall().child(t_args(
+                "manage.recomps.badge.more_versions",
+                &[("count", &alt_count.to_string())],
+            )))
+        })
+        .into_any_element()
 }
 
 /// Spotlight card used in the Popular / Featured strip.
@@ -155,15 +160,15 @@ pub(crate) fn render_featured_card(
 ) -> AnyElement {
     let entry = &group.primary;
     let state = snap.resolve_group(group);
-    let (muted, primary) = {
+    let (muted, primary, border) = {
         let theme = cx.theme();
-        (theme.muted_foreground, theme.primary)
+        (theme.muted_foreground, theme.primary, theme.border)
     };
     let stars = entry.stars.filter(|&s| s > 0).map(format_stars);
     let alt_count = group.alternatives.len();
     let blurb = entry
         .best_blurb()
-        .map(|s| SharedString::from(truncate_ellipsis(s, 88).0));
+        .map(|s| SharedString::from(truncate_ellipsis(s, 150).0));
     let detail_group = group.clone();
     let detail_origin = origin_label.clone();
     let menu_group = group.clone();
@@ -171,10 +176,12 @@ pub(crate) fn render_featured_card(
     let menu_entry = state.active_entry.clone();
     let menu_status = state.status;
     let menu_pending = state.pending_setup;
+    let feat_sel = format!("recomp-feat-{}", entry.id);
 
     card(cx)
-        .id(ElementId::Name(format!("recomp-feat-{}", entry.id).into()))
-        .p_3()
+        .id(ElementId::Name(feat_sel.clone().into()))
+        .debug_selector(move || feat_sel.clone())
+        .p_3p5()
         .gap_3()
         .cursor_pointer()
         .hover(move |s| s.border_color(primary))
@@ -183,9 +190,9 @@ pub(crate) fn render_featured_card(
         })
         .child(
             h_flex()
-                .gap_3()
+                .gap_3p5()
                 .items_start()
-                .child(cover_box(entry, rems(4.5), rems(6.), window, cx))
+                .child(cover_box(entry, rems(5.25), rems(7.), window, cx))
                 .child(
                     v_flex()
                         .flex_1()
@@ -198,21 +205,7 @@ pub(crate) fn render_featured_card(
                                 .truncate()
                                 .child(SharedString::from(group.title.clone())),
                         )
-                        .child(
-                            h_flex()
-                                .flex_wrap()
-                                .gap_1()
-                                .when_some(origin_label, |row, orig| {
-                                    row.child(Tag::secondary().xsmall().child(orig))
-                                })
-                                .when_some(compat_tag(entry), |row, tag| row.child(tag))
-                                .when(alt_count > 0, |row| {
-                                    row.child(Tag::secondary().xsmall().child(t_args(
-                                        "manage.recomps.badge.more_versions",
-                                        &[("count", &alt_count.to_string())],
-                                    )))
-                                }),
-                        )
+                        .child(card_tags_row(entry, origin_label, alt_count, cx))
                         .when_some(blurb, |col, text| {
                             col.child(
                                 div()
@@ -228,14 +221,17 @@ pub(crate) fn render_featured_card(
         )
         .child(
             h_flex()
+                .pt_2()
+                .border_t_1()
+                .border_color(border)
                 .items_center()
                 .gap_2()
-                .child(status_tag(entry, state))
+                .child(status_indicator(entry, state, cx))
                 .when_some(stars, |row, s| {
                     row.child(div().text_xs().text_color(muted).child(s))
                 })
                 .child(div().flex_1())
-                .child(action_button(state, "feat")),
+                .child(action_button(state, "feat", false)),
         )
         .context_menu(move |menu, _, cx| {
             build_card_menu(
@@ -305,28 +301,8 @@ fn cover_overlay_button(state: GroupState<'_>) -> AnyElement {
     }
 }
 
-fn poster_meta_line(entry: &CatalogEntry) -> Option<SharedString> {
-    let mut parts: Vec<String> = Vec::new();
-    if cfg!(target_os = "linux") {
-        if is_native_on_host(entry) {
-            parts.push(t("manage.recomps.badge.linux_native").to_string());
-        } else if entry.supports_system("windows") {
-            parts.push(t("manage.recomps.badge.windows_proton").to_string());
-        }
-    } else if cfg!(target_os = "macos") {
-        if is_native_on_host(entry) {
-            parts.push(t("manage.recomps.badge.macos_native").to_string());
-        } else if entry.supports_system("windows") {
-            parts.push(t("manage.recomps.badge.windows_wine").to_string());
-        }
-    }
-    if let Some(stars) = entry.stars.filter(|&s| s > 0) {
-        parts.push(format_stars(stars));
-    }
-    (!parts.is_empty()).then(|| SharedString::from(parts.join(" · ")))
-}
-
 /// Library-style 2:3 vertical cover poster tile (default catalog view).
+/// Keeps cover artwork clean and places title, runtime dot, and stars below.
 pub(crate) fn render_poster_card(
     group: &DisplayGroup,
     origin_label: Option<String>,
@@ -352,26 +328,27 @@ pub(crate) fn render_poster_card(
             theme.radius_lg,
         )
     };
-    let scrim = bg.opacity(0.84);
+    let scrim = bg.opacity(0.82);
+    let top_scrim = linear_gradient(
+        180.,
+        linear_color_stop(bg.opacity(0.65), 0.),
+        linear_color_stop(bg.opacity(0.), 1.),
+    );
     let actions_scrim = linear_gradient(
         180.,
         linear_color_stop(bg.opacity(0.), 0.),
-        linear_color_stop(bg.opacity(0.78), 1.),
+        linear_color_stop(bg.opacity(0.84), 1.),
     );
-    let art = entry
+    let art_url = entry
         .cover
         .as_deref()
         .or(entry.hero.as_deref())
-        .or(entry.icon.as_deref())
-        .and_then(|url| art_img(url, physical_width(rems(14.), window), false, cx));
+        .or(entry.icon.as_deref());
     let alt_count = group.alternatives.len();
     let pending_setup = state.status == CardStatus::Installed && state.pending_setup;
     let show_overlay = is_hovered || state.status == CardStatus::Busy;
-    let meta = if pending_setup {
-        Some(t("manage.recomps.badge.setup_needed"))
-    } else {
-        poster_meta_line(entry)
-    };
+    let runtime = runtime_dot_label(entry);
+    let stars = entry.stars.filter(|&s| s > 0).map(format_stars);
     let detail_group = group.clone();
     let detail_origin = origin_label.clone();
     let menu_group = group.clone();
@@ -379,8 +356,16 @@ pub(crate) fn render_poster_card(
     let menu_entry = state.active_entry.clone();
     let menu_status = state.status;
     let menu_pending = state.pending_setup;
-
     let card_selector = format!("recomp-card-{}", entry.id);
+
+    let meta_left = if pending_setup {
+        meta_dot_label(warning, warning, t("manage.recomps.badge.setup_needed"))
+    } else if let Some((native, label)) = runtime {
+        meta_dot_label(if native { success } else { warning }, muted, label)
+    } else {
+        div().flex_1().into_any_element()
+    };
+
     v_flex()
         .id(ElementId::Name(card_selector.clone().into()))
         .debug_selector(move || card_selector.clone())
@@ -405,29 +390,30 @@ pub(crate) fn render_poster_card(
                 } else {
                     border
                 })
-                .child(match art {
-                    Some(img) => img
-                        .size_full()
-                        .object_fit(ObjectFit::Cover)
-                        .into_any_element(),
-                    None => div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_2xl()
-                        .font_semibold()
-                        .text_color(muted)
-                        .child(monogram(&entry.name))
-                        .into_any_element(),
-                })
+                .child(render_art_or_monogram(
+                    art_url,
+                    &entry.name,
+                    rems(14.),
+                    true,
+                    window,
+                    cx,
+                ))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(rems(3.))
+                        .bg(top_scrim),
+                )
                 .when_some(origin_label, |cover, orig| {
                     cover.child(
                         div()
                             .absolute()
                             .top_2()
                             .left_2()
-                            .max_w(gpui_kit::relative(0.68))
+                            .max_w(gpui_kit::relative(0.66))
                             .px_2()
                             .py_0p5()
                             .rounded_full()
@@ -444,6 +430,7 @@ pub(crate) fn render_poster_card(
                         .absolute()
                         .top_2()
                         .right_2()
+                        .items_center()
                         .gap_1()
                         .when(state.status == CardStatus::Installed, |row| {
                             let badge_icon = if pending_setup {
@@ -455,6 +442,20 @@ pub(crate) fn render_poster_card(
                             };
                             row.child(div().p_1().rounded_full().bg(scrim).child(badge_icon))
                         })
+                        .when(
+                            state.status == CardStatus::Available && state.rom_ready,
+                            |row| {
+                                row.child(
+                                    div()
+                                        .w(rems(0.55))
+                                        .h(rems(0.55))
+                                        .rounded_full()
+                                        .bg(success)
+                                        .border_1()
+                                        .border_color(scrim),
+                                )
+                            },
+                        )
                         .when(alt_count > 0, |row| {
                             row.child(
                                 div()
@@ -469,25 +470,6 @@ pub(crate) fn render_poster_card(
                             )
                         }),
                 )
-                .when(!show_overlay, |cover| {
-                    cover.when_some(meta, |cover, text| {
-                        cover.child(
-                            h_flex().absolute().bottom_2().left_2().right_2().child(
-                                div()
-                                    .max_w_full()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(scrim)
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(if pending_setup { warning } else { fg })
-                                    .truncate()
-                                    .child(text),
-                            ),
-                        )
-                    })
-                })
                 .when(show_overlay, |cover| {
                     cover.child(
                         div()
@@ -512,11 +494,28 @@ pub(crate) fn render_poster_card(
                 }),
         )
         .child(
-            div()
-                .text_sm()
-                .font_semibold()
-                .truncate()
-                .child(SharedString::from(group.title.clone())),
+            v_flex()
+                .w_full()
+                .gap_0p5()
+                .child(
+                    div()
+                        .w_full()
+                        .text_sm()
+                        .font_semibold()
+                        .line_clamp(2)
+                        .child(SharedString::from(group.title.clone())),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_1p5()
+                        .child(meta_left)
+                        .when_some(stars, |row, s| {
+                            row.child(div().flex_shrink_0().text_xs().text_color(muted).child(s))
+                        }),
+                ),
         )
         .context_menu(move |menu, _, cx| {
             build_card_menu(
@@ -551,18 +550,16 @@ pub(crate) fn render_wide_card(
             theme.radius,
         )
     };
-    let banner_w = rems(18.);
-    let art = entry
+    let art_url = entry
         .hero
         .as_deref()
         .or(entry.cover.as_deref())
-        .or(entry.icon.as_deref())
-        .and_then(|url| art_img(url, physical_width(banner_w, window), false, cx));
+        .or(entry.icon.as_deref());
     let stars = entry.stars.filter(|&s| s > 0).map(format_stars);
     let alt_count = group.alternatives.len();
     let blurb = entry
         .best_blurb()
-        .map(|s| SharedString::from(truncate_ellipsis(s, 88).0));
+        .map(|s| SharedString::from(truncate_ellipsis(s, 130).0));
     let detail_group = group.clone();
     let detail_origin = origin_label.clone();
     let menu_group = group.clone();
@@ -570,8 +567,8 @@ pub(crate) fn render_wide_card(
     let menu_entry = state.active_entry.clone();
     let menu_status = state.status;
     let menu_pending = state.pending_setup;
-
     let card_selector = format!("recomp-card-{}", entry.id);
+
     card(cx)
         .id(ElementId::Name(card_selector.clone().into()))
         .debug_selector(move || card_selector.clone())
@@ -589,22 +586,14 @@ pub(crate) fn render_wide_card(
                 .rounded(radius)
                 .overflow_hidden()
                 .bg(muted_bg)
-                .child(match art {
-                    Some(img) => img
-                        .size_full()
-                        .object_fit(ObjectFit::Cover)
-                        .into_any_element(),
-                    None => div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_2xl()
-                        .font_semibold()
-                        .text_color(muted)
-                        .child(monogram(&entry.name))
-                        .into_any_element(),
-                }),
+                .child(render_art_or_monogram(
+                    art_url,
+                    &entry.name,
+                    rems(18.),
+                    true,
+                    window,
+                    cx,
+                )),
         )
         .child(
             div()
@@ -613,21 +602,7 @@ pub(crate) fn render_wide_card(
                 .truncate()
                 .child(SharedString::from(group.title.clone())),
         )
-        .child(
-            h_flex()
-                .flex_wrap()
-                .gap_1()
-                .when_some(origin_label, |row, orig| {
-                    row.child(Tag::secondary().xsmall().child(orig))
-                })
-                .when_some(compat_tag(entry), |row, tag| row.child(tag))
-                .when(alt_count > 0, |row| {
-                    row.child(Tag::secondary().xsmall().child(t_args(
-                        "manage.recomps.badge.more_versions",
-                        &[("count", &alt_count.to_string())],
-                    )))
-                }),
-        )
+        .child(card_tags_row(entry, origin_label, alt_count, cx))
         .child(
             div()
                 .flex_1()
@@ -642,12 +617,12 @@ pub(crate) fn render_wide_card(
             h_flex()
                 .items_center()
                 .gap_2()
-                .child(status_tag(entry, state))
+                .child(status_indicator(entry, state, cx))
                 .when_some(stars, |row, s| {
                     row.child(div().text_xs().text_color(muted).child(s))
                 })
                 .child(div().flex_1())
-                .child(action_button(state, "grid")),
+                .child(action_button(state, "grid", false)),
         )
         .context_menu(move |menu, _, cx| {
             build_card_menu(
@@ -687,7 +662,7 @@ pub(crate) fn render_list_row(
     let alt_count = group.alternatives.len();
     let blurb = entry
         .best_blurb()
-        .map(|s| SharedString::from(truncate_ellipsis(s, 88).0));
+        .map(|s| SharedString::from(truncate_ellipsis(s, 120).0));
     let detail_group = group.clone();
     let detail_origin = origin_label.clone();
     let menu_group = group.clone();
@@ -730,17 +705,8 @@ pub(crate) fn render_list_row(
                                 .truncate()
                                 .child(SharedString::from(group.title.clone())),
                         )
-                        .when_some(origin_label, |row, orig| {
-                            row.child(Tag::secondary().xsmall().child(orig))
-                        })
-                        .when_some(compat_tag(entry), |row, tag| row.child(tag))
-                        .child(status_tag(entry, state))
-                        .when(alt_count > 0, |row| {
-                            row.child(Tag::secondary().xsmall().child(t_args(
-                                "manage.recomps.badge.more_versions",
-                                &[("count", &alt_count.to_string())],
-                            )))
-                        }),
+                        .child(card_tags_row(entry, origin_label, alt_count, cx))
+                        .child(status_indicator(entry, state, cx)),
                 )
                 .when_some(blurb, |col, text| {
                     col.child(div().text_xs().text_color(muted).truncate().child(text))
@@ -749,7 +715,7 @@ pub(crate) fn render_list_row(
         .when_some(stars, |row, s| {
             row.child(div().text_xs().text_color(muted).child(s))
         })
-        .child(action_button(state, "list"))
+        .child(action_button(state, "list", false))
         .context_menu(move |menu, _, cx| {
             build_card_menu(
                 menu,

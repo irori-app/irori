@@ -139,6 +139,7 @@ impl SideloadStore {
         };
         apps.push(StoredApp {
             app_name: app_name.clone(),
+            prefix_name: None,
             app,
         });
         self.commit(apps).await?;
@@ -158,6 +159,44 @@ impl SideloadStore {
             && entry.app.executable.as_ref() != Some(exe)
         {
             ensure_file(exe).await?;
+        }
+        if entry.prefix_name.is_none()
+            && entry.app.platform == SideloadPlatform::Windows
+            && irori_core::paths::sanitize(&entry.app.title)
+                != irori_core::paths::sanitize(&app.title)
+        {
+            let root = (self.settings)().wine_prefixes_root();
+            let old_prefix = root.join(irori_core::paths::sanitize(&entry.app.title));
+            let inside_old = [
+                entry.app.executable.as_deref(),
+                entry.app.install_folder.as_deref(),
+                app.executable.as_deref(),
+                app.install_folder.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|p| p.starts_with(&old_prefix));
+            let preserve = if inside_old {
+                true
+            } else {
+                let presence = entry.app.presence_path().map(Path::to_path_buf);
+                let root_check = root.clone();
+                let prefix_check = old_prefix.clone();
+                tokio::task::spawn_blocking(move || {
+                    if root_check.is_dir() {
+                        has_wine_prefix(&prefix_check)
+                    } else {
+                        // Prefixes root is not mounted/accessible alongside the game:
+                        // preserve the old prefix name instead of risking a split.
+                        presence.is_some_and(|p| !p.exists())
+                    }
+                })
+                .await
+                .unwrap_or(false)
+            };
+            if preserve {
+                entry.prefix_name = Some(entry.app.title.clone());
+            }
         }
         entry.app = app;
         self.commit(apps).await
@@ -696,6 +735,7 @@ impl Store for SideloadStore {
                 } else {
                     app_name.to_string()
                 },
+                prefix_name: None,
                 app,
             }),
         }
@@ -807,442 +847,13 @@ impl Store for SideloadStore {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::ffi::OsString;
-
-    use irori_core::{AppSettings, GameSettings, LaunchEnvironment};
-
-    use super::*;
-
-    struct Fixture {
-        _dir: tempfile::TempDir,
-        root: PathBuf,
-        store: Arc<SideloadStore>,
-        bus: EventBus,
-    }
-
-    fn settings() -> SettingsFn {
-        Arc::new(|| Arc::new(AppSettings::default()))
-    }
-
-    fn fixture() -> Fixture {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().to_path_buf();
-        let bus = EventBus::new();
-        let store = SideloadStore::with_config_dir(bus.clone(), settings(), root.join("config"));
-        Fixture {
-            _dir: dir,
-            root,
-            store,
-            bus,
-        }
-    }
-
-    fn touch(path: &Path) {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, b"#!/bin/sh\n").unwrap();
-    }
-
-    fn linux_app(exe: &Path) -> SideloadApp {
-        SideloadApp {
-            title: "Native".into(),
-            executable: Some(exe.to_path_buf()),
-            platform: if cfg!(target_os = "macos") {
-                SideloadPlatform::Mac
-            } else if cfg!(windows) {
-                SideloadPlatform::Windows
-            } else {
-                SideloadPlatform::Linux
-            },
-            ..Default::default()
-        }
-    }
-
-    fn request() -> LaunchRequest {
-        LaunchRequest {
-            settings: GameSettings::default(),
-            environment: LaunchEnvironment::default(),
-            option: None,
-            extra_args: Vec::new(),
-            offline: false,
-            skip_version_check: false,
-            log_file: "/tmp/irori-test.log".into(),
-        }
-    }
-
-    #[tokio::test]
-    async fn account_is_local() {
-        let f = fixture();
-        assert!(f.store.is_logged_in());
-        assert_eq!(f.store.user().unwrap().account_id, "local");
-        assert_eq!(f.store.login_flow(), LoginFlow::None);
-    }
-
-    #[tokio::test]
-    async fn add_edit_remove_persist() {
-        let f = fixture();
-        let mut events = f.bus.subscribe();
-        let exe = f.root.join("games/native/run.sh");
-        touch(&exe);
-        f.store.init().await.unwrap();
-        assert!(f.store.games().is_empty());
-
-        assert!(
-            f.store
-                .add_app(linux_app(&f.root.join("missing")))
-                .await
-                .is_err()
-        );
-        let id = f.store.add_app(linux_app(&exe)).await.unwrap();
-        assert_eq!(id.runner, Runner::Sideload);
-        assert_eq!(id.app_name.len(), 22);
-        assert_eq!(
-            events.recv().await.unwrap(),
-            Event::LibraryChanged(Runner::Sideload)
-        );
-        assert_eq!(f.store.game(&id.app_name).unwrap().title, "Native");
-
-        let mut edited = f.store.app(&id.app_name).unwrap();
-        edited.title = "Renamed".into();
-        edited.description = Some("  First line.\n\nSecond line.\n".into());
-        edited.developer = Some(" Studio ".into());
-        edited.release_date = Some("2024-05-30".into());
-        edited.genres = vec![" Visual novel ".into(), " ".into()];
-        f.store.edit_app(&id.app_name, edited).await.unwrap();
-        assert!(f.store.edit_app("nope", linux_app(&exe)).await.is_err());
-
-        let reopened =
-            SideloadStore::with_config_dir(EventBus::new(), settings(), f.root.join("config"));
-        reopened.init().await.unwrap();
-        let game = reopened.game(&id.app_name).unwrap();
-        assert_eq!(game.title, "Renamed");
-        assert_eq!(
-            game.description.as_deref(),
-            Some("First line.\n\nSecond line.")
-        );
-        assert_eq!(game.developer.as_deref(), Some("Studio"));
-        assert_eq!(game.release_date.as_deref(), Some("2024-05-30"));
-        assert_eq!(game.genres, ["Visual novel"]);
-
-        f.store.remove_app(&id.app_name, false).await.unwrap();
-        assert!(f.store.games().is_empty());
-        assert!(exe.exists());
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn missing_program_is_not_installed_until_it_returns() {
-        let f = fixture();
-        let exe = f.root.join("games/native/run.sh");
-        touch(&exe);
-        f.store.init().await.unwrap();
-        let id = f.store.add_app(linux_app(&exe)).await.unwrap();
-        let installed = |store: &SideloadStore| store.game(&id.app_name).unwrap().is_installed;
-        assert!(installed(&f.store));
-
-        // Gone: still listed with its details, not installed.
-        std::fs::remove_file(&exe).unwrap();
-        let wait = |want: bool| {
-            let store = f.store.clone();
-            async move {
-                for _ in 0..100 {
-                    if installed(&store) == want {
-                        return true;
-                    }
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-                false
-            }
-        };
-        assert!(wait(false).await, "the watcher saw the program go");
-        assert_eq!(f.store.game(&id.app_name).unwrap().title, "Native");
-        // Back: installed again without a refresh.
-        touch(&exe);
-        assert!(wait(true).await, "the watcher saw the program return");
-
-        // Locate: a program somewhere else keeps the app and its details.
-        std::fs::remove_file(&exe).unwrap();
-        let moved = f.root.join("elsewhere/run.sh");
-        touch(&moved);
-        f.store
-            .import(
-                &id.app_name,
-                &moved,
-                linux_app(&moved).platform.install_platform(),
-            )
-            .await
-            .unwrap();
-        let game = f.store.game(&id.app_name).unwrap();
-        assert!(game.is_installed);
-        assert_eq!(game.title, "Native");
-        assert_eq!(
-            game.install.as_ref().unwrap().executable,
-            moved.display().to_string()
-        );
-    }
-
-    #[tokio::test]
-    async fn uninstall_deletes_own_folder_only() {
-        let f = fixture();
-        f.store.init().await.unwrap();
-        let shared_a = f.root.join("games/shared/a.sh");
-        let shared_b = f.root.join("games/shared/b.sh");
-        let own = f.root.join("games/own/run.sh");
-        for p in [&shared_a, &shared_b, &own] {
-            touch(p);
-        }
-        let a = f.store.add_app(linux_app(&shared_a)).await.unwrap();
-        f.store.add_app(linux_app(&shared_b)).await.unwrap();
-        let o = f.store.add_app(linux_app(&own)).await.unwrap();
-
-        let err = f
-            .store
-            .uninstall(
-                &a.app_name,
-                RemoveArgs {
-                    delete_files: true,
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap_err();
-        assert!(err.to_string().contains("also uses it"), "{err}");
-        assert!(f.store.game(&a.app_name).is_some());
-
-        f.store
-            .uninstall(
-                &o.app_name,
-                RemoveArgs {
-                    delete_files: true,
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap();
-        assert!(f.store.game(&o.app_name).is_none());
-        assert!(!own.parent().unwrap().exists());
-        assert!(shared_a.exists());
-    }
-
-    #[tokio::test]
-    async fn availability_never_hangs() {
-        let f = fixture();
-        f.store.init().await.unwrap();
-        let exe = f.root.join("g/run.sh");
-        touch(&exe);
-        let id = f.store.add_app(linux_app(&exe)).await.unwrap();
-        let web = f
-            .store
-            .add_app(SideloadApp {
-                title: "Web".into(),
-                platform: SideloadPlatform::Browser,
-                browser_url: Some("example.com".into()),
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        let check = |name: String| {
-            let store = f.store.clone();
-            async move {
-                tokio::time::timeout(Duration::from_secs(5), store.is_available(&name))
-                    .await
-                    .expect("is_available must not hang")
-            }
-        };
-        assert!(check(id.app_name.to_string()).await);
-        assert!(check(web.app_name.to_string()).await);
-        assert!(!check("unknown".into()).await);
-        std::fs::remove_file(&exe).unwrap();
-        assert!(!check(id.app_name.to_string()).await);
-    }
-
-    #[tokio::test]
-    async fn launches_native_and_windows_apps() {
-        let f = fixture();
-        f.store.init().await.unwrap();
-        let exe = f.root.join("g/run.sh");
-        touch(&exe);
-        let mut app = linux_app(&exe);
-        app.launcher_args = "--fast".into();
-        let id = f.store.add_app(app).await.unwrap();
-        let plan = f
-            .store
-            .launch(&id.app_name, &request(), OpContext::detached())
-            .await
-            .unwrap();
-        assert_eq!(plan.command.program, exe);
-        assert_eq!(plan.command.args, vec![OsString::from("--fast")]);
-        assert_eq!(plan.command.cwd.as_deref(), exe.parent());
-        assert!(irori_core::util::is_executable(&exe));
-
-        let win_exe = f.root.join("w/game.exe");
-        touch(&win_exe);
-        let win = f
-            .store
-            .add_app(SideloadApp {
-                title: "Win".into(),
-                executable: Some(win_exe.clone()),
-                platform: SideloadPlatform::Windows,
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        let result = f
-            .store
-            .launch(&win.app_name, &request(), OpContext::detached())
-            .await;
-        if cfg!(windows) {
-            let plan = result.unwrap();
-            assert_eq!(plan.command.program, win_exe);
-            assert!(!plan.track_wineserver);
-        } else {
-            assert!(result.unwrap_err().to_string().contains("Wine or Proton"));
-        }
-    }
-
-    #[tokio::test]
-    async fn apps_another_launcher_starts_follow_their_folder() {
-        let f = fixture();
-        f.store.init().await.unwrap();
-        let folder = f.root.join("Playnite games/Hades");
-        let id = f
-            .store
-            .add_app(SideloadApp {
-                title: "Hades".into(),
-                platform: SideloadPlatform::Windows,
-                install_folder: Some(folder.clone()),
-                launch_link: Some("playnite://playnite/start/abc".into()),
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        // Installed while its folder is there.
-        assert!(!f.store.game(&id.app_name).unwrap().is_installed);
-        assert!(!f.store.is_available(&id.app_name).await);
-        std::fs::create_dir_all(&folder).unwrap();
-        touch(&folder.join("Hades.exe"));
-        f.store.recheck().await;
-        assert!(f.store.game(&id.app_name).unwrap().is_installed);
-        assert!(f.store.is_available(&id.app_name).await);
-
-        let result = f
-            .store
-            .launch(&id.app_name, &request(), OpContext::detached())
-            .await;
-        if cfg!(windows) {
-            let plan = result.unwrap();
-            assert_eq!(plan.command.program, PathBuf::from("rundll32.exe"));
-            assert_eq!(
-                plan.command.args.last(),
-                Some(&OsString::from("playnite://playnite/start/abc"))
-            );
-            assert!(plan.watch.is_some());
-        } else {
-            assert!(result.unwrap_err().to_string().contains("Windows"));
-        }
-
-        // Its files are the other launcher's.
-        f.store
-            .uninstall(
-                &id.app_name,
-                RemoveArgs {
-                    delete_files: true,
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap();
-        assert!(f.store.game(&id.app_name).is_none());
-        assert!(folder.join("Hades.exe").is_file());
-    }
-
-    #[tokio::test]
-    async fn imports_executables_and_folders() {
-        let f = fixture();
-        f.store.init().await.unwrap();
-        let exe = f.root.join("Imported Game/game.exe");
-        touch(&exe);
-        f.store
-            .import("given-id", &exe, InstallPlatform::Windows)
-            .await
-            .unwrap();
-        let g = f.store.game("given-id").unwrap();
-        assert_eq!(g.title, "game");
-        assert_eq!(
-            g.install.as_ref().unwrap().executable,
-            exe.to_string_lossy()
-        );
-
-        let moved = f.root.join("Moved");
-        touch(&moved.join("game.exe"));
-        f.store
-            .import("given-id", &moved, InstallPlatform::Windows)
-            .await
-            .unwrap();
-        let app = f.store.app("given-id").unwrap();
-        assert_eq!(app.executable, Some(moved.join("game.exe")));
-        assert_eq!(app.install_folder, Some(moved.clone()));
-
-        let dir = f.root.join("Folder Game");
-        touch(&dir.join("start.sh"));
-        f.store
-            .import("", &dir, InstallPlatform::Linux)
-            .await
-            .unwrap();
-        assert!(f.store.games().iter().any(|g| g.title == "Folder Game"));
-
-        assert!(
-            f.store
-                .import("x", &exe, InstallPlatform::Browser)
-                .await
-                .is_err()
-        );
-    }
-
-    #[tokio::test]
-    async fn set_install_path_reroots_executable() {
-        let f = fixture();
-        f.store.init().await.unwrap();
-        let exe = f.root.join("old/bin/run.sh");
-        touch(&exe);
-        let mut app = linux_app(&exe);
-        app.install_folder = Some(f.root.join("old"));
-        let id = f.store.add_app(app).await.unwrap();
-        f.store
-            .set_install_path(&id.app_name, &f.root.join("new"))
-            .await
-            .unwrap();
-        let app = f.store.app(&id.app_name).unwrap();
-        assert_eq!(app.executable, Some(f.root.join("new/bin/run.sh")));
-        assert_eq!(app.install_folder, Some(f.root.join("new")));
-    }
-
-    #[tokio::test]
-    async fn corrupt_library_is_moved_aside() {
-        let f = fixture();
-        let file = f.root.join("config/library.json");
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, b"{not json").unwrap();
-        f.store.init().await.unwrap();
-        assert!(f.store.games().is_empty());
-        assert!(f.root.join("config/library.json.corrupt").exists());
-    }
-
-    #[tokio::test]
-    async fn install_operations_are_rejected() {
-        let f = fixture();
-        let out = f
-            .store
-            .install("x", &InstallRequest::default(), OpContext::detached())
-            .await
-            .unwrap();
-        assert!(matches!(out, Outcome::Error(_)));
-        assert!(f.store.updatable_games().await.unwrap().is_empty());
-        assert!(
-            f.store
-                .install_info("x", InstallPlatform::Windows, &InstallInfoQuery::default())
-                .await
-                .is_err()
-        );
-    }
+/// Whether `path` holds an initialized Wine or Proton prefix.
+fn has_wine_prefix(path: &Path) -> bool {
+    path.join("system.reg").is_file()
+        || path.join("pfx/system.reg").is_file()
+        || path.join("drive_c").is_dir()
+        || path.join("pfx/drive_c").is_dir()
 }
+
+#[cfg(test)]
+mod tests;

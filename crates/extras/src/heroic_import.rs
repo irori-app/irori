@@ -555,7 +555,7 @@ mod tests {
                 .wine_prefix
                 .ends_with("Games/Heroic/Prefixes/default")
         );
-        assert_eq!(s.steam_grid_db_api_key, "");
+        assert_eq!(s.legacy_steam_grid_db_api_key, "");
         assert!(imp.steam_grid_db_key_needs_reentry);
         assert!(s.check_for_updates_on_startup);
 

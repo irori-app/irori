@@ -141,3 +141,224 @@ fn protondb_tone_is_case_insensitive() {
     assert_eq!(protondb_tone("Borked"), CompatBadgeTone::Danger);
     assert_eq!(protondb_tone("Unknown"), CompatBadgeTone::Neutral);
 }
+
+mod offline_tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use irori_core::{GameId, InstallPlatform, Runner};
+
+    use super::super::offline_detect::{
+        OfflineRun, OfflineSnapshot, can_run_offline_installer_for, detect_installed_folders,
+        folder_display, is_gog_linux_installer, target_exe_value, uses_target_exe_fallback,
+    };
+
+    fn write_file(path: &Path, bytes: &[u8]) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    fn setup_prefix_env(tmp: &Path, installer_name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let prefix = tmp.join("prefix");
+        let drive_c = prefix.join("drive_c");
+        std::fs::create_dir_all(&drive_c).unwrap();
+        let installer = tmp.join(installer_name);
+        write_file(&installer, &[0; 16]);
+        (prefix, drive_c, installer)
+    }
+
+    fn make_run(
+        prefix: PathBuf,
+        container_dir: Option<PathBuf>,
+        installer: PathBuf,
+        snapshot: OfflineSnapshot,
+    ) -> OfflineRun {
+        OfflineRun {
+            prefix,
+            container_dir,
+            installer,
+            log_file: None,
+            snapshot: Arc::new(snapshot),
+        }
+    }
+
+    #[test]
+    fn offline_installer_availability_matches_managed_store_runners() {
+        for runner in [
+            Runner::Gog,
+            Runner::Zoom,
+            Runner::Itch,
+            Runner::Legendary,
+            Runner::Nile,
+            Runner::Recomp,
+        ] {
+            assert!(can_run_offline_installer_for(
+                runner,
+                InstallPlatform::Windows
+            ));
+            assert!(can_run_offline_installer_for(
+                runner,
+                InstallPlatform::Linux
+            ));
+            assert!(!can_run_offline_installer_for(
+                runner,
+                InstallPlatform::Browser
+            ));
+        }
+        for runner in [
+            Runner::Xbox,
+            Runner::Steam,
+            Runner::Launchers,
+            Runner::Sideload,
+            Runner::Emulation,
+        ] {
+            assert!(!can_run_offline_installer_for(
+                runner,
+                InstallPlatform::Windows
+            ));
+        }
+    }
+
+    #[test]
+    fn detects_gog_game_in_prefix_and_collapses_multiple_exes_to_one_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (prefix, drive_c, installer) = setup_prefix_env(tmp.path(), "setup_bioforge.exe");
+        let before = OfflineSnapshot::capture(&prefix, None);
+
+        let game_dir = drive_c.join("GOG Games/Bioforge");
+        write_file(&game_dir.join("goggame-1207658962.info"), b"{}");
+        write_file(&game_dir.join("DOSBOX/DOSBox.exe"), &[0; 32]);
+        write_file(&game_dir.join("BioforgeConfig.exe"), &[0; 32]);
+
+        let run = make_run(prefix, None, installer, before);
+        let found =
+            detect_installed_folders(&run, &GameId::new(Runner::Gog, "1207658962"), "Bioforge");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].folder, game_dir);
+        assert!(found[0].executable.is_some());
+    }
+
+    #[test]
+    fn detects_newly_created_folder_in_library_container_ignoring_existing_games() {
+        let tmp = tempfile::tempdir().unwrap();
+        let prefix = tmp.path().join("prefix");
+        let container = tmp.path().join("irori");
+        write_file(&container.join("AlreadyHere/old.exe"), &[0; 16]);
+        let installer = tmp.path().join("zoom_setup.exe");
+        write_file(&installer, &[0; 16]);
+        let before = OfflineSnapshot::capture(&prefix, Some(&container));
+
+        let installed = container.join("Duke Nukem");
+        let exe = installed.join("duke3d.exe");
+        write_file(&exe, &[0; 32]);
+
+        let run = make_run(prefix, Some(container), installer, before);
+        let found =
+            detect_installed_folders(&run, &GameId::new(Runner::Zoom, "duke"), "Duke Nukem");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].folder, installed);
+        assert_eq!(found[0].executable.as_deref(), Some(exe.as_path()));
+    }
+
+    #[test]
+    fn gog_product_info_match_wins_over_unrelated_new_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (prefix, drive_c, installer) = setup_prefix_env(tmp.path(), "setup_bioforge.exe");
+        let before = OfflineSnapshot::capture(&prefix, None);
+
+        write_file(&drive_c.join("Program Files/OtherTool/tool.exe"), &[0; 32]);
+        let gog_dir = drive_c.join("GOG Games/Bioforge");
+        write_file(&gog_dir.join("goggame-1207658962.info"), b"{}");
+        write_file(&gog_dir.join("DOSBOX/DOSBox.exe"), &[0; 32]);
+
+        let run = make_run(prefix, None, installer, before);
+        let found =
+            detect_installed_folders(&run, &GameId::new(Runner::Gog, "1207658962"), "Bioforge");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].folder, gog_dir);
+    }
+
+    #[test]
+    fn promotes_dosbox_subfolder_to_enclosing_game_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (prefix, drive_c, installer) = setup_prefix_env(tmp.path(), "zoom_duke.exe");
+        let before = OfflineSnapshot::capture(&prefix, None);
+
+        let game_dir = drive_c.join("Games/Duke Nukem");
+        write_file(&game_dir.join("dosbox_duke.conf"), b"[autoexec]");
+        write_file(&game_dir.join("DOSBOX/DOSBox.exe"), &[0; 32]);
+
+        let run = make_run(prefix, None, installer, before);
+        let found =
+            detect_installed_folders(&run, &GameId::new(Runner::Zoom, "duke"), "Duke Nukem");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].folder, game_dir);
+    }
+
+    #[test]
+    fn target_exe_fallback_uses_relative_path_for_non_manifest_stores() {
+        assert!(uses_target_exe_fallback(Runner::Zoom));
+        assert!(uses_target_exe_fallback(Runner::Itch));
+        assert!(uses_target_exe_fallback(Runner::Recomp));
+        assert!(!uses_target_exe_fallback(Runner::Gog));
+        assert!(!uses_target_exe_fallback(Runner::Legendary));
+        assert!(!uses_target_exe_fallback(Runner::Nile));
+
+        assert_eq!(
+            PathBuf::from(target_exe_value(
+                Path::new("/games/Duke"),
+                Path::new("/games/Duke/bin/duke3d.exe")
+            )),
+            PathBuf::from("bin/duke3d.exe")
+        );
+        assert_eq!(
+            PathBuf::from(target_exe_value(
+                Path::new("/games/Duke"),
+                Path::new("/other/duke3d.exe")
+            )),
+            PathBuf::from("/other/duke3d.exe")
+        );
+    }
+
+    #[test]
+    fn folder_display_strips_prefix_drive_c() {
+        let prefix = Path::new("/home/user/Prefixes/Bioforge");
+        assert_eq!(
+            PathBuf::from(folder_display(
+                Path::new("/home/user/Prefixes/Bioforge/pfx/drive_c/GOG Games/Bioforge"),
+                prefix
+            )),
+            PathBuf::from("GOG Games/Bioforge")
+        );
+        assert_eq!(
+            PathBuf::from(folder_display(
+                Path::new("/home/user/Prefixes/Bioforge/drive_c/Games/Bioforge"),
+                prefix
+            )),
+            PathBuf::from("Games/Bioforge")
+        );
+        assert_eq!(
+            PathBuf::from(folder_display(
+                Path::new("/mnt/Games2/irori/Bioforge"),
+                prefix
+            )),
+            PathBuf::from("/mnt/Games2/irori/Bioforge")
+        );
+    }
+
+    #[test]
+    fn recognizes_gog_linux_shell_installers_off_windows() {
+        assert_eq!(
+            is_gog_linux_installer(Runner::Gog, Path::new("/tmp/bioforge_1_0.sh")),
+            !cfg!(windows)
+        );
+        assert!(!is_gog_linux_installer(
+            Runner::Gog,
+            Path::new("/tmp/setup_bioforge.exe")
+        ));
+        assert!(!is_gog_linux_installer(
+            Runner::Zoom,
+            Path::new("/tmp/zoom_game.sh")
+        ));
+    }
+}

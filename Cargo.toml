@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-# GPUI's Windows backend and gilrs-core are vendored only to patch them (see their
-# PATCHES.md), so they stay out of the workspace and its own lints.
-exclude = ["crates/gpui-pre-windows", "crates/gilrs-core"]
+# GPUI's Windows/Linux backends and gilrs-core are vendored only to patch them
+# (see their PATCHES.md), so they stay out of the workspace and its own lints.
+exclude = ["crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gilrs-core"]
 
 [workspace.package]
 version = "1.4.1"
@@ -62,6 +62,7 @@ irori-sunshine = { path = "crates/sunshine" }
 irori-web-downloads = { path = "crates/web-downloads" }
 irori-file-achievements = { path = "crates/file-achievements" }
 irori-sync = { path = "crates/sync" }
+irori-troubleshoot = { path = "crates/troubleshoot" }
 irori-msstore-api = { path = "crates/msstore" }
 irori-msixvc = { path = "crates/msixvc" }
 irori-xbox = { path = "crates/store-xbox" }
@@ -127,10 +128,11 @@ uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 sysinfo = { version = "0.39", default-features = false, features = ["system", "disk"] }
 
-# GPUI's Windows backend with Irori's fixes; crates/gpui-pre-windows/PATCHES.md
-# lists them. Keep its version equal to gpui-pre's.
+# GPUI's Windows/Linux backends with Irori's fixes; each crate's PATCHES.md
+# lists them. Keep their versions equal to gpui-pre's.
 [patch.crates-io]
 gpui-pre-windows = { path = "crates/gpui-pre-windows" }
+gpui-pre-linux = { path = "crates/gpui-pre-linux" }
 gilrs-core = { path = "crates/gilrs-core" }
 
 [profile.release]

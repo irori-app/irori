@@ -3981,8 +3981,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-linux"
 version = "0.3.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e28213c3fde6f13e91ba0b74b90cbaadec9373e36a031eda98561d31059870f3"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -5383,6 +5381,7 @@ dependencies = [
  "irori-recomp-api",
  "irori-runtime",
  "irori-services",
+ "irori-sideload",
  "irori-ui",
  "nix",
  "once_cell",
@@ -5908,6 +5907,7 @@ dependencies = [
  "irori-steam-api",
  "irori-sunshine",
  "irori-sync",
+ "irori-troubleshoot",
  "irori-web-downloads",
  "notify",
  "once_cell",
@@ -6076,6 +6076,14 @@ dependencies = [
  "tempfile",
  "tokio",
  "which 8.0.6",
+]
+
+[[package]]
+name = "irori-troubleshoot"
+version = "1.4.1"
+dependencies = [
+ "irori-extras",
+ "tempfile",
 ]
 
 [[package]]

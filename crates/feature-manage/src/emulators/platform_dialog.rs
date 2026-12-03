@@ -21,7 +21,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
     Subscription, Task, WeakEntity, Window, div, px, rems,
 };
-use irori_engines::bios::{SystemBios, SystemState};
+use irori_engines::bios::SystemBios;
 use irori_engines::releases::Release;
 use irori_engines::{EngineManifest, EngineRef, Host, Origin, cheevos, systems};
 use irori_services::EngineStatus;
@@ -36,8 +36,8 @@ use super::open::{self, open_engine};
 use super::ops::{EngineOps, cancel_install, core_key, core_name, engine_key, engine_ops};
 use super::{
     InstallTarget, PROGRESS_TICK, bios_line, can_install_engine, cheevos_badge, choice_name,
-    custom_definition, games_label, install_engine_target, latest_update, muted_xs,
-    not_downloadable_text, render_op, single_install_meta, start_install, system_monogram,
+    custom_definition, games_label, install_choice, latest_update, muted_xs, not_downloadable_text,
+    render_op, single_install_meta, start_install, system_monogram,
 };
 use crate::common::notify_error;
 use crate::format;
@@ -270,13 +270,50 @@ impl PlatformDialog {
                             b.set_engine_default(&id, "custom").await
                         },
                     ),
-                    None => this.run_action(
-                        t("manage.emulators.folders.scan_failed"),
-                        window,
-                        cx,
-                        async move { b.set_bios_folder(path).await.map(|_| ()) },
-                    ),
+                    None => {
+                        let sys_id = this.system_id.clone();
+                        this.run_action(
+                            t("manage.emulators.folders.scan_failed"),
+                            window,
+                            cx,
+                            async move { b.set_system_bios_folder(sys_id, path).await.map(|_| ()) },
+                        )
+                    }
                 }
+            });
+        })
+        .detach();
+    }
+
+    fn pick_bios_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let sys_name = systems::get(&self.system_id)
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| self.system_id.clone());
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some(t_args(
+                "manage.emulators.bios.choose_file_for_system",
+                &[("system", &sys_name)],
+            )),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            if paths.is_empty() {
+                return;
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                let b = backend(cx);
+                let sys_id = this.system_id.clone();
+                this.run_action(
+                    t("manage.emulators.folders.scan_failed"),
+                    window,
+                    cx,
+                    async move { b.import_system_bios_files(sys_id, paths).await.map(|_| ()) },
+                );
             });
         })
         .detach();
@@ -594,12 +631,7 @@ impl PlatformDialog {
                 .icon(IconName::Download)
                 .label(t("manage.emulators.install"))
                 .on_click(cx.listener(move |this, _, w, cx| {
-                    if !eng_inst {
-                        start_install(install_engine_target(c.engine.clone()), cx);
-                    }
-                    if let Some(core) = c.core.clone() {
-                        start_install(InstallTarget::Core { id: core }, cx);
-                    }
+                    install_choice(&c, eng_inst, cx);
                     if !any_ready {
                         this.set_default(c.clone(), cx);
                     }
@@ -872,6 +904,38 @@ impl Render for PlatformDialog {
             .justify_center()
             .flex_shrink_0()
             .child(logo);
+        let header_action = if self.games > 0 {
+            let sys_id = self.system_id.clone();
+            Button::new("platform-view-games")
+                .debug_selector(|| "platform-view-games".into())
+                .outline()
+                .small()
+                .icon(IconName::LibraryBig)
+                .label(t("manage.emulators.platform.view_in_library"))
+                .on_click(move |_, window, cx| {
+                    let sys_id = sys_id.clone();
+                    window.close_dialog(cx);
+                    irori_ui::hooks::open_emulated_library(Some(sys_id), cx);
+                })
+        } else {
+            let sys_id = self.system_id.clone();
+            Button::new("platform-add-game")
+                .debug_selector(|| "platform-add-game".into())
+                .outline()
+                .small()
+                .icon(IconName::Plus)
+                .label(t("manage.emulators.platform.add_game"))
+                .on_click(move |_, window, cx| {
+                    let sys_id = sys_id.clone();
+                    let handle = window.window_handle();
+                    window.close_dialog(cx);
+                    cx.defer(move |cx| {
+                        let _ = handle.update(cx, |_, window, cx| {
+                            irori_ui::hooks::open_add_emulated_game(sys_id, window, cx);
+                        });
+                    });
+                })
+        };
         let header = h_flex()
             .w_full()
             .p_3()
@@ -901,7 +965,8 @@ impl Render for PlatformDialog {
                             .child(status_tag),
                     )
                     .child(muted_xs(meta_line, cx)),
-            );
+            )
+            .child(div().flex_shrink_0().child(header_action));
 
         let row_ctx = RowCtx {
             statuses,
@@ -916,10 +981,17 @@ impl Render for PlatformDialog {
             .filter_map(|(ix, c)| self.render_row(ix, c, &row_ctx, cx))
             .collect();
         let bios_info = self.bios.as_ref().and_then(bios_line);
-        let needs_bios = self
-            .bios
-            .as_ref()
-            .is_some_and(|b| !b.files.is_empty() && b.state != SystemState::Ready);
+        let has_bios = self.bios.as_ref().is_some_and(|b| !b.files.is_empty());
+        let saved_bios_dir: Option<PathBuf> = has_bios
+            .then(|| {
+                let app = backend(cx).settings.app();
+                app.system_bios_folders
+                    .get(&self.system_id)
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| (!app.bios_folder.trim().is_empty()).then_some(&app.bios_folder))
+                    .map(PathBuf::from)
+            })
+            .flatten();
         let bios_color = if bios_info.as_ref().is_some_and(|(w, _)| *w) {
             warning
         } else {
@@ -958,14 +1030,38 @@ impl Render for PlatformDialog {
                 h_flex()
                     .gap_1p5()
                     .flex_shrink_0()
-                    .when(needs_bios, |r| {
-                        let btn = Button::new("platform-choose-bios")
-                            .outline()
-                            .xsmall()
-                            .icon(IconName::FolderOpen)
-                            .label(t("manage.emulators.bios.choose"))
-                            .on_click(cx.listener(|this, _, w, cx| this.pick_path(None, w, cx)));
-                        r.child(btn)
+                    .when_some(saved_bios_dir, |r, dir| {
+                        r.child(
+                            Button::new("platform-open-bios")
+                                .ghost()
+                                .xsmall()
+                                .compact()
+                                .icon(IconName::ExternalLink)
+                                .tooltip(t("manage.emulators.bios.open_folder"))
+                                .on_click(move |_, _, cx| cx.reveal_path(&dir)),
+                        )
+                    })
+                    .when(has_bios, |r| {
+                        r.child(
+                            Button::new("platform-add-bios-file")
+                                .outline()
+                                .xsmall()
+                                .icon(IconName::File)
+                                .label(t("manage.emulators.bios.add_file"))
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.pick_bios_files(w, cx)),
+                                ),
+                        )
+                        .child(
+                            Button::new("platform-choose-bios")
+                                .outline()
+                                .xsmall()
+                                .icon(IconName::FolderOpen)
+                                .label(t("manage.emulators.bios.folder_short"))
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.pick_path(None, w, cx)),
+                                ),
+                        )
                     })
                     .child(
                         Button::new("platform-find-roms")

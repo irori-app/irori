@@ -2,7 +2,7 @@
 //! `<config>/steamgriddb.json` through `irori_secrets` and never persisted in
 //! `settings.json` or logged.
 //!
-//! Legacy keys saved in `AppSettings::steam_grid_db_api_key` by earlier builds
+//! Legacy keys saved in `AppSettings::legacy_steam_grid_db_api_key` by earlier builds
 //! are migrated transparently on first load and removed from `settings.json`.
 
 use std::path::PathBuf;
@@ -54,13 +54,18 @@ impl Backend {
 
         let resolved = if let Some(key) = from_vault {
             // Clear any leftover legacy copy from settings.json.
-            if !self.settings.app().steam_grid_db_api_key.is_empty() {
+            if !self.settings.app().legacy_steam_grid_db_api_key.is_empty() {
                 self.settings
-                    .update_app(|s| s.steam_grid_db_api_key.clear());
+                    .update_app(|s| s.legacy_steam_grid_db_api_key.clear());
             }
             Some(key)
         } else {
-            let legacy_raw = self.settings.app().steam_grid_db_api_key.trim().to_string();
+            let legacy_raw = self
+                .settings
+                .app()
+                .legacy_steam_grid_db_api_key
+                .trim()
+                .to_string();
             if let Some(key) = ApiKey::new(&legacy_raw) {
                 let to_save = SteamGridSecret {
                     api_key: legacy_raw,
@@ -72,7 +77,7 @@ impl Backend {
                 {
                     Ok(Ok(())) => {
                         self.settings
-                            .update_app(|s| s.steam_grid_db_api_key.clear());
+                            .update_app(|s| s.legacy_steam_grid_db_api_key.clear());
                     }
                     Ok(Err(e)) => {
                         tracing::warn!("migrating SteamGridDB API key to secrets: {e:#}");
@@ -95,7 +100,12 @@ impl Backend {
     /// or legacy key already exists, avoiding unnecessary keyring prompts on
     /// fresh setups.
     pub(crate) async fn preload_steamgrid_key(&self) {
-        let has_legacy = !self.settings.app().steam_grid_db_api_key.trim().is_empty();
+        let has_legacy = !self
+            .settings
+            .app()
+            .legacy_steam_grid_db_api_key
+            .trim()
+            .is_empty();
         let has_file = tokio::task::spawn_blocking(|| secret_file().exists())
             .await
             .unwrap_or(false);
@@ -110,7 +120,7 @@ impl Backend {
     pub fn cached_steamgrid_api_key(&self) -> Option<ApiKey> {
         match self.steamgrid.cached.read().as_ref() {
             Some(loaded) => loaded.clone(),
-            None => ApiKey::from_settings(&self.settings.app()),
+            None => ApiKey::new(&self.settings.app().legacy_steam_grid_db_api_key),
         }
     }
 
@@ -151,9 +161,9 @@ impl Backend {
                 None
             }
         };
-        if !self.settings.app().steam_grid_db_api_key.is_empty() {
+        if !self.settings.app().legacy_steam_grid_db_api_key.is_empty() {
             self.settings
-                .update_app(|s| s.steam_grid_db_api_key.clear());
+                .update_app(|s| s.legacy_steam_grid_db_api_key.clear());
         }
         *self.steamgrid.cached.write() = Some(next);
         self.bus.emit(Event::SettingsChanged);
@@ -183,7 +193,13 @@ mod tests {
             backend.cached_steamgrid_api_key(),
             ApiKey::new("sgdb-test-secret-123")
         );
-        assert!(backend.settings.app().steam_grid_db_api_key.is_empty());
+        assert!(
+            backend
+                .settings
+                .app()
+                .legacy_steam_grid_db_api_key
+                .is_empty()
+        );
         assert!(secret_file().is_file());
 
         // Heroic's safeStorage-encrypted key is rejected cleanly.
@@ -202,13 +218,19 @@ mod tests {
         // Legacy key in settings.json migrates automatically into secrets.
         backend
             .settings
-            .update_app(|s| s.steam_grid_db_api_key = "legacy-sgdb-key".into());
+            .update_app(|s| s.legacy_steam_grid_db_api_key = "legacy-sgdb-key".into());
         *backend.steamgrid.cached.write() = None;
         assert_eq!(
             backend.steamgrid_api_key().await,
             ApiKey::new("legacy-sgdb-key")
         );
-        assert!(backend.settings.app().steam_grid_db_api_key.is_empty());
+        assert!(
+            backend
+                .settings
+                .app()
+                .legacy_steam_grid_db_api_key
+                .is_empty()
+        );
         assert!(secret_file().is_file());
 
         // Cleanup.

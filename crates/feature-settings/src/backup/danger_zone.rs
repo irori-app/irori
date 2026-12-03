@@ -136,12 +136,14 @@ impl BackupPanel {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
             // Both calls write files synchronously.
+            let b_sync = b.clone();
             tokio::task::spawn_blocking(move || {
-                b.settings.replace_app(AppSettings::default());
-                b.settings.reset_all_games();
+                b_sync.settings.replace_app(AppSettings::default());
+                b_sync.settings.reset_all_games();
             })
             .await
-            .context("resetting settings")
+            .context("resetting settings")?;
+            b.set_steamgrid_api_key(None).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;

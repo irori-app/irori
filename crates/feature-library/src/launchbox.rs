@@ -33,7 +33,7 @@ pub(crate) fn turn_on_and_download(cx: &mut App) -> Option<Task<Result<()>>> {
 /// while `iroriLaunchBox` is off, since that turns it on.
 pub fn download_launchbox(window: &mut Window, cx: &mut App) {
     if irori_ui::models(cx).settings.read(cx).app.launchbox {
-        return start(window, cx);
+        return start_download(window, cx);
     }
     window.open_alert_dialog(cx, |alert, _, _| {
         alert
@@ -47,14 +47,15 @@ pub fn download_launchbox(window: &mut Window, cx: &mut App) {
                 // The dialog is still open here; start once it has closed.
                 let handle = window.window_handle();
                 cx.defer(move |cx| {
-                    let _ = handle.update(cx, |_, window, cx| start(window, cx));
+                    let _ = handle.update(cx, |_, window, cx| start_download(window, cx));
                 });
                 true
             })
     });
 }
 
-fn start(window: &mut Window, cx: &mut App) {
+/// Turn LaunchBox on and download its box-art index immediately (1-click action).
+pub(crate) fn start_download(window: &mut Window, cx: &mut App) {
     let Some(task) = turn_on_and_download(cx) else {
         return;
     };

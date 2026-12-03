@@ -18,6 +18,7 @@ mod install;
 pub mod launch;
 pub mod metadata;
 pub mod records;
+pub mod rom_index;
 #[cfg(test)]
 mod tests;
 
@@ -99,12 +100,19 @@ pub struct RecompStore {
     bus: EventBus,
     settings: SettingsFn,
     layout: Layout,
+    auto_discover_roms: bool,
     state: RwLock<State>,
 }
 
 impl RecompStore {
     pub fn new(bus: EventBus, settings: SettingsFn) -> Arc<Self> {
-        Self::with_layout(bus, settings, Layout::default_paths())
+        Arc::new(Self {
+            bus,
+            settings,
+            layout: Layout::default_paths(),
+            auto_discover_roms: true,
+            state: RwLock::new(State::default()),
+        })
     }
 
     /// Construct with explicit paths and optional test endpoints (zero `$HOME`
@@ -114,6 +122,7 @@ impl RecompStore {
             bus,
             settings,
             layout,
+            auto_discover_roms: false,
             state: RwLock::new(State::default()),
         })
     }
@@ -270,15 +279,67 @@ impl RecompStore {
         (!path.is_empty()).then(|| PathBuf::from(path))
     }
 
-    /// Scan `iroriRomFolders` and `iroriRecompSources` for ROM/ISO candidates
-    /// matching `app`.
+    /// Scan `iroriRomFolders`, `iroriRecompSources`, and (in production)
+    /// auto-discovered multi-disk ROM folders for candidates matching `app`.
     pub async fn suggest_roms(&self, app: &str) -> Vec<RomCandidate> {
         let Some(rec) = self.record(app) else {
             return Vec::new();
         };
         let settings = (self.settings)();
+        let auto_discover = self.auto_discover_roms;
         Self::blocking(move || {
-            byod::find_rom_candidates(&settings, rec.origin.as_deref(), &rec.title)
+            let extra = if auto_discover {
+                rom_index::discover_rom_roots()
+            } else {
+                Vec::new()
+            };
+            byod::find_rom_candidates_with_extras(
+                &settings,
+                &extra,
+                rec.origin.as_deref(),
+                &rec.title,
+            )
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// Discover non-empty ROM folders across home and mounted drives that are
+    /// not yet added to `iroriRomFolders` or `iroriRecompSources`.
+    pub async fn discover_unlinked_rom_folders(&self) -> Vec<PathBuf> {
+        if !self.auto_discover_roms {
+            return Vec::new();
+        }
+        let settings = (self.settings)();
+        Self::blocking(move || rom_index::unlinked_discovered_roots(&settings))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Build a single-pass ROM index across configured and auto-discovered
+    /// multi-disk ROM folders and return the subset of `queries` `(app_id, origin, title)`
+    /// that already have a matching copy on disk.
+    pub async fn scan_ready_apps(
+        &self,
+        queries: Vec<(String, Option<String>, String)>,
+    ) -> HashSet<String> {
+        if queries.is_empty() {
+            return HashSet::new();
+        }
+        let settings = (self.settings)();
+        let auto_discover = self.auto_discover_roms;
+        Self::blocking(move || {
+            let extra = if auto_discover {
+                rom_index::discover_rom_roots()
+            } else {
+                Vec::new()
+            };
+            let index = rom_index::RomIndex::scan(&settings, &extra);
+            queries
+                .into_iter()
+                .filter(|(_, origin, title)| index.has_match(origin.as_deref(), title))
+                .map(|(id, _, _)| id)
+                .collect()
         })
         .await
         .unwrap_or_default()

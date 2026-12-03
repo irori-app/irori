@@ -7,6 +7,7 @@ mod config;
 mod fomod;
 mod installed;
 mod nexus_window;
+mod scope;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -39,6 +40,7 @@ use irori_services::{
 use irori_ui::components::{CapsuleTab, CapsuleTabs, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models, run};
+use scope::GameScope;
 
 const NEXUS_KEY_PAGE: &str = "https://www.nexusmods.com/settings/api-keys";
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -77,7 +79,7 @@ impl SelectItem for GameChoice {
 }
 
 pub(crate) struct ModStoreSection {
-    installed_only: bool,
+    scope: GameScope,
     games: Vec<Arc<GameInfo>>,
     game_select: Entity<SelectState<SearchableVec<GameChoice>>>,
     selected_game: Option<GameId>,
@@ -133,7 +135,17 @@ impl ModStoreSection {
         });
         let config_raw_input = cx.new(|cx| EditorState::new(window, cx).soft_wrap(true));
 
-        let games = backend(cx).moddable_games(true);
+        let (initial_scope, games) = match &initial_game {
+            Some(id) => {
+                let installed = backend(cx).moddable_games(true);
+                if installed.iter().any(|g| g.id() == *id) {
+                    (GameScope::InstalledOnly, installed)
+                } else {
+                    (GameScope::AllGames, backend(cx).moddable_games(false))
+                }
+            }
+            None => (GameScope::InstalledOnly, backend(cx).moddable_games(true)),
+        };
         let mod_counts = backend(cx).installed_mod_counts(&games);
         let choices = Self::build_game_choices(&games, &mod_counts);
         let selected_game = initial_game.or_else(|| choices.first().map(|c| c.id.clone()));
@@ -228,7 +240,7 @@ impl ModStoreSection {
         });
 
         let mut this = Self {
-            installed_only: true,
+            scope: initial_scope,
             games,
             game_select,
             selected_game,
@@ -315,7 +327,7 @@ impl ModStoreSection {
 
     pub(crate) fn select_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
         if !self.games.iter().any(|g| g.id() == id) {
-            self.installed_only = false;
+            self.scope = GameScope::AllGames;
             self.games = backend(cx).moddable_games(false);
         }
         if self.selected_game.as_ref() == Some(&id) && !matches!(self.catalog, CatalogLoad::Idle) {
@@ -338,21 +350,6 @@ impl ModStoreSection {
         self.selected_game
             .as_ref()
             .is_some_and(|id| backend(cx).is_running(id))
-    }
-
-    fn refresh_games(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.games = backend(cx).moddable_games(self.installed_only);
-        if self
-            .selected_game
-            .as_ref()
-            .is_none_or(|id| !self.games.iter().any(|g| g.id() == *id))
-            && let Some(first) = self.games.first().map(|g| g.id())
-        {
-            self.select_game(first, window, cx);
-            return;
-        }
-        self.sync_game_select(window, cx);
-        cx.notify();
     }
 
     fn load_nexus_user(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -938,7 +935,6 @@ impl ModStoreSection {
                 art_img(url, physical_width(rems(84.0), window), false, cx)
             });
 
-        let theme = cx.theme();
         let installed_count = self.mods_view.as_ref().map_or(0, |v| v.list.mods.len());
         let nexus_btn_label = match &self.nexus_user {
             Some(u) => t_args("manage.mod_store.nexus.badge", &[("user", u.name.as_str())]),
@@ -981,22 +977,9 @@ impl ModStoreSection {
                 cx.notify();
             }));
 
-        let scope_toggle = CapsuleTabs::new("mod-store-scope")
-            .selected_index(usize::from(!self.installed_only))
-            .when(has_backdrop, CapsuleTabs::translucent)
-            .children([
-                CapsuleTab::new(t("manage.mod_store.installed_games_only"))
-                    .icon(IconName::HardDrive),
-                CapsuleTab::new(t("manage.mod_store.all_games")),
-            ])
-            .on_click(cx.listener(|this, ix: &usize, w, cx| {
-                let want_installed_only = *ix == 0;
-                if this.installed_only != want_installed_only {
-                    this.installed_only = want_installed_only;
-                    this.refresh_games(w, cx);
-                }
-            }));
+        let scope_toggle = self.render_scope_toggle(has_backdrop, cx);
 
+        let theme = cx.theme();
         let scrim = theme.secondary;
         div()
             .relative()
@@ -1229,13 +1212,17 @@ impl Render for ModStoreSection {
         }
 
         if self.selected_game.is_none() {
+            let empty_msg = match &self.scope {
+                GameScope::Collection(_) => t("manage.mod_store.no_games_in_collection"),
+                _ => t("manage.mod_store.no_games"),
+            };
             return root
                 .child(
                     div()
                         .p_6()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child(t("manage.mod_store.no_games")),
+                        .child(empty_msg),
                 )
                 .into_any_element();
         }

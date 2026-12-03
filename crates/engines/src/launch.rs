@@ -281,8 +281,10 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
                 crate::dirs::system(),
                 crate::retroarch::cores_dir(),
             ]);
-            if let Ok(target) = std::fs::canonicalize(bios.root.as_path()) {
-                shared.push(target);
+            for root in bios.all_roots() {
+                if let Ok(target) = std::fs::canonicalize(root) {
+                    shared.push(target);
+                }
             }
         }
         _ => {
@@ -293,7 +295,9 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
                         || !template.contains("{engine_dir}"))
                 {
                     crate::bios::link_into(system, bios, &dir)?;
-                    shared.push(bios.root.clone());
+                    for root in bios.all_roots() {
+                        shared.push(root.to_path_buf());
+                    }
                 }
             }
             sync_portable_marker(manifest, installation, &engine_dir, own_settings)?;

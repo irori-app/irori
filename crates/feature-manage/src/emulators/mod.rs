@@ -5,6 +5,7 @@
 //! checks, and ROM folder shortcuts; installed emulators, cores, and
 //! RetroAchievements open in focused dialogs from the hero bar.
 
+mod bios_dialog;
 mod configure;
 mod cores;
 mod custom;
@@ -33,9 +34,9 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Pixels, Rems,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
-    div, px, relative, rems, rgb,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Rems, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div, px, relative,
+    rems, rgb,
 };
 use irori_engines::bios::{FileState, SystemBios, SystemState};
 use irori_engines::releases::{self, Release};
@@ -45,7 +46,7 @@ use irori_ui::components::{EmptyState, SystemLogo};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
-use crate::common::{card_grid, card_grid_columns, notify_error, plain_tooltip, with_grid_arrows};
+use crate::common::{card_grid, card_grid_columns, plain_tooltip, with_grid_arrows};
 use crate::format;
 pub use configure::open_engine_settings;
 pub use custom::open_custom_engine_dialog;
@@ -69,7 +70,7 @@ pub(super) const PROGRESS_TICK: Duration = Duration::from_millis(300);
 const PLATFORM_CARD_REM: f32 = 12.5;
 
 /// Preferred showcase order for the platform grid (most popular consoles first).
-const SHOWCASE_ORDER: &[&str] = &[
+pub(super) const SHOWCASE_ORDER: &[&str] = &[
     "ps2",
     "psx",
     "ps3",
@@ -224,6 +225,21 @@ pub(super) fn install_engine_target(id: String) -> InstallTarget {
         id,
         release: None,
         make_default: true,
+    }
+}
+
+/// Start a one-click install for `choice` (engine, RetroArch core, or both).
+pub(super) fn install_choice(choice: &EngineRef, engine_installed: bool, cx: &mut App) {
+    if !engine_installed {
+        start_install(install_engine_target(choice.engine.clone()), cx);
+    }
+    if let Some(core) = choice.core.as_deref() {
+        start_install(
+            InstallTarget::Core {
+                id: core.to_string(),
+            },
+            cx,
+        );
     }
 }
 
@@ -496,39 +512,6 @@ impl EmulatorsView {
         }
     }
 
-    /// Open a native folder picker to set the shared BIOS folder.
-    fn pick_bios_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let prompt = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t("manage.emulators.bios.choose")),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = prompt.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let _ = this.update_in(cx, |_, window, cx| {
-                let b = backend(cx);
-                let task = irori_ui::run(cx, async move { b.set_bios_folder(path).await });
-                cx.spawn_in(window, async move |this, cx| {
-                    let res = task.await;
-                    let _ = this.update_in(cx, |this, window, cx| match res {
-                        Ok(_) => this.load(window, cx),
-                        Err(e) => {
-                            notify_error(t("manage.emulators.folders.scan_failed"), &e, window, cx)
-                        }
-                    });
-                })
-                .detach();
-            });
-        })
-        .detach();
-    }
-
     fn ordered_systems(
         &self,
         statuses: &[EngineStatus],
@@ -662,6 +645,18 @@ impl EmulatorsView {
             }
         };
 
+        let host = Host::current();
+        let has_fp = irori_engines::flatpak::is_available();
+        let quick_install: Option<(EngineRef, bool)> = (!ready && dl_pct.is_none())
+            .then(|| {
+                let choice = choices.first()?;
+                let st = statuses.iter().find(|s| s.manifest.id == choice.engine)?;
+                let can_dl = can_install_engine(&st.manifest, host, has_fp)
+                    || (choice.core.is_some() && st.is_installed());
+                can_dl.then(|| (choice.clone(), st.is_installed()))
+            })
+            .flatten();
+
         let (logo_w, logo_h) = platform_logo_box(&sys.id);
         let logo = SystemLogo::of(&sys.id, logo_w, logo_h)
             .map(|l| l.into_any_element())
@@ -670,6 +665,52 @@ impl EmulatorsView {
         let sys_id = sys.id.clone();
         let selector = format!("platform-card-{}", sys.id);
         let click_id = sys.id.clone();
+
+        let trailing_action: AnyElement = if needs_att && bios_warn && ready {
+            let bios_sel = format!("card-bios-{}", sys.id);
+            Button::new(ElementId::Name(format!("card-bios-{}", sys.id).into()))
+                .debug_selector(move || bios_sel.clone())
+                .outline()
+                .xsmall()
+                .icon(IconName::Cpu)
+                .label(t("manage.emulators.card.bios"))
+                .on_click(|_, window, cx| {
+                    cx.stop_propagation();
+                    bios_dialog::open_bios_dialog(window, cx);
+                })
+                .into_any_element()
+        } else if let Some((choice, eng_inst)) = quick_install {
+            let install_sel = format!("card-install-{}", sys.id);
+            let default_sys = sys.id.clone();
+            let btn = Button::new(ElementId::Name(format!("card-install-{}", sys.id).into()))
+                .debug_selector(move || install_sel.clone())
+                .xsmall()
+                .icon(IconName::Download)
+                .label(t("manage.emulators.install"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    install_choice(&choice, eng_inst, cx);
+                    let b = backend(cx);
+                    let sys_id = default_sys.clone();
+                    let chosen = choice.clone();
+                    let worker = b.clone();
+                    drop(
+                        worker.spawn_blocking(move || b.set_system_engine(&sys_id, Some(&chosen))),
+                    );
+                    this.ensure_ticker(window, cx);
+                }));
+            if needs_att {
+                btn.primary().into_any_element()
+            } else {
+                btn.outline().into_any_element()
+            }
+        } else {
+            Icon::new(IconName::ChevronRight)
+                .xsmall()
+                .text_color(muted)
+                .flex_shrink_0()
+                .into_any_element()
+        };
 
         v_flex()
             .id(ElementId::Name(format!("platform-card-{sys_id}").into()))
@@ -747,12 +788,7 @@ impl EmulatorsView {
                                     .child(subtitle),
                             ),
                     )
-                    .child(
-                        Icon::new(IconName::ChevronRight)
-                            .xsmall()
-                            .text_color(muted)
-                            .flex_shrink_0(),
-                    ),
+                    .child(div().flex_shrink_0().child(trailing_action)),
             )
             .when_some(dl_pct, |card, pct| {
                 card.child(
@@ -871,6 +907,26 @@ impl Render for EmulatorsView {
         let compact_hero = installed_engines > 0;
         let retro_connected = self.retro.read(cx).account().is_some();
         let retro_entity = self.retro.clone();
+        let app = backend(cx).settings.app();
+        let bios_folder = app.bios_folder.clone();
+        let system_bios_count = app
+            .system_bios_folders
+            .values()
+            .filter(|v| !v.trim().is_empty())
+            .count();
+        let has_bios_folder = !bios_folder.trim().is_empty() || system_bios_count > 0;
+        let bios_tip: SharedString = if !bios_folder.trim().is_empty() {
+            bios_folder.clone().into()
+        } else if system_bios_count > 0 {
+            t_args(
+                "manage.emulators.bios.configured_count",
+                &[("count", &system_bios_count.to_string())],
+            )
+        } else {
+            t("manage.emulators.bios.description")
+        };
+        let bios_open_path =
+            (!bios_folder.trim().is_empty()).then(|| std::path::PathBuf::from(&bios_folder));
 
         // Adaptive Hero: full onboarding banner on first use, compact 1-line bar once configured.
         let hero = v_flex()
@@ -928,24 +984,11 @@ impl Render for EmulatorsView {
                                         )
                                     })
                                     .child(
-                                        h_flex()
-                                            .gap_2p5()
-                                            .flex_wrap()
-                                            .items_center()
-                                            .child(
-                                                div()
-                                                    .when(compact_hero, |d| d.text_lg())
-                                                    .when(!compact_hero, |d| d.text_xl())
-                                                    .font_bold()
-                                                    .child(t("manage.emulators.title")),
-                                            )
-                                            .child(Tag::secondary().xsmall().child(t_args(
-                                                "manage.emulators.hero.summary",
-                                                &[
-                                                    ("total", &systems::all().len().to_string()),
-                                                    ("ready", &ready_systems.to_string()),
-                                                ],
-                                            ))),
+                                        div()
+                                            .when(compact_hero, |d| d.text_lg())
+                                            .when(!compact_hero, |d| d.text_xl())
+                                            .font_bold()
+                                            .child(t("manage.emulators.title")),
                                     )
                                     .when(!compact_hero, |col| {
                                         col.child(
@@ -981,30 +1024,45 @@ impl Render for EmulatorsView {
                                         })),
                                 )
                             })
-                            .when(!compact_hero, |row| {
-                                row.child(
-                                    Button::new("setup-emulation")
-                                        .primary()
-                                        .small()
-                                        .icon(IconName::WandSparkles)
-                                        .label(t("manage.setup.open"))
-                                        .on_click(|_, window, cx| open_emulation_setup(window, cx)),
-                                )
-                            })
                             .child(
-                                Button::new("manage-retroarch-cores")
-                                    .debug_selector(|| "manage-retroarch-cores".into())
+                                Button::new("setup-emulation")
+                                    .debug_selector(|| "setup-emulation".into())
+                                    .primary()
+                                    .small()
+                                    .icon(IconName::FolderPlus)
+                                    .label(t("manage.setup.open"))
+                                    .on_click(|_, window, cx| open_emulation_setup(window, cx)),
+                            )
+                            .child(
+                                Button::new("emulators-bios-btn")
+                                    .debug_selector(|| "emulators-bios-btn".into())
                                     .outline()
                                     .small()
-                                    .icon(IconName::Layers)
-                                    .label(t_args(
-                                        "manage.emulators.cores.button",
-                                        &[
-                                            ("installed", &ra_cores_installed.to_string()),
-                                            ("total", &ra_cores_total.to_string()),
-                                        ],
-                                    ))
-                                    .on_click(|_, window, cx| cores::open_cores_dialog(window, cx)),
+                                    .icon(IconName::Cpu)
+                                    .tooltip(bios_tip)
+                                    .child(
+                                        h_flex()
+                                            .gap_1p5()
+                                            .items_center()
+                                            .child(t("manage.emulators.bios.button"))
+                                            .when(
+                                                missing_bios_count > 0 || has_bios_folder,
+                                                |row| {
+                                                    row.child(
+                                                        div().size(rems(0.45)).rounded_full().bg(
+                                                            if missing_bios_count > 0 {
+                                                                warning
+                                                            } else {
+                                                                success
+                                                            },
+                                                        ),
+                                                    )
+                                                },
+                                            ),
+                                    )
+                                    .on_click(|_, window, cx| {
+                                        bios_dialog::open_bios_dialog(window, cx)
+                                    }),
                             )
                             .child(
                                 Button::new("emulators-achievements-btn")
@@ -1038,156 +1096,153 @@ impl Render for EmulatorsView {
                                     .compact()
                                     .icon(IconName::Ellipsis)
                                     .accessibility_label(t("manage.emulators.more"))
-                                    .dropdown_menu(move |mut menu, _, _| {
-                                        if compact_hero {
-                                            menu = menu.item(
-                                                PopupMenuItem::new(t("manage.setup.open"))
-                                                    .icon(IconName::WandSparkles)
-                                                    .on_click(|_, window, cx| {
-                                                        open_emulation_setup(window, cx)
-                                                    }),
-                                            );
-                                        }
-                                        menu.item(
-                                            PopupMenuItem::new(t(
-                                                "manage.emulators.systems.find_roms",
-                                            ))
-                                            .icon(IconName::FolderSearch)
-                                            .on_click(|_, window, cx| {
-                                                found::open_rom_sources_dialog(window, cx)
-                                            }),
-                                        )
-                                        .item(
-                                            PopupMenuItem::new(t("manage.emulators.custom.add"))
+                                    .dropdown_menu(move |menu, _, _| {
+                                        let menu = menu
+                                            .item(
+                                                PopupMenuItem::new(t_args(
+                                                    "manage.emulators.cores.button",
+                                                    &[
+                                                        (
+                                                            "installed",
+                                                            &ra_cores_installed.to_string(),
+                                                        ),
+                                                        ("total", &ra_cores_total.to_string()),
+                                                    ],
+                                                ))
+                                                .icon(IconName::Layers)
+                                                .on_click(|_, window, cx| {
+                                                    cores::open_cores_dialog(window, cx)
+                                                }),
+                                            )
+                                            .item(
+                                                PopupMenuItem::new(t(
+                                                    "manage.emulators.systems.find_roms",
+                                                ))
+                                                .icon(IconName::FolderSearch)
+                                                .on_click(|_, window, cx| {
+                                                    found::open_rom_sources_dialog(window, cx)
+                                                }),
+                                            )
+                                            .item(
+                                                PopupMenuItem::new(t(
+                                                    "manage.emulators.custom.add",
+                                                ))
                                                 .icon(IconName::Plus)
                                                 .on_click(|_, window, cx| {
                                                     open_custom_engine_dialog(None, window, cx)
                                                 }),
-                                        )
+                                            );
+                                        if let Some(bios_dir) = bios_open_path.clone() {
+                                            menu.item(
+                                                PopupMenuItem::new(t(
+                                                    "manage.emulators.bios.open_folder",
+                                                ))
+                                                .icon(IconName::FolderOpen)
+                                                .on_click(move |_, _, cx| {
+                                                    cx.reveal_path(&bios_dir)
+                                                }),
+                                            )
+                                        } else {
+                                            menu
+                                        }
                                     }),
                             ),
                     ),
             );
 
         // Actionable attention strip when library games need emulators or BIOS files.
-        let attention_strip: Option<AnyElement> =
-            if !missing_emulators.is_empty() || missing_bios_count > 0 {
-                let mut parts: Vec<String> = Vec::new();
-                let emu_n = missing_emulators.len();
-                if emu_n == 1 {
-                    parts.push(t("manage.emulators.attention.missing_emulators_one").to_string());
-                } else if emu_n > 1 {
-                    parts.push(
-                        t_args(
-                            "manage.emulators.attention.missing_emulators_other",
-                            &[("count", &emu_n.to_string())],
-                        )
-                        .to_string(),
-                    );
-                }
-                if missing_bios_count == 1 {
-                    parts.push(t("manage.emulators.attention.missing_bios_one").to_string());
-                } else if missing_bios_count > 1 {
-                    parts.push(
-                        t_args(
-                            "manage.emulators.attention.missing_bios_other",
-                            &[("count", &missing_bios_count.to_string())],
-                        )
-                        .to_string(),
-                    );
-                }
-                let to_install = missing_emulators;
-                Some(
-                    h_flex()
-                        .w_full()
-                        .px_4()
-                        .py_2p5()
-                        .gap_3()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .rounded(radius_lg)
-                        .bg(warning.opacity(0.12))
-                        .border_1()
-                        .border_color(warning.opacity(0.35))
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w(rems(16.))
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    Icon::new(IconName::TriangleAlert)
+        let attention_strip: Option<AnyElement> = if !missing_emulators.is_empty()
+            || missing_bios_count > 0
+        {
+            let mut parts: Vec<String> = Vec::new();
+            let emu_n = missing_emulators.len();
+            if emu_n == 1 {
+                parts.push(t("manage.emulators.attention.missing_emulators_one").to_string());
+            } else if emu_n > 1 {
+                parts.push(
+                    t_args(
+                        "manage.emulators.attention.missing_emulators_other",
+                        &[("count", &emu_n.to_string())],
+                    )
+                    .to_string(),
+                );
+            }
+            if missing_bios_count == 1 {
+                parts.push(t("manage.emulators.attention.missing_bios_one").to_string());
+            } else if missing_bios_count > 1 {
+                parts.push(
+                    t_args(
+                        "manage.emulators.attention.missing_bios_other",
+                        &[("count", &missing_bios_count.to_string())],
+                    )
+                    .to_string(),
+                );
+            }
+            let to_install = missing_emulators;
+            Some(
+                h_flex()
+                    .w_full()
+                    .px_4()
+                    .py_2p5()
+                    .gap_3()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .rounded(radius_lg)
+                    .bg(warning.opacity(0.12))
+                    .border_1()
+                    .border_color(warning.opacity(0.35))
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w(rems(16.))
+                            .gap_2()
+                            .items_center()
+                            .child(
+                                Icon::new(IconName::TriangleAlert)
+                                    .small()
+                                    .text_color(warning),
+                            )
+                            .child(div().text_xs().font_medium().child(parts.join(" · "))),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .when(!to_install.is_empty(), |row| {
+                                let count = to_install.len();
+                                row.child(
+                                    Button::new("emulators-install-missing")
+                                        .primary()
                                         .small()
-                                        .text_color(warning),
+                                        .icon(IconName::Download)
+                                        .label(t_args(
+                                            "manage.emulators.attention.install_missing",
+                                            &[("count", &count.to_string())],
+                                        ))
+                                        .on_click(move |_, _, cx| {
+                                            for (choice, eng_inst) in &to_install {
+                                                install_choice(choice, *eng_inst, cx);
+                                            }
+                                        }),
                                 )
-                                .child(div().text_xs().font_medium().child(parts.join(" · "))),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .when(!to_install.is_empty(), |row| {
-                                    let count = to_install.len();
-                                    row.child(
-                                        Button::new("emulators-install-missing")
-                                            .primary()
-                                            .small()
-                                            .icon(IconName::Download)
-                                            .label(t_args(
-                                                "manage.emulators.attention.install_missing",
-                                                &[("count", &count.to_string())],
-                                            ))
-                                            .on_click(move |_, _, cx| {
-                                                for (choice, eng_inst) in &to_install {
-                                                    let target = match choice.core.as_deref() {
-                                                        Some(core) if *eng_inst => {
-                                                            InstallTarget::Core {
-                                                                id: core.to_string(),
-                                                            }
-                                                        }
-                                                        Some(_) => InstallTarget::Engine {
-                                                            id: choice.engine.clone(),
-                                                            release: None,
-                                                            make_default: true,
-                                                        },
-                                                        None => install_engine_target(
-                                                            choice.engine.clone(),
-                                                        ),
-                                                    };
-                                                    start_install(target, cx);
-                                                    if let Some(core) = choice.core.as_deref()
-                                                        && !*eng_inst
-                                                    {
-                                                        start_install(
-                                                            InstallTarget::Core {
-                                                                id: core.to_string(),
-                                                            },
-                                                            cx,
-                                                        );
-                                                    }
-                                                }
-                                            }),
-                                    )
-                                })
-                                .when(missing_bios_count > 0, |row| {
-                                    row.child(
-                                        Button::new("emulators-choose-bios-strip")
-                                            .outline()
-                                            .small()
-                                            .icon(IconName::FolderOpen)
-                                            .label(t("manage.emulators.bios.choose"))
-                                            .on_click(cx.listener(|this, _, w, cx| {
-                                                this.pick_bios_folder(w, cx)
-                                            })),
-                                    )
-                                }),
-                        )
-                        .into_any_element(),
-                )
-            } else {
-                None
-            };
+                            })
+                            .when(missing_bios_count > 0, |row| {
+                                row.child(
+                                    Button::new("emulators-choose-bios-strip")
+                                        .outline()
+                                        .small()
+                                        .icon(IconName::FolderOpen)
+                                        .label(t("manage.emulators.bios.choose"))
+                                        .on_click(|_, w, cx| bios_dialog::open_bios_dialog(w, cx)),
+                                )
+                            }),
+                    )
+                    .into_any_element(),
+            )
+        } else {
+            None
+        };
 
         // Unified Search & Manufacturer Filter Bar
         let filter_bar = h_flex()
