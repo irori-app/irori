@@ -95,7 +95,7 @@ pub struct NewsSection {
     pub(crate) images: Entity<LruImageCache>,
     pub(crate) news_video: Entity<NewsVideoHost>,
     image_cache_capacity: usize,
-    load_gen: u64,
+    pub(crate) load_gen: u64,
     visit_marked: bool,
     language: irori_ui::i18n::LanguageStamp,
     _subscriptions: Vec<Subscription>,
