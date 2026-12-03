@@ -16,8 +16,11 @@ use irori_ui::i18n::t;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ExternalLauncher {
     Heroic,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Lutris,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Faugus,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     Bottles,
     #[cfg_attr(not(windows), allow(dead_code))]
     Playnite,
@@ -247,14 +250,9 @@ fn probe_bottles() -> ImporterProbe {
 }
 
 fn probe_playnite() -> ImporterProbe {
-    #[cfg(windows)]
-    {
-        let detected = irori_extras::playnite::is_installed();
-        let path = detected.then(|| dirs::data_dir().unwrap_or_default().join("Playnite"));
-        ImporterProbe { detected, path }
-    }
-    #[cfg(not(windows))]
-    {
-        ImporterProbe::default()
+    let path = irori_extras::playnite::PlayniteDirs::discover().map(|d| d.library_dir);
+    ImporterProbe {
+        detected: path.is_some(),
+        path,
     }
 }
