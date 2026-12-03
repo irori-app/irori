@@ -603,7 +603,11 @@ impl Backend {
             game: &game,
             platform: Self::target_platform(&game),
         };
-        if let Err(e) = irori_runtime::prefetch_runtime_tools(&app, &settings, target, ctx).await {
+        if let Err(e) = Box::pin(irori_runtime::prefetch_runtime_tools(
+            &app, &settings, target, ctx,
+        ))
+        .await
+        {
             tracing::warn!("prefetching runtime tools for {id}: {e:#}");
         }
     }
