@@ -744,7 +744,6 @@
   "library.empty.set_up_emulation": "设置模拟游戏",
   "library.sideload.rom_hint.title": "这是主机游戏",
   "library.sideload.rom_hint.body": "Irori 识别出此文件是 {system} 游戏。将其添加到主机游戏中，Irori 会用合适的模拟器运行它。",
-  "library.sideload.rom_hint.add": "添加为主机游戏",
   "library.lutris.title": "使用 Lutris 脚本安装",
   "library.lutris.step.find": "查找脚本",
   "library.lutris.step.version": "选择版本",

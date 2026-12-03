@@ -744,7 +744,6 @@
   "library.empty.set_up_emulation": "Konfigurera emulering",
   "library.sideload.rom_hint.title": "Det här är ett konsolspel",
   "library.sideload.rom_hint.body": "Irori känner igen filen som ett {system}-spel. Lägg till det bland dina konsolspel så startar Irori det med rätt emulator.",
-  "library.sideload.rom_hint.add": "Lägg till som konsolspel",
   "library.lutris.title": "Installera med ett Lutris-skript",
   "library.lutris.step.find": "Hitta ett skript",
   "library.lutris.step.version": "Välj en version",

@@ -200,7 +200,14 @@ impl SideloadDialog {
         } else {
             title_text.into()
         };
-        let platform_badge = platform_label(self.platform);
+        let platform_badge = if self.emulated {
+            self.selected_rom_system(cx)
+                .and_then(|id| irori_engines::systems::get(&id))
+                .map(|s| SharedString::from(s.short.clone()))
+                .unwrap_or_else(|| t("library.sideload.platform.emulator"))
+        } else {
+            platform_label(self.platform)
+        };
         let fetching_art = self.fetching_art;
 
         let theme = cx.theme();

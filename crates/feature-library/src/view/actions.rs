@@ -14,7 +14,7 @@ use irori_ui::{Route, backend, models, navigate};
 
 use super::{Item, LibraryView, persist_ui};
 use crate::LibraryEvent;
-use crate::chips::{self, PresetChip};
+use crate::chips;
 use crate::commands::{self, GameCommand};
 use crate::dialogs;
 use crate::filter::{Grouping, ViewFilter};
@@ -743,7 +743,7 @@ impl LibraryView {
             .prefs_for(&tab)
             .cloned()
             .unwrap_or_default();
-        let mut target = tab_default_filter(&tab);
+        let mut target = super::tabs_manager::tab_default_filter(&tab);
         if let Some(sort) = prefs.sort {
             target.sort = sort;
         }
@@ -796,7 +796,7 @@ impl LibraryView {
         let next_tab = chips::active_tab_for(&filter, self.active_tab.as_ref(), &smart_ids);
         if next_tab == self.active_tab {
             if let Some(tab) = self.active_tab.clone() {
-                let default_f = tab_default_filter(&tab);
+                let default_f = super::tabs_manager::tab_default_filter(&tab);
                 let cur = views::saved_views(cx)
                     .read(cx)
                     .views()
@@ -866,17 +866,6 @@ impl LibraryView {
             self.hovered = None;
             cx.notify();
         }
-    }
-}
-
-/// Default filter criteria for a tab before per-tab sort/group overrides.
-fn tab_default_filter(tab: &TabKey) -> ViewFilter {
-    match tab {
-        TabKey::All | TabKey::View(_) => PresetChip::All.filter(),
-        TabKey::Installed => PresetChip::Installed.filter(),
-        TabKey::Favorites => PresetChip::Favourites.filter(),
-        TabKey::RecentlyAdded => PresetChip::RecentlyAdded.filter(),
-        TabKey::Collection(id) => chips::collection_filter(id),
     }
 }
 

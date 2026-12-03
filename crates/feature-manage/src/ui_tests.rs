@@ -2170,19 +2170,19 @@ fn emulators_page_opens_retroarch_cores_and_custom_emulator_dialogs(cx: &mut Tes
     let mut vcx = open_emulators_window(cx, 1200., 1200.);
     for _ in 0..200 {
         vcx.run_until_parked();
-        if vcx.debug_bounds("manage-retroarch-cores").is_some() {
+        if vcx.debug_bounds("setup-emulation").is_some() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert!(
-        vcx.debug_bounds("manage-retroarch-cores").is_some(),
-        "hero renders Manage cores button"
+        vcx.debug_bounds("setup-emulation").is_some(),
+        "hero renders Add games primary button"
     );
-    click(&mut vcx, "manage-retroarch-cores");
+    click(&mut vcx, "setup-emulation");
     assert!(
-        vcx.debug_bounds("retroarch-cores-dialog").is_some(),
-        "clicking Cores opens the dedicated RetroArch cores modal"
+        vcx.debug_bounds("emulation-setup-dialog").is_some(),
+        "clicking Add games opens the single-screen emulation setup modal"
     );
     vcx.update(|window, cx| {
         use gpui_kit::component::WindowExt as _;
@@ -2192,7 +2192,7 @@ fn emulators_page_opens_retroarch_cores_and_custom_emulator_dialogs(cx: &mut Tes
 
     assert!(
         vcx.debug_bounds("emulators-more-btn").is_some(),
-        "hero renders the overflow menu button for Find ROMs and Add emulator"
+        "hero renders the overflow menu button for RetroArch cores, Find ROMs and Add emulator"
     );
 }
 
@@ -2226,6 +2226,38 @@ fn emulators_page_avoids_false_bios_badge_and_opens_achievements_dialog(cx: &mut
             "Achievements dialog lists supported emulator {id} even before sign-in"
         );
     }
+}
+
+#[gpui_kit::test]
+fn emulators_page_opens_bios_folders_dialog_and_offers_one_click_card_install(
+    cx: &mut TestAppContext,
+) {
+    setup(cx);
+    let mut vcx = open_emulators_window(cx, 1400., 1200.);
+    for _ in 0..200 {
+        vcx.run_until_parked();
+        if vcx.debug_bounds("platform-card-ps2").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    assert!(
+        vcx.debug_bounds("emulators-bios-btn").is_some(),
+        "hero renders the BIOS folders button"
+    );
+    click(&mut vcx, "emulators-bios-btn");
+    for _ in 0..200 {
+        vcx.run_until_parked();
+        if vcx.debug_bounds("bios-dialog").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        vcx.debug_bounds("bios-dialog").is_some(),
+        "clicking BIOS folders opens the per-console BIOS folders modal"
+    );
 }
 
 #[gpui_kit::test]
