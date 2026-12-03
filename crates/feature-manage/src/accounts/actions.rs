@@ -2,7 +2,7 @@
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::{Context, Focusable as _, Window};
+use gpui_kit::{Context, Focusable as _, PathPromptOptions, Window};
 use irori_core::{Runner, StoreAccount};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
@@ -10,7 +10,10 @@ use irori_ui::{backend, models};
 use crate::common::{backend_op, notify_error, notify_success};
 
 use super::AccountsView;
-use super::model::{STORE_WIDE, account_name, store_cards};
+use super::importers::{self, ExternalLauncher};
+use super::model::{
+    AccountSection, STORE_WIDE, SourceSelection, account_name, classify_card, store_cards,
+};
 
 impl AccountsView {
     pub(super) fn sync_xbox_market(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -62,8 +65,216 @@ impl AccountsView {
         if cards != self.cards || online != self.online || xbox_live_changed {
             self.cards = cards;
             self.online = online;
+            self.ensure_valid_selection(cx);
             cx.notify();
         }
+    }
+
+    pub(super) fn ensure_valid_selection(&mut self, cx: &mut Context<Self>) {
+        let valid = match self.selected {
+            Some(SourceSelection::Store(r)) => self.cards.iter().any(|c| c.runner == r),
+            Some(SourceSelection::Importer(_)) => true,
+            Some(SourceSelection::WineLauncher(_)) => self.launchers.is_some(),
+            None => false,
+        };
+        if valid {
+            return;
+        }
+        let next = self
+            .cards
+            .iter()
+            .find(|c| classify_card(c) == AccountSection::Connected)
+            .or_else(|| {
+                self.cards
+                    .iter()
+                    .find(|c| classify_card(c) == AccountSection::Available)
+            })
+            .or_else(|| self.cards.first())
+            .map(|c| SourceSelection::Store(c.runner));
+        if let Some(sel) = next {
+            self.select_source(sel, cx);
+        }
+    }
+
+    pub(super) fn select_source(&mut self, selection: SourceSelection, cx: &mut Context<Self>) {
+        self.selected = Some(selection);
+        if let Some(launchers) = &self.launchers {
+            let focused = match selection {
+                SourceSelection::WineLauncher(kind) => Some(kind),
+                _ => None,
+            };
+            launchers.update(cx, |l, cx| l.set_focused(focused, cx));
+        }
+        cx.notify();
+    }
+
+    pub(super) fn probe_importers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let task = irori_ui::run(cx, async move {
+            tokio::task::spawn_blocking(importers::probe_all)
+                .await
+                .map_err(anyhow::Error::from)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(results) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.importers = results;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Issue #484: toggle `runner` as the primary store for multi-store copy grouping.
+    pub(super) fn toggle_primary_store(&mut self, runner: Runner, cx: &mut Context<Self>) {
+        let current = models(cx).settings.read(cx).app.ui.primary_store;
+        let next = if current == Some(runner) {
+            None
+        } else {
+            Some(runner)
+        };
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| s.ui.primary_store = next);
+        });
+    }
+
+    /// Issue #479: set or clear the default account for `runner`.
+    pub(super) fn set_store_default_account(
+        &mut self,
+        runner: Runner,
+        account_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let key = runner.id().to_string();
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| match &account_id {
+                Some(id) => {
+                    s.store_default_accounts.insert(key.clone(), id.clone());
+                }
+                None => {
+                    s.store_default_accounts.remove(&key);
+                }
+            });
+            b.bus.emit(irori_core::Event::AccountChanged(runner));
+            b.bus.emit(irori_core::Event::LibraryChanged(runner));
+        });
+    }
+
+    /// Pick a custom default install folder for `runner`.
+    pub(super) fn pick_install_folder(
+        &mut self,
+        runner: Runner,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(t_args(
+                "manage.accounts.folder.custom_source",
+                &[("store", runner.store_name())],
+            )),
+        });
+        cx.spawn_in(window, async move |_this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(folder) = paths.into_iter().next() else {
+                return;
+            };
+            let folder_str = folder.to_string_lossy().into_owned();
+            let key = runner.id().to_string();
+            let _ = cx.update(|_, cx| {
+                backend_op(cx, move |b| {
+                    b.settings.update_app(|s| {
+                        s.store_install_folders
+                            .insert(key.clone(), folder_str.clone());
+                    });
+                });
+            });
+        })
+        .detach();
+    }
+
+    /// Clear custom install folder override for `runner`, falling back to global default.
+    pub(super) fn reset_install_folder(&mut self, runner: Runner, cx: &mut Context<Self>) {
+        let key = runner.id().to_string();
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| {
+                s.store_install_folders.remove(&key);
+            });
+        });
+    }
+
+    /// Trigger a one-click import from an external launcher.
+    pub(super) fn run_importer(
+        &mut self,
+        launcher: ExternalLauncher,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.importing.insert(launcher) {
+            return;
+        }
+        cx.notify();
+        let task = launcher.run_import(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.importing.remove(&launcher);
+                match result {
+                    Ok(count) if count > 0 => {
+                        notify_success(
+                            t_args(
+                                "manage.importers.imported_summary",
+                                &[
+                                    ("count", &count.to_string()),
+                                    ("launcher", launcher.short_name()),
+                                ],
+                            ),
+                            window,
+                            cx,
+                        );
+                    }
+                    Ok(_) => {
+                        notify_success(
+                            t_args(
+                                "manage.importers.nothing_new",
+                                &[("launcher", launcher.short_name())],
+                            ),
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(e) => {
+                        notify_error(
+                            t_args(
+                                "manage.importers.failed",
+                                &[("launcher", launcher.short_name())],
+                            ),
+                            &e,
+                            window,
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Toggle 15-minute background auto-sync for an external launcher.
+    pub(super) fn toggle_importer_auto_sync(
+        &mut self,
+        launcher: ExternalLauncher,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) {
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| launcher.set_auto_sync(s, on));
+        });
     }
 
     /// Refresh every connected store in one action.

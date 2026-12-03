@@ -131,12 +131,71 @@ pub fn start(backend: Backend) {
 
 /// Whether a launcher was switched on between `was` and `now`.
 fn turned_on(was: LauncherImports, now: LauncherImports) -> bool {
-    (now.lutris && !was.lutris) || (now.bottles && !was.bottles) || (now.faugus && !was.faugus)
+    (now.heroic && !was.heroic)
+        || (now.lutris && !was.lutris)
+        || (now.bottles && !was.bottles)
+        || (now.faugus && !was.faugus)
+}
+
+const HEROIC: &str = "Heroic";
+
+async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
+    let Some(dir) = irori_core::paths::heroic_config_dir() else {
+        return Ok(0);
+    };
+    let _guard = LOCK.lock().await;
+    let path = seen_path();
+    let (added, changed, state) = tokio::task::spawn_blocking({
+        let path = path.clone();
+        move || -> anyhow::Result<(usize, bool, Seen)> {
+            let mut state: Seen = json_store::read_or_default(&path);
+            let seen = state.games.entry(HEROIC.to_string()).or_default();
+            let before = seen.clone();
+            let added = irori_sideload::import_unseen_from_heroic(&dir, seen)?;
+            let changed = *seen != before;
+            Ok((added, changed, state))
+        }
+    })
+    .await??;
+    if changed {
+        let result = tokio::task::spawn_blocking(move || json_store::write(&path, &state)).await;
+        if let Ok(Err(e)) = result {
+            tracing::warn!("recording {HEROIC}'s games: {e:#}");
+        }
+    }
+    if added > 0
+        && let Some(sideload) = crate::stores::SIDELOAD.get()
+    {
+        use irori_core::Store as _;
+        let _ = sideload.refresh(false).await;
+        backend
+            .bus
+            .emit(Event::LibraryChanged(irori_core::Runner::Sideload));
+    }
+    Ok(added)
 }
 
 async fn sync(backend: &Backend, app: &AppSettings) {
     use crate::stores::{EMULATION, SIDELOAD};
     let on = app.launcher_imports;
+    if on.heroic {
+        match sync_heroic(backend).await {
+            Ok(added) if added > 0 => {
+                let count = added.to_string();
+                backend.bus.notice(
+                    Notice::new(NoticeLevel::Info, format!("New games from {HEROIC}"))
+                        .message(format!("Added to the library: {count}"))
+                        .keys(
+                            "shell.notice.launcher_sync_added",
+                            Some("shell.notice.launcher_sync_added_message"),
+                            &[("launcher", HEROIC), ("count", &count)],
+                        ),
+                );
+            }
+            Ok(_) => {}
+            Err(e) => tracing::debug!("reading {HEROIC} again: {e:#}"),
+        }
+    }
     let runs = [
         (on.lutris, crate::lutris::LUTRIS),
         (on.bottles, crate::lutris::BOTTLES),
@@ -294,9 +353,15 @@ mod tests {
             lutris: true,
             ..off
         };
+        let heroic = LauncherImports {
+            heroic: true,
+            ..off
+        };
         assert!(turned_on(off, lutris));
+        assert!(turned_on(off, heroic));
         assert!(!turned_on(lutris, lutris));
+        assert!(!turned_on(heroic, heroic));
         assert!(!turned_on(lutris, off));
-        assert!(!off.any() && lutris.any());
+        assert!(!off.any() && lutris.any() && heroic.any());
     }
 }

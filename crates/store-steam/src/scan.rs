@@ -363,6 +363,7 @@ pub(crate) fn parse_playtime(text: &str) -> HashMap<String, u64> {
 
 /// The name `steamid` shows as in Steam, from the accounts Steam remembers
 /// on this computer (`config/loginusers.vdf`).
+#[cfg(test)]
 pub(crate) fn persona_name(steam_dir: &Path, steamid: &str) -> Option<String> {
     let text = std::fs::read_to_string(steam_dir.join("config").join("loginusers.vdf")).ok()?;
     let doc = vdf::parse(&text);

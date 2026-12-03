@@ -238,6 +238,8 @@ pub(crate) struct LibraryCache {
 /// Where the account's files live.
 #[derive(Debug, Clone)]
 pub(crate) struct AccountFiles {
+    pub config_root: PathBuf,
+    pub cache_root: PathBuf,
     pub session: PathBuf,
     pub library: PathBuf,
 }
@@ -245,8 +247,62 @@ pub(crate) struct AccountFiles {
 impl AccountFiles {
     pub fn new(config: &Path, cache: &Path) -> Self {
         Self {
+            config_root: config.to_path_buf(),
+            cache_root: cache.to_path_buf(),
             session: config.join("session.json"),
             library: cache.join("library.json"),
+        }
+    }
+
+    /// Files for one account slot: `MAIN_ACCOUNT` stays at the store root for
+    /// lossless backwards compatibility; extra accounts live in `accounts/<slot>`.
+    pub fn for_slot(&self, slot: &str) -> Self {
+        if slot == irori_core::MAIN_ACCOUNT {
+            return Self::new(&self.config_root, &self.cache_root);
+        }
+        Self {
+            config_root: self.config_root.clone(),
+            cache_root: self.cache_root.clone(),
+            session: self
+                .config_root
+                .join("accounts")
+                .join(slot)
+                .join("session.json"),
+            library: self
+                .cache_root
+                .join("accounts")
+                .join(slot)
+                .join("library.json"),
+        }
+    }
+
+    /// Numeric extra slot IDs found on disk under `config_root/accounts`, sorted.
+    pub fn extra_slot_ids(&self) -> Vec<String> {
+        let mut ids: Vec<u32> = std::fs::read_dir(self.config_root.join("accounts"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().to_str().and_then(|n| n.parse().ok()))
+            .collect();
+        ids.sort_unstable();
+        ids.into_iter().map(|n| n.to_string()).collect()
+    }
+
+    /// Remove an extra slot's directories safely (never removes `MAIN_ACCOUNT`).
+    pub fn remove_slot_dirs(&self, slot: &str) {
+        if slot == irori_core::MAIN_ACCOUNT || slot.parse::<u32>().is_err() {
+            return;
+        }
+        for dir in [
+            self.config_root.join("accounts").join(slot),
+            self.cache_root.join("accounts").join(slot),
+        ] {
+            if let Err(e) = std::fs::remove_dir_all(&dir)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!("removing {}: {e}", dir.display());
+            }
         }
     }
 

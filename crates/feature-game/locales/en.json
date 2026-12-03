@@ -1147,5 +1147,6 @@
   "game.news.open_original": "Open original",
   "game.news.collapse": "Collapse",
   "game.news.read_more": "Read more",
-  "game.mods.browse_store": "Browse Mod Store"
+  "game.mods.browse_store": "Browse Mod Store",
+  "game.info.account_auto": "Automatic (store default)"
 }

@@ -560,7 +560,7 @@ impl Render for StoresView {
             (None, None) => None,
         };
 
-        if self.tab == StoresTab::News {
+        if matches!(self.tab, StoresTab::Stores | StoresTab::News) {
             return v_flex()
                 .id("stores-page")
                 .size_full()

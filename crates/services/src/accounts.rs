@@ -23,10 +23,11 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
-    Achievement, Event, EventBus, ExtraFile, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery,
-    InstallPlatform, InstallRequest, LaunchOption, LaunchPlan, LaunchRequest, LoginFlow,
-    MAIN_ACCOUNT, OpContext, Outcome, Paths, RemoveArgs, Runner, SessionExpired, Store,
-    StoreAccount, SyncDirection, UpdateRequest, UserInfo, async_trait, json_store,
+    Achievement, Event, EventBus, ExtraFile, ExtraInfo, GameId, GameInfo, InstallInfo,
+    InstallInfoQuery, InstallPlatform, InstallRequest, LaunchOption, LaunchPlan, LaunchRequest,
+    LoginFlow, MAIN_ACCOUNT, OpContext, Outcome, Paths, RemoveArgs, Runner, SessionExpired,
+    SettingsFn, Store, StoreAccount, SyncDirection, UpdateRequest, UserInfo, async_trait,
+    json_store,
 };
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -79,6 +80,8 @@ pub struct MultiAccountStore<S: Store> {
     index: Mutex<Index>,
     /// Slots whose saved login the store refused, with its reason.
     expired: RwLock<BTreeMap<String, String>>,
+    /// Optional app settings reader for default and per-game account preferences.
+    settings: RwLock<Option<SettingsFn>>,
     /// Serialises adding, removing and rediscovering slots.
     ops: tokio::sync::Mutex<()>,
 }
@@ -144,8 +147,16 @@ impl<S: Store> MultiAccountStore<S> {
             pending: Mutex::new(None),
             index: Mutex::new(Index::default()),
             expired: RwLock::new(BTreeMap::new()),
+            settings: RwLock::new(None),
             ops: tokio::sync::Mutex::new(()),
         })
+    }
+
+    /// Attach an app settings reader so default and per-game account
+    /// choices influence account resolution.
+    pub fn with_settings(self: Arc<Self>, settings: SettingsFn) -> Arc<Self> {
+        *self.settings.write() = Some(settings);
+        self
     }
 
     /// The instance on the store's usual directories (EOS overlay, EGL
@@ -155,10 +166,76 @@ impl<S: Store> MultiAccountStore<S> {
     }
 
     /// The instance a game belongs to: the account it was installed with,
-    /// else the first account owning it, else the main one.
+    /// else any per-game override or store default owning it, else the first
+    /// account owning it, else the main one.
     pub fn store_for(&self, app_name: &str) -> Arc<S> {
         let slots = self.slots();
-        owner(&slots, app_name).unwrap_or(&slots[0]).store.clone()
+        self.owner_for(&slots, app_name)
+            .unwrap_or(&slots[0])
+            .store
+            .clone()
+    }
+
+    fn preferred_account_id(&self, app_name: &str) -> (Option<String>, Option<String>) {
+        let Some(settings_fn) = self.settings.read().clone() else {
+            return (None, None);
+        };
+        let app = settings_fn();
+        let key = GameId::new(self.runner, app_name).key();
+        let game_override = app.game_accounts.get(&key).cloned();
+        let store_default = app.store_default_accounts.get(self.runner.id()).cloned();
+        (game_override, store_default)
+    }
+
+    fn slot_matches_account(&self, slot: &Slot<S>, account_id: &str) -> bool {
+        if let Some(u) = slot.store.user() {
+            return u.account_id == account_id;
+        }
+        self.index
+            .lock()
+            .accounts
+            .get(&slot.id)
+            .is_some_and(|r| r.account_id == account_id)
+    }
+
+    fn owner_for<'a>(&self, slots: &'a [Arc<Slot<S>>], app_name: &str) -> Option<&'a Arc<Slot<S>>> {
+        if slots.len() == 1 {
+            return slots.first();
+        }
+        let (game_override, store_default) = self.preferred_account_id(app_name);
+        let mut installed_first = None;
+        let mut override_uninstalled = None;
+        let mut default_uninstalled = None;
+        let mut first = None;
+        for slot in slots {
+            let Some(game) = slot.store.game(app_name) else {
+                continue;
+            };
+            let is_override = game_override
+                .as_deref()
+                .is_some_and(|id| self.slot_matches_account(slot, id));
+            if game.is_installed {
+                if is_override {
+                    return Some(slot);
+                }
+                installed_first.get_or_insert(slot);
+                continue;
+            }
+            if is_override {
+                override_uninstalled.get_or_insert(slot);
+            }
+            if store_default
+                .as_deref()
+                .is_some_and(|id| self.slot_matches_account(slot, id))
+            {
+                default_uninstalled.get_or_insert(slot);
+            }
+            first.get_or_insert(slot);
+        }
+        installed_first
+            .or(override_uninstalled)
+            .or(default_uninstalled)
+            .or(first)
     }
 
     fn slots(&self) -> Arc<Vec<Arc<Slot<S>>>> {
@@ -381,24 +458,6 @@ impl<S: Store> MultiAccountStore<S> {
     }
 }
 
-/// The slot a game belongs to: the one it is installed with, else the
-/// first one owning it.
-fn owner<'a, S: Store>(slots: &'a [Arc<Slot<S>>], app_name: &str) -> Option<&'a Arc<Slot<S>>> {
-    if slots.len() == 1 {
-        return slots.first();
-    }
-    let mut first = None;
-    for slot in slots {
-        if let Some(game) = slot.store.game(app_name) {
-            if game.is_installed {
-                return Some(slot);
-            }
-            first.get_or_insert(slot);
-        }
-    }
-    first
-}
-
 /// Extra slot ids found on disk, in order.
 fn slot_ids_on_disk(dir: &Path) -> Vec<String> {
     let mut ids: Vec<u32> = std::fs::read_dir(dir)
@@ -604,7 +663,7 @@ impl<S: Store> Store for MultiAccountStore<S> {
             return None;
         }
         let slots = self.slots();
-        let slot = owner(&slots, app_name)?;
+        let slot = self.owner_for(&slots, app_name)?;
         slot.store.user().or_else(|| {
             self.index.lock().accounts.get(&slot.id).map(|r| UserInfo {
                 account_id: r.account_id.clone(),
@@ -667,18 +726,40 @@ impl<S: Store> Store for MultiAccountStore<S> {
         if slots.len() == 1 {
             return slots[0].store.games();
         }
-        let mut by_app: HashMap<String, Arc<GameInfo>> = HashMap::new();
+        let app_settings = self.settings.read().clone().map(|f| f());
+        let store_default = app_settings
+            .as_ref()
+            .and_then(|s| s.store_default_accounts.get(self.runner.id()).cloned());
+        let mut by_app: HashMap<String, (u8, Arc<GameInfo>)> = HashMap::new();
         for slot in slots.iter() {
             for game in slot.store.games() {
+                let game_override = app_settings.as_ref().and_then(|s| {
+                    s.game_accounts
+                        .get(&GameId::new(self.runner, game.app_name.as_str()).key())
+                        .cloned()
+                });
+                let is_override = game_override
+                    .as_deref()
+                    .is_some_and(|id| self.slot_matches_account(slot, id));
+                let is_default = store_default
+                    .as_deref()
+                    .is_some_and(|id| self.slot_matches_account(slot, id));
+                let rank = match (game.is_installed, is_override, is_default) {
+                    (true, true, _) => 4,
+                    (true, false, _) => 3,
+                    (false, true, _) => 2,
+                    (false, false, true) => 1,
+                    (false, false, false) => 0,
+                };
                 match by_app.get(&game.app_name) {
-                    Some(kept) if kept.is_installed || !game.is_installed => {}
+                    Some((kept_rank, _)) if *kept_rank >= rank => {}
                     _ => {
-                        by_app.insert(game.app_name.clone(), game);
+                        by_app.insert(game.app_name.clone(), (rank, game));
                     }
                 }
             }
         }
-        by_app.into_values().collect()
+        by_app.into_values().map(|(_, g)| g).collect()
     }
 
     fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
@@ -737,7 +818,7 @@ impl<S: Store> Store for MultiAccountStore<S> {
         ctx: OpContext,
     ) -> Result<Outcome> {
         let slots = self.slots();
-        let owning = owner(&slots, app_name).unwrap_or(&slots[0]);
+        let owning = self.owner_for(&slots, app_name).unwrap_or(&slots[0]);
         let installed = owning.store.game(app_name).is_some_and(|g| g.is_installed);
         let chosen = request
             .account
@@ -761,14 +842,14 @@ impl<S: Store> Store for MultiAccountStore<S> {
         ctx: OpContext,
     ) -> Result<Outcome> {
         let slots = self.slots();
-        let slot = owner(&slots, app_name).unwrap_or(&slots[0]);
+        let slot = self.owner_for(&slots, app_name).unwrap_or(&slots[0]);
         let result = slot.store.update(app_name, request, ctx).await;
         self.track(slot, result)
     }
 
     async fn repair(&self, app_name: &str, ctx: OpContext) -> Result<Outcome> {
         let slots = self.slots();
-        let slot = owner(&slots, app_name).unwrap_or(&slots[0]);
+        let slot = self.owner_for(&slots, app_name).unwrap_or(&slots[0]);
         let result = slot.store.repair(app_name, ctx).await;
         self.track(slot, result)
     }
@@ -821,7 +902,7 @@ impl<S: Store> Store for MultiAccountStore<S> {
         ctx: OpContext,
     ) -> Result<String> {
         let slots = self.slots();
-        let slot = owner(&slots, app_name).unwrap_or(&slots[0]);
+        let slot = self.owner_for(&slots, app_name).unwrap_or(&slots[0]);
         let result = slot
             .store
             .sync_saves(app_name, direction, save_path, ctx)
@@ -840,7 +921,7 @@ impl<S: Store> Store for MultiAccountStore<S> {
         ctx: OpContext,
     ) -> Result<LaunchPlan> {
         let slots = self.slots();
-        let slot = owner(&slots, app_name).unwrap_or(&slots[0]);
+        let slot = self.owner_for(&slots, app_name).unwrap_or(&slots[0]);
         let result = slot.store.launch(app_name, request, ctx).await;
         self.track(slot, result)
     }

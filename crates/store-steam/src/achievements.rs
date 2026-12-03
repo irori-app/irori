@@ -112,9 +112,7 @@ impl SteamStore {
         }
         // The saved sign-in names the account; no need to renew it here.
         let account = self
-            .session
-            .read()
-            .as_ref()
+            .session_for_app(app_name)
             .and_then(|s| s.steamid().ok())
             .map(|id| id.saturating_sub(STEAMID64_BASE) as u32);
         let steam_dir = self.steam_dir();
@@ -146,7 +144,7 @@ impl SteamStore {
             return Ok(c.list.clone());
         }
         let steam_language = steam_language(language);
-        let session = self.live_session().await;
+        let session = self.live_session_for_app(app_name).await;
         let account = session
             .as_ref()
             .and_then(|s| s.steamid().ok())

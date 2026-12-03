@@ -18,19 +18,20 @@ fn with_accounts<S: Store>(
     settings: &SettingsFn,
     for_account: ForAccount<S>,
 ) -> Arc<MultiAccountStore<S>> {
-    let (slot_bus, settings) = (bus.clone(), settings.clone());
+    let (slot_bus, slot_settings) = (bus.clone(), settings.clone());
     MultiAccountStore::new(
         main,
         bus.clone(),
         Arc::new(move |dirs: &SlotDirs| {
             for_account(
                 slot_bus.clone(),
-                settings.clone(),
+                slot_settings.clone(),
                 dirs.config.clone(),
                 dirs.cache.clone(),
             )
         }),
     )
+    .with_settings(settings.clone())
 }
 
 /// Every store backend, in sidebar order. Stores with accounts take several.

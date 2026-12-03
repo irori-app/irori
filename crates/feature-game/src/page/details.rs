@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -14,7 +15,7 @@ use gpui_kit::{
     SharedString, Styled, div, relative,
 };
 use irori_core::util::{format_bytes, unix_now};
-use irori_core::{GameInfo, GameMode};
+use irori_core::{Event, GameInfo, GameMode, Runner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -205,6 +206,96 @@ fn group(rows: Vec<AnyElement>, cx: &App) -> Option<AnyElement> {
 }
 
 impl GamePage {
+    /// Account row value: plain text when only one account applies, or a
+    /// compact dropdown when multiple signed-in accounts can run/install the game.
+    fn render_account_value(
+        &self,
+        game: &GameInfo,
+        store: &irori_core::DynStore,
+        acc: &irori_core::UserInfo,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let can_switch = self.id.runner == Runner::Steam || !game.is_installed;
+        let owners = store.game_owners();
+        let owner_ids = owners.get(self.id.app_name.as_ref());
+        let signed_in: Vec<irori_core::StoreAccount> = store
+            .accounts()
+            .into_iter()
+            .filter(|a| a.signed_in)
+            .collect();
+        let choices: Vec<irori_core::StoreAccount> = match owner_ids {
+            Some(ids) if !ids.is_empty() => signed_in
+                .into_iter()
+                .filter(|a| ids.iter().any(|id| id == &a.account_id))
+                .collect(),
+            _ if self.id.runner == Runner::Steam => signed_in,
+            _ => Vec::new(),
+        };
+        if !can_switch || choices.len() < 2 {
+            return text(acc.display_name.clone());
+        }
+        let game_key = self.id.key();
+        let runner = self.id.runner;
+        let current_override = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .game_accounts
+            .get(&game_key)
+            .cloned();
+        let label = if acc.display_name.trim().is_empty() {
+            acc.account_id.clone()
+        } else {
+            acc.display_name.clone()
+        };
+        Button::new("game-account-picker")
+            .debug_selector(|| "game-account-picker".into())
+            .xsmall()
+            .outline()
+            .icon(IconName::ChevronDown)
+            .label(label)
+            .dropdown_menu(move |menu, _, _| {
+                let key_auto = game_key.clone();
+                let mut menu = menu
+                    .item(
+                        PopupMenuItem::new(t("game.info.account_auto"))
+                            .checked(current_override.is_none())
+                            .on_click(move |_, _, cx| {
+                                let b = backend(cx);
+                                let key = key_auto.clone();
+                                b.settings.update_app(move |s| {
+                                    s.game_accounts.remove(&key);
+                                });
+                                b.bus.emit(Event::LibraryChanged(runner));
+                            }),
+                    )
+                    .separator();
+                for choice in &choices {
+                    let display = if choice.display_name.trim().is_empty() {
+                        choice.account_id.clone()
+                    } else {
+                        choice.display_name.clone()
+                    };
+                    let checked = current_override.as_deref() == Some(choice.account_id.as_str());
+                    let key_set = game_key.clone();
+                    let account_id = choice.account_id.clone();
+                    menu = menu.item(PopupMenuItem::new(display).checked(checked).on_click(
+                        move |_, _, cx| {
+                            let b = backend(cx);
+                            let key = key_set.clone();
+                            let id = account_id.clone();
+                            b.settings.update_app(move |s| {
+                                s.game_accounts.insert(key, id);
+                            });
+                            b.bus.emit(Event::LibraryChanged(runner));
+                        },
+                    ));
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
     /// Size badge for an installed game, or "Not installed".
     pub(super) fn install_size_badge(&self, game: &GameInfo) -> Option<SharedString> {
         let Some(i) = game.install.as_ref().filter(|_| game.is_installed) else {
@@ -224,13 +315,13 @@ impl GamePage {
         let (muted, hidden) = (self.ink.panel_muted, crate::detail_rows::hidden(cx));
         let shows = |row: DetailRow| row.shown_in(&hidden);
         let mut rows = self.install_rows(game, muted, &shows, cx);
-        if self.id.runner.manages_installs()
+        if (self.id.runner.manages_installs() || self.id.runner == Runner::Steam)
             && shows(DetailRow::Account)
-            && let Some(acc) = backend(cx)
-                .store(self.id.runner)
-                .and_then(|s| s.game_account(&self.id.app_name))
+            && let Some(store) = backend(cx).store(self.id.runner)
+            && let Some(acc) = store.game_account(&self.id.app_name)
         {
-            rows.push(row(t("game.info.account"), text(acc.display_name), muted));
+            let value = self.render_account_value(game, &store, &acc, cx);
+            rows.push(row(t("game.info.account"), value, muted));
         }
         let (a, b) = ("game.inspector.install_setup", "game.inspector.setup");
         let k = if game.is_installed { a } else { b };

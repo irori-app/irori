@@ -47,7 +47,7 @@ pub fn install_steam_library_store(store: Arc<SteamStore>, cx: &mut App) {
     cx.set_global(SteamHandle(store));
 }
 
-fn steam_store(cx: &App) -> Option<Arc<SteamStore>> {
+pub(crate) fn steam_store(cx: &App) -> Option<Arc<SteamStore>> {
     cx.try_global::<SteamHandle>().map(|h| h.0.clone())
 }
 

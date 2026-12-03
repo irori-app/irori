@@ -415,7 +415,7 @@ impl SteamStore {
             read_at: (cache.read_at > 0).then_some(cache.read_at),
             hint_dismissed: settings.hint_dismissed,
             can_restart_steam: !irori_core::platform::in_steam_gamepad_ui(),
-            signed_in: self.session.read().is_some(),
+            signed_in: self.has_account(),
             steam_found: self.library.read().found,
         }
     }
@@ -440,7 +440,7 @@ impl SteamStore {
     /// The games read from the client, unless local Steam detection is off or
     /// a signed-in account lists the library itself.
     pub(crate) fn client_games(&self) -> Arc<ClientCache> {
-        if !self.local_enabled() || self.session.read().is_some() {
+        if !self.local_enabled() || self.has_account() {
             return Arc::default();
         }
         self.client_cache.read().clone()
@@ -606,7 +606,7 @@ impl SteamStore {
     /// changed.
     pub(crate) async fn refresh_client_library(&self, full: bool) -> bool {
         let mode = self.client_settings.read().mode;
-        if mode == ClientLibraryMode::Off || self.session.read().is_some() {
+        if mode == ClientLibraryMode::Off || self.has_account() {
             return false;
         }
         let read_at = self.client_cache.read().read_at;

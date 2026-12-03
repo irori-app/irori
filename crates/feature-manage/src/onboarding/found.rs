@@ -498,6 +498,7 @@ mod tests {
             runner,
             user: None,
             games: 0,
+            installed: 0,
             disabled: false,
             steam_local: true,
             expired: None,

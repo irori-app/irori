@@ -13,7 +13,8 @@
 //! listed and stopped on the host (`irori_core::host`) instead.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use irori_core::GameWatch;
 use irori_core::host::{self, HostProcess};
@@ -35,6 +36,16 @@ pub(crate) struct SteamGameWatch {
     seen_direct: AtomicBool,
     /// Whether the game's processes are the host's, Irori being a Flatpak.
     on_host: bool,
+    /// Shared active-watch counter owned by `SteamStore`, decremented on drop.
+    active_counter: Option<Arc<AtomicUsize>>,
+}
+
+impl Drop for SteamGameWatch {
+    fn drop(&mut self) {
+        if let Some(counter) = &self.active_counter {
+            counter.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
 }
 
 impl SteamGameWatch {
@@ -47,7 +58,14 @@ impl SteamGameWatch {
             seen_any: AtomicBool::new(false),
             seen_direct: AtomicBool::new(false),
             on_host: cfg!(target_os = "linux") && host::is_flatpak(),
+            active_counter: None,
         }
+    }
+
+    pub(crate) fn with_active_counter(mut self, counter: Arc<AtomicUsize>) -> Self {
+        counter.fetch_add(1, Ordering::SeqCst);
+        self.active_counter = Some(counter);
+        self
     }
 
     /// Whether the process with this command line and program belongs to

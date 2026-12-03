@@ -605,7 +605,7 @@ mod tests {
     fn snapshot_of(games: Vec<Arc<GameInfo>>, user: &UserData) -> LibrarySnapshot {
         LibrarySnapshot::new(
             1,
-            irori_services::copies::group(games, user, true),
+            irori_services::copies::group(games, user, true, None),
             HashMap::new(),
         )
     }

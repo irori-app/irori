@@ -38,22 +38,25 @@ mod watch;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_core::{
-    ClientAction, Event, EventBus, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery,
+    ClientAction, Event, EventBus, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery,
     InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, MAIN_ACCOUNT, OpContext,
-    Outcome, Paths, RemoveArgs, Runner, SettingsFn, Store, StoreAccount, UpdateRequest, UserInfo,
+    Outcome, Paths, RemoveArgs, Runner, SessionExpired, SettingsFn, Store, StoreAccount,
+    UpdateRequest, UserInfo,
 };
 use irori_steam_api::{Client, Endpoints};
 use parking_lot::{Mutex, RwLock};
 
-use account::{AccountFiles, LibraryCache, Session};
+use account::{AccountFiles, LibraryCache, LibraryGame, RemoteArt, Session};
 use client::ClientLink;
 use client_library::{ClientCache, ClientFiles, ClientSettings};
 pub use client_library::{ClientLibraryError, ClientLibraryMode, ClientLibraryState};
+pub use compat::login_switch::LocalSteamUser;
 pub use compat::{
     COMMAND as LAUNCH_COMMAND, CompatTool, CompatToolState, LaunchOptionsState, SteamRunning,
     ToolSource, variable as launch_variable, with_dll_overrides,
@@ -109,6 +112,15 @@ pub struct SteamHiddenGames {
     pub steam_found: bool,
 }
 
+#[derive(Clone)]
+struct AccountSlot {
+    id: String,
+    session: Session,
+    library: Arc<LibraryCache>,
+    fetched: Option<Instant>,
+    expired: Option<String>,
+}
+
 /// The Steam library store.
 pub struct SteamStore {
     bus: EventBus,
@@ -118,10 +130,16 @@ pub struct SteamStore {
     files: AccountFiles,
     client: Option<Client>,
     library: RwLock<Arc<Library>>,
-    session: RwLock<Option<Session>>,
-    account_library: RwLock<Arc<LibraryCache>>,
-    /// When the account's games were last fetched.
-    fetched: Mutex<Option<Instant>>,
+    /// Signed-in Steam accounts (`MAIN_ACCOUNT` first when present).
+    account_slots: RwLock<Vec<AccountSlot>>,
+    /// Store-page remote art shared across accounts and local-only installs.
+    remote_art: RwLock<HashMap<String, RemoteArt>>,
+    /// Cached `config/loginusers.vdf` entries so UI queries stay off disk.
+    local_users: RwLock<HashMap<String, LocalSteamUser>>,
+    /// Serialises account add/remove operations.
+    account_ops: tokio::sync::Mutex<()>,
+    /// Count of currently watched Steam games started by Irori.
+    active_watches: Arc<AtomicUsize>,
     /// Store pages already read, by app ID.
     details: Mutex<HashMap<String, ExtraInfo>>,
     /// One refresh at a time.
@@ -207,9 +225,11 @@ impl SteamStore {
             files,
             client,
             library: RwLock::new(Arc::default()),
-            session: RwLock::new(None),
-            account_library: RwLock::new(Arc::default()),
-            fetched: Mutex::new(None),
+            account_slots: RwLock::new(Vec::new()),
+            remote_art: RwLock::new(HashMap::new()),
+            local_users: RwLock::new(HashMap::new()),
+            account_ops: tokio::sync::Mutex::new(()),
+            active_watches: Arc::new(AtomicUsize::new(0)),
             details: Mutex::new(HashMap::new()),
             refreshing: tokio::sync::Mutex::new(()),
             me: me.clone(),
@@ -248,15 +268,127 @@ impl SteamStore {
         }
     }
 
-    /// The signed-in account with an access token that still works, renewed
-    /// when it is about to expire; `None` without an account or when Steam
-    /// can't renew it now.
-    async fn live_session(&self) -> Option<Session> {
-        let session = self.session.read().clone()?;
+    /// Steam's folder: the "Steam path" setting, Flatpak Steam, or the
+    /// platform's default location.
+    pub fn steam_dir_path(&self) -> PathBuf {
+        self.steam_dir()
+    }
+
+    /// SteamID64s in Steam's local `loginusers.vdf` that have "Remember my
+    /// password" enabled, read from memory cache (no UI-thread disk I/O).
+    pub fn local_remembered_steamids(&self) -> HashSet<String> {
+        self.local_users
+            .read()
+            .values()
+            .filter(|u| u.remember_password)
+            .map(|u| u.steamid.clone())
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_session(&self, session: Option<Session>) {
+        let mut slots = self.account_slots.write();
+        slots.clear();
+        if let Some(session) = session {
+            slots.push(AccountSlot {
+                id: MAIN_ACCOUNT.to_string(),
+                library: Arc::new(LibraryCache {
+                    steamid: session.steamid.clone(),
+                    ..Default::default()
+                }),
+                session,
+                fetched: None,
+                expired: None,
+            });
+        }
+    }
+
+    /// The primary/default signed-in Steam slot (honoring `store_default_accounts["steam"]`).
+    fn primary_slot(&self) -> Option<AccountSlot> {
+        let slots = self.account_slots.read();
+        if slots.is_empty() {
+            return None;
+        }
+        let default_id = (self.settings)()
+            .store_default_accounts
+            .get(Runner::Steam.id())
+            .cloned();
+        if let Some(default_id) = default_id
+            && let Some(found) = slots.iter().find(|s| s.session.steamid == default_id)
+        {
+            return Some(found.clone());
+        }
+        slots.first().cloned()
+    }
+
+    /// Resolve which signed-in Steam account should handle `app_name`:
+    /// 1. Per-game override (`game_accounts["steam:<id>"]`),
+    /// 2. Sole signed-in owner,
+    /// 3. Store default account (if it owns the game, or if no slot lists it),
+    /// 4. Currently active Steam client account (`MostRecent` in `loginusers.vdf`) if it owns it,
+    /// 5. First signed-in owner.
+    pub(crate) fn resolve_launch_account(&self, app_name: &str) -> Option<AccountSlot> {
+        let slots = self.account_slots.read().clone();
+        if slots.is_empty() {
+            return None;
+        }
+        let app_settings = (self.settings)();
+        let key = GameId::new(Runner::Steam, app_name).key();
+        if let Some(override_id) = app_settings.game_accounts.get(&key)
+            && let Some(found) = slots.iter().find(|s| s.session.steamid == *override_id)
+        {
+            return Some(found.clone());
+        }
+        let owners: Vec<&AccountSlot> = slots
+            .iter()
+            .filter(|s| s.library.games.iter().any(|g| g.app_id == app_name))
+            .collect();
+        if owners.len() == 1 {
+            return Some(owners[0].clone());
+        }
+        if let Some(default_id) = app_settings.store_default_accounts.get(Runner::Steam.id()) {
+            if let Some(found) = owners.iter().find(|s| s.session.steamid == *default_id) {
+                return Some((*found).clone());
+            }
+            if owners.is_empty()
+                && let Some(found) = slots.iter().find(|s| s.session.steamid == *default_id)
+            {
+                return Some(found.clone());
+            }
+        }
+        let active_local = self
+            .local_users
+            .read()
+            .values()
+            .find(|u| u.most_recent)
+            .map(|u| u.steamid.clone());
+        if let Some(active_id) = active_local
+            && let Some(found) = owners.iter().find(|s| s.session.steamid == active_id)
+        {
+            return Some((*found).clone());
+        }
+        owners
+            .first()
+            .copied()
+            .cloned()
+            .or_else(|| slots.first().cloned())
+    }
+
+    pub(crate) fn session_for_app(&self, app_name: &str) -> Option<Session> {
+        self.resolve_launch_account(app_name).map(|s| s.session)
+    }
+
+    async fn live_session_for_slot(&self, slot_id: &str) -> Option<Session> {
+        let session = self
+            .account_slots
+            .read()
+            .iter()
+            .find(|s| s.id == slot_id)
+            .map(|s| s.session.clone())?;
         let client = self.client().ok()?;
         match account::fresh(client, &session).await {
             Ok(Some(renewed)) => {
-                if let Err(e) = self.keep_session(&renewed).await {
+                if let Err(e) = self.keep_slot_session(slot_id, &renewed).await {
                     tracing::warn!("saving the Steam sign-in: {e:#}");
                 }
                 Some(renewed)
@@ -269,13 +401,73 @@ impl SteamStore {
         }
     }
 
-    /// Use a renewed session from now on and save it (off the runtime: the
-    /// keyring can take a while).
-    async fn keep_session(&self, session: &Session) -> Result<()> {
-        *self.session.write() = Some(session.clone());
-        let files = self.files.clone();
+    /// The primary signed-in account with an access token that still works.
+    async fn live_session(&self) -> Option<Session> {
+        let slot = self.primary_slot()?;
+        self.live_session_for_slot(&slot.id).await
+    }
+
+    pub(crate) async fn live_session_for_app(&self, app_name: &str) -> Option<Session> {
+        let slot = self.resolve_launch_account(app_name)?;
+        self.live_session_for_slot(&slot.id).await
+    }
+
+    /// Use a renewed session for `slot_id` from now on and save it.
+    async fn keep_slot_session(&self, slot_id: &str, session: &Session) -> Result<()> {
+        {
+            let mut slots = self.account_slots.write();
+            if let Some(slot) = slots.iter_mut().find(|s| s.id == slot_id) {
+                slot.session = session.clone();
+            }
+        }
+        let files = self.files.for_slot(slot_id);
         let to_save = session.clone();
         tokio::task::spawn_blocking(move || files.write_session(&to_save)).await?
+    }
+
+    fn next_slot_id(&self) -> String {
+        let existing = self.files.extra_slot_ids();
+        let max_disk = existing
+            .iter()
+            .filter_map(|id| id.parse::<u32>().ok())
+            .max()
+            .unwrap_or(1);
+        let max_mem = self
+            .account_slots
+            .read()
+            .iter()
+            .filter_map(|s| s.id.parse::<u32>().ok())
+            .max()
+            .unwrap_or(1);
+        (max_disk.max(max_mem).max(1) + 1).to_string()
+    }
+
+    /// Union of games across all signed-in Steam accounts, preferring directly
+    /// owned entries over family-shared entries and keeping the highest playtime.
+    fn merged_account_games(&self) -> Vec<LibraryGame> {
+        let slots = self.account_slots.read();
+        let mut by_app: HashMap<String, LibraryGame> = HashMap::new();
+        for slot in slots.iter() {
+            for game in &slot.library.games {
+                match by_app.get_mut(&game.app_id) {
+                    None => {
+                        by_app.insert(game.app_id.clone(), game.clone());
+                    }
+                    Some(existing) => {
+                        if existing.shared_by.is_some() && game.shared_by.is_none() {
+                            existing.shared_by = None;
+                        }
+                        existing.playtime_minutes =
+                            existing.playtime_minutes.max(game.playtime_minutes);
+                        existing.last_played = existing.last_played.max(game.last_played);
+                        existing.hidden |= game.hidden;
+                    }
+                }
+            }
+        }
+        let mut games: Vec<LibraryGame> = by_app.into_values().collect();
+        games.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+        games
     }
 
     fn client(&self) -> Result<&Client> {
@@ -285,32 +477,58 @@ impl SteamStore {
     }
 
     /// Re-read Steam's files and publish the installed games together with
-    /// the account's. Reports whether the library changed.
+    /// the accounts'. Reports whether the library changed.
     async fn scan(&self) -> Result<bool> {
-        if !self.local_enabled() {
+        if !self.local_enabled() && !self.has_account() {
             return Ok(self.publish(false, &[], &HashMap::new(), None));
         }
         let dir = self.steam_dir();
+        let local_enabled = self.local_enabled();
         let installs = self.steam_installs();
-        let account = self.account_library.read().clone();
+        let account_games = self.merged_account_games();
         let client = self.client_games();
-        let steamid = self.session.read().as_ref().map(|s| s.steamid.clone());
-        let (found, apps, art, hidden) = tokio::task::spawn_blocking(move || {
+        let steamids: Vec<String> = self
+            .account_slots
+            .read()
+            .iter()
+            .map(|s| s.session.steamid.clone())
+            .collect();
+        let (found, apps, art, hidden, local_users) = tokio::task::spawn_blocking(move || {
+            let local_users: HashMap<String, LocalSteamUser> =
+                compat::login_switch::local_users(&dir)
+                    .into_iter()
+                    .map(|u| (u.steamid.clone(), u))
+                    .collect();
+            if !local_enabled {
+                return (false, Vec::new(), HashMap::new(), None, local_users);
+            }
             let found = dir.join("steamapps").is_dir();
-            let hidden =
-                hidden::user_dir(&dir, steamid.as_deref()).and_then(|u| hidden::hidden_apps(&u));
+            let hidden = if steamids.is_empty() {
+                hidden::user_dir(&dir, None).and_then(|u| hidden::hidden_apps(&u))
+            } else {
+                let mut combined: Option<HashSet<String>> = None;
+                for sid in &steamids {
+                    if let Some(u) = hidden::user_dir(&dir, Some(sid))
+                        && let Some(set) = hidden::hidden_apps(&u)
+                    {
+                        combined.get_or_insert_with(HashSet::new).extend(set);
+                    }
+                }
+                combined
+            };
             let apps = scan::installed_apps(&installs);
             let ids = apps
                 .iter()
                 .map(|a| a.app_id.as_str())
-                .chain(account.games.iter().map(|g| g.app_id.as_str()))
+                .chain(account_games.iter().map(|g| g.app_id.as_str()))
                 .chain(client.games.iter().map(|g| g.app_id.as_str()));
             let art: HashMap<String, LocalArt> = ids
                 .map(|id| (id.to_string(), scan::local_art(&dir, id)))
                 .collect();
-            (found, apps, art, hidden)
+            (found, apps, art, hidden, local_users)
         })
         .await?;
+        *self.local_users.write() = local_users;
         Ok(self.publish(found, &apps, &art, hidden.as_ref()))
     }
 
@@ -323,9 +541,9 @@ impl SteamStore {
         art: &HashMap<String, LocalArt>,
         hidden: Option<&HashSet<String>>,
     ) -> bool {
-        let account = self.account_library.read().clone();
+        let account_games = self.merged_account_games();
         let client = self.client_games();
-        let remote = &account.art;
+        let remote = self.remote_art.read().clone();
         let client_hidden: HashSet<&str> = client
             .games
             .iter()
@@ -347,8 +565,7 @@ impl SteamStore {
         // Without an account, the games read from the Steam client stand in
         // for the account's ([`client_library`]).
         games.extend(
-            account
-                .games
+            account_games
                 .iter()
                 .chain(client.games.iter())
                 .filter(|g| !installed.contains(g.app_id.as_str()))
@@ -407,40 +624,106 @@ impl SteamStore {
         SteamHiddenGames {
             known: library.hidden_known,
             count: library.games.iter().filter(|g| g.store_hidden).count(),
-            signed_in: self.session.read().is_some(),
+            signed_in: self.has_account(),
             steam_found: library.found,
         }
     }
 
-    /// Fetch the signed-in account's games (and art the cache lacks) when
-    /// they are older than [`LIBRARY_MAX_AGE`] or `full` is set. Reports
-    /// whether anything changed.
-    async fn refresh_account(&self, full: bool) -> Result<bool> {
-        let session = self.session.read().clone();
-        let stale = self
+    /// Refresh one Steam account slot, updating its saved cache and tracking
+    /// session expiry. Reports whether its game list changed.
+    async fn refresh_slot(&self, slot_id: &str, full: bool) -> Result<bool> {
+        let slot = self
+            .account_slots
+            .read()
+            .iter()
+            .find(|s| s.id == slot_id)
+            .cloned()
+            .context("This Steam account is no longer here")?;
+        let stale = slot
             .fetched
-            .lock()
             .is_none_or(|at| at.elapsed() >= LIBRARY_MAX_AGE);
-        let mut cache = (*self.account_library.read().clone()).clone();
-        let before = cache.clone();
-        if let Some(session) = session.filter(|_| full || stale) {
-            let client = self.client()?;
-            let session = match account::fresh(client, &session).await? {
+        if !full && !stale {
+            return Ok(false);
+        }
+        let client = self.client()?;
+        let fetched = async {
+            let session = match account::fresh(client, &slot.session).await? {
                 Some(renewed) => {
-                    self.keep_session(&renewed).await?;
+                    self.keep_slot_session(slot_id, &renewed).await?;
                     renewed
                 }
-                None => session,
+                None => slot.session.clone(),
             };
             let (games, renewed) = account::fetch_library_renewing(client, &session).await?;
             if let Some(renewed) = &renewed {
-                self.keep_session(renewed).await?;
+                self.keep_slot_session(slot_id, renewed).await?;
             }
-            cache.games = games;
-            cache.steamid = session.steamid.clone();
-            *self.fetched.lock() = Some(Instant::now());
+            Ok::<_, anyhow::Error>((session.steamid, games))
         }
-        // Art the cache has none for, asked for once per app.
+        .await;
+
+        let (steamid, games) = match fetched {
+            Ok(v) => {
+                if let Some(s) = self
+                    .account_slots
+                    .write()
+                    .iter_mut()
+                    .find(|s| s.id == slot_id)
+                {
+                    s.expired = None;
+                }
+                v
+            }
+            Err(e) => {
+                if let Some(expired) = SessionExpired::of(&e) {
+                    if let Some(s) = self
+                        .account_slots
+                        .write()
+                        .iter_mut()
+                        .find(|s| s.id == slot_id)
+                    {
+                        s.expired = Some(expired.reason.clone());
+                    }
+                    let several = self.account_slots.read().len() > 1;
+                    if several {
+                        let name = self.display_name(&slot.session);
+                        return Err(SessionExpired::new(
+                            Runner::Steam,
+                            format!("{name}: {}", expired.reason),
+                        )
+                        .into());
+                    }
+                }
+                return Err(e);
+            }
+        };
+
+        let mut cache = (*slot.library).clone();
+        let changed = cache.games != games || cache.steamid != steamid;
+        cache.steamid = steamid;
+        cache.games = games;
+        if slot_id == MAIN_ACCOUNT {
+            cache.art = self.remote_art.read().clone();
+        }
+        if changed {
+            let files = self.files.for_slot(slot_id);
+            let to_write = cache.clone();
+            tokio::task::spawn_blocking(move || files.write_library(&to_write)).await??;
+        }
+        if let Some(s) = self
+            .account_slots
+            .write()
+            .iter_mut()
+            .find(|s| s.id == slot_id)
+        {
+            s.library = Arc::new(cache);
+            s.fetched = Some(Instant::now());
+        }
+        Ok(changed)
+    }
+
+    /// Fetch missing store-page art once per app and persist in main library cache.
+    async fn refresh_missing_art(&self) -> Result<bool> {
         let missing: Vec<u32> = self
             .library
             .read()
@@ -448,28 +731,98 @@ impl SteamStore {
             .iter()
             .filter_map(|id| id.parse().ok())
             .collect();
-        if !missing.is_empty()
-            && let Some(client) = &self.client
-        {
-            let language = entries::store_language(&(self.settings)().ui_language);
-            match client.store_assets(&missing, language, "US").await {
-                Ok(found) => {
-                    for id in missing {
-                        let art = found.get(&id).map(entries::remote_art).unwrap_or_default();
-                        cache.art.insert(id.to_string(), art);
-                    }
-                }
-                Err(e) => tracing::warn!("reading Steam store art: {e:#}"),
-            }
-        }
-        if cache == before {
+        if missing.is_empty() {
             return Ok(false);
         }
-        let files = self.files.clone();
-        let to_write = cache.clone();
-        tokio::task::spawn_blocking(move || files.write_library(&to_write)).await??;
-        *self.account_library.write() = Arc::new(cache);
+        let Some(client) = &self.client else {
+            return Ok(false);
+        };
+        let language = entries::store_language(&(self.settings)().ui_language);
+        let found = match client.store_assets(&missing, language, "US").await {
+            Ok(found) => found,
+            Err(e) => {
+                tracing::warn!("reading Steam store art: {e:#}");
+                return Ok(false);
+            }
+        };
+        let mut updated_art = self.remote_art.read().clone();
+        let mut changed = false;
+        for id in missing {
+            let key = id.to_string();
+            let art = found.get(&id).map(entries::remote_art).unwrap_or_default();
+            if updated_art.get(&key) != Some(&art) {
+                updated_art.insert(key, art);
+                changed = true;
+            }
+        }
+        if !changed {
+            return Ok(false);
+        }
+        *self.remote_art.write() = updated_art.clone();
+        let main_cache = {
+            let slots = self.account_slots.read();
+            if let Some(main) = slots.iter().find(|s| s.id == MAIN_ACCOUNT) {
+                let mut c = (*main.library).clone();
+                c.art = updated_art;
+                c
+            } else {
+                LibraryCache {
+                    art: updated_art,
+                    ..Default::default()
+                }
+            }
+        };
+        let files = self.files.for_slot(MAIN_ACCOUNT);
+        tokio::task::spawn_blocking(move || files.write_library(&main_cache)).await??;
         Ok(true)
+    }
+
+    /// Refresh every signed-in account and any missing store art.
+    async fn refresh_all_accounts(&self, full: bool) -> Result<bool> {
+        let slot_ids: Vec<String> = self
+            .account_slots
+            .read()
+            .iter()
+            .map(|s| s.id.clone())
+            .collect();
+        let mut changed = false;
+        let mut first_error: Option<anyhow::Error> = None;
+        let results =
+            futures::future::join_all(slot_ids.iter().map(|id| self.refresh_slot(id, full))).await;
+        for result in results {
+            match result {
+                Ok(c) => changed |= c,
+                Err(e) => {
+                    let replaces = match &first_error {
+                        None => true,
+                        Some(old) => {
+                            SessionExpired::of(old).is_none() && SessionExpired::of(&e).is_some()
+                        }
+                    };
+                    if replaces {
+                        first_error = Some(e);
+                    } else {
+                        tracing::warn!("refreshing Steam account: {e:#}");
+                    }
+                }
+            }
+        }
+        if let Ok(art_changed) = self.refresh_missing_art().await {
+            changed |= art_changed;
+        }
+        match first_error {
+            Some(e) if !changed => Err(e),
+            Some(e) => {
+                // Still report session expiry even if another account changed.
+                if SessionExpired::of(&e).is_some() {
+                    Err(e)
+                } else {
+                    tracing::warn!("refreshing Steam: {e:#}");
+                    Ok(true)
+                }
+            }
+            None => Ok(changed),
+        }
     }
 
     /// Watch the `steamapps` folders of every Steam library and read the
@@ -554,14 +907,18 @@ impl SteamStore {
     }
 
     /// The signed-in account's name as Steam shows it on this computer, else
-    /// its remembered persona name, else its SteamID64.
+    /// its remembered persona name, else its SteamID64. Reads memory cache only.
     fn display_name(&self, session: &Session) -> String {
-        scan::persona_name(&self.steam_dir(), &session.steamid)
-            .or_else(|| {
-                let name = session.account_name.trim();
-                (!name.is_empty()).then(|| name.to_string())
-            })
-            .unwrap_or_else(|| session.steamid.clone())
+        if let Some(u) = self.local_users.read().get(&session.steamid)
+            && !u.persona_name.trim().is_empty()
+        {
+            return u.persona_name.clone();
+        }
+        let name = session.account_name.trim();
+        if !name.is_empty() {
+            return name.to_string();
+        }
+        session.steamid.clone()
     }
 
     /// The Steam Play compatibility tools installed and the one Steam runs
@@ -582,7 +939,7 @@ impl SteamStore {
     /// The game's launch options in Steam (the account's `localconfig.vdf`)
     /// and whether they can be changed now.
     pub async fn launch_options(&self, app_name: &str) -> Result<LaunchOptionsState> {
-        let steamid = self.session.read().as_ref().map(|s| s.steamid.clone());
+        let steamid = self.session_for_app(app_name).map(|s| s.steamid);
         compat::launch_options_state(&self.steam_dir(), steamid, app_name).await
     }
 
@@ -590,7 +947,7 @@ impl SteamStore {
     /// `None`. Only that value of Steam's account settings changes. Fails
     /// with [`SteamRunning`] while Steam runs: Steam would overwrite it.
     pub async fn set_launch_options(&self, app_name: &str, line: Option<String>) -> Result<()> {
-        let steamid = self.session.read().as_ref().map(|s| s.steamid.clone());
+        let steamid = self.session_for_app(app_name).map(|s| s.steamid);
         compat::set_launch_options(&self.steam_dir(), steamid, app_name, line).await
     }
 
@@ -600,9 +957,9 @@ impl SteamStore {
         compat::close_steam(&self.steam_dir()).await
     }
 
-    /// Whether a Steam account is signed in to Irori, which friends need.
+    /// Whether any Steam account is signed in to Irori, which friends need.
     pub fn has_account(&self) -> bool {
-        self.session.read().is_some()
+        !self.account_slots.read().is_empty()
     }
 
     /// The account's friends, with what they are playing; `None` without a
@@ -657,38 +1014,82 @@ impl Store for SteamStore {
         Runner::Steam
     }
 
-    /// Reads Steam's files and the saved account (no network).
+    /// Reads Steam's files and every saved Steam account (no network).
     async fn init(&self) -> Result<()> {
         *self.runtime.lock() = tokio::runtime::Handle::try_current().ok();
         let files = self.files.clone();
-        let (session, cache) =
-            tokio::task::spawn_blocking(move || (files.read_session(), files.read_library()))
-                .await?;
+        let dir = self.steam_dir();
+        let (slots, art, local_users) = tokio::task::spawn_blocking(move || {
+            let local_users: HashMap<String, LocalSteamUser> =
+                compat::login_switch::local_users(&dir)
+                    .into_iter()
+                    .map(|u| (u.steamid.clone(), u))
+                    .collect();
+            let mut slots = Vec::new();
+            let main_files = files.for_slot(MAIN_ACCOUNT);
+            let main_session = main_files.read_session();
+            let main_cache = main_files.read_library();
+            let art = main_cache.art.clone();
+            if let Some(session) = main_session {
+                let library = if session.steamid == main_cache.steamid {
+                    main_cache
+                } else {
+                    LibraryCache {
+                        steamid: session.steamid.clone(),
+                        ..Default::default()
+                    }
+                };
+                slots.push(AccountSlot {
+                    id: MAIN_ACCOUNT.to_string(),
+                    session,
+                    library: Arc::new(library),
+                    fetched: None,
+                    expired: None,
+                });
+            }
+            for id in files.extra_slot_ids() {
+                let slot_files = files.for_slot(&id);
+                let Some(session) = slot_files.read_session() else {
+                    continue;
+                };
+                let cache = slot_files.read_library();
+                let library = if session.steamid == cache.steamid {
+                    cache
+                } else {
+                    LibraryCache {
+                        steamid: session.steamid.clone(),
+                        ..Default::default()
+                    }
+                };
+                slots.push(AccountSlot {
+                    id,
+                    session,
+                    library: Arc::new(library),
+                    fetched: None,
+                    expired: None,
+                });
+            }
+            (slots, art, local_users)
+        })
+        .await?;
         self.load_client_library().await?;
-        // A library cached for another account is not this one's.
-        let cache = match &session {
-            Some(s) if s.steamid == cache.steamid => cache,
-            _ => LibraryCache {
-                art: cache.art,
-                ..Default::default()
-            },
-        };
-        *self.session.write() = session;
-        *self.account_library.write() = Arc::new(cache);
-        if self.local_enabled() || self.session.read().is_some() {
+        *self.local_users.write() = local_users;
+        *self.remote_art.write() = art;
+        *self.account_slots.write() = slots;
+        if self.local_enabled() || self.has_account() {
             self.scan().await?;
         }
         self.watch_libraries();
         Ok(())
     }
 
-    /// The signed-in Steam account, else a local "account" while Steam local
-    /// detection is enabled and Steam is installed; none otherwise.
+    /// The primary signed-in Steam account, else a local "account" while Steam
+    /// local detection is enabled and Steam is installed; none otherwise.
     fn user(&self) -> Option<UserInfo> {
-        if let Some(session) = self.session.read().as_ref() {
+        if let Some(slot) = self.primary_slot() {
             return Some(UserInfo {
-                account_id: session.steamid.clone(),
-                display_name: self.display_name(session),
+                account_id: slot.session.steamid.clone(),
+                display_name: self.display_name(&slot.session),
             });
         }
         (self.local_enabled() && self.library.read().found).then(|| UserInfo {
@@ -697,21 +1098,45 @@ impl Store for SteamStore {
         })
     }
 
-    /// The signed-in Steam account; installed games need none.
+    /// Every signed-in Steam account; installed games need none.
     fn accounts(&self) -> Vec<StoreAccount> {
-        let Some(session) = self.session.read().clone() else {
+        let slots = self.account_slots.read();
+        if slots.is_empty() {
             return Vec::new();
-        };
+        }
         let library = self.library.read();
-        vec![StoreAccount {
-            slot: MAIN_ACCOUNT.to_string(),
-            account_id: session.steamid.clone(),
-            display_name: self.display_name(&session),
-            signed_in: true,
-            games: self.account_library.read().games.len(),
-            installed: library.games.iter().filter(|g| g.is_installed).count(),
-            expired: None,
-        }]
+        let single = slots.len() == 1;
+        slots
+            .iter()
+            .map(|slot| {
+                let installed = if single {
+                    library.games.iter().filter(|g| g.is_installed).count()
+                } else {
+                    slot.library
+                        .games
+                        .iter()
+                        .filter(|g| library.manifests.contains_key(&g.app_id))
+                        .count()
+                };
+                StoreAccount {
+                    slot: slot.id.clone(),
+                    account_id: slot.session.steamid.clone(),
+                    display_name: self.display_name(&slot.session),
+                    signed_in: true,
+                    games: slot.library.games.len(),
+                    installed,
+                    expired: slot.expired.clone(),
+                }
+            })
+            .collect()
+    }
+
+    fn can_add_account(&self) -> bool {
+        true
+    }
+
+    fn account_login_flow(&self, _slot: Option<&str>) -> LoginFlow {
+        LoginFlow::InApp
     }
 
     /// Irori draws Steam's sign-in itself ([`signin`]).
@@ -719,10 +1144,15 @@ impl Store for SteamStore {
         LoginFlow::InApp
     }
 
+    async fn login(&self, input: &str) -> Result<UserInfo> {
+        self.account_login(None, input).await
+    }
+
     /// Completes a connection with the payload [`signin::web_login_input`] or
     /// [`signin::api_key_login_input`] built: reads the account's games (which
-    /// proves the credentials work), then keeps them.
-    async fn login(&self, input: &str) -> Result<UserInfo> {
+    /// proves the credentials work), then keeps them in `slot` or a new slot.
+    async fn account_login(&self, slot: Option<&str>, input: &str) -> Result<UserInfo> {
+        let _ops = self.account_ops.lock().await;
         let session = account::parse_login_input(input)?;
         let client = self.client()?;
         let session = account::fresh(client, &session).await?.unwrap_or(session);
@@ -737,23 +1167,86 @@ impl Store for SteamStore {
         {
             session.account_name = me.personaname;
         }
-        let files = self.files.clone();
-        let mut cache = (*self.account_library.read().clone()).clone();
-        cache.steamid = session.steamid.clone();
-        cache.games = games;
+
+        // Refresh local_users cache before checking display name.
+        let dir = self.steam_dir();
+        if let Ok(local_users) = tokio::task::spawn_blocking(move || {
+            compat::login_switch::local_users(&dir)
+                .into_iter()
+                .map(|u| (u.steamid.clone(), u))
+                .collect::<HashMap<String, LocalSteamUser>>()
+        })
+        .await
+        {
+            *self.local_users.write() = local_users;
+        }
+
+        let target_slot = {
+            let slots = self.account_slots.read();
+            if let Some(id) = slot {
+                // Reject switching an existing slot to a SteamID already in another slot.
+                if let Some(other) = slots
+                    .iter()
+                    .find(|s| s.id != id && s.session.steamid == session.steamid)
+                {
+                    let name = self.display_name(&other.session);
+                    bail!("“{name}” is already logged in to Steam.");
+                }
+                id.to_string()
+            } else if let Some(existing) =
+                slots.iter().find(|s| s.session.steamid == session.steamid)
+            {
+                if existing.expired.is_some() {
+                    existing.id.clone()
+                } else {
+                    let name = self.display_name(&existing.session);
+                    bail!("“{name}” is already logged in to Steam.");
+                }
+            } else if !slots.iter().any(|s| s.id == MAIN_ACCOUNT) {
+                MAIN_ACCOUNT.to_string()
+            } else {
+                drop(slots);
+                self.next_slot_id()
+            }
+        };
+
+        let files = self.files.for_slot(&target_slot);
+        let cache = LibraryCache {
+            steamid: session.steamid.clone(),
+            games,
+            art: if target_slot == MAIN_ACCOUNT {
+                self.remote_art.read().clone()
+            } else {
+                HashMap::new()
+            },
+        };
         let (to_save, cache_to_save) = (session.clone(), cache.clone());
         tokio::task::spawn_blocking(move || -> Result<()> {
             files.write_session(&to_save)?;
             files.write_library(&cache_to_save)
         })
         .await??;
-        *self.session.write() = Some(session.clone());
-        *self.account_library.write() = Arc::new(cache);
-        *self.fetched.lock() = Some(Instant::now());
+
+        {
+            let mut slots = self.account_slots.write();
+            let new_slot = AccountSlot {
+                id: target_slot.clone(),
+                session: session.clone(),
+                library: Arc::new(cache),
+                fetched: Some(Instant::now()),
+                expired: None,
+            };
+            if let Some(existing) = slots.iter_mut().find(|s| s.id == target_slot) {
+                *existing = new_slot;
+            } else if target_slot == MAIN_ACCOUNT {
+                slots.insert(0, new_slot);
+            } else {
+                slots.push(new_slot);
+            }
+        }
+
         self.scan().await?;
-        // Store art for the games new to the library (fetched is already fresh,
-        // so this only queries public store assets without re-reading the account).
-        let _ = self.refresh_account(false).await;
+        let _ = self.refresh_missing_art().await;
         let _ = self.scan().await;
         self.bus.emit(Event::AccountChanged(Runner::Steam));
         self.bus.emit(Event::LibraryChanged(Runner::Steam));
@@ -763,35 +1256,95 @@ impl Store for SteamStore {
         })
     }
 
-    /// Forgets the account and the games it added; installed games stay.
+    /// Forgets every signed-in Steam account; installed games stay.
     async fn logout(&self) -> Result<()> {
-        let files = self.files.clone();
-        let art = self.account_library.read().art.clone();
-        let cache = LibraryCache {
-            art,
-            ..Default::default()
-        };
-        let to_write = cache.clone();
+        let slot_ids: Vec<String> = self
+            .account_slots
+            .read()
+            .iter()
+            .map(|s| s.id.clone())
+            .collect();
+        for id in slot_ids {
+            self.account_logout(&id).await?;
+        }
+        Ok(())
+    }
+
+    /// Forgets one signed-in Steam account; other accounts and installed games stay.
+    async fn account_logout(&self, slot: &str) -> Result<()> {
+        let _ops = self.account_ops.lock().await;
+        let files = self.files.for_slot(slot);
+        let root_files = self.files.clone();
+        let art = self.remote_art.read().clone();
+        let slot_owned = slot.to_string();
         tokio::task::spawn_blocking(move || -> Result<()> {
-            files.remove_session()?;
-            files.write_library(&to_write)
+            if slot_owned == MAIN_ACCOUNT {
+                files.remove_session()?;
+                let cache = LibraryCache {
+                    art,
+                    ..Default::default()
+                };
+                files.write_library(&cache)?;
+            } else {
+                files.remove_session()?;
+                root_files.remove_slot_dirs(&slot_owned);
+            }
+            Ok(())
         })
         .await??;
-        *self.session.write() = None;
-        *self.account_library.write() = Arc::new(cache);
-        *self.fetched.lock() = None;
-        *self.friends.lock().await = Friends::default();
+        self.account_slots.write().retain(|s| s.id != slot);
+        if !self.has_account() {
+            *self.friends.lock().await = Friends::default();
+        }
         self.scan().await?;
         self.bus.emit(Event::AccountChanged(Runner::Steam));
         self.bus.emit(Event::LibraryChanged(Runner::Steam));
         Ok(())
     }
 
-    /// Disconnect Steam completely: sign out the optional account, stop and
+    async fn refresh_account(&self, slot: &str, full: bool) -> Result<()> {
+        let changed = self.refresh_slot(slot, full).await?;
+        if changed {
+            let _ = self.refresh_missing_art().await;
+            self.scan().await?;
+            self.bus.emit(Event::LibraryChanged(Runner::Steam));
+        }
+        Ok(())
+    }
+
+    fn game_account(&self, app_name: &str) -> Option<UserInfo> {
+        if self.account_slots.read().len() < 2 {
+            return None;
+        }
+        let slot = self.resolve_launch_account(app_name)?;
+        Some(UserInfo {
+            account_id: slot.session.steamid.clone(),
+            display_name: self.display_name(&slot.session),
+        })
+    }
+
+    fn game_owners(&self) -> HashMap<String, Vec<String>> {
+        let slots = self.account_slots.read();
+        let mut owners: HashMap<String, Vec<String>> = HashMap::new();
+        if slots.len() < 2 {
+            return owners;
+        }
+        for slot in slots.iter() {
+            for game in &slot.library.games {
+                owners
+                    .entry(game.app_id.clone())
+                    .or_default()
+                    .push(slot.session.steamid.clone());
+            }
+        }
+        owners
+    }
+
+    /// Disconnect Steam completely: sign out every optional account, stop and
     /// forget Steam client library reading, stop watching `steamapps`, and
     /// clear the in-memory library. Installed games on disk stay untouched.
     async fn disconnect(&self) -> Result<()> {
-        if self.session.read().is_some() {
+        if self.has_account() {
             self.logout().await?;
         }
         let client_state = self.client_library_state();
@@ -813,7 +1366,7 @@ impl Store for SteamStore {
     }
 
     async fn set_active(&self, active: bool) -> Result<()> {
-        if !active && self.session.read().is_none() {
+        if !active && !self.has_account() {
             *self.watcher.lock() = None;
             *self.library.write() = Arc::default();
         } else {
@@ -825,22 +1378,22 @@ impl Store for SteamStore {
         Ok(())
     }
 
-    /// Reads Steam's files again and, when signed in, the account's games
+    /// Reads Steam's files again and, when signed in, each account's games
     /// (every [`LIBRARY_MAX_AGE`], or now when `full`). The installed games
     /// are published even when Steam can't be reached.
     async fn refresh(&self, full: bool) -> Result<()> {
         let _one = self.refreshing.lock().await;
-        if !self.local_enabled() && self.session.read().is_none() {
+        if !self.local_enabled() && !self.has_account() {
             *self.watcher.lock() = None;
             return Ok(());
         }
         let found = self.library.read().found;
         let mut changed = self.scan().await?;
-        // Working offline, the account's library stays as last read.
+        // Working offline, the accounts' libraries stay as last read.
         let account = if irori_core::net::working_offline() {
             Ok(false)
         } else {
-            self.refresh_account(full).await
+            self.refresh_all_accounts(full).await
         };
         if matches!(account, Ok(true)) {
             changed |= self.scan().await?;
@@ -976,6 +1529,18 @@ impl Store for SteamStore {
             cfg!(windows) || windows_build,
         );
         let install_path = game.install.as_ref().map(|i| i.install_path.clone());
+        if self.account_slots.read().len() > 1
+            && matches!(self.opener, client::Opener::System)
+            && let Some(target_slot) = self.resolve_launch_account(app_name)
+        {
+            let other_running = self.active_watches.load(Ordering::SeqCst) > 0;
+            compat::prepare_account_for_launch(
+                &self.steam_dir(),
+                &target_slot.session.steamid,
+                other_running,
+            )
+            .await?;
+        }
         // Steam is handed the game here, detached, rather than started as the
         // session's program: a Steam this starts must not end with the
         // session or depend on Irori.
@@ -989,11 +1554,14 @@ impl Store for SteamStore {
         Ok(LaunchPlan {
             command: client::handed_over(),
             track_wineserver: false,
-            watch: Some(Arc::new(watch::SteamGameWatch::new(
-                game.app_name.to_string(),
-                install_path.unwrap_or_default(),
-                manifest,
-            ))),
+            watch: Some(Arc::new(
+                watch::SteamGameWatch::new(
+                    game.app_name.to_string(),
+                    install_path.unwrap_or_default(),
+                    manifest,
+                )
+                .with_active_counter(self.active_watches.clone()),
+            )),
         })
     }
 
@@ -1040,13 +1608,29 @@ impl Store for SteamStore {
             return Ok(HashMap::new());
         }
         let dir = self.steam_dir();
-        let steamid = self.session.read().as_ref().map(|s| s.steamid.clone());
-        let mut minutes =
-            tokio::task::spawn_blocking(move || scan::playtime_minutes(&dir, steamid.as_deref()))
-                .await?;
-        let account = self.account_library.read().clone();
+        let steamids: Vec<String> = self
+            .account_slots
+            .read()
+            .iter()
+            .map(|s| s.session.steamid.clone())
+            .collect();
+        let mut minutes = tokio::task::spawn_blocking(move || {
+            if steamids.is_empty() {
+                return scan::playtime_minutes(&dir, None);
+            }
+            let mut combined: HashMap<String, u64> = HashMap::new();
+            for sid in &steamids {
+                for (app, mins) in scan::playtime_minutes(&dir, Some(sid)) {
+                    let entry = combined.entry(app).or_default();
+                    *entry = (*entry).max(mins);
+                }
+            }
+            combined
+        })
+        .await?;
+        let account_games = self.merged_account_games();
         let client = self.client_games();
-        for game in account.games.iter().chain(client.games.iter()) {
+        for game in account_games.iter().chain(client.games.iter()) {
             if game.playtime_minutes > 0 {
                 let entry = minutes.entry(game.app_id.clone()).or_default();
                 *entry = (*entry).max(game.playtime_minutes);
@@ -1343,13 +1927,13 @@ mod tests {
 
         // A signed-in account never takes another user's hidden games.
         write_hidden("620");
-        *s.session.write() = Some(
+        s.set_test_session(Some(
             account::parse_login_input(&account::api_key_login_input(
                 76_561_197_960_265_728u64 + 9,
                 "0123456789abcdef0123456789abcdef",
             ))
             .unwrap(),
-        );
+        ));
         s.scan().await.unwrap();
         assert!(!s.game("620").unwrap().store_hidden);
         let state = s.hidden_games();
@@ -1503,7 +2087,7 @@ mod tests {
         ))
         .unwrap();
         s.login(&input).await.unwrap();
-        assert_eq!(s.account_library.read().games.len(), 1);
+        assert_eq!(s.merged_account_games().len(), 1);
         let saved = s.files.read_session().unwrap();
         assert_eq!(
             saved.auth(),
@@ -1817,5 +2401,161 @@ mod tests {
             steam.join("steamapps/appmanifest_620.acf").is_file(),
             "disconnect never deletes installed game files on disk"
         );
+    }
+
+    #[tokio::test]
+    async fn multi_account_login_dedup_persistence_and_resolution() {
+        use irori_depot::test_server::{Resp, TestServer};
+
+        let alice_id = 76_561_198_000_000_001u64;
+        let bob_id = 76_561_198_000_000_002u64;
+        let server = TestServer::start(move |req| {
+            let path = req.path.as_str();
+            if path.starts_with("/IPlayerService/GetOwnedGames/v1") {
+                if path.contains(&alice_id.to_string()) {
+                    return Resp::json(serde_json::json!({
+                        "response": {
+                            "games": [
+                                { "appid": 620, "name": "Portal 2", "playtime_forever": 100 },
+                                { "appid": 400, "name": "Portal", "playtime_forever": 20 }
+                            ]
+                        }
+                    }));
+                }
+                if path.contains(&bob_id.to_string()) {
+                    return Resp::json(serde_json::json!({
+                        "response": {
+                            "games": [
+                                { "appid": 620, "name": "Portal 2", "playtime_forever": 50 },
+                                { "appid": 70, "name": "Half-Life", "playtime_forever": 80 }
+                            ]
+                        }
+                    }));
+                }
+            }
+            if path.starts_with("/ISteamUser/GetPlayerSummaries/v2") {
+                let name = if path.contains(&alice_id.to_string()) {
+                    "Alice"
+                } else {
+                    "Bob"
+                };
+                let sid = if path.contains(&alice_id.to_string()) {
+                    alice_id.to_string()
+                } else {
+                    bob_id.to_string()
+                };
+                return Resp::json(serde_json::json!({
+                    "response": {
+                        "players": [{ "steamid": sid, "personaname": name }]
+                    }
+                }));
+            }
+            Resp::status(404)
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let steam = dir.path().join("Steam");
+        std::fs::create_dir_all(steam.join("config")).unwrap();
+        std::fs::write(
+            steam.join("config/loginusers.vdf"),
+            format!(
+                "\"users\"\n{{\n\t\"{alice_id}\"\n\t{{\n\t\t\"PersonaName\"\t\t\"Alice\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}}\n\t\"{bob_id}\"\n\t{{\n\t\t\"PersonaName\"\t\t\"Bob\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"MostRecent\"\t\t\"0\"\n\t}}\n}}\n"
+            ),
+        )
+        .unwrap();
+        write_manifest(&steam, "620", "Portal 2");
+
+        let app_settings = Arc::new(RwLock::new(AppSettings::default()));
+        let settings_reader: SettingsFn = {
+            let app_settings = app_settings.clone();
+            Arc::new(move || Arc::new(app_settings.read().clone()))
+        };
+        let endpoints = Endpoints {
+            api: server.base(),
+            store: server.base(),
+            login: server.base(),
+            assets: server.base(),
+        };
+        let s = SteamStore::with_layout(
+            EventBus::new(),
+            settings_reader.clone(),
+            steam.clone(),
+            &steam.join("irori"),
+            endpoints.clone(),
+        );
+        s.init().await.unwrap();
+        assert!(s.can_add_account());
+        assert_eq!(s.local_remembered_steamids().len(), 2);
+
+        let alice_in = account::api_key_login_input(alice_id, "0123456789abcdef0123456789abcdef");
+        let bob_in = account::api_key_login_input(bob_id, "fedcba9876543210fedcba9876543210");
+        s.account_login(None, &alice_in).await.unwrap();
+        assert_eq!(s.accounts().len(), 1);
+        assert!(s.game_owners().is_empty());
+
+        // Duplicate SteamID is refused.
+        assert!(s.account_login(None, &alice_in).await.is_err());
+
+        // Second Steam account lands in slot "2" and merges libraries.
+        s.account_login(None, &bob_in).await.unwrap();
+        let accts = s.accounts();
+        assert_eq!(accts.len(), 2);
+        assert_eq!(accts[0].slot, MAIN_ACCOUNT);
+        assert_eq!(accts[1].slot, "2");
+        assert!(s.game("400").is_some());
+        assert!(s.game("70").is_some());
+
+        let owners = s.game_owners();
+        assert_eq!(
+            owners["620"],
+            vec![alice_id.to_string(), bob_id.to_string()]
+        );
+        assert_eq!(owners["400"], vec![alice_id.to_string()]);
+        assert_eq!(owners["70"], vec![bob_id.to_string()]);
+
+        // Sole owner wins regardless of store default.
+        assert_eq!(s.game_account("70").unwrap().account_id, bob_id.to_string());
+        assert_eq!(
+            s.game_account("400").unwrap().account_id,
+            alice_id.to_string()
+        );
+
+        // Store default breaks ties for shared game 620.
+        app_settings
+            .write()
+            .store_default_accounts
+            .insert(Runner::Steam.id().to_string(), bob_id.to_string());
+        assert_eq!(
+            s.game_account("620").unwrap().account_id,
+            bob_id.to_string()
+        );
+
+        // Per-game override beats store default.
+        app_settings.write().game_accounts.insert(
+            GameId::new(Runner::Steam, "620").key(),
+            alice_id.to_string(),
+        );
+        assert_eq!(
+            s.game_account("620").unwrap().account_id,
+            alice_id.to_string()
+        );
+
+        // Reloading from disk preserves both accounts (main at root, slot 2 under accounts/2).
+        let reloaded = SteamStore::with_layout(
+            EventBus::new(),
+            settings_reader,
+            steam.clone(),
+            &steam.join("irori"),
+            endpoints,
+        );
+        reloaded.init().await.unwrap();
+        assert_eq!(reloaded.accounts().len(), 2);
+        assert!(reloaded.game("70").is_some());
+        assert!(reloaded.game("400").is_some());
+
+        // Logging out slot 2 leaves Alice intact.
+        reloaded.account_logout("2").await.unwrap();
+        assert_eq!(reloaded.accounts().len(), 1);
+        assert_eq!(reloaded.accounts()[0].account_id, alice_id.to_string());
     }
 }

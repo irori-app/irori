@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::{
     AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -18,6 +18,47 @@ use crate::login::open_login_dialog;
 use crate::stores::website_url_and_blurb;
 
 use super::ACCOUNT_STORES;
+use super::importers::ExternalLauncher;
+
+/// Which item in the Stores Hub left rail is currently selected in the right
+/// detail canvas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum SourceSelection {
+    Store(Runner),
+    Importer(ExternalLauncher),
+    WineLauncher(irori_launchers::LauncherKind),
+}
+
+/// Whether `runner` participates in automatic multi-store copy grouping and
+/// can be marked as the primary store (issue #484).
+pub(crate) fn supports_primary_store(runner: Runner) -> bool {
+    !matches!(runner, Runner::Sideload | Runner::Emulation)
+}
+
+/// Format `path` with a leading `~/` when it sits under the user's home folder.
+pub(crate) fn shorten_home_path(path: &std::path::Path) -> String {
+    let home = irori_runtime::locations::home();
+    if !home.as_os_str().is_empty()
+        && let Ok(rel) = path.strip_prefix(&home)
+    {
+        return format!("~/{}", rel.display());
+    }
+    path.display().to_string()
+}
+
+/// Theme-harmonized accent token for a store's atmospheric hero banner & logo
+/// medallion (always uses `cx.theme().*` tokens so contrast holds on every theme).
+pub(super) fn store_accent(runner: Runner, cx: &App) -> gpui_kit::Hsla {
+    let theme = cx.theme();
+    match runner {
+        Runner::Steam => theme.info,
+        Runner::Xbox => theme.success,
+        Runner::Legendary | Runner::Gog | Runner::Nile | Runner::Zoom | Runner::Itch => {
+            theme.primary
+        }
+        _ => theme.primary,
+    }
+}
 
 /// Visual section a store card belongs to on the Accounts page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,12 +100,8 @@ pub(crate) fn classify_card(card: &StoreCard) -> AccountSection {
 
 #[derive(Clone, Copy)]
 pub(super) enum StorefrontStyle {
-    /// Connected card: "Open store" outline button opening the store in the default browser.
+    /// "Open store" outline button opening the store in the default browser.
     Full,
-    /// Compact available tile: quiet icon-only "Open store" button with tooltip.
-    IconOnly,
-    /// Turned-off card: quiet ghost "Open store" button with label.
-    GhostLabel,
 }
 
 pub(super) fn render_storefront_buttons(
@@ -85,23 +122,6 @@ pub(super) fn render_storefront_buttons(
             .debug_selector(move || selector.clone())
             .small()
             .outline()
-            .icon(IconName::Store)
-            .label(t("manage.stores.open_store"))
-            .on_click(move |_, _, cx| open_store(cx))
-            .into_any_element(),
-        StorefrontStyle::IconOnly => Button::new(open_id)
-            .debug_selector(move || selector.clone())
-            .small()
-            .ghost()
-            .icon(IconName::Store)
-            .accessibility_label(t("manage.stores.open_store"))
-            .tooltip(t("manage.stores.open_store"))
-            .on_click(move |_, _, cx| open_store(cx))
-            .into_any_element(),
-        StorefrontStyle::GhostLabel => Button::new(open_id)
-            .debug_selector(move || selector.clone())
-            .small()
-            .ghost()
             .icon(IconName::Store)
             .label(t("manage.stores.open_store"))
             .on_click(move |_, _, cx| open_store(cx))
@@ -164,36 +184,6 @@ pub(super) fn status_pill(label: SharedString, tone: StatusTone, cx: &App) -> Di
         .child(label)
 }
 
-/// Framed icon medallion for a store mark.
-pub(super) fn store_icon_tile(runner: Runner, muted_icon: bool, cx: &App) -> Div {
-    let theme = cx.theme();
-    let (color, bg, border) = if muted_icon {
-        (
-            theme.muted_foreground,
-            theme.background,
-            irori_ui::surface::hairline_color(cx),
-        )
-    } else {
-        (
-            theme.foreground,
-            theme.primary.opacity(0.10),
-            theme.primary.opacity(0.28),
-        )
-    };
-    div()
-        .w_9()
-        .h_9()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(gpui_kit::rems(0.65))
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .flex_shrink_0()
-        .child(store_icon(runner).text_color(color))
-}
-
 /// Icon used for a store across the management screens: its mark where
 /// Irori has one (`irori_ui::components::StoreLogo`), else a generic icon.
 pub(crate) fn store_icon(runner: Runner) -> Icon {
@@ -245,6 +235,7 @@ pub(crate) struct StoreCard {
     pub runner: Runner,
     pub user: Option<String>,
     pub games: usize,
+    pub installed: usize,
     /// The store (ZOOM Platform, itch.io, Xbox) is turned off in the settings.
     pub disabled: bool,
     /// Steam: whether local detection on this computer is enabled (`iroriSteamLocal`).
@@ -308,8 +299,12 @@ pub(crate) fn store_cards(cx: &App) -> Vec<StoreCard> {
     let library = m.library.read(cx);
     let app = &m.settings.read(cx).app;
     let mut counts: BTreeMap<Runner, usize> = BTreeMap::new();
+    let mut installed_counts: BTreeMap<Runner, usize> = BTreeMap::new();
     for g in library.snapshot.all_games() {
         *counts.entry(g.runner()).or_default() += 1;
+        if g.is_installed {
+            *installed_counts.entry(g.runner()).or_default() += 1;
+        }
     }
     ACCOUNT_STORES
         .iter()
@@ -329,6 +324,7 @@ pub(crate) fn store_cards(cx: &App) -> Vec<StoreCard> {
                     }
                 }),
                 games: counts.get(&runner).copied().unwrap_or(0),
+                installed: installed_counts.get(&runner).copied().unwrap_or(0),
                 disabled: !store_enabled(app, runner),
                 steam_local: app.steam_local,
                 expired: accounts.login_expired(runner).map(str::to_string),

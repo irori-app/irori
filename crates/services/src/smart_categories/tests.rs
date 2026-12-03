@@ -21,7 +21,11 @@ fn game(runner: Runner, app: &str, title: &str) -> GameInfo {
 
 fn library(games: Vec<GameInfo>, user: &UserData) -> LibrarySnapshot {
     let games = games.into_iter().map(|g| Arc::new(g.finalize())).collect();
-    LibrarySnapshot::new(1, crate::copies::group(games, user, true), HashMap::new())
+    LibrarySnapshot::new(
+        1,
+        crate::copies::group(games, user, true, None),
+        HashMap::new(),
+    )
 }
 
 fn day(y: i32, m: u32, d: u32) -> NaiveDate {

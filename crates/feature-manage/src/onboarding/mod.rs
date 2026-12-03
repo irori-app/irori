@@ -913,6 +913,7 @@ mod tests {
                 runner,
                 user: user.map(str::to_string),
                 games: 0,
+                installed: 0,
                 disabled: false,
                 steam_local: true,
                 expired: None,

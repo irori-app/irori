@@ -319,17 +319,17 @@ async fn lists_what_was_read_until_an_account_signs_in() {
     assert_eq!(again.games().len(), 2);
 
     // A signed-in account's library wins.
-    *s.session.write() = Some(
+    s.set_test_session(Some(
         crate::account::parse_login_input(&crate::account::api_key_login_input(
             1,
             "0123456789abcdef0123456789abcdef",
         ))
         .unwrap(),
-    );
+    ));
     s.scan().await.unwrap();
     assert_eq!(s.games().len(), 1);
     assert!(s.client_library_state().signed_in);
-    *s.session.write() = None;
+    s.set_test_session(None);
     s.scan().await.unwrap();
     assert_eq!(s.games().len(), 2);
 

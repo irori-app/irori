@@ -1287,31 +1287,39 @@ fn accounts_page_separates_sections_and_features_steam_on_wide_window(cx: &mut T
         vcx.debug_bounds(id)
             .unwrap_or_else(|| panic!("{id} is rendered"))
     };
+    let rail = card("stores-source-rail");
+    let detail = card("stores-detail-canvas");
     let legendary = card("account-legendary");
     let gog = card("account-gog");
     let steam = card("account-steam");
     let nile = card("account-nile");
     let zoom = card("account-zoom");
-    let itch = card("account-itch");
 
-    assert_eq!(legendary.top(), gog.top(), "2-column connected grid");
     assert!(
-        steam.top() > gog.bottom(),
-        "featured Steam card sits below the connected account grid"
+        rail.right() < detail.left(),
+        "Master-Detail places the source rail to the left of the detail canvas"
     );
     assert!(
-        steam.size.width > gog.size.width * 1.5,
-        "Steam spans full width instead of squeezing into one column"
+        legendary.top() < gog.top() && gog.top() < steam.top(),
+        "connected stores stack in display order inside the rail"
     );
     assert!(
         nile.top() > steam.bottom(),
-        "available section follows connected"
+        "available stores follow connected stores in the rail"
     );
-    assert_eq!(nile.top(), zoom.top());
     assert!(
-        itch.top() > zoom.bottom(),
-        "turned-off stores appear in the inactive section below available stores"
+        zoom.top() > nile.bottom(),
+        "available stores stack cleanly in the rail"
     );
+    assert!(
+        vcx.debug_bounds("account-itch").is_none(),
+        "turned-off stores start collapsed inside the hidden footer drawer"
+    );
+    click(&mut vcx, "stores-hidden-toggle");
+    let itch = vcx
+        .debug_bounds("account-itch")
+        .expect("expanding the hidden drawer reveals turned-off stores");
+    assert!(itch.top() > zoom.bottom());
     assert!(
         vcx.debug_bounds("accounts-summary").is_some(),
         "connected header shows consolidated store and game summary"
@@ -1348,7 +1356,6 @@ fn accounts_page_caps_available_grid_columns_on_ultrawide(cx: &mut TestAppContex
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
-    // Card grids measure their width during paint and call `window.refresh()`.
     vcx.update(|window, cx| {
         let _ = window.draw(cx);
     });
@@ -1357,16 +1364,16 @@ fn accounts_page_caps_available_grid_columns_on_ultrawide(cx: &mut TestAppContex
         vcx.debug_bounds(id)
             .unwrap_or_else(|| panic!("{id} is rendered"))
     };
+    let rail = card("stores-source-rail");
+    let detail = card("stores-detail-canvas");
     let legendary = card("account-legendary");
     let gog = card("account-gog");
     let nile = card("account-nile");
     let zoom = card("account-zoom");
-    assert_eq!(legendary.top(), gog.top());
-    assert!(
-        nile.top() > legendary.bottom(),
-        "available stores cap at 2 columns so 4 stores balance cleanly into 2x2"
-    );
-    assert_eq!(nile.top(), zoom.top());
+    assert!(rail.right() < detail.left());
+    assert!(legendary.top() < gog.top());
+    assert!(gog.top() < nile.top());
+    assert!(nile.top() < zoom.top());
     assert!(
         vcx.debug_bounds("accounts-summary").is_none(),
         "no connected summary pill when every store is signed out"
@@ -1375,6 +1382,91 @@ fn accounts_page_caps_available_grid_columns_on_ultrawide(cx: &mut TestAppContex
         vcx.debug_bounds("accounts-sync-all").is_none(),
         "no Sync all button when no stores are connected"
     );
+}
+
+#[gpui_kit::test]
+fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAppContext) {
+    setup_with(cx, || {
+        vec![
+            TestStore::signed_in(Runner::Legendary, "EpicPlayer"),
+            TestStore::signed_in(Runner::Gog, "GogPlayer"),
+        ]
+    });
+    let _settings_guard = SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.ui.primary_store = None);
+    });
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1400.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Select GOG in the rail and verify its install folder card and primary-store star.
+    click(&mut vcx, "account-gog");
+    assert!(vcx.debug_bounds("store-install-folder-gog").is_some());
+    assert!(vcx.debug_bounds("primary-store-gog").is_some());
+    assert!(vcx.debug_bounds("rail-primary-star-gog").is_none());
+
+    // 1-click star marks GOG as primary store.
+    click(&mut vcx, "primary-store-gog");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while vcx.update(|_, cx| irori_ui::backend(cx).settings.app().ui.primary_store)
+        != Some(Runner::Gog)
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "clicking the primary store star saves ui.primary_store"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        vcx.run_until_parked();
+    }
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("rail-primary-star-gog").is_some());
+
+    // Clicking the active star again clears primary_store back to None.
+    click(&mut vcx, "primary-store-gog");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while vcx
+        .update(|_, cx| irori_ui::backend(cx).settings.app().ui.primary_store)
+        .is_some()
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "clicking the active primary store star clears ui.primary_store"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        vcx.run_until_parked();
+    }
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("rail-primary-star-gog").is_none());
 }
 
 #[gpui_kit::test]
@@ -1404,7 +1496,10 @@ fn accounts_opt_in_stores_show_turn_off_and_xbox_shows_region(cx: &mut TestAppCo
     });
     vcx.run_until_parked();
 
+    click(&mut vcx, "account-zoom");
     assert!(vcx.debug_bounds("turn-off-zoom").is_some());
+
+    click(&mut vcx, "account-xbox");
     assert!(vcx.debug_bounds("turn-off-xbox").is_some());
     assert_eq!(
         vcx.debug_bounds("accounts-xbox-market").is_some(),
@@ -2578,7 +2673,6 @@ fn accounts_page_exposes_disconnect_actions_and_steam_one_click_connect(cx: &mut
     vcx.run_until_parked();
 
     assert!(vcx.debug_bounds("disconnect-legendary").is_some());
-    assert!(vcx.debug_bounds("disconnect-steam").is_some());
     assert!(vcx.debug_bounds("accounts-disconnect-all").is_some());
 
     // Clicking Disconnect opens the confirmation dialog.
@@ -2589,6 +2683,10 @@ fn accounts_page_exposes_disconnect_actions_and_steam_one_click_connect(cx: &mut
     );
     vcx.update(|window, cx| window.close_dialog(cx));
     vcx.run_until_parked();
+
+    // Select Steam in the rail and verify Disconnect -> Connect toggle.
+    click(&mut vcx, "account-steam");
+    assert!(vcx.debug_bounds("disconnect-steam").is_some());
 
     // Turning steam_local off returns Steam to Available with 1-click Connect.
     vcx.update(|window, cx| {
@@ -2925,6 +3023,7 @@ fn stores_open_store_opens_default_browser_without_duplicate_button(cx: &mut Tes
         "clicking Open store on Epic opens the default browser"
     );
 
+    click(&mut vcx, "account-gog");
     click(&mut vcx, "store-open-gog");
     assert_eq!(
         vcx.opened_url().as_deref(),

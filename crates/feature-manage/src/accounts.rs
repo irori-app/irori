@@ -1,13 +1,11 @@
-//! Store accounts and unified store cards (embedded inside
+//! Master-Detail Stores & Accounts Hub (embedded inside
 //! [`StoresView`](crate::StoresView) at [`Route::Stores`](irori_ui::Route::Stores)):
-//! every account of each store with its game count, storefront access,
-//! sync / log out / add-account actions, Steam's unified local/client/account
-//! sources, Linux Xbox unified Microsoft Store + Xbox Live sources, and compact
-//! tiles for stores not yet connected.
+//! left source rail with brand SVG medallions (connected stores, detected
+//! external launcher importers with auto-sync, available stores, Wine PC
+//! launchers, and a collapsible hidden & not-installed footer drawer) paired
+//! with an Obsidian Studio right detail canvas.
 
-use std::cell::Cell;
-use std::collections::BTreeSet;
-use std::rc::Rc;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
@@ -15,22 +13,21 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, Styled as _, Subscription, Window, div, px, rems,
+    AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, rems,
 };
 use irori_core::Runner;
-use irori_ui::components::SectionTitle;
+use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use crate::common::card_grid_capped;
-
-/// Stores with a card on the accounts page, in display order. Steam is
-/// detected on this computer and also supports an optional account sign-in.
+/// Stores with an entry on the Stores Hub, in display order. Steam is
+/// detected on this computer and also supports optional multi-account sign-in.
 pub(crate) const ACCOUNT_STORES: [Runner; 7] = [
     Runner::Legendary,
     Runner::Gog,
@@ -41,35 +38,33 @@ pub(crate) const ACCOUNT_STORES: [Runner; 7] = [
     Runner::Steam,
 ];
 
-/// Narrowest a connected account card gets before dropping a column, in rem.
-const CONNECTED_CARD_REM: f32 = 22.;
-/// Narrowest an available or inactive store tile gets before dropping a column, in rem.
-const COMPACT_CARD_REM: f32 = 18.;
-/// Comfortable maximum width of the Accounts page content, in rem.
-const PAGE_MAX_WIDTH_REM: f32 = 74.;
+/// Fixed width of the left source rail, in rem.
+const RAIL_WIDTH_REM: f32 = 17.5;
 
 mod actions;
 mod cards;
-mod local_cards;
+mod detail;
+mod importers;
 mod model;
 #[cfg(test)]
 mod tests;
 mod xbox_rows;
 
+use importers::{ExternalLauncher, ImporterProbe};
 pub(crate) use model::{
-    AccountSection, AccountsHeaderState, StoreCard, classify_card, connect_steam_one_click,
-    connected_summary_text, set_store_enabled, store_cards, store_icon,
+    AccountSection, AccountsHeaderState, SourceSelection, StoreCard, classify_card,
+    connect_steam_one_click, connected_summary_text, set_store_enabled, store_cards, store_icon,
 };
 
-/// One card per store with its account state and actions.
+/// Master-Detail Stores & Accounts hub view.
 pub struct AccountsView {
     embedded: bool,
     launchers: Option<Entity<crate::launchers::LaunchersSection>>,
     cards: Vec<StoreCard>,
-    /// Measured widths of each grid at the last layout.
-    connected_grid_width: Rc<Cell<Pixels>>,
-    available_grid_width: Rc<Cell<Pixels>>,
-    inactive_grid_width: Rc<Cell<Pixels>>,
+    selected: Option<SourceSelection>,
+    importers: HashMap<ExternalLauncher, ImporterProbe>,
+    importing: HashSet<ExternalLauncher>,
+    hidden_open: bool,
     online: bool,
     syncing_all: bool,
     disconnecting_all: bool,
@@ -77,7 +72,7 @@ pub struct AccountsView {
     refreshing: BTreeSet<(Runner, String)>,
     logging_out: BTreeSet<(Runner, String)>,
     disconnecting: BTreeSet<Runner>,
-    steam_ops: gpui_kit::Entity<crate::steam_library::SteamLibraryOps>,
+    steam_ops: Entity<crate::steam_library::SteamLibraryOps>,
     xbox_market: Entity<InputState>,
     #[cfg(target_os = "linux")]
     xbox_live: irori_launchers::XboxAccountStatus,
@@ -115,7 +110,7 @@ impl AccountsView {
                 .placeholder(t("manage.accounts.xbox_market_placeholder"))
                 .default_value(initial_market)
         });
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe(&m.accounts, |this, _, cx| this.rebuild(cx)),
             cx.observe(&m.library, |this, _, cx| this.rebuild(cx)),
             cx.observe_in(&m.settings, window, |this, _, window, cx| {
@@ -133,13 +128,17 @@ impl AccountsView {
                 },
             ),
         ];
+        if let Some(launchers_entity) = &launchers {
+            subscriptions.push(cx.observe(launchers_entity, |_, _, cx| cx.notify()));
+        }
         let mut this = Self {
             embedded,
             launchers,
             cards: Vec::new(),
-            connected_grid_width: Rc::new(Cell::new(px(0.))),
-            available_grid_width: Rc::new(Cell::new(px(0.))),
-            inactive_grid_width: Rc::new(Cell::new(px(0.))),
+            selected: None,
+            importers: HashMap::new(),
+            importing: HashSet::new(),
+            hidden_open: false,
             online: true,
             syncing_all: false,
             disconnecting_all: false,
@@ -155,6 +154,7 @@ impl AccountsView {
             _subscriptions: subscriptions,
         };
         this.rebuild(cx);
+        this.probe_importers(window, cx);
         this
     }
 
@@ -173,15 +173,399 @@ impl AccountsView {
             disconnecting_all: self.disconnecting_all,
         }
     }
+
+    fn render_rail_heading(label: SharedString, cx: &Context<Self>) -> AnyElement {
+        div()
+            .px_2p5()
+            .pt_2()
+            .pb_1()
+            .text_xs()
+            .font_semibold()
+            .text_color(cx.theme().muted_foreground)
+            .child(label)
+            .into_any_element()
+    }
+
+    fn render_store_rail_row(
+        &self,
+        card_data: &StoreCard,
+        primary_store: Option<Runner>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let runner = card_data.runner;
+        let section = classify_card(card_data);
+        let is_selected = self.selected == Some(SourceSelection::Store(runner));
+        let is_primary = primary_store == Some(runner) && section == AccountSection::Connected;
+        let is_connected = section == AccountSection::Connected;
+        let has_expired =
+            card_data.expired.is_some() || card_data.accounts.iter().any(|a| a.expired.is_some());
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let accent = theme.primary;
+
+        let status_dot_color = if has_expired {
+            Some(theme.warning)
+        } else if is_connected {
+            if card_data.accounts.iter().any(|a| a.signed_in) || card_data.xbox_live_connected {
+                Some(theme.success)
+            } else {
+                Some(theme.info)
+            }
+        } else {
+            None
+        };
+
+        let row_bg = if is_selected {
+            accent.opacity(0.12)
+        } else {
+            gpui_kit::transparent_black()
+        };
+        let row_hover = if is_selected {
+            accent.opacity(0.16)
+        } else {
+            theme.muted.opacity(0.45)
+        };
+        let row_border = if is_selected {
+            accent.opacity(0.32)
+        } else {
+            gpui_kit::transparent_black()
+        };
+
+        let id = format!("account-{}", runner.id());
+        h_flex()
+            .id(ElementId::Name(id.clone().into()))
+            .debug_selector(move || id.clone())
+            .relative()
+            .w_full()
+            .items_center()
+            .gap_2p5()
+            .px_2p5()
+            .py_2()
+            .rounded(theme.radius)
+            .bg(row_bg)
+            .border_1()
+            .border_color(row_border)
+            .cursor_pointer()
+            .hover(move |s| s.bg(row_hover))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.select_source(SourceSelection::Store(runner), cx);
+            }))
+            .when(is_selected, |row| {
+                row.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_1p5()
+                        .bottom_1p5()
+                        .w(rems(0.18))
+                        .rounded_full()
+                        .bg(accent),
+                )
+            })
+            .child(
+                div()
+                    .w_7()
+                    .h_7()
+                    .rounded(rems(0.45))
+                    .bg(if is_connected {
+                        accent.opacity(0.12)
+                    } else {
+                        theme.background
+                    })
+                    .border_1()
+                    .border_color(if is_connected {
+                        accent.opacity(0.24)
+                    } else {
+                        irori_ui::surface::hairline_color(cx)
+                    })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .child(store_icon(runner).small().text_color(if is_connected {
+                        theme.foreground
+                    } else {
+                        muted
+                    })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .when(is_selected || is_connected, |d| d.font_medium())
+                    .text_color(if card_data.disabled {
+                        muted
+                    } else {
+                        theme.foreground
+                    })
+                    .truncate()
+                    .child(runner.store_name()),
+            )
+            .when(is_primary, |row| {
+                row.child(
+                    div()
+                        .debug_selector(move || format!("rail-primary-star-{}", runner.id()))
+                        .flex_shrink_0()
+                        .child(Icon::new(IconName::Star).xsmall().text_color(accent)),
+                )
+            })
+            .when_some(status_dot_color, |row, dot| {
+                row.child(div().w_1p5().h_1p5().rounded_full().bg(dot).flex_shrink_0())
+            })
+            .when(is_connected && card_data.games > 0, |row| {
+                row.child(
+                    div()
+                        .text_xs()
+                        .text_color(muted)
+                        .flex_shrink_0()
+                        .child(card_data.games.to_string()),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn render_importer_rail_row(
+        &self,
+        launcher: ExternalLauncher,
+        detected: bool,
+        auto_sync: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_selected = self.selected == Some(SourceSelection::Importer(launcher));
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let accent = theme.primary;
+
+        let row_bg = if is_selected {
+            accent.opacity(0.12)
+        } else {
+            gpui_kit::transparent_black()
+        };
+        let row_hover = if is_selected {
+            accent.opacity(0.16)
+        } else {
+            theme.muted.opacity(0.45)
+        };
+        let row_border = if is_selected {
+            accent.opacity(0.32)
+        } else {
+            gpui_kit::transparent_black()
+        };
+
+        let id = format!("importer-rail-{}", launcher.id());
+        h_flex()
+            .id(ElementId::Name(id.clone().into()))
+            .debug_selector(move || id.clone())
+            .relative()
+            .w_full()
+            .items_center()
+            .gap_2p5()
+            .px_2p5()
+            .py_2()
+            .rounded(theme.radius)
+            .bg(row_bg)
+            .border_1()
+            .border_color(row_border)
+            .cursor_pointer()
+            .hover(move |s| s.bg(row_hover))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.select_source(SourceSelection::Importer(launcher), cx);
+            }))
+            .when(is_selected, |row| {
+                row.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_1p5()
+                        .bottom_1p5()
+                        .w(rems(0.18))
+                        .rounded_full()
+                        .bg(accent),
+                )
+            })
+            .child(
+                div()
+                    .w_7()
+                    .h_7()
+                    .rounded(rems(0.45))
+                    .bg(if detected {
+                        accent.opacity(0.10)
+                    } else {
+                        theme.background
+                    })
+                    .border_1()
+                    .border_color(irori_ui::surface::hairline_color(cx))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .child(launcher.icon().small().text_color(if detected {
+                        theme.foreground
+                    } else {
+                        muted
+                    })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .when(is_selected || detected, |d| d.font_medium())
+                    .text_color(if detected { theme.foreground } else { muted })
+                    .truncate()
+                    .child(launcher.short_name()),
+            )
+            .when(detected && auto_sync, |row| {
+                row.child(
+                    div()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded_full()
+                        .bg(theme.success.opacity(0.12))
+                        .border_1()
+                        .border_color(theme.success.opacity(0.24))
+                        .text_xs()
+                        .font_medium()
+                        .text_color(theme.success)
+                        .flex_shrink_0()
+                        .child(t("manage.accounts.rail.auto_badge")),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn render_wine_launcher_rail_row(
+        &self,
+        status: &irori_launchers::LauncherStatus,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let kind = status.launcher;
+        let is_selected = self.selected == Some(SourceSelection::WineLauncher(kind));
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let accent = theme.primary;
+
+        let row_bg = if is_selected {
+            accent.opacity(0.12)
+        } else {
+            gpui_kit::transparent_black()
+        };
+        let row_hover = if is_selected {
+            accent.opacity(0.16)
+        } else {
+            theme.muted.opacity(0.45)
+        };
+        let row_border = if is_selected {
+            accent.opacity(0.32)
+        } else {
+            gpui_kit::transparent_black()
+        };
+
+        let icon = StoreLogo::of_launcher(kind.id())
+            .map(StoreLogo::icon)
+            .unwrap_or_else(|| Icon::new(IconName::Rocket));
+        let id = format!("wine-launcher-rail-{}", kind.id());
+        h_flex()
+            .id(ElementId::Name(id.clone().into()))
+            .debug_selector(move || id.clone())
+            .relative()
+            .w_full()
+            .items_center()
+            .gap_2p5()
+            .px_2p5()
+            .py_2()
+            .rounded(theme.radius)
+            .bg(row_bg)
+            .border_1()
+            .border_color(row_border)
+            .cursor_pointer()
+            .hover(move |s| s.bg(row_hover))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.select_source(SourceSelection::WineLauncher(kind), cx);
+            }))
+            .when(is_selected, |row| {
+                row.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_1p5()
+                        .bottom_1p5()
+                        .w(rems(0.18))
+                        .rounded_full()
+                        .bg(accent),
+                )
+            })
+            .child(
+                div()
+                    .w_7()
+                    .h_7()
+                    .rounded(rems(0.45))
+                    .bg(if status.installed {
+                        accent.opacity(0.10)
+                    } else {
+                        theme.background
+                    })
+                    .border_1()
+                    .border_color(irori_ui::surface::hairline_color(cx))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .child(icon.small().text_color(if status.installed {
+                        theme.foreground
+                    } else {
+                        muted
+                    })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_sm()
+                    .when(is_selected || status.installed, |d| d.font_medium())
+                    .text_color(if status.installed {
+                        theme.foreground
+                    } else {
+                        muted
+                    })
+                    .truncate()
+                    .child(kind.display_name()),
+            )
+            .when(status.installed, |row| {
+                row.child(
+                    div()
+                        .w_1p5()
+                        .h_1p5()
+                        .rounded_full()
+                        .bg(theme.success)
+                        .flex_shrink_0(),
+                )
+            })
+            .when(status.games > 0, |row| {
+                row.child(
+                    div()
+                        .text_xs()
+                        .text_color(muted)
+                        .flex_shrink_0()
+                        .child(status.games.to_string()),
+                )
+            })
+            .into_any_element()
+    }
 }
 
 impl Render for AccountsView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = self.cards.clone();
+        let app = models(cx).settings.read(cx).app.clone();
+        let primary_store = app.ui.primary_store;
+
         #[cfg(target_os = "linux")]
         let xbox_live_expired = self.xbox_live.expired.is_some();
         #[cfg(not(target_os = "linux"))]
         let xbox_live_expired = false;
+
         let expired_stores: Vec<&str> = snapshot
             .iter()
             .filter(|c| {
@@ -194,36 +578,218 @@ impl Render for AccountsView {
             .collect();
 
         let mut connected_cards = Vec::new();
-        let mut connected_steam: Option<AnyElement> = None;
-        let mut connected_runners: Vec<Runner> = Vec::new();
+        let mut connected_runners = Vec::new();
         let mut available_cards = Vec::new();
         let mut inactive_cards = Vec::new();
 
         for card_data in &snapshot {
-            let rendered = self.render_card(card_data, cx);
             match classify_card(card_data) {
                 AccountSection::Connected => {
                     connected_runners.push(card_data.runner);
-                    if card_data.runner == Runner::Steam {
-                        connected_steam = Some(rendered);
-                    } else {
-                        connected_cards.push(rendered);
-                    }
+                    connected_cards.push(card_data.clone());
                 }
-                AccountSection::Available => available_cards.push(rendered),
-                AccountSection::Inactive => inactive_cards.push(rendered),
+                AccountSection::Available => available_cards.push(card_data.clone()),
+                AccountSection::Inactive => inactive_cards.push(card_data.clone()),
             }
         }
 
-        let has_connected = !connected_cards.is_empty() || connected_steam.is_some();
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let connected_max_cols = if self.embedded { 3 } else { 2 };
-        let compact_max_cols = if self.embedded { 4 } else { 2 };
+        let mut detected_importers = Vec::new();
+        let mut undetected_importers = Vec::new();
+        for &launcher in ExternalLauncher::platform_all() {
+            let detected = self
+                .importers
+                .get(&launcher)
+                .is_some_and(|probe| probe.detected);
+            if detected {
+                detected_importers.push(launcher);
+            } else {
+                undetected_importers.push(launcher);
+            }
+        }
 
-        let sections = v_flex()
+        let wine_statuses: Vec<irori_launchers::LauncherStatus> = self
+            .launchers
+            .as_ref()
+            .map(|l| l.read(cx).statuses().to_vec())
+            .unwrap_or_default();
+
+        let hidden_count = inactive_cards.len() + undetected_importers.len();
+        let (muted, group_bg, hover_muted, summary_bg, border) = {
+            let theme = cx.theme();
+            (
+                theme.muted_foreground,
+                theme.group_box,
+                theme.muted.opacity(0.45),
+                theme.muted.opacity(0.6),
+                theme.border,
+            )
+        };
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let radius = rems(0.9);
+
+        let rail = v_flex()
+            .id("stores-source-rail")
+            .debug_selector(|| "stores-source-rail".into())
+            .w(rems(RAIL_WIDTH_REM))
+            .h_full()
+            .min_h_0()
+            .flex_shrink_0()
+            .rounded(radius)
+            .border_1()
+            .border_color(hairline)
+            .bg(group_bg)
+            .overflow_hidden()
+            .child(
+                v_flex()
+                    .id("stores-rail-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .p_2()
+                    .gap_1()
+                    .when(!connected_cards.is_empty(), |col| {
+                        col.child(Self::render_rail_heading(
+                            t("manage.accounts.section.connected"),
+                            cx,
+                        ))
+                        .children(
+                            connected_cards
+                                .iter()
+                                .map(|c| self.render_store_rail_row(c, primary_store, cx)),
+                        )
+                    })
+                    .when(!detected_importers.is_empty(), |col| {
+                        col.child(Self::render_rail_heading(
+                            t("manage.accounts.section.importers"),
+                            cx,
+                        ))
+                        .children(detected_importers.iter().map(|&launcher| {
+                            let auto_sync = launcher.auto_sync_enabled(&app);
+                            self.render_importer_rail_row(launcher, true, auto_sync, cx)
+                        }))
+                    })
+                    .when(!available_cards.is_empty(), |col| {
+                        col.child(Self::render_rail_heading(
+                            t("manage.accounts.section.available"),
+                            cx,
+                        ))
+                        .children(
+                            available_cards
+                                .iter()
+                                .map(|c| self.render_store_rail_row(c, primary_store, cx)),
+                        )
+                    })
+                    .when(!wine_statuses.is_empty(), |col| {
+                        col.child(Self::render_rail_heading(
+                            t("manage.accounts.section.wine_launchers"),
+                            cx,
+                        ))
+                        .children(
+                            wine_statuses
+                                .iter()
+                                .map(|s| self.render_wine_launcher_rail_row(s, cx)),
+                        )
+                    })
+                    .when(hidden_count > 0 && self.hidden_open, |col| {
+                        col.child(div().my_1().h(gpui_kit::px(1.)).w_full().bg(hairline))
+                            .when(!inactive_cards.is_empty(), |col| {
+                                col.child(Self::render_rail_heading(
+                                    t("manage.accounts.section.inactive"),
+                                    cx,
+                                ))
+                                .children(
+                                    inactive_cards
+                                        .iter()
+                                        .map(|c| self.render_store_rail_row(c, primary_store, cx)),
+                                )
+                            })
+                            .children(undetected_importers.iter().map(|&launcher| {
+                                self.render_importer_rail_row(launcher, false, false, cx)
+                            }))
+                    }),
+            )
+            .when(hidden_count > 0, |rail| {
+                let open = self.hidden_open;
+                rail.child(
+                    h_flex()
+                        .id("stores-hidden-toggle")
+                        .debug_selector(|| "stores-hidden-toggle".into())
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px_3()
+                        .py_2p5()
+                        .border_t_1()
+                        .border_color(hairline)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover_muted))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.hidden_open = !this.hidden_open;
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(muted)
+                                .truncate()
+                                .child(t_args(
+                                    "manage.accounts.rail.hidden_toggle",
+                                    &[("count", &hidden_count.to_string())],
+                                )),
+                        )
+                        .child(
+                            Icon::new(if open {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .xsmall()
+                            .text_color(muted),
+                        ),
+                )
+            });
+
+        let detail_content: AnyElement = match self.selected {
+            Some(SourceSelection::Store(runner)) => snapshot
+                .iter()
+                .find(|c| c.runner == runner)
+                .map(|card_data| self.render_store_detail(card_data, cx))
+                .unwrap_or_else(|| div().into_any_element()),
+            Some(SourceSelection::Importer(launcher)) => self.render_importer_detail(launcher, cx),
+            Some(SourceSelection::WineLauncher(_)) => self
+                .launchers
+                .clone()
+                .map(IntoElement::into_any_element)
+                .unwrap_or_else(|| div().into_any_element()),
+            None => div().into_any_element(),
+        };
+
+        let detail_pane = div()
+            .id("stores-detail-canvas")
+            .debug_selector(|| "stores-detail-canvas".into())
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .min_h_0()
+            .overflow_y_scrollbar()
+            .pr_1()
+            .child(detail_content);
+
+        let split = h_flex()
             .w_full()
-            .gap_8()
+            .flex_1()
+            .min_h_0()
+            .gap_5()
+            .items_stretch()
+            .child(rail)
+            .child(detail_pane);
+
+        let banners = v_flex()
+            .w_full()
+            .flex_shrink_0()
+            .gap_2()
             .when(!self.online, |this| {
                 this.child(Alert::warning(
                     "accounts-offline",
@@ -238,72 +804,24 @@ impl Render for AccountsView {
                         &[("stores", &expired_stores.join(", "))],
                     ),
                 ))
-            })
-            .when(has_connected, |this| {
-                this.child(
-                    v_flex()
-                        .gap_3()
-                        .child(SectionTitle::new(t("manage.accounts.section.connected")))
-                        .when(!connected_cards.is_empty(), |sec| {
-                            sec.child(card_grid_capped(
-                                &self.connected_grid_width,
-                                CONNECTED_CARD_REM,
-                                connected_max_cols,
-                                connected_cards,
-                                window,
-                            ))
-                        })
-                        .children(connected_steam),
-                )
-            })
-            .when(!available_cards.is_empty(), |this| {
-                this.child(
-                    v_flex()
-                        .gap_3()
-                        .child(
-                            SectionTitle::new(t("manage.accounts.section.available")).trailing(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("manage.accounts.available_hint")),
-                            ),
-                        )
-                        .child(card_grid_capped(
-                            &self.available_grid_width,
-                            COMPACT_CARD_REM,
-                            compact_max_cols,
-                            available_cards,
-                            window,
-                        )),
-                )
-            })
-            .children(self.launchers.clone())
-            .when(!inactive_cards.is_empty(), |this| {
-                this.child(
-                    v_flex()
-                        .gap_3()
-                        .child(SectionTitle::new(t("manage.accounts.section.inactive")))
-                        .child(card_grid_capped(
-                            &self.inactive_grid_width,
-                            COMPACT_CARD_REM,
-                            compact_max_cols,
-                            inactive_cards,
-                            window,
-                        )),
-                )
             });
 
         if self.embedded {
-            return div()
+            return v_flex()
                 .id("accounts-embedded")
-                .w_full()
-                .child(sections)
+                .size_full()
+                .min_h_0()
+                .gap_3()
+                .when(!self.online || !expired_stores.is_empty(), |col| {
+                    col.child(banners)
+                })
+                .child(split)
                 .into_any_element();
         }
 
+        // Standalone mode (used by direct AccountsView UI tests).
         let summary_text = connected_summary_text(&snapshot);
-        let summary_bg = theme.muted.opacity(0.6);
-        let border = theme.border;
+        let has_connected = !connected_cards.is_empty();
         let mut actions: Vec<AnyElement> = Vec::new();
         if let Some(summary) = summary_text {
             actions.push(
@@ -351,32 +869,28 @@ impl Render for AccountsView {
                     .into_any_element(),
             );
         }
-        let header = (!actions.is_empty()).then(|| {
-            h_flex()
-                .w_full()
-                .flex_wrap()
-                .items_center()
-                .justify_end()
-                .gap_2()
-                .children(actions)
-        });
 
         v_flex()
             .id("accounts-page")
             .size_full()
             .min_h_0()
-            .overflow_y_scrollbar()
-            .child(
-                v_flex()
-                    .w_full()
-                    .max_w(rems(PAGE_MAX_WIDTH_REM))
-                    .px_6()
-                    .pt_3()
-                    .pb_6()
-                    .gap_4()
-                    .children(header)
-                    .child(sections),
-            )
+            .p_6()
+            .gap_4()
+            .when(!actions.is_empty(), |col| {
+                col.child(
+                    h_flex()
+                        .w_full()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_end()
+                        .gap_2()
+                        .children(actions),
+                )
+            })
+            .when(!self.online || !expired_stores.is_empty(), |col| {
+                col.child(banners)
+            })
+            .child(split)
             .into_any_element()
     }
 }

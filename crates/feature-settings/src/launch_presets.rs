@@ -815,6 +815,7 @@ mod tests {
             vec![copy(Runner::Legendary, "e"), copy(Runner::Gog, "g")],
             &irori_services::UserData::default(),
             true,
+            None,
         );
         let library = irori_services::LibrarySnapshot::new(1, grouped, Default::default());
         assert_eq!(library.games.len(), 1);

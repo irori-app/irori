@@ -67,7 +67,15 @@ impl Sets {
 }
 
 /// Sort `games` into entries. With `enabled` false every game is its own.
-pub fn group(games: Vec<Arc<GameInfo>>, user: &UserData, enabled: bool) -> Grouped {
+/// When `primary_store` is set, copies from that store break ties ahead of
+/// `Runner::ALL` order (still below installed, manual `default_copy`, and
+/// `last_played`).
+pub fn group(
+    games: Vec<Arc<GameInfo>>,
+    user: &UserData,
+    enabled: bool,
+    primary_store: Option<Runner>,
+) -> Grouped {
     if !enabled || games.len() < 2 {
         return Grouped {
             entries: games,
@@ -139,10 +147,14 @@ pub fn group(games: Vec<Arc<GameInfo>>, user: &UserData, enabled: bool) -> Group
     };
     let chosen = |i: usize| user.overrides.get(&keys[i]).is_some_and(|o| o.default_copy);
     let store_order = |i: usize| {
+        let runner = games[i].runner();
+        if primary_store == Some(runner) {
+            return 0;
+        }
         Runner::ALL
             .iter()
-            .position(|r| *r == games[i].runner())
-            .unwrap_or(usize::MAX)
+            .position(|r| *r == runner)
+            .map_or(usize::MAX, |pos| pos + 1)
     };
 
     let mut out = Grouped::default();
@@ -261,7 +273,7 @@ mod tests {
             game(Runner::Gog, "1", "Celeste"),
             game(Runner::Gog, "2", "Hades"),
         ];
-        let grouped = group(games, &UserData::default(), true);
+        let grouped = group(games, &UserData::default(), true, None);
         assert_eq!(grouped.entries.len(), 2);
         assert_eq!(grouped.others.len(), 2);
         assert_eq!(
@@ -276,7 +288,12 @@ mod tests {
             .chain(&grouped.others)
             .cloned()
             .collect();
-        assert_eq!(group(games, &UserData::default(), false).entries.len(), 4);
+        assert_eq!(
+            group(games, &UserData::default(), false, None)
+                .entries
+                .len(),
+            4
+        );
     }
 
     #[test]
@@ -306,7 +323,7 @@ mod tests {
                 g.release_date = Some("2017-07-07".into())
             }),
         ];
-        let grouped = group(games, &UserData::default(), true);
+        let grouped = group(games, &UserData::default(), true, None);
         assert_eq!(groups(&grouped), [vec!["gog:11", "steam:10"]]);
     }
 
@@ -327,14 +344,14 @@ mod tests {
                 ..Default::default()
             },
         );
-        let grouped = group(games(), &user, true);
+        let grouped = group(games(), &user, true, None);
         assert_eq!(grouped.entries[0].id().key(), "steam:2");
         assert_eq!(grouped.groups[0][1].key(), "legendary:3");
         // Without an installed copy the chosen one leads.
         let mut uninstalled = games();
         uninstalled[1] = game(Runner::Steam, "2", "Hades");
         assert_eq!(
-            group(uninstalled, &user, true).entries[0].id().key(),
+            group(uninstalled, &user, true, None).entries[0].id().key(),
             "legendary:3"
         );
     }
@@ -351,7 +368,7 @@ mod tests {
         };
         // Without a user choice, Legendary leads Steam by Runner::ALL order.
         assert_eq!(
-            group(games(), &UserData::default(), true).entries[0]
+            group(games(), &UserData::default(), true, None).entries[0]
                 .id()
                 .key(),
             "legendary:epic-1"
@@ -367,11 +384,72 @@ mod tests {
         irori_core::json_store::write(&path, &user).expect("write library.json");
         let mut reloaded: UserData = irori_core::json_store::read_or_default(&path);
         reloaded.migrate();
-        let grouped = group(games(), &reloaded, true);
+        let grouped = group(games(), &reloaded, true, None);
         assert_eq!(grouped.entries[0].id().key(), "steam:1145360");
         assert_eq!(
             groups(&grouped),
             [vec!["steam:1145360", "legendary:epic-1"]]
+        );
+    }
+
+    #[test]
+    fn primary_store_breaks_ties_without_overriding_installed_manual_or_last_played() {
+        let games = || {
+            vec![
+                game(Runner::Legendary, "epic-1", "Hades"),
+                game(Runner::Gog, "gog-1", "Hades"),
+                game(Runner::Steam, "1145360", "Hades"),
+            ]
+        };
+        // 1. Primary store wins over Runner::ALL when nothing is installed/chosen/played.
+        let grouped = group(games(), &UserData::default(), true, Some(Runner::Steam));
+        assert_eq!(grouped.entries[0].id().key(), "steam:1145360");
+        assert_eq!(
+            groups(&grouped),
+            [vec!["steam:1145360", "legendary:epic-1", "gog:gog-1"]]
+        );
+
+        // 2. last_played beats primary_store.
+        let mut played = UserData::default();
+        played.playtime.insert(
+            "gog:gog-1".into(),
+            irori_core::game::PlaytimeRecord {
+                total_minutes: 30,
+                last_played: Some("2026-01-01T10:00:00Z".into()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            group(games(), &played, true, Some(Runner::Steam)).entries[0]
+                .id()
+                .key(),
+            "gog:gog-1"
+        );
+
+        // 3. Per-game manual default_copy beats both last_played and primary_store.
+        let mut chosen = played.clone();
+        chosen.overrides.insert(
+            "legendary:epic-1".into(),
+            GameOverrides {
+                default_copy: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            group(games(), &chosen, true, Some(Runner::Steam)).entries[0]
+                .id()
+                .key(),
+            "legendary:epic-1"
+        );
+
+        // 4. Installed copy beats manual default_copy, last_played, and primary_store.
+        let mut with_installed = games();
+        with_installed[1] = with(Runner::Gog, "gog-1", "Hades", |g| g.is_installed = true);
+        assert_eq!(
+            group(with_installed, &chosen, true, Some(Runner::Steam)).entries[0]
+                .id()
+                .key(),
+            "gog:gog-1"
         );
     }
 
@@ -439,7 +517,7 @@ mod tests {
         };
         set(&mut user, "gog:2", "steam:1");
         set(&mut user, "sideload:5", "gog:4");
-        let grouped = group(games.clone(), &user, true);
+        let grouped = group(games.clone(), &user, true, None);
         assert_eq!(
             groups(&grouped),
             [
@@ -449,7 +527,7 @@ mod tests {
         );
         // Separated, a copy stands alone and the rest stay together.
         set(&mut user, "legendary:3", "");
-        let grouped = group(games, &user, true);
+        let grouped = group(games, &user, true, None);
         assert_eq!(
             groups(&grouped),
             [vec!["gog:2", "steam:1"], vec!["gog:4", "sideload:5"]]
