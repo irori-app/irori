@@ -597,8 +597,8 @@ impl AccountsView {
             )
             .child(body);
 
-        #[cfg(target_os = "linux")]
         if runner == Runner::Xbox {
+            #[cfg(target_os = "linux")]
             if let Some(live_row) = self.render_xbox_live_row(cx) {
                 panel = panel.child(live_row);
             }
