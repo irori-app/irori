@@ -178,7 +178,7 @@ pub(super) fn extract_attr(attrs: &str, name: &str) -> Option<String> {
                 }
             }
         } else if i == key_start {
-            i += 1;
+            i += attrs[i..].chars().next().map_or(1, char::len_utf8);
         }
     }
     None
@@ -576,9 +576,10 @@ pub(super) fn convert_lists_and_paragraphs(input: &str) -> String {
             }
         }
 
-        let next_bracket = input[i + 1..]
+        let step = input[i..].chars().next().map_or(1, char::len_utf8);
+        let next_bracket = input[i + step..]
             .find('[')
-            .map(|rel| i + 1 + rel)
+            .map(|rel| i + step + rel)
             .unwrap_or(len);
         let chunk = &input[i..next_bracket];
         if in_p {

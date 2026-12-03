@@ -207,3 +207,22 @@ fn normalizes_paragraph_wrapped_list_items_into_compact_bullets() {
         "### Fixes\n\n- First fix\n- Second fix"
     );
 }
+
+#[test]
+fn handles_multibyte_utf8_text_in_paragraphs_lists_and_attrs() {
+    let raw = "— Opening em-dash [p]• Bullet with emoji 🎮 and CJK 日本語[/p]\
+        [list][*]élan & naïve[/*][*][unclosed bracket → trailing text[/*][/list]\
+        [img … src=\"https://example.com/banner.png\"][/img]";
+    let prep = prepare_steam_news(raw);
+    assert!(prep.markdown.contains("— Opening em-dash"));
+    assert!(
+        prep.markdown
+            .contains("• Bullet with emoji 🎮 and CJK 日本語")
+    );
+    assert!(prep.markdown.contains("- élan & naïve"));
+    assert!(prep.markdown.contains("[unclosed bracket → trailing text"));
+    assert_eq!(
+        prep.first_image_url(),
+        Some("https://example.com/banner.png")
+    );
+}
