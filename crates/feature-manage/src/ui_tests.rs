@@ -3024,6 +3024,9 @@ fn news_section_caps_reader_width_and_collapses_empty_release_days(cx: &mut Test
     let now_ts = u64::try_from(Utc::now().timestamp().max(0)).unwrap_or(0);
     vcx.update(|_, cx| {
         view.update(cx, |this, cx| {
+            // Invalidate the initial background load spawned by `NewsSection::new`
+            // so it cannot overwrite the seeded offline snapshot mid-test.
+            this.load_gen = this.load_gen.wrapping_add(1);
             this.my_games.initial_loading = false;
             this.my_games.loaded = true;
             this.my_games.snapshot = NewsFeedSnapshot {
