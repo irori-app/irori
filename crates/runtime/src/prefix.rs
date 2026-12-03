@@ -231,19 +231,15 @@ pub fn prefix_complete(wc: &WineContext) -> bool {
             .all(|f| wc.prefix.join(f).exists())
 }
 
-/// Run a command in the prefix (Heroic's `runWineCommand`).
-///
-/// Environment: `cmd.env` < generic variables < Wine variables <
-/// `PROTON_VERB`. umu runs the command when enabled; Proton without umu gets
-/// the verb as its first argument. Unlike Heroic, a spawn failure is
-/// returned as an error instead of hanging.
-pub async fn run_wine(
+/// Validate the Wine build, ensure the prefix exists when required, and build
+/// the full [`CommandSpec`] ready to spawn or run.
+pub async fn prepare_wine_spec(
     app: &AppSettings,
     settings: &GameSettings,
     wc: &WineContext,
-    cmd: WineCommand,
+    cmd: &WineCommand,
     ctx: &OpContext,
-) -> Result<ExecResult> {
+) -> Result<CommandSpec> {
     if !discovery::is_valid(&wc.wine) {
         bail!(
             "The Wine version \"{}\" was not found at {}",
@@ -264,7 +260,23 @@ pub async fn run_wine(
         }
         Box::pin(verify_prefix(app, settings, wc, ctx)).await?;
     }
-    let spec = wine_spec(app, settings, wc, &cmd, &HostEnv::current()).wrapped(&cmd.wrappers);
+    Ok(wine_spec(app, settings, wc, cmd, &HostEnv::current()).wrapped(&cmd.wrappers))
+}
+
+/// Run a command in the prefix (Heroic's `runWineCommand`).
+///
+/// Environment: `cmd.env` < generic variables < Wine variables <
+/// `PROTON_VERB`. umu runs the command when enabled; Proton without umu gets
+/// the verb as its first argument. Unlike Heroic, a spawn failure is
+/// returned as an error instead of hanging.
+pub async fn run_wine(
+    app: &AppSettings,
+    settings: &GameSettings,
+    wc: &WineContext,
+    cmd: WineCommand,
+    ctx: &OpContext,
+) -> Result<ExecResult> {
+    let spec = prepare_wine_spec(app, settings, wc, &cmd, ctx).await?;
     if cmd.detach {
         let keep = ctx
             .log_file

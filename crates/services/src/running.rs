@@ -204,6 +204,7 @@ impl Backend {
                 watch: None,
                 sandbox: None,
                 handoff,
+                wine_prefix: None,
             },
         );
         self.statuses.set(&id, StatusKind::Playing);

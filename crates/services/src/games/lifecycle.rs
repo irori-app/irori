@@ -51,13 +51,18 @@ impl Backend {
 
     /// Stop a running game and everything in its prefix.
     pub async fn stop(&self, id: &GameId) -> Result<()> {
-        let (pid, watch, handoff) = self
+        let (pid, watch, handoff, wine_prefix) = self
             .running
             .lock()
             .get_mut(id)
             .map(|r| {
                 r.stopping = true;
-                (Some(r.pid), r.watch.clone(), r.handoff.clone())
+                (
+                    Some(r.pid),
+                    r.watch.clone(),
+                    r.handoff.clone(),
+                    r.wine_prefix.clone(),
+                )
             })
             .unwrap_or_default();
         if let Some(pid) = pid {
@@ -68,7 +73,9 @@ impl Backend {
             let w = watch.clone();
             let _ = tokio::task::spawn_blocking(move || w.stop(false)).await;
         }
-        if let Some(game) = self.game(id)
+        if let Some((wine, prefix)) = wine_prefix {
+            let _ = irori_runtime::kill_wine_prefix(&wine, &prefix).await;
+        } else if let Some(game) = self.game(id)
             && Self::target_platform(&game).needs_wine()
         {
             let app = self.settings.app();

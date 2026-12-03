@@ -420,6 +420,7 @@ impl Backend {
                 watch: plan.watch.clone(),
                 sandbox,
                 handoff: handoff.clone(),
+                wine_prefix: None,
             },
         );
         // The game runs: no launch is left to cancel.

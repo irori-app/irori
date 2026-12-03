@@ -180,6 +180,7 @@ mod tests {
                         watch: None,
                         sandbox: None,
                         handoff: None,
+                        wine_prefix: None,
                     },
                 );
             }
