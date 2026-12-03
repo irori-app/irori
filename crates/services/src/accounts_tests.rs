@@ -436,3 +436,47 @@ async fn lists_owners_and_installs_with_the_chosen_account() {
     let alices: Vec<String> = json_store::read_or_default(&setup.config.join("installed.json"));
     assert_eq!(alices, ["only-a"]);
 }
+
+#[tokio::test]
+async fn default_and_per_game_account_override_resolve_shared_games() {
+    let setup = Setup::new();
+    let app_settings = Arc::new(RwLock::new(irori_core::AppSettings::default()));
+    let reader: SettingsFn = {
+        let app_settings = app_settings.clone();
+        Arc::new(move || Arc::new(app_settings.read().clone()))
+    };
+    let store = setup.open().await.with_settings(reader);
+    store.account_login(None, "a:Alice").await.unwrap();
+    store.account_login(None, "b:Bob").await.unwrap();
+
+    // Without overrides, first slot (Alice) wins for the shared uninstalled game.
+    assert_eq!(store.game_account("shared").unwrap().account_id, "a");
+
+    // Store default account promotes Bob for shared uninstalled games.
+    app_settings
+        .write()
+        .store_default_accounts
+        .insert(Runner::Gog.id().to_string(), "b".to_string());
+    assert_eq!(store.game_account("shared").unwrap().account_id, "b");
+    assert_eq!(store.game("shared").unwrap().title, "shared of Bob");
+    assert_eq!(store.game_account("only-a").unwrap().account_id, "a");
+
+    // Per-game override beats store default.
+    app_settings
+        .write()
+        .game_accounts
+        .insert(GameId::new(Runner::Gog, "shared").key(), "a".to_string());
+    assert_eq!(store.game_account("shared").unwrap().account_id, "a");
+    assert_eq!(store.game("shared").unwrap().title, "shared of Alice");
+
+    // Installing with Bob makes installed take precedence over uninstalled override.
+    let request = InstallRequest {
+        account: Some("b".into()),
+        ..Default::default()
+    };
+    store
+        .install("shared", &request, OpContext::detached())
+        .await
+        .unwrap();
+    assert_eq!(store.game_account("shared").unwrap().account_id, "b");
+}

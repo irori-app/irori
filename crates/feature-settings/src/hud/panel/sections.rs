@@ -1,24 +1,18 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
 };
-use irori_core::{FpsLimitMethod, GameHudMode, GlobalHudMode, HudPreset};
-use irori_ui::backend;
-use irori_ui::components::{CapsuleTab, CapsuleTabs, StoreLogo};
+use irori_core::{FpsLimitMethod, GameHudMode, GlobalHudMode, HudPreset, HudVsync};
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 
-use crate::hud::steam_guide::open_steam_launch_guide_dialog;
 use crate::widgets::{RowState, field_row, group_heading, group_panel, muted};
 
 use super::helpers::{
@@ -28,210 +22,6 @@ use super::position_grid::render_metal_position_grid;
 use super::{HudPanel, HudPanelScope, HudTab};
 
 impl HudPanel {
-    pub(super) fn copy_steam_button(
-        &self,
-        id: &'static str,
-        snippet: SharedString,
-        cx: &mut Context<Self>,
-    ) -> Button {
-        let copied_msg = self.labels.steam_copied.clone();
-        Button::new(id)
-            .outline()
-            .small()
-            .icon(IconName::Copy)
-            .label(self.labels.steam_copy.clone())
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.sync_live_mangohud_config(cx);
-                cx.write_to_clipboard(ClipboardItem::new_string(snippet.to_string()));
-                window.push_notification(Notification::success(copied_msg.clone()), cx);
-            }))
-    }
-
-    pub(super) fn how_to_paste_button(
-        &self,
-        id: &'static str,
-        snippet: SharedString,
-        cx: &mut Context<Self>,
-    ) -> Button {
-        let copy_label = self.labels.steam_copy.clone();
-        let copied_msg = self.labels.steam_copied.clone();
-        Button::new(id)
-            .ghost()
-            .small()
-            .icon(IconName::CircleQuestionMark)
-            .label(self.labels.steam_how_to_paste.clone())
-            .on_click(cx.listener(move |this, _, window, cx| {
-                let game_title = match &this.scope {
-                    HudPanelScope::PerGame { id, .. } => backend(cx)
-                        .game(id)
-                        .map(|g| SharedString::from(g.title.clone())),
-                    HudPanelScope::Global => None,
-                };
-                open_steam_launch_guide_dialog(
-                    Some(cx.entity().downgrade()),
-                    snippet.clone(),
-                    game_title,
-                    copy_label.clone(),
-                    copied_msg.clone(),
-                    window,
-                    cx,
-                );
-            }))
-    }
-
-    pub(super) fn render_scope_notice(&self, _cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (id, text) = self.scope_notice()?;
-        Some(
-            div()
-                .w_full()
-                .pb_1()
-                .child(Alert::info(id, text.clone()))
-                .into_any_element(),
-        )
-    }
-
-    pub(super) fn render_steam_launch_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let show_steam_bar = matches!(self.scope, HudPanelScope::Global) || self.is_steam();
-        let snippet = show_steam_bar
-            .then(|| self.display.steam_snippet.clone())
-            .flatten()?;
-        let (radius, muted_bg, border_color, muted_fg, mono_font) = {
-            let theme = cx.theme();
-            (
-                theme.radius,
-                theme.muted,
-                theme.border,
-                theme.muted_foreground,
-                theme.mono_font_family.clone(),
-            )
-        };
-        let expanded = self.steam_expanded;
-        let toggle_label = if expanded {
-            self.labels.steam_hide_command.clone()
-        } else {
-            self.labels.steam_show_command.clone()
-        };
-        let toggle_icon = if expanded {
-            IconName::ChevronUp
-        } else {
-            IconName::ChevronDown
-        };
-
-        let header = h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .px_4()
-            .py_2p5()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2p5()
-                    .flex_1()
-                    .min_w_0()
-                    .child(StoreLogo::Steam.icon().small().text_color(muted_fg))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .child(self.labels.steam_snippet_label.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted_fg)
-                                    .child(self.labels.steam_card_subtitle.clone()),
-                            ),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1p5()
-                    .flex_shrink_0()
-                    .child(self.copy_steam_button("hud-steam-copy", snippet.clone(), cx))
-                    .child(self.how_to_paste_button("hud-steam-how-to", snippet.clone(), cx))
-                    .child(
-                        Button::new("hud-steam-toggle")
-                            .ghost()
-                            .small()
-                            .icon(toggle_icon)
-                            .accessibility_label(toggle_label.clone())
-                            .tooltip(toggle_label)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.steam_expanded = !this.steam_expanded;
-                                cx.notify();
-                            })),
-                    ),
-            );
-
-        let code_box = div()
-            .id("hud-steam-snippet")
-            .w_full()
-            .min_w_0()
-            .px_3()
-            .py_2()
-            .rounded(radius)
-            .bg(muted_bg)
-            .border_1()
-            .border_color(border_color)
-            .overflow_hidden()
-            .text_xs()
-            .font_family(mono_font)
-            .tooltip({
-                let full = snippet.clone();
-                move |window, cx| Tooltip::new(full.clone()).build(window, cx)
-            })
-            .child(snippet);
-
-        Some(
-            group_panel(cx)
-                .child(header)
-                .when(expanded, |panel| {
-                    panel.child(
-                        div()
-                            .w_full()
-                            .border_t_1()
-                            .border_color(border_color)
-                            .px_4()
-                            .py_2p5()
-                            .child(code_box),
-                    )
-                })
-                .into_any_element(),
-        )
-    }
-
-    pub(super) fn render_steam_empty_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.is_steam() || self.display.steam_snippet.is_some() {
-            return None;
-        }
-        let row = field_row(
-            RowState {
-                label: self.labels.steam_snippet_label.clone(),
-                stacked: true,
-                ..Default::default()
-            },
-            muted(self.labels.steam_none_needed.clone(), cx).into_any_element(),
-            cx,
-        );
-        Some(
-            div()
-                .w_full()
-                .pb_1()
-                .child(group_panel(cx).child(row))
-                .into_any_element(),
-        )
-    }
-
     fn render_mode_group(&self, id: &'static str, cx: &mut Context<Self>) -> AnyElement {
         match &self.scope {
             HudPanelScope::Global => {
@@ -662,6 +452,72 @@ impl HudPanel {
                     .child(fps_method_group),
             );
 
+        let vsync_section = v_flex()
+            .w_full()
+            .px_4()
+            .py_2p5()
+            .gap_1p5()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .child(self.labels.vsync_label.clone()),
+                    )
+                    .child(info_button(
+                        "hud-vsync-info",
+                        self.labels.vsync_help.clone(),
+                    )),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_1p5()
+                    .child(choice_button(
+                        "hud-vsync-default",
+                        self.labels.vsync_default.clone(),
+                        p.vsync == HudVsync::Default,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Default);
+                        }),
+                    ))
+                    .child(choice_button(
+                        "hud-vsync-off",
+                        self.labels.vsync_off.clone(),
+                        p.vsync == HudVsync::Off,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Off);
+                        }),
+                    ))
+                    .child(choice_button(
+                        "hud-vsync-mailbox",
+                        self.labels.vsync_mailbox.clone(),
+                        p.vsync == HudVsync::Mailbox,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Mailbox);
+                        }),
+                    ))
+                    .child(choice_button(
+                        "hud-vsync-adaptive",
+                        self.labels.vsync_adaptive.clone(),
+                        p.vsync == HudVsync::Adaptive,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Adaptive);
+                        }),
+                    ))
+                    .child(choice_button(
+                        "hud-vsync-on",
+                        self.labels.vsync_on.clone(),
+                        p.vsync == HudVsync::On,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::On);
+                        }),
+                    )),
+            );
+
         group_panel(cx)
             .child(mode_row)
             .child(
@@ -671,6 +527,7 @@ impl HudPanel {
                     .child(preset_section),
             )
             .child(div().border_t_1().border_color(border).child(fps_section))
+            .child(div().border_t_1().border_color(border).child(vsync_section))
             .into_any_element()
     }
 

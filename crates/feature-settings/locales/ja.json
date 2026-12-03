@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "アートワークとメタデータ",
   "settings.subtab.advanced.compat": "Epic と Wine",
   "settings.subtab.advanced.compat_windows": "Epic ツール",
-  "settings.subtab.advanced.imports": "インポート",
   "settings.group.artwork_sources": "アートワーク・メタデータソース",
   "settings.group_desc.artwork_sources": "任意のプロバイダを有効にして、不足しているカバー画像、タグ、ゲーム詳細を補完します。",
   "settings.group.artwork_cache": "アートワークキャッシュ",

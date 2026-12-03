@@ -82,16 +82,18 @@ fn trunc(text: impl Into<SharedString>) -> Div {
 }
 
 fn card_box(c: Colors) -> Div {
-    let fill = if c.background.l < 0.5 {
-        c.background.opacity(0.45)
+    let dark = c.background.l < 0.5;
+    let fill = if dark {
+        c.background.opacity(0.42)
     } else {
         c.muted.opacity(0.85)
     };
+    let border = c.foreground.opacity(if dark { 0.08 } else { 0.10 });
     col()
-        .rounded(c.radius)
+        .rounded(rems(0.75))
         .bg(fill)
         .border_1()
-        .border_color(c.border.opacity(0.75))
+        .border_color(border)
 }
 
 fn kv_table(rows: Vec<(SharedString, AnyElement)>, label_w: f32, c: Colors) -> AnyElement {
@@ -789,37 +791,4 @@ fn platform_compat_label(game: &GameInfo) -> SharedString {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use irori_core::ExtraInfo;
-
-    #[test]
-    fn preview_art_prefers_screenshot_then_hero_then_wide() {
-        let mut g = GameInfo {
-            art_wide: Some("https://example.test/wide.jpg".into()),
-            ..Default::default()
-        };
-        assert_eq!(preview_art(&g), Some("https://example.test/wide.jpg"));
-        g.art_background = Some("https://example.test/hero.jpg".into());
-        assert_eq!(preview_art(&g), Some("https://example.test/hero.jpg"));
-        g.extra = Some(ExtraInfo {
-            screenshots: vec!["https://example.test/shot.jpg".into()],
-            ..Default::default()
-        });
-        assert_eq!(preview_art(&g), Some("https://example.test/shot.jpg"));
-    }
-
-    #[test]
-    fn shorten_path_keeps_last_two_segments() {
-        assert_eq!(
-            shorten_path("/home/edward/.steam/steam/steamapps/common/Crisol"),
-            ".../common/Crisol"
-        );
-        assert_eq!(
-            shorten_path("C:\\Program Files\\Games\\Hades\\"),
-            "...\\Games\\Hades"
-        );
-        assert_eq!(shorten_path("/games/Hades"), "/games/Hades");
-        assert_eq!(shorten_path(""), "");
-    }
-}
+mod tests;

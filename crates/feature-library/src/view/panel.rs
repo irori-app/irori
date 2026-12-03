@@ -348,7 +348,12 @@ impl LibraryView {
     pub(super) fn render_drawer(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let width = self.drawer_rem(window);
         let theme = cx.theme();
-        let (border, ring, scrim) = (theme.border, theme.ring, theme.background.opacity(0.88));
+        let (border, ring, scrim) = (
+            irori_ui::surface::hairline_strong(cx),
+            theme.ring,
+            theme.background.opacity(0.88),
+        );
+        let specular = irori_ui::surface::specular_color(cx);
         let surface = irori_ui::glass::page(theme.background, cx);
         let handle = div()
             .id("library-drawer-handle")
@@ -393,20 +398,37 @@ impl LibraryView {
             .flex_shrink_0()
             .h_full()
             .w(rems(width))
-            .bg(surface)
-            .border_l_1()
-            .border_color(border)
-            .shadow_lg()
-            .child(self.render_shown(GamePanel::Drawer, cx))
-            // Over the game's art, like the markers on covers.
+            .p_2p5()
             .child(
-                h_flex()
-                    .absolute()
-                    .top_2()
-                    .right_2()
-                    .rounded_full()
-                    .bg(scrim)
-                    .child(close),
+                div()
+                    .relative()
+                    .size_full()
+                    .rounded(rems(0.85))
+                    .overflow_hidden()
+                    .bg(surface)
+                    .border_1()
+                    .border_color(border)
+                    .shadow(irori_ui::surface::elevation_shadow(cx))
+                    .child(self.render_shown(GamePanel::Drawer, cx))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(1.))
+                            .bg(specular),
+                    )
+                    // Over the game's art, like the markers on covers.
+                    .child(
+                        h_flex()
+                            .absolute()
+                            .top_2()
+                            .right_2()
+                            .rounded_full()
+                            .bg(scrim)
+                            .child(close),
+                    ),
             )
             .child(handle);
         // A click on a cover opens the drawer: it slides in from the edge
@@ -436,7 +458,7 @@ impl LibraryView {
     /// arrow keys, to show one, two or three covers to a row.
     pub(super) fn render_focus_handle(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let (border, ring) = (theme.border, theme.ring);
+        let (border, ring) = (irori_ui::surface::hairline_color(cx), theme.ring);
         let tile = layouts::focus_tile_rem(self.ui_prefs.library_focus_cover_size);
         let now = layouts::focus_columns_near(self.frame.focus_rem, tile);
         div()

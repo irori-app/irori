@@ -25,7 +25,7 @@ use super::text;
 use super::{StatsView, Tab};
 
 /// Height of the art frame, in rem.
-pub(super) const HERO_REM: f32 = 21.;
+pub(super) const HERO_REM: f32 = 22.5;
 
 impl StatsView {
     /// The art frame: `art` (a game's art or a screenshot) behind the
@@ -48,7 +48,7 @@ impl StatsView {
         });
         let tint = ambient.as_ref().map(|a| art_tint(a.rgb, cx));
         let theme = cx.theme();
-        let (bg, radius) = (theme.background, theme.radius_lg);
+        let bg = theme.background;
         let layer = || div().absolute().top_0().left_0().size_full();
         // Darken towards the text: left and bottom carry the words.
         let across = linear_gradient(
@@ -61,15 +61,30 @@ impl StatsView {
             linear_color_stop(bg.opacity(0.), 0.45),
             linear_color_stop(bg.opacity(0.85), 1.),
         );
+        let top_sheen = if theme.mode.is_dark() {
+            gpui_kit::white().opacity(0.10)
+        } else {
+            gpui_kit::white().opacity(0.45)
+        };
         v_flex()
             .relative()
             .w_full()
             .h(rems(HERO_REM))
-            .rounded(radius)
+            .rounded(rems(0.95))
             .overflow_hidden()
             .bg(tint.map_or(theme.secondary, |t| t.opacity(0.25)))
             .border_1()
-            .border_color(theme.border)
+            .border_color(irori_ui::surface::hairline_color(cx))
+            .shadow(irori_ui::surface::elevation_shadow(cx))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(gpui_kit::px(1.))
+                    .bg(top_sheen),
+            )
             .when_some(ambient, |d, a| {
                 d.child(
                     gpui_kit::img(a.backdrop.clone())
@@ -180,6 +195,7 @@ impl StatsView {
             Tab::Journeys => text::period(&super::journeys::shown_period(self.period())),
             Tab::Backlog => self.year().to_string().into(),
         };
+        let mono = cx.theme().mono_font_family.clone();
         let stepper = (self.tab == Tab::Backlog || self.span != Span::All).then(|| {
             let (back, forward) = self.can_step(cx);
             h_flex()
@@ -187,7 +203,9 @@ impl StatsView {
                 .items_center()
                 .rounded_full()
                 .px_1()
-                .bg(cx.theme().background.opacity(0.6))
+                .bg(cx.theme().background.opacity(0.65))
+                .border_1()
+                .border_color(irori_ui::surface::hairline_color(cx))
                 .child(
                     Button::new("stats-previous")
                         .ghost()
@@ -203,6 +221,7 @@ impl StatsView {
                     div()
                         .min_w(rems(7.))
                         .text_center()
+                        .font_family(mono)
                         .text_sm()
                         .font_semibold()
                         .child(label),
@@ -219,16 +238,35 @@ impl StatsView {
                         .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
                 )
         });
+        let offered = super::year::offered_year(chrono::Local::now().date_naive(), &self.years);
         let review = (!self.years.is_empty()).then(|| {
-            Button::new("stats-year-review")
+            let theme = cx.theme();
+            let highlighted = offered.is_some();
+            let mut btn = Button::new("stats-year-review")
                 .ghost()
                 .small()
                 .rounded_full()
                 .icon(Icon::new(IconName::Sparkles))
                 .label(t("library.stats.year_in_review"))
                 .tooltip(t("library.stats.year_in_review_tooltip"))
-                .bg(cx.theme().background.opacity(0.6))
-                .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::YearInReview(None), cx))
+                .bg(if highlighted {
+                    theme.primary.opacity(0.22)
+                } else {
+                    theme.background.opacity(0.6)
+                })
+                .border_1()
+                .border_color(if highlighted {
+                    theme.primary.opacity(0.42)
+                } else {
+                    irori_ui::surface::hairline_color(cx)
+                })
+                .on_click(move |_, _, cx| {
+                    irori_ui::navigate(irori_ui::Route::YearInReview(offered), cx)
+                });
+            if highlighted {
+                btn = btn.text_color(theme.foreground);
+            }
+            btn
         });
         h_flex()
             .w_full()
@@ -244,65 +282,6 @@ impl StatsView {
                     .children(stepper),
             )
             .into_any_element()
-    }
-
-    /// Through December and January, the year's review as a card above the
-    /// overview.
-    pub(super) fn render_year_offer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let today = chrono::Local::now().date_naive();
-        let year = super::year::offered_year(today, &self.years)?;
-        let theme = cx.theme();
-        let year_text = year.to_string();
-        Some(
-            h_flex()
-                .w_full()
-                .gap_4()
-                .items_center()
-                .p_4()
-                .rounded(theme.radius_lg)
-                .border_1()
-                .border_color(theme.border)
-                .bg(linear_gradient(
-                    90.,
-                    linear_color_stop(theme.primary.opacity(0.16), 0.),
-                    linear_color_stop(theme.secondary.opacity(0.4), 1.),
-                ))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .p_2p5()
-                        .rounded_full()
-                        .bg(theme.primary.opacity(0.18))
-                        .text_color(theme.primary)
-                        .child(Icon::new(IconName::Sparkles)),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(div().font_semibold().child(t_args(
-                            "library.stats.year_offer.title",
-                            &[("year", &year_text)],
-                        )))
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(t("library.stats.year_offer.description")),
-                        ),
-                )
-                .child(
-                    Button::new("stats-year-offer")
-                        .primary()
-                        .icon(Icon::new(IconName::Play))
-                        .label(t("library.stats.year_offer.watch"))
-                        .on_click(move |_, _, cx| {
-                            irori_ui::navigate(irori_ui::Route::YearInReview(Some(year)), cx)
-                        }),
-                )
-                .into_any_element(),
-        )
     }
 
     /// The overview's headline: the period's play time in huge type, then

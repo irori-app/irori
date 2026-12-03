@@ -26,24 +26,23 @@ impl Render for SideloadDialog {
         let artwork_panel = self.render_artwork_panel(window, cx);
         let split = visible_size(window).width >= window.rem_size() * 48.;
 
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let active_fg = active_accent(cx);
         let theme = cx.theme();
         let primary = theme.primary;
-        let active_fg = active_accent(cx);
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
-        let rail_bg = theme.secondary.opacity(0.45);
+        let rail_bg = theme.secondary.opacity(0.42);
         let hover_bg = theme.secondary.opacity(0.85);
-        let border = theme.border;
-        let radius = theme.radius;
 
         let platform_selector = h_flex()
             .id("sideload-platform")
-            .p_0p5()
+            .p_1()
             .gap_1()
-            .rounded(radius)
+            .rounded(rems(0.75))
             .bg(rail_bg)
             .border_1()
-            .border_color(border)
+            .border_color(hairline)
             .children(PLATFORMS.iter().enumerate().map(|(ix, &p)| {
                 let selected = !emulated && platform == p;
                 h_flex()
@@ -55,7 +54,7 @@ impl Render for SideloadDialog {
                     .gap_1p5()
                     .px_2p5()
                     .py_1()
-                    .rounded_md()
+                    .rounded(rems(0.55))
                     .border_1()
                     .cursor_pointer()
                     .keyboard_focusable(cx)
@@ -98,7 +97,7 @@ impl Render for SideloadDialog {
                         .gap_1p5()
                         .px_2p5()
                         .py_1()
-                        .rounded_md()
+                        .rounded(rems(0.55))
                         .border_1()
                         .cursor_pointer()
                         .keyboard_focusable(cx)

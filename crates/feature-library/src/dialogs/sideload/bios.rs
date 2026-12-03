@@ -166,13 +166,12 @@ impl SideloadDialog {
         sys: &'static irori_engines::System,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
+        let hairline = irori_ui::surface::hairline_color(cx);
         let theme = cx.theme();
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
         let success = theme.success;
         let warning = theme.warning;
-        let border = theme.border;
-        let radius = theme.radius;
         let card_bg = theme.secondary.opacity(0.35);
 
         let primary = theme.primary;
@@ -269,13 +268,13 @@ impl SideloadDialog {
             .gap_3()
             .items_center()
             .justify_between()
-            .rounded(radius)
+            .rounded(rems(0.75))
             .bg(card_bg)
             .border_1()
             .border_color(if status_color == warning {
                 warning.opacity(0.45)
             } else {
-                border
+                hairline
             })
             .drag_over::<ExternalPaths>(move |style, _, _, _| {
                 style.border_color(primary).bg(drop_bg)

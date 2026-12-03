@@ -214,6 +214,7 @@ struct CachedPreview {
     fps_only_value: SharedString,
     fps_only_color: Hsla,
     show_frametime_graph: bool,
+    show_histogram: bool,
     frametime_minmax: SharedString,
     horizontal: bool,
     position: HudPosition,
@@ -573,7 +574,10 @@ impl HudPreview {
                 bar = bar.child(extra_seg);
             }
             if c.show_frametime_graph {
-                bar = bar.child(render_frametime_wave_compact(c.palette.frametime));
+                bar = bar.child(render_frametime_wave_compact(
+                    c.palette.frametime,
+                    c.show_histogram,
+                ));
             }
             bar
         } else {
@@ -637,6 +641,7 @@ impl HudPreview {
                     c.palette.text,
                     c.palette.frametime,
                     c.frametime_minmax.clone(),
+                    c.show_histogram,
                     scale,
                 ));
             }
@@ -1003,9 +1008,33 @@ fn render_frametime_graph_block(
     text_color: Hsla,
     line_color: Hsla,
     minmax: SharedString,
+    histogram: bool,
     scale: f32,
 ) -> impl IntoElement {
     let caption_px = (10.0 * scale).max(8.5);
+    let plot = if histogram {
+        h_flex()
+            .w_full()
+            .h(px(18.))
+            .items_end()
+            .gap(px(1.))
+            .children(FRAMETIME_WAVE_TOP_PX.iter().map(|&top| {
+                let h = (18.0 - top).clamp(3.0, 16.0);
+                div().flex_1().h(px(h)).rounded_t(px(1.)).bg(line_color)
+            }))
+    } else {
+        h_flex()
+            .w_full()
+            .h(px(18.))
+            .items_start()
+            .children(FRAMETIME_WAVE_TOP_PX.iter().map(|&top| {
+                div()
+                    .flex_1()
+                    .h_full()
+                    .pt(px(top))
+                    .child(div().w_full().h(px(1.5)).bg(line_color))
+            }))
+    };
     v_flex()
         .w_full()
         .pt_1()
@@ -1033,27 +1062,31 @@ fn render_frametime_graph_block(
                         .child(minmax),
                 ),
         )
-        .child(h_flex().w_full().h(px(18.)).items_start().children(
-            FRAMETIME_WAVE_TOP_PX.iter().map(|&top| {
+        .child(plot)
+}
+
+fn render_frametime_wave_compact(color: Hsla, histogram: bool) -> impl IntoElement {
+    if histogram {
+        h_flex()
+            .w(px(48.))
+            .h(px(14.))
+            .items_end()
+            .gap(px(1.))
+            .children(FRAMETIME_WAVE_TOP_PX.iter().take(16).map(|&top| {
+                let h = (14.0 - (top - 2.0).max(1.0)).clamp(3.0, 12.0);
+                div().flex_1().h(px(h)).rounded_t(px(1.)).bg(color)
+            }))
+    } else {
+        h_flex().w(px(48.)).h(px(14.)).items_start().children(
+            FRAMETIME_WAVE_TOP_PX.iter().take(16).map(|&top| {
                 div()
                     .flex_1()
                     .h_full()
-                    .pt(px(top))
-                    .child(div().w_full().h(px(1.5)).bg(line_color))
+                    .pt(px((top - 2.0).max(1.0)))
+                    .child(div().w_full().h(px(1.5)).bg(color))
             }),
-        ))
-}
-
-fn render_frametime_wave_compact(color: Hsla) -> impl IntoElement {
-    h_flex().w(px(48.)).h(px(14.)).items_start().children(
-        FRAMETIME_WAVE_TOP_PX.iter().take(16).map(|&top| {
-            div()
-                .flex_1()
-                .h_full()
-                .pt(px((top - 2.0).max(1.0)))
-                .child(div().w_full().h(px(1.5)).bg(color))
-        }),
-    )
+        )
+    }
 }
 
 fn render_metal_bars(color: Hsla) -> impl IntoElement {
@@ -1367,6 +1400,28 @@ fn build_cache(
             label_color: palette.cpu,
             cells: h_cells,
         });
+        if profile.core_load {
+            grid_rows.push(PreviewGridRow {
+                label: SharedString::new_static("CPU0/1"),
+                label_color: palette.cpu,
+                col2: Some(PreviewCell::plain(
+                    SharedString::new_static("24%"),
+                    palette.text,
+                )),
+                col3: Some(PreviewCell::plain(
+                    SharedString::new_static("18%"),
+                    palette.text,
+                )),
+            });
+            horizontal_segments.push(PreviewHorizontalSegment {
+                label: SharedString::new_static("CORES"),
+                label_color: palette.cpu,
+                cells: vec![PreviewCell::plain(
+                    SharedString::new_static("24% 18%"),
+                    palette.text,
+                )],
+            });
+        }
     }
 
     // RAM row.
@@ -1426,9 +1481,10 @@ fn build_cache(
         });
     }
 
-    if profile.fps_avg || profile.fps_1_low {
+    if profile.fps_avg || profile.fps_1_low || profile.fps_0_1_low {
         let avg_fps = ((sim_fps as f32) * 0.94).round().max(1.0) as u32;
         let low_1_fps = ((sim_fps as f32) * 0.78).round().max(1.0) as u32;
+        let low_0_1_fps = ((sim_fps as f32) * 0.64).round().max(1.0) as u32;
         let mut h_cells = Vec::new();
         if profile.fps_avg {
             let avg_num: SharedString = format!("{avg_fps}").into();
@@ -1466,6 +1522,24 @@ fn build_cache(
                 palette.text,
             ));
         }
+        if profile.fps_0_1_low {
+            let low_num: SharedString = format!("{low_0_1_fps}").into();
+            grid_rows.push(PreviewGridRow {
+                label: SharedString::new_static("0.1%"),
+                label_color: palette.engine,
+                col2: Some(PreviewCell::with_unit(
+                    low_num,
+                    SharedString::new_static("FPS"),
+                    palette.text,
+                )),
+                col3: None,
+            });
+            h_cells.push(PreviewCell::with_unit(
+                format!("0.1% {low_0_1_fps}"),
+                SharedString::new_static("FPS"),
+                palette.text,
+            ));
+        }
         horizontal_segments.push(PreviewHorizontalSegment {
             label: SharedString::new_static(""),
             label_color: palette.engine,
@@ -1473,6 +1547,18 @@ fn build_cache(
         });
     }
 
+    if profile.resolution {
+        extras.push(PreviewCell::plain(
+            SharedString::new_static("2560x1440"),
+            palette.text,
+        ));
+    }
+    if profile.refresh_rate {
+        extras.push(PreviewCell::plain(
+            SharedString::new_static("144Hz"),
+            palette.text,
+        ));
+    }
     if profile.wine {
         extras.push(PreviewCell::plain(
             SharedString::new_static("Proton 9.0"),
@@ -1509,6 +1595,12 @@ fn build_cache(
             palette.text,
         ));
     }
+    if profile.device_battery {
+        extras.push(PreviewCell::plain(
+            SharedString::new_static("BAT 82% · 18.4W"),
+            palette.battery,
+        ));
+    }
     if profile.gamepad_battery {
         extras.push(PreviewCell::plain(
             SharedString::new_static("PAD 85%"),
@@ -1534,6 +1626,7 @@ fn build_cache(
         fps_only_value: fps_num,
         fps_only_color: fps_color,
         show_frametime_graph,
+        show_histogram: profile.histogram,
         frametime_minmax,
         horizontal: profile.orientation == HudOrientation::Horizontal,
         position: profile.position,
@@ -1548,209 +1641,4 @@ fn build_cache(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn preview_cache_reflects_fps_limit_superscript_units_and_metrics() {
-        let mut profile = MangoHudProfile {
-            fps: true,
-            frametime: true,
-            fps_limit: Some(0),
-            ..Default::default()
-        };
-        let theme = irori_core::ThemeHudColors::default();
-        let cache = build_cache(
-            &profile,
-            &MetalHudSettings::default(),
-            &LinuxHudEnv::default(),
-            &theme,
-        );
-        let fps_row = cache
-            .grid_rows
-            .iter()
-            .find(|r| r.label.as_ref() == "VULKAN")
-            .expect("VULKAN row");
-        assert_eq!(fps_row.col2.as_ref().unwrap().value.as_ref(), "120");
-        assert_eq!(fps_row.col2.as_ref().unwrap().unit.as_deref(), Some("FPS"));
-        assert_eq!(fps_row.col3.as_ref().unwrap().value.as_ref(), "8.3");
-        assert_eq!(fps_row.col3.as_ref().unwrap().unit.as_deref(), Some("ms"));
-
-        profile.fps_limit = Some(30);
-        profile.fps_avg = true;
-        profile.fps_1_low = true;
-        let cache = build_cache(
-            &profile,
-            &MetalHudSettings::default(),
-            &LinuxHudEnv::default(),
-            &theme,
-        );
-        let fps_row = cache
-            .grid_rows
-            .iter()
-            .find(|r| r.label.as_ref() == "VULKAN")
-            .expect("VULKAN row");
-        assert_eq!(fps_row.col2.as_ref().unwrap().value.as_ref(), "30");
-        assert_eq!(fps_row.col3.as_ref().unwrap().value.as_ref(), "33.3");
-        let avg_row = cache
-            .grid_rows
-            .iter()
-            .find(|r| r.label.as_ref() == "AVG")
-            .expect("AVG row");
-        assert_eq!(avg_row.col2.as_ref().unwrap().unit.as_deref(), Some("FPS"));
-        let low_row = cache
-            .grid_rows
-            .iter()
-            .find(|r| r.label.as_ref() == "1%")
-            .expect("1% row");
-        assert_eq!(low_row.col2.as_ref().unwrap().unit.as_deref(), Some("FPS"));
-    }
-
-    #[test]
-    fn preview_reports_empty_when_every_metric_is_off() {
-        let mut profile = MangoHudProfile::from_preset(irori_core::HudPreset::BalancedGaming);
-        let base = profile.custom_snapshot();
-        let snapshot = irori_core::CustomPresetSnapshot {
-            orientation: base.orientation,
-            hud_compact: base.hud_compact,
-            ..Default::default()
-        };
-        profile.restore_custom_snapshot(&snapshot);
-        profile.fps_use_label = true;
-        let theme = irori_core::ThemeHudColors::default();
-        let cache = build_cache(
-            &profile,
-            &MetalHudSettings::default(),
-            &LinuxHudEnv::default(),
-            &theme,
-        );
-        assert!(cache.is_empty);
-
-        profile.fps = true;
-        let cache = build_cache(
-            &profile,
-            &MetalHudSettings::default(),
-            &LinuxHudEnv::default(),
-            &theme,
-        );
-        assert!(!cache.is_empty);
-    }
-
-    #[test]
-    fn preview_places_vram_temp_and_mem_clock_on_vram_block() {
-        let mut profile = MangoHudProfile::from_preset(irori_core::HudPreset::BalancedGaming);
-        profile.vram = true;
-        profile.gpu_mem_temp = true;
-        profile.gpu_mem_clock = true;
-        let cache = build_cache(
-            &profile,
-            &MetalHudSettings::default(),
-            &LinuxHudEnv::default(),
-            &irori_core::ThemeHudColors::default(),
-        );
-        let idx = cache
-            .grid_rows
-            .iter()
-            .position(|r| r.label.as_ref() == "VRAM")
-            .expect("VRAM row");
-        let vram_row = &cache.grid_rows[idx];
-        assert_eq!(vram_row.col2.as_ref().unwrap().value.as_ref(), "4.9");
-        assert_eq!(vram_row.col2.as_ref().unwrap().unit.as_deref(), Some("GiB"));
-        assert_eq!(vram_row.col3.as_ref().unwrap().value.as_ref(), "60°C");
-
-        let clk_row = &cache.grid_rows[idx + 1];
-        assert_eq!(clk_row.label.as_ref(), "");
-        assert_eq!(clk_row.col2.as_ref().unwrap().value.as_ref(), "1324");
-        assert_eq!(clk_row.col2.as_ref().unwrap().unit.as_deref(), Some("MHz"));
-    }
-
-    #[test]
-    fn preview_clamps_font_scale_for_live_display() {
-        let mut profile = MangoHudProfile {
-            font_scale: 0.5,
-            ..Default::default()
-        };
-        let small = build_cache(
-            &profile,
-            &MetalHudSettings::default(),
-            &LinuxHudEnv::default(),
-            &irori_core::ThemeHudColors::default(),
-        );
-        assert!((small.font_scale - 0.68).abs() < 1e-4);
-
-        profile.font_scale = 1.4;
-        let medium = build_cache(
-            &profile,
-            &MetalHudSettings::default(),
-            &LinuxHudEnv::default(),
-            &irori_core::ThemeHudColors::default(),
-        );
-        assert!((medium.font_scale - 1.4).abs() < 1e-4);
-
-        profile.font_scale = 2.0;
-        let large = build_cache(
-            &profile,
-            &MetalHudSettings::default(),
-            &LinuxHudEnv::default(),
-            &irori_core::ThemeHudColors::default(),
-        );
-        assert!((large.font_scale - 1.55).abs() < 1e-4);
-    }
-
-    #[test]
-    fn preview_truncates_long_gpu_and_cpu_labels_identically_in_vertical_and_horizontal() {
-        let mut profile = MangoHudProfile::from_preset(HudPreset::BalancedGaming);
-        let env = LinuxHudEnv {
-            cpu_label: "R7 7800X3D".into(),
-            gpus: vec![irori_runtime::hud::hardware_linux::DetectedGpu {
-                slot: "0000:03:00.0".into(),
-                vendor_id: "1002".into(),
-                device_id: "73ff".into(),
-                subvendor_id: None,
-                subdevice_id: None,
-                vram_bytes: Some(8 * 1024 * 1024 * 1024),
-                display_name: "Radeon RX 6600/6600 XT/6600M".into(),
-                short_label: "RX 6600/6600 XT/6600M".into(),
-                is_dedicated: true,
-            }],
-            ..Default::default()
-        };
-        let theme = ThemeHudColors::default();
-        let cache = build_cache(&profile, &MetalHudSettings::default(), &env, &theme);
-        assert_eq!(cache.grid_rows[0].label.as_ref(), "RX 6600...");
-        assert_eq!(cache.horizontal_segments[0].label.as_ref(), "RX 6600...");
-        assert!(
-            cache
-                .grid_rows
-                .iter()
-                .any(|r| r.label.as_ref() == "R7 7800X3D")
-        );
-        assert!(
-            cache
-                .horizontal_segments
-                .iter()
-                .any(|s| s.label.as_ref() == "R7 7800X3D")
-        );
-
-        profile.gpu_label_override = "RX 6600 - TEST TEST TEST".into();
-        profile.cpu_label_override = "Ryzen 7 7800X3D".into();
-        let override_cache = build_cache(&profile, &MetalHudSettings::default(), &env, &theme);
-        assert_eq!(override_cache.grid_rows[0].label.as_ref(), "RX 6600...");
-        assert_eq!(
-            override_cache.horizontal_segments[0].label.as_ref(),
-            "RX 6600..."
-        );
-        assert!(
-            override_cache
-                .grid_rows
-                .iter()
-                .any(|r| r.label.as_ref() == "Ryzen 7...")
-        );
-        assert!(
-            override_cache
-                .horizontal_segments
-                .iter()
-                .any(|s| s.label.as_ref() == "Ryzen 7...")
-        );
-    }
-}
+mod tests;

@@ -560,11 +560,7 @@ impl Render for StatsView {
                 .into_any_element()
         } else {
             match self.tab {
-                Tab::Overview => v_flex()
-                    .gap_6()
-                    .children(self.render_year_offer(cx))
-                    .child(self.render_overview(window, cx))
-                    .into_any_element(),
+                Tab::Overview => self.render_overview(window, cx),
                 Tab::Backlog => self.render_backlog(window, cx),
                 Tab::Discoveries => self.render_discoveries(window, cx),
                 Tab::Journeys => self.render_journeys(window, cx),

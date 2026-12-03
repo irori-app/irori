@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "Обкладинки та метадані",
   "settings.subtab.advanced.compat": "Epic та Wine",
   "settings.subtab.advanced.compat_windows": "Інструменти Epic",
-  "settings.subtab.advanced.imports": "Імпорт",
   "settings.group.artwork_sources": "Джерела обкладинок і метаданих",
   "settings.group_desc.artwork_sources": "Увімкніть додаткових постачальників, щоб заповнити відсутні обкладинки, теги та відомості про ігри.",
   "settings.group.artwork_cache": "Кеш обкладинок",

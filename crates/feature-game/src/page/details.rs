@@ -6,15 +6,16 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement,
-    SharedString, Styled, div, relative,
+    SharedString, Styled, div, px, relative,
 };
 use irori_core::util::{format_bytes, unix_now};
-use irori_core::{GameInfo, GameMode};
+use irori_core::{Event, GameInfo, GameMode, Runner};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -224,13 +225,13 @@ impl GamePage {
         let (muted, hidden) = (self.ink.panel_muted, crate::detail_rows::hidden(cx));
         let shows = |row: DetailRow| row.shown_in(&hidden);
         let mut rows = self.install_rows(game, muted, &shows, cx);
-        if self.id.runner.manages_installs()
+        if (self.id.runner.manages_installs() || self.id.runner == Runner::Steam)
             && shows(DetailRow::Account)
-            && let Some(acc) = backend(cx)
-                .store(self.id.runner)
-                .and_then(|s| s.game_account(&self.id.app_name))
+            && let Some(store) = backend(cx).store(self.id.runner)
+            && let Some(acc) = store.game_account(&self.id.app_name)
         {
-            rows.push(row(t("game.info.account"), text(acc.display_name), muted));
+            let value = self.render_account_value(game, &store, &acc, cx);
+            rows.push(row(t("game.info.account"), value, muted));
         }
         let (a, b) = ("game.inspector.install_setup", "game.inspector.setup");
         let k = if game.is_installed { a } else { b };
@@ -717,93 +718,7 @@ impl GamePage {
     }
 }
 
+mod account_picker;
+
 #[cfg(test)]
-mod tests {
-    use super::chip_split;
-    use irori_core::GameMode;
-
-    #[test]
-    fn tag_chips_leave_out_what_genres_and_modes_say() {
-        crate::i18n::register();
-        let tags: Vec<String> = [
-            "Roguelike",
-            "Action",
-            "Co-op",
-            "Singleplayer",
-            "Great Soundtrack",
-        ]
-        .map(String::from)
-        .to_vec();
-        let genres = vec!["action".to_string()];
-        assert_eq!(
-            super::tag_chips(&tags, &genres, &[GameMode::Single, GameMode::Coop]),
-            ["Roguelike", "Great Soundtrack"]
-        );
-        // A mode the page doesn't show keeps its tag.
-        assert_eq!(
-            super::tag_chips(&tags, &[], &[GameMode::Single]),
-            ["Roguelike", "Action", "Co-op", "Great Soundtrack"]
-        );
-    }
-
-    #[test]
-    fn links_name_the_pages_sources_found() {
-        use crate::hooks::{CompatibilityInfo, ReviewScore};
-        assert!(super::known_links(None, None).is_empty());
-        let info = CompatibilityInfo {
-            pcgamingwiki_url: Some("https://www.pcgamingwiki.com/wiki/?curid=1".into()),
-            protondb_url: Some("https://www.protondb.com/search?q=Hades".into()),
-            scores: vec![ReviewScore::new(
-                "IGDB",
-                90,
-                Some("https://www.igdb.com/games/hades".into()),
-            )],
-            ..Default::default()
-        };
-        let names: Vec<String> = super::known_links(Some(1145360), Some(&info))
-            .into_iter()
-            .map(|(name, _)| name)
-            .collect();
-        assert_eq!(
-            names,
-            ["SteamDB", "PCGamingWiki", "IGDB"],
-            "not a search page"
-        );
-    }
-
-    #[test]
-    fn the_measured_size_stands_in_for_the_stores() {
-        crate::i18n::register();
-        use irori_core::util::format_bytes;
-        let gib = 3 * 1024 * 1024 * 1024;
-        assert_eq!(
-            super::install_size_text(gib, "", Some(1)),
-            format_bytes(gib)
-        );
-        assert_eq!(super::install_size_text(0, "2 GB", Some(gib)), "2 GB");
-        let measured = super::install_size_text(0, " ", Some(gib));
-        assert!(measured.contains(&format_bytes(gib)), "{measured}");
-        assert_eq!(super::install_size_text(0, "", None), "");
-        assert_eq!(super::install_size_text(0, "", Some(0)), "");
-    }
-
-    #[test]
-    fn chips_past_the_limit_collapse() {
-        assert_eq!(chip_split(2, 3), (2, None));
-        assert_eq!(chip_split(4, 3), (4, None));
-        assert_eq!(chip_split(12, 3), (3, Some(9)));
-    }
-
-    #[test]
-    fn shorten_install_path_keeps_tail_components() {
-        use std::path::Path;
-        assert_eq!(
-            super::shorten_install_path(Path::new("/home/edward/.steam/steamapps/common/Crisol")),
-            "…/common/Crisol"
-        );
-        assert_eq!(
-            super::shorten_install_path(Path::new("Games/Crisol")),
-            "Games/Crisol"
-        );
-    }
-}
+mod tests;

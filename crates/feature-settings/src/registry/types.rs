@@ -53,10 +53,6 @@ pub enum PanelKind {
     Controllers,
     /// What the in-game overlay can do on this computer.
     Overlay,
-    /// Epic Online Services overlay: status, install, update, remove.
-    EosOverlay,
-    /// Link legendary with an Epic Games Launcher installation.
-    EglSync,
     /// Manual cloud-save synchronisation of one game.
     SaveSync,
     /// One game's cover, background and logo, and fetching its details again.
@@ -110,12 +106,6 @@ pub enum PanelKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ActionKind {
     ResetSettings,
-    ImportHeroic,
-    ImportLutris,
-    ImportBottles,
-    ImportFaugus,
-    /// Import Playnite's games (Windows).
-    ImportPlaynite,
     /// Make Irori the program that opens Windows files (Linux).
     OpenWindowsFiles,
 }

@@ -551,20 +551,28 @@ impl AppShell {
         irori_ui::style::visible_size(window).width / window.rem_size() < sidebar::NARROW_WINDOW_REM
     }
 
+    /// Whether the sidebar should auto-collapse right now (narrow window or a
+    /// route that carries its own inner navigation rail).
+    fn auto_collapse_sidebar(window: &Window, cx: &App) -> bool {
+        Self::is_narrow(window) || sidebar::route_has_inner_nav(navigator(cx).read(cx).current())
+    }
+
     /// Whether the sidebar shows collapsed right now: the saved choice, except
-    /// in narrow windows, where it collapses unless opened by hand.
-    fn sidebar_collapsed_now(&self, window: &Window) -> bool {
-        if Self::is_narrow(window) {
+    /// in narrow windows or inner-nav routes, where it collapses unless opened
+    /// by hand.
+    fn sidebar_collapsed_now(&self, window: &Window, cx: &App) -> bool {
+        if Self::auto_collapse_sidebar(window, cx) {
             !self.narrow_expanded
         } else {
             self.sidebar_collapsed
         }
     }
 
-    /// Ctrl+B and the sidebar button. In a narrow window this only opens the
-    /// sidebar for now; the saved preference is for wide windows.
+    /// Ctrl+B and the sidebar button. In a narrow window or inner-nav route
+    /// this only opens the sidebar for now; the saved preference stays for
+    /// primary views.
     fn toggle_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if Self::is_narrow(window) {
+        if Self::auto_collapse_sidebar(window, cx) {
             self.narrow_expanded = !self.narrow_expanded;
             cx.notify();
         } else {
@@ -642,13 +650,9 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let chrome_bg = glass::chrome(cx.theme().title_bar, cx);
-        let collapsed = self.sidebar_collapsed_now(window);
+        let collapsed = self.sidebar_collapsed_now(window, cx);
         let is_client_decorated = matches!(window.window_decorations(), Decorations::Client { .. });
-        // The desktop's own button layout, where Irori draws the buttons.
-        let desktop = cx
-            .button_layout()
-            .filter(|l| !crate::title_bar::is_kits_layout(l))
-            .filter(|_| is_client_decorated);
+        let desktop = crate::title_bar::desktop_layout(cx, is_client_decorated);
         let left_buttons = desktop
             .as_ref()
             .map(|layout| crate::title_bar::shown(&layout.left, window.window_controls()).len())
@@ -714,7 +718,7 @@ impl AppShell {
         let updates = models(cx).library.read(cx).updates.len()
             + models(cx).components.read(cx).report.pending().count()
             + usize::from(models(cx).app_update.read(cx).status.has_update());
-        let collapsed = self.sidebar_collapsed_now(window);
+        let collapsed = self.sidebar_collapsed_now(window, cx);
         self.getting_started_badge
             .update(cx, |b, _| b.set_collapsed(collapsed));
         let accounts_expired = models(cx).accounts.read(cx).any_expired();
@@ -759,10 +763,8 @@ impl AppShell {
             .flex_shrink_0()
             .px_2p5()
             .py_3()
-            .gap_0p5()
+            .gap_1()
             .bg(glass::chrome(theme.sidebar, cx))
-            .border_r_1()
-            .border_color(theme.sidebar_border)
             .child(item(
                 "nav-library",
                 "shell.nav.library",
@@ -826,7 +828,7 @@ impl AppShell {
                     .mt_2()
                     .pt_3()
                     .border_t_1()
-                    .border_color(theme.sidebar_border)
+                    .border_color(irori_ui::surface::hairline_color(cx))
                     .child(
                         h_flex()
                             .relative()
@@ -925,7 +927,7 @@ fn bind_mouse_navigation<E: InteractiveElement>(el: E, enabled: bool) -> E {
 
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !Self::is_narrow(window) {
+        if !Self::auto_collapse_sidebar(window, cx) {
             self.narrow_expanded = false;
         }
         let route = navigator(cx).read(cx).current().clone();
@@ -973,7 +975,7 @@ impl Render for AppShell {
             // Translucent, the shell leaves the window clear and each region
             // paints its own surface over the backdrop.
             .when(!glass::current(cx).is_translucent(), |this| {
-                this.bg(cx.theme().background)
+                this.bg(cx.theme().sidebar)
             })
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(|_, _: &GoBack, _, cx| {
@@ -1067,7 +1069,13 @@ impl Render for AppShell {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            // A faint warm glow at the top gives pages depth.
+                            .when(show_sidebar, |d| {
+                                d.rounded_tl(rems(0.95))
+                                    .overflow_hidden()
+                                    .border_t_1()
+                                    .border_l_1()
+                                    .border_color(irori_ui::surface::hairline_strong(cx))
+                            })
                             .bg(gpui_kit::linear_gradient(
                                 180.,
                                 gpui_kit::linear_color_stop(
@@ -1768,14 +1776,17 @@ pub(crate) mod title_bar_tests {
         let _tour_guard = lock_tour_test();
         let _ = start(cx);
         let bubbled_downs = Arc::new(AtomicUsize::new(0));
-        let window = cx.open_window(size(px(1100.), px(34.)), |_, cx| DragProbeHarness {
-            downloads: cx.new(irori_manage::DownloadsPill::new),
-            rail: crate::title_bar::RailConfig {
-                show: true,
-                collapsed: false,
-                left_inset_px: 0.,
-            },
-            bubbled_downs: bubbled_downs.clone(),
+        let window = cx.open_window(size(px(1100.), px(34.)), |window, cx| {
+            let body = cx.new(|cx| DragProbeHarness {
+                downloads: cx.new(irori_manage::DownloadsPill::new),
+                rail: crate::title_bar::RailConfig {
+                    show: true,
+                    collapsed: false,
+                    left_inset_px: 0.,
+                },
+                bubbled_downs: bubbled_downs.clone(),
+            });
+            gpui_kit::component::Root::new(body, window, cx)
         });
         let mut vcx = VisualTestContext::from_window(window.into(), cx);
         let draw = |vcx: &mut VisualTestContext| {
@@ -1811,6 +1822,14 @@ pub(crate) mod title_bar_tests {
         vcx.simulate_click(toggle.center(), gpui_kit::Modifiers::none());
         vcx.simulate_click(search.center(), gpui_kit::Modifiers::none());
         vcx.simulate_click(downloads.center(), gpui_kit::Modifiers::none());
+        draw(&mut vcx);
+        vcx.update(|window, cx| {
+            assert!(
+                window.has_active_dialog(cx),
+                "clicking the idle downloads button should open the Add Download dialog directly"
+            );
+            window.close_all_dialogs(cx);
+        });
         draw(&mut vcx);
         assert_eq!(
             vcx.read(|cx| navigator(cx).read(cx).current().clone()),

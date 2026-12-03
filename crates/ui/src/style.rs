@@ -159,16 +159,10 @@ pub fn stat(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
         .child(div().text_sm().font_semibold().truncate().child(value))
 }
 
-/// A raised surface grouping related content.
+/// A raised surface grouping related content with a whisper-quiet hairline
+/// border rather than a heavy solid outline.
 pub fn panel(cx: &App) -> Div {
-    let theme = cx.theme();
-    v_flex()
-        .p_4()
-        .gap_3()
-        .rounded(theme.radius_lg)
-        .bg(theme.secondary)
-        .border_1()
-        .border_color(theme.border)
+    crate::surface::surface(cx)
 }
 
 /// Keyboard reach for Irori's own clickable surfaces (sidebar rows, cards,

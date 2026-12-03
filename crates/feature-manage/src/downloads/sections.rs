@@ -68,9 +68,21 @@ impl DownloadsView {
             cx,
         );
         let theme = cx.theme();
-        let radius_lg = theme.radius_lg;
-        let border = theme.border;
+        let is_dark = theme.mode.is_dark();
+        let radius_lg = rems(0.95);
+        let border = irori_ui::surface::hairline_color(cx);
         let group_box = theme.group_box;
+        let top_sheen = if is_dark {
+            gpui_kit::white().opacity(0.09)
+        } else {
+            gpui_kit::white().opacity(0.45)
+        };
+        let cover_edge = if is_dark {
+            gpui_kit::white().opacity(0.12)
+        } else {
+            gpui_kit::black().opacity(0.08)
+        };
+        let mono = theme.mono_font_family.clone();
         let install_folder = match &current.item.kind {
             DownloadKind::Install(req) if !req.path.as_os_str().is_empty() => {
                 Some(req.path.display().to_string())
@@ -109,6 +121,7 @@ impl DownloadsView {
                 };
                 let mut right_parts: Vec<AnyElement> = vec![
                     div()
+                        .font_family(mono.clone())
                         .font_bold()
                         .text_color(paused_pct_color)
                         .child(format!("{pct:.0}%"))
@@ -218,6 +231,7 @@ impl DownloadsView {
                 .border_1()
                 .border_color(border)
                 .bg(group_box)
+                .shadow(irori_ui::surface::elevation_shadow(cx))
                 .when_some(backdrop_url.filter(|_| has_backdrop), |card, url| {
                     card.child(
                         ArtBackdrop::new(Some(url))
@@ -227,6 +241,15 @@ impl DownloadsView {
                     )
                 })
                 .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(gpui_kit::px(1.))
+                        .bg(top_sheen),
+                )
+                .child(
                     v_flex().relative().p_5().gap_4().child(
                         h_flex()
                             .items_start()
@@ -235,6 +258,11 @@ impl DownloadsView {
                                 div()
                                     .id("hero-cover-open")
                                     .flex_shrink_0()
+                                    .rounded(rems(0.65))
+                                    .overflow_hidden()
+                                    .border_1()
+                                    .border_color(cover_edge)
+                                    .shadow_md()
                                     .cursor_pointer()
                                     .on_click(move |_, _, cx| {
                                         navigate(Route::Game(cover_id.clone()), cx)
@@ -646,7 +674,7 @@ impl Render for DraggedDownload {
             .bg(theme.popover)
             .text_color(theme.popover_foreground)
             .border_1()
-            .border_color(theme.border)
+            .border_color(irori_ui::surface::hairline_color(cx))
             .text_sm()
             .child(self.title.clone())
     }

@@ -54,9 +54,9 @@ pub use journal::{
 };
 pub use layer::GraphicsMod;
 pub use optiscaler::{
-    GpuDriverMode, OptiscalerCatalog, OptiscalerChannel, OptiscalerConfig, OptiscalerEndpoints,
-    OptiscalerInstallRequest, OptiscalerInstallResult, OptiscalerReconfigureOptions,
-    OptiscalerRelease, ProxyDll,
+    FgInput, FgOutput, GpuDriverMode, OptiscalerCatalog, OptiscalerChannel, OptiscalerConfig,
+    OptiscalerEndpoints, OptiscalerInstallRequest, OptiscalerInstallResult,
+    OptiscalerReconfigureOptions, OptiscalerRelease, ProxyDll, UpscalerChoice,
 };
 pub use pe::{Machine, PeInfo};
 

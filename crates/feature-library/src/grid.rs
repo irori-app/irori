@@ -97,7 +97,7 @@ pub const MAX_TILE_REM: f32 = 16.0;
 
 /// List column widths, in rem (store, size, playtime, last played, status,
 /// compat, actions).
-pub const LIST_COLUMNS: [f32; 7] = [6.0, 5.5, 6.0, 7.5, 8.0, 7.5, 10.0];
+pub const LIST_COLUMNS: [f32; 7] = [6.0, 5.5, 7.25, 8.0, 7.5, 7.5, 8.25];
 /// Width of a list row's thumbnail, in rem.
 pub const LIST_THUMB_REM: f32 = 2.25;
 /// Gap between list cells (`gap_4`), in rem.

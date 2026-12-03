@@ -144,6 +144,7 @@ pub(crate) fn render_artwork_summary(
             Button::new("advanced-open-storage")
                 .outline()
                 .small()
+                .rounded(gpui_kit::px(999.))
                 .icon(IconName::HardDrive)
                 .label(t("settings.advanced.manage_in_storage"))
                 .on_click(on_open_storage),
@@ -151,8 +152,8 @@ pub(crate) fn render_artwork_summary(
         .into_any_element()
 }
 
-/// Subtle footer bar at the bottom of Advanced linking directly to the
-/// dedicated pages for cache cleanup, diagnostic logs, and factory reset.
+/// Subtle footer bar at the bottom of Advanced linking directly to Stores &
+/// launcher imports, cache cleanup, diagnostic logs, and factory reset.
 /// When the `artwork` sub-tab is active, omits the Storage link because the
 /// top artwork summary strip already offers `Clean up in Storage`.
 pub(crate) fn render_moved_strip(
@@ -197,11 +198,22 @@ pub(crate) fn render_moved_strip(
                 .flex_wrap()
                 .items_center()
                 .gap_2()
+                .child(
+                    Button::new("advanced-goto-stores")
+                        .debug_selector(|| "advanced-goto-stores".into())
+                        .outline()
+                        .xsmall()
+                        .rounded(gpui_kit::px(999.))
+                        .icon(IconName::Store)
+                        .label(t("settings.advanced.moved.stores"))
+                        .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Stores, cx)),
+                )
                 .children(targets.into_iter().map(|(id, section, icon, label_key)| {
                     let open = Rc::clone(&on_open_section);
                     Button::new(id)
                         .outline()
                         .xsmall()
+                        .rounded(gpui_kit::px(999.))
                         .icon(icon)
                         .label(t(label_key))
                         .on_click(move |_, window, cx| open(section, window, cx))
@@ -211,6 +223,7 @@ pub(crate) fn render_moved_strip(
                         .debug_selector(|| "advanced-open-config-folder".into())
                         .outline()
                         .xsmall()
+                        .rounded(gpui_kit::px(999.))
                         .icon(IconName::FolderOpen)
                         .label(t("settings.nav.settings_folder"))
                         .on_click(|_, window, cx| crate::form::open_config_folder(window, cx)),

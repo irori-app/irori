@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "Illustrations et métadonnées",
   "settings.subtab.advanced.compat": "Epic et Wine",
   "settings.subtab.advanced.compat_windows": "Outils Epic",
-  "settings.subtab.advanced.imports": "Importations",
   "settings.group.artwork_sources": "Sources d'illustrations et de métadonnées",
   "settings.group_desc.artwork_sources": "Activez les fournisseurs optionnels pour compléter les jaquettes, étiquettes et détails de jeux manquants.",
   "settings.group.artwork_cache": "Cache des illustrations",

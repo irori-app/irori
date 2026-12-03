@@ -6,6 +6,7 @@ fn empty_card(runner: Runner) -> StoreCard {
         runner,
         user: None,
         games: 0,
+        installed: 0,
         disabled: false,
         steam_local: true,
         expired: None,

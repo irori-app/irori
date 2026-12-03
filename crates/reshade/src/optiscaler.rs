@@ -172,6 +172,161 @@ impl ProxyDll {
     }
 }
 
+/// Preferred upscaler backend for OptiScaler `[Upscalers]` INI keys.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpscalerChoice {
+    #[default]
+    Auto,
+    Xess,
+    Fsr21,
+    Fsr22,
+    Fsr31,
+    Dlss,
+}
+
+impl UpscalerChoice {
+    /// Choices supported for DirectX 12 (`Dx12Upscaler`).
+    pub const ALL_DX12: &'static [UpscalerChoice] = &[
+        UpscalerChoice::Auto,
+        UpscalerChoice::Xess,
+        UpscalerChoice::Fsr21,
+        UpscalerChoice::Fsr22,
+        UpscalerChoice::Fsr31,
+        UpscalerChoice::Dlss,
+    ];
+
+    /// Choices supported for DirectX 11 and Vulkan (`Dx11Upscaler`, `VulkanUpscaler`).
+    pub const ALL_DX11_VK: &'static [UpscalerChoice] = &[
+        UpscalerChoice::Auto,
+        UpscalerChoice::Xess,
+        UpscalerChoice::Fsr22,
+        UpscalerChoice::Fsr31,
+        UpscalerChoice::Dlss,
+    ];
+
+    pub const fn as_ini_value(self) -> &'static str {
+        match self {
+            UpscalerChoice::Auto => "auto",
+            UpscalerChoice::Xess => "xess",
+            UpscalerChoice::Fsr21 => "fsr21",
+            UpscalerChoice::Fsr22 => "fsr22",
+            UpscalerChoice::Fsr31 => "fsr31",
+            UpscalerChoice::Dlss => "dlss",
+        }
+    }
+
+    /// DX11 and Vulkan do not support `fsr21`; map it safely to `fsr22`.
+    pub const fn as_dx11_vk_ini_value(self) -> &'static str {
+        match self {
+            UpscalerChoice::Fsr21 => "fsr22",
+            other => other.as_ini_value(),
+        }
+    }
+
+    pub fn from_ini_value(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(UpscalerChoice::Auto),
+            "xess" => Some(UpscalerChoice::Xess),
+            "fsr21" => Some(UpscalerChoice::Fsr21),
+            "fsr22" => Some(UpscalerChoice::Fsr22),
+            "fsr31" => Some(UpscalerChoice::Fsr31),
+            "dlss" => Some(UpscalerChoice::Dlss),
+            _ => None,
+        }
+    }
+}
+
+/// OptiScaler `[FrameGen] FGInput` selection.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FgInput {
+    #[default]
+    Auto,
+    NoFg,
+    Dlssg,
+    FsrFg,
+    XeFg,
+    Nukems,
+}
+
+impl FgInput {
+    pub const ALL: &'static [FgInput] = &[
+        FgInput::Auto,
+        FgInput::NoFg,
+        FgInput::Dlssg,
+        FgInput::FsrFg,
+        FgInput::XeFg,
+        FgInput::Nukems,
+    ];
+
+    pub const fn as_ini_value(self) -> &'static str {
+        match self {
+            FgInput::Auto => "auto",
+            FgInput::NoFg => "nofg",
+            FgInput::Dlssg => "dlssg",
+            FgInput::FsrFg => "fsrfg",
+            FgInput::XeFg => "xefg",
+            FgInput::Nukems => "nukems",
+        }
+    }
+
+    pub fn from_ini_value(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(FgInput::Auto),
+            "nofg" => Some(FgInput::NoFg),
+            "dlssg" => Some(FgInput::Dlssg),
+            "fsrfg" => Some(FgInput::FsrFg),
+            "xefg" => Some(FgInput::XeFg),
+            "nukems" => Some(FgInput::Nukems),
+            _ => None,
+        }
+    }
+}
+
+/// OptiScaler `[FrameGen] FGOutput` selection.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FgOutput {
+    #[default]
+    Auto,
+    NoFg,
+    OptiFg,
+    FsrFg,
+    Nukems,
+}
+
+impl FgOutput {
+    pub const ALL: &'static [FgOutput] = &[
+        FgOutput::Auto,
+        FgOutput::NoFg,
+        FgOutput::OptiFg,
+        FgOutput::FsrFg,
+        FgOutput::Nukems,
+    ];
+
+    pub const fn as_ini_value(self) -> &'static str {
+        match self {
+            FgOutput::Auto => "auto",
+            FgOutput::NoFg => "nofg",
+            FgOutput::OptiFg => "optifg",
+            FgOutput::FsrFg => "fsrfg",
+            FgOutput::Nukems => "nukems",
+        }
+    }
+
+    pub fn from_ini_value(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(FgOutput::Auto),
+            "nofg" => Some(FgOutput::NoFg),
+            "optifg" => Some(FgOutput::OptiFg),
+            "fsrfg" => Some(FgOutput::FsrFg),
+            "nukems" => Some(FgOutput::Nukems),
+            _ => None,
+        }
+    }
+}
+
 /// Per-game OptiScaler configuration persisted in the install manifest.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -183,6 +338,22 @@ pub struct OptiscalerConfig {
     /// Per-game `[Menu] ShortcutKey` override (`None` = inherit global default / user's INI).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shortcut_key: Option<String>,
+    /// `[Upscalers] Dx12Upscaler` override (`Auto` leaves OptiScaler's default).
+    pub dx12_upscaler: UpscalerChoice,
+    /// `[Upscalers] Dx11Upscaler` and `VulkanUpscaler` override.
+    pub dx11_upscaler: UpscalerChoice,
+    /// `[Spoofing] Dxgi` override (`None` = `auto`, `Some(true)` = `true`, `Some(false)` = `false`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spoof_dxgi: Option<bool>,
+    /// `[Spoofing] StreamlineSpoofing` override (`None` = `auto`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub streamline_spoofing: Option<bool>,
+    /// Set `PROTON_FSR4_UPGRADE=1` on Linux Proton launches.
+    pub fsr4_upgrade: bool,
+    /// `[FrameGen] FGInput` override (`Auto` leaves OptiScaler's default).
+    pub fg_input: FgInput,
+    /// `[FrameGen] FGOutput` override (`Auto` leaves OptiScaler's default).
+    pub fg_output: FgOutput,
 }
 
 impl OptiscalerConfig {
@@ -206,8 +377,21 @@ impl OptiscalerConfig {
             gpu_driver,
             proxy_dll,
             enable_optipatcher: defaults.enable_optipatcher,
-            shortcut_key: None,
+            ..Self::default()
         }
+    }
+
+    /// Whether any setting backed by `OptiScaler.ini` differs from `other`.
+    pub fn ini_differs_from(&self, other: &Self) -> bool {
+        self.gpu_driver != other.gpu_driver
+            || self.enable_optipatcher != other.enable_optipatcher
+            || self.shortcut_key != other.shortcut_key
+            || self.dx12_upscaler != other.dx12_upscaler
+            || self.dx11_upscaler != other.dx11_upscaler
+            || self.spoof_dxgi != other.spoof_dxgi
+            || self.streamline_spoofing != other.streamline_spoofing
+            || self.fg_input != other.fg_input
+            || self.fg_output != other.fg_output
     }
 }
 
@@ -1112,223 +1296,9 @@ fn extract_archive(archive: &Path, dest: &Path, cancel: &CancellationToken) -> R
     }
 }
 
-/// Surgically patch INI key/value pairs in `input` while preserving comments,
-/// section order, indentation, spacing around `=`, inline comments, line
-/// endings, and unknown keys.
-///
-/// Each entry in `updates` is `(section, key, value)`. Section and key matching
-/// is ASCII case-insensitive. Missing keys are inserted at the end of their
-/// section; missing sections are appended at the end of the file.
-pub fn patch_ini(input: &str, updates: &[(&str, &str, &str)]) -> String {
-    if updates.is_empty() {
-        return input.to_string();
-    }
-
-    let (has_bom, body) = match input.strip_prefix('\u{feff}') {
-        Some(rest) => (true, rest),
-        None => (false, input),
-    };
-    let eol = if body.contains("\r\n") { "\r\n" } else { "\n" };
-
-    // Track which updates have already been applied.
-    let mut applied = vec![false; updates.len()];
-    let mut out_lines: Vec<String> = Vec::new();
-    let mut current_section: Option<String> = None;
-
-    // Flush any unapplied keys belonging to `section` before leaving it,
-    // inserting them before trailing blank lines so section spacing stays clean.
-    let flush_section = |section: &str, out: &mut Vec<String>, applied: &mut [bool]| {
-        let mut trailing_blanks = 0usize;
-        while out
-            .len()
-            .checked_sub(trailing_blanks + 1)
-            .and_then(|idx| out.get(idx))
-            .is_some_and(|l| l.trim().is_empty())
-        {
-            trailing_blanks += 1;
-        }
-        let insert_at = out.len() - trailing_blanks;
-        let mut to_insert = Vec::new();
-        for (idx, &(sec, key, val)) in updates.iter().enumerate() {
-            if !applied[idx] && sec.eq_ignore_ascii_case(section) {
-                to_insert.push(format!("{key}={val}{eol}"));
-                applied[idx] = true;
-            }
-        }
-        if !to_insert.is_empty() {
-            // Ensure the line preceding insertion ends with a newline.
-            if insert_at > 0 && !out[insert_at - 1].ends_with('\n') {
-                out[insert_at - 1].push_str(eol);
-            }
-            out.splice(insert_at..insert_at, to_insert);
-        }
-    };
-
-    for raw_line in body.split_inclusive('\n') {
-        let (line_no_eol, line_eol) = if let Some(s) = raw_line.strip_suffix("\r\n") {
-            (s, "\r\n")
-        } else if let Some(s) = raw_line.strip_suffix('\n') {
-            (s, "\n")
-        } else {
-            (raw_line, "")
-        };
-
-        let trimmed = line_no_eol.trim_start();
-        if trimmed.starts_with(';') || trimmed.starts_with('#') || trimmed.is_empty() {
-            out_lines.push(raw_line.to_string());
-            continue;
-        }
-
-        if let Some(sec_name) = parse_section_header(trimmed) {
-            if let Some(prev) = current_section.as_deref() {
-                flush_section(prev, &mut out_lines, &mut applied);
-            }
-            current_section = Some(sec_name.to_string());
-            out_lines.push(raw_line.to_string());
-            continue;
-        }
-
-        if let Some(sec) = current_section.as_deref()
-            && let Some(eq_idx) = line_no_eol.find('=')
-        {
-            let lhs = &line_no_eol[..eq_idx];
-            let key_trimmed = lhs.trim();
-            if let Some((idx, &(_, _, new_val))) =
-                updates.iter().enumerate().find(|(_, (s, k, _))| {
-                    s.eq_ignore_ascii_case(sec) && k.eq_ignore_ascii_case(key_trimmed)
-                })
-            {
-                let rhs = &line_no_eol[eq_idx + 1..];
-                let patched = replace_ini_value(lhs, rhs, new_val);
-                applied[idx] = true;
-                out_lines.push(format!("{patched}{line_eol}"));
-                continue;
-            }
-        }
-
-        out_lines.push(raw_line.to_string());
-    }
-
-    if let Some(prev) = current_section.as_deref() {
-        flush_section(prev, &mut out_lines, &mut applied);
-    }
-
-    // Append any remaining updates whose sections did not exist in the input.
-    let mut missing_sections: Vec<&str> = Vec::new();
-    for (idx, &(sec, _, _)) in updates.iter().enumerate() {
-        if !applied[idx] && !missing_sections.iter().any(|s| s.eq_ignore_ascii_case(sec)) {
-            missing_sections.push(sec);
-        }
-    }
-
-    for sec in missing_sections {
-        if !out_lines.is_empty() {
-            if let Some(last) = out_lines.last_mut()
-                && !last.ends_with('\n')
-            {
-                last.push_str(eol);
-            }
-            if out_lines.last().is_some_and(|l| !l.trim().is_empty()) {
-                out_lines.push(eol.to_string());
-            }
-        }
-        out_lines.push(format!("[{sec}]{eol}"));
-        for (idx, &(s, key, val)) in updates.iter().enumerate() {
-            if !applied[idx] && s.eq_ignore_ascii_case(sec) {
-                out_lines.push(format!("{key}={val}{eol}"));
-                applied[idx] = true;
-            }
-        }
-    }
-
-    let mut result = String::with_capacity(input.len() + 64);
-    if has_bom {
-        result.push('\u{feff}');
-    }
-    for line in out_lines {
-        result.push_str(&line);
-    }
-    result
-}
-
-fn parse_section_header(trimmed_start: &str) -> Option<&str> {
-    let rest = trimmed_start.strip_prefix('[')?;
-    let end = rest.find(']')?;
-    let after = rest[end + 1..].trim();
-    if after.is_empty() || after.starts_with(';') || after.starts_with('#') {
-        let name = rest[..end].trim();
-        (!name.is_empty()).then_some(name)
-    } else {
-        None
-    }
-}
-
-/// Replace the value portion of `lhs=rhs` while preserving whitespace around
-/// `=` and any trailing inline comment (`;...` or `#...`).
-fn replace_ini_value(lhs: &str, rhs: &str, new_val: &str) -> String {
-    let leading_ws_len = rhs.len() - rhs.trim_start().len();
-    let leading_ws = &rhs[..leading_ws_len];
-    let after_ws = &rhs[leading_ws_len..];
-
-    let comment_start = find_inline_comment(after_ws);
-    match comment_start {
-        Some(pos) => {
-            let before_comment = &after_ws[..pos];
-            let trailing_ws_len = before_comment.len() - before_comment.trim_end().len();
-            let sep_before_comment = &before_comment[before_comment.len() - trailing_ws_len..];
-            let comment = &after_ws[pos..];
-            format!("{lhs}={leading_ws}{new_val}{sep_before_comment}{comment}")
-        }
-        None => format!("{lhs}={leading_ws}{new_val}"),
-    }
-}
-
-fn find_inline_comment(s: &str) -> Option<usize> {
-    let mut in_quotes = false;
-    for (idx, ch) in s.char_indices() {
-        match ch {
-            '"' => in_quotes = !in_quotes,
-            ';' | '#' if !in_quotes => return Some(idx),
-            _ => {}
-        }
-    }
-    None
-}
-
-/// Surgically patch `OptiScaler.ini` for `config`:
-/// - `[Plugins]` `Path=plugins` (when OptiPatcher is enabled) and `LoadAsiPlugins=true|false`
-/// - `[fakenvapi]` `UseFakenvapi=true|false`
-/// - `[Menu]` `ShortcutKey` when configured in `config.shortcut_key`
-pub fn patch_optiscaler_ini(input: &str, config: &OptiscalerConfig) -> String {
-    let use_fakenvapi = match config.gpu_driver {
-        GpuDriverMode::MesaAuto => "true",
-        GpuDriverMode::Nvidia => "false",
-    };
-    let mut updates: Vec<(&str, &str, &str)> = Vec::with_capacity(4);
-    if config.enable_optipatcher {
-        updates.push(("Plugins", "Path", "plugins"));
-        updates.push(("Plugins", "LoadAsiPlugins", "true"));
-    } else {
-        updates.push(("Plugins", "LoadAsiPlugins", "false"));
-    }
-    updates.push(("fakenvapi", "UseFakenvapi", use_fakenvapi));
-
-    let normalized_shortcut = config
-        .shortcut_key
-        .as_deref()
-        .and_then(crate::optiscaler_keys::normalize_shortcut_key);
-    if let Some(ref key) = normalized_shortcut {
-        updates.push(("Menu", "ShortcutKey", key.as_str()));
-    }
-
-    patch_ini(input, &updates)
-}
-
-/// Surgically patch `fakenvapi.ini` with any requested `(section, key, value)`
-/// overrides. Passing an empty slice preserves the file verbatim.
-pub fn patch_fakenvapi_ini(input: &str, overrides: &[(&str, &str, &str)]) -> String {
-    patch_ini(input, overrides)
-}
+mod ini;
+use ini::patch_optiscaler_ini_with_previous;
+pub use ini::{patch_fakenvapi_ini, patch_ini, patch_optiscaler_ini};
 
 /// Detect the 64-bit game executable and install folder for OptiScaler.
 /// Blocking.
@@ -2105,11 +2075,8 @@ fn apply_reconfigure_companions(
         }
     }
 
-    // 4. Surgical OptiScaler.ini patch when FakeNVAPI, OptiPatcher, or ShortcutKey changed.
-    if old_config.gpu_driver != new_config.gpu_driver
-        || old_config.enable_optipatcher != new_config.enable_optipatcher
-        || old_config.shortcut_key != new_config.shortcut_key
-    {
+    // 4. Surgical OptiScaler.ini patch when any INI-backed option changed.
+    if old_config.ini_differs_from(new_config) {
         let reset_shortcut = old_config.shortcut_key.is_some() && new_config.shortcut_key.is_none();
         let _ = patch_tracked_ini_in_place(dir, manifest, Path::new("OptiScaler.ini"), |raw| {
             let mut cfg = new_config.clone();
@@ -2122,7 +2089,7 @@ fn apply_reconfigure_companions(
                     cfg.shortcut_key = Some(crate::optiscaler_keys::SHORTCUT_AUTO.to_string());
                 }
             }
-            patch_optiscaler_ini(raw, &cfg)
+            patch_optiscaler_ini_with_previous(raw, Some(old_config), &cfg)
         })?;
     }
 

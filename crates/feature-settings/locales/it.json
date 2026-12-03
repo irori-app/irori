@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "Grafica e metadati",
   "settings.subtab.advanced.compat": "Epic e Wine",
   "settings.subtab.advanced.compat_windows": "Strumenti Epic",
-  "settings.subtab.advanced.imports": "Importazioni",
   "settings.group.artwork_sources": "Fonti di grafica e metadati",
   "settings.group_desc.artwork_sources": "Attiva provider facoltativi per completare copertine, tag e dettagli dei giochi mancanti.",
   "settings.group.artwork_cache": "Cache grafica",

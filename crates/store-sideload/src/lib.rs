@@ -65,6 +65,16 @@ pub fn import_from_heroic(heroic_config_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Copy only unseen Heroic sideloaded apps into Irori's sideload library,
+/// updating `seen` with every valid Heroic app ID. Used by background auto-sync.
+pub fn import_unseen_from_heroic(
+    heroic_config_dir: &Path,
+    seen: &mut std::collections::BTreeSet<String>,
+) -> Result<usize> {
+    let target = library_file(&Paths::get().store_config_dir(Runner::Sideload));
+    heroic::import_unseen_into(heroic_config_dir, &target, seen)
+}
+
 fn library_file(config_dir: &Path) -> PathBuf {
     config_dir.join("library.json")
 }

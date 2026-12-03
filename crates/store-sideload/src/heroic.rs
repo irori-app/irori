@@ -1,5 +1,6 @@
 //! Import of Heroic's sideloaded apps (`<heroic>/sideload_apps/library.json`).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
@@ -42,6 +43,26 @@ struct HeroicInstall {
 /// Apps already in Irori (same id) are kept as they are; macOS apps and
 /// invalid entries are skipped. Returns how many apps were added.
 pub(crate) fn import_into(heroic_config_dir: &Path, target: &Path) -> Result<usize> {
+    import_filtered(heroic_config_dir, target, None)
+}
+
+/// Merge only unseen Heroic sideloaded apps into Irori's library file at
+/// `target`, recording every valid app ID in `seen`. Apps already in `seen`
+/// (including ones the user deleted from Irori) or already in `target` are
+/// never imported again.
+pub(crate) fn import_unseen_into(
+    heroic_config_dir: &Path,
+    target: &Path,
+    seen: &mut BTreeSet<String>,
+) -> Result<usize> {
+    import_filtered(heroic_config_dir, target, Some(seen))
+}
+
+fn import_filtered(
+    heroic_config_dir: &Path,
+    target: &Path,
+    mut seen: Option<&mut BTreeSet<String>>,
+) -> Result<usize> {
     let source = heroic_config_dir.join("sideload_apps").join("library.json");
     let Some(heroic) = json_store::read::<HeroicLibrary>(&source)
         .with_context(|| format!("reading Heroic's sideloaded apps from {}", source.display()))?
@@ -51,14 +72,22 @@ pub(crate) fn import_into(heroic_config_dir: &Path, target: &Path) -> Result<usi
     let mut library: LibraryFile = json_store::read(target)
         .with_context(|| format!("reading {}", target.display()))?
         .unwrap_or_default();
+    let before_seen: BTreeSet<String> = seen.as_deref().cloned().unwrap_or_default();
     let mut added = 0;
     for entry in heroic.games {
-        if entry.app_name.is_empty() || library.apps.iter().any(|a| a.app_name == entry.app_name) {
+        if entry.app_name.is_empty() {
             continue;
         }
         let app_name = entry.app_name.clone();
+        let already_in_library = library.apps.iter().any(|a| a.app_name == app_name);
         match convert(entry).and_then(SideloadApp::normalized) {
             Ok(app) => {
+                if let Some(seen) = seen.as_deref_mut() {
+                    seen.insert(app_name.clone());
+                }
+                if already_in_library || before_seen.contains(&app_name) {
+                    continue;
+                }
                 library.apps.push(StoredApp {
                     app_name,
                     prefix_name: None,
@@ -249,5 +278,72 @@ mod tests {
             import_into(dir.path(), &dir.path().join("lib.json")).unwrap(),
             0
         );
+    }
+
+    #[test]
+    fn import_unseen_skips_seen_and_deleted_apps() {
+        let heroic = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(heroic.path().join("sideload_apps")).unwrap();
+        let abs = |p: &str| {
+            if cfg!(windows) {
+                format!("C:{p}")
+            } else {
+                p.to_string()
+            }
+        };
+        std::fs::write(
+            heroic.path().join("sideload_apps/library.json"),
+            format!(
+                r#"{{"games":[
+                {{"app_name":"g1","title":"One","install":{{"executable":"{}","platform":"linux"}}}},
+                {{"app_name":"g2","title":"Two","install":{{"executable":"{}","platform":"linux"}}}}
+            ]}}"#,
+                abs("/a/one"),
+                abs("/a/two"),
+            ),
+        )
+        .unwrap();
+        let target = heroic.path().join("irori_lib.json");
+        let mut seen = BTreeSet::new();
+        assert_eq!(
+            import_unseen_into(heroic.path(), &target, &mut seen).unwrap(),
+            2
+        );
+        assert!(seen.contains("g1") && seen.contains("g2"));
+
+        // Simulate user deleting g1 from Irori: re-running unseen import does not restore it.
+        let mut lib: LibraryFile = json_store::read(&target).unwrap().unwrap();
+        lib.apps.retain(|a| a.app_name != "g1");
+        json_store::write(&target, &lib).unwrap();
+        assert_eq!(
+            import_unseen_into(heroic.path(), &target, &mut seen).unwrap(),
+            0
+        );
+        let lib: LibraryFile = json_store::read(&target).unwrap().unwrap();
+        assert_eq!(lib.apps.len(), 1);
+        assert_eq!(lib.apps[0].app_name, "g2");
+
+        // Adding a new g3 imports only g3.
+        std::fs::write(
+            heroic.path().join("sideload_apps/library.json"),
+            format!(
+                r#"{{"games":[
+                {{"app_name":"g1","title":"One","install":{{"executable":"{}","platform":"linux"}}}},
+                {{"app_name":"g2","title":"Two","install":{{"executable":"{}","platform":"linux"}}}},
+                {{"app_name":"g3","title":"Three","install":{{"executable":"{}","platform":"linux"}}}}
+            ]}}"#,
+                abs("/a/one"),
+                abs("/a/two"),
+                abs("/a/three"),
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            import_unseen_into(heroic.path(), &target, &mut seen).unwrap(),
+            1
+        );
+        let lib: LibraryFile = json_store::read(&target).unwrap().unwrap();
+        assert_eq!(lib.apps.len(), 2);
+        assert!(lib.apps.iter().any(|a| a.app_name == "g3"));
     }
 }

@@ -128,32 +128,51 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (pm, tx) = (self.ink.panel_muted, self.ink.text);
+        let mono = cx.theme().mono_font_family.clone();
+        let hairline = irori_ui::surface::hairline_color(cx);
         let wide = page_rem >= super::ULTRAWIDE_REM;
         let right = |s: SharedString| {
-            let d = div().flex_shrink_0().text_xs().text_color(pm);
+            let d = div()
+                .min_w_0()
+                .truncate()
+                .text_xs()
+                .font_family(mono.clone())
+                .text_color(pm);
             d.child(s).into_any_element()
         };
         let val = |s: SharedString, muted: bool| {
-            let mut d = div().min_w_0().truncate().text_sm().font_bold();
+            let mut d = div()
+                .min_w_0()
+                .truncate()
+                .text_sm()
+                .font_bold()
+                .font_family(mono.clone());
             d = d.text_color(if muted { pm } else { tx }).child(s);
             d.into_any_element()
         };
-        let cell = |id: &'static str, lbl: SharedString, r, v, cx: &Context<Self>| {
+        let cell = |id: &'static str, lbl: SharedString, r, v, divider: bool| {
             let mut l = div().min_w_0().truncate().text_xs().font_semibold();
             l = l.text_color(pm).child(lbl);
-            let mut h = h_flex().w_full().items_center().justify_between();
+            let mut h = h_flex().w_full().min_w_0().items_center().justify_between();
             h = h.gap_2().child(l).child(r);
-            let mut c = super::panel(self.ink.panel, cx);
-            c = c.min_w_0().px_3p5().py_2p5().gap_1().child(h).child(v);
+            let mut c = v_flex()
+                .min_w_0()
+                .overflow_hidden()
+                .px_3p5()
+                .py_2p5()
+                .gap_1()
+                .child(h)
+                .child(v);
+            if divider {
+                c = c.border_l_1().border_color(hairline);
+            }
             c.id(id).debug_selector(move || id.into())
         };
-        let (hbg, hb) = (cx.theme().secondary_hover, cx.theme().muted_foreground);
+        let hbg = irori_ui::surface::hover_wash(cx);
         type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>;
         let click = |mut c: Stateful<gpui_kit::Div>, aria, f: OnClick, cx: &Context<Self>| {
             c = c.role(Role::Button).aria_label(aria).keyboard_focusable(cx);
-            c = c
-                .cursor_pointer()
-                .hover(move |s| s.bg(hbg).border_color(hb));
+            c = c.cursor_pointer().hover(move |s| s.bg(hbg));
             c.on_click(move |e, w, cx| f(e, w, cx)).into_any_element()
         };
         let lib = models(cx).library.read(cx);
@@ -172,14 +191,18 @@ impl GamePage {
             t("game.info.playtime"),
             edit.into_any_element(),
             pt_v,
-            cx,
+            false,
         );
         let list = self.achievements.ready().filter(|a| !a.is_empty());
         let (pct_s, ach_v): (SharedString, AnyElement) = match list {
             Some(items) => {
                 let done = items.iter().filter(|a| a.is_unlocked()).count();
                 let pct = completion_percent(done, items.len());
-                let mut cnt = div().flex_shrink_0().text_sm().font_bold();
+                let mut cnt = div()
+                    .flex_shrink_0()
+                    .text_sm()
+                    .font_bold()
+                    .font_family(mono.clone());
                 cnt = cnt
                     .text_color(tx)
                     .child(format!("{done} / {}", items.len()));
@@ -194,7 +217,13 @@ impl GamePage {
             None => ("—".into(), val(t("game.kpi.no_achievements"), true)),
         };
         let ach_lbl = t("game.header.achievements");
-        let ach_c = cell("kpi-achievements", ach_lbl.clone(), right(pct_s), ach_v, cx);
+        let ach_c = cell(
+            "kpi-achievements",
+            ach_lbl.clone(),
+            right(pct_s),
+            ach_v,
+            !compact,
+        );
         let ach_el = if list.is_some() {
             let f = cx.listener(|this, _, w, cx| this.select_tab(InfoTab::Achievements, w, cx));
             click(ach_c, ach_lbl, Box::new(f), cx)
@@ -221,7 +250,13 @@ impl GamePage {
                 None if compat_ready => (t("game.hltb.find"), val(t("game.hltb.none_found"), true)),
                 None => (t("game.kpi.hltb_legend"), val("—".into(), true)),
             };
-            let h_c = cell("kpi-hltb", "HowLongToBeat".into(), right(h_r_lbl), h_v, cx);
+            let h_c = cell(
+                "kpi-hltb",
+                "HowLongToBeat".into(),
+                right(h_r_lbl),
+                h_v,
+                !compact,
+            );
             if compat_ready {
                 let (page, id, title) =
                     (cx.entity().downgrade(), self.id.clone(), game.title.clone());
@@ -245,7 +280,7 @@ impl GamePage {
             t("game.kpi.unrated")
         };
         let (rl, rr) = (t("game.rating.label"), right(badge));
-        let rt_c = cell("kpi-rating", rl, rr, stars, cx);
+        let rt_c = cell("kpi-rating", rl, rr, stars, !compact);
         let cols = if compact {
             2
         } else if show_hltb {
@@ -255,7 +290,16 @@ impl GamePage {
         };
         let mut g = div().id("game-kpi-strip");
         g = g.debug_selector(|| "game-kpi-strip".into());
-        g = g.w_full().grid().grid_cols(cols).gap_2p5();
+        g = g
+            .w_full()
+            .min_w_0()
+            .grid()
+            .grid_cols(cols)
+            .rounded(rems(0.75))
+            .overflow_hidden()
+            .bg(self.ink.panel)
+            .border_1()
+            .border_color(hairline);
         g = g.child(pt_c).child(ach_el).children(h_el);
         g.child(rt_c).into_any_element()
     }

@@ -1,0 +1,544 @@
+//! Store trait implementation for MultiAccountStore.
+
+use super::*;
+
+#[async_trait]
+impl<S: Store> Store for MultiAccountStore<S> {
+    fn runner(&self) -> Runner {
+        self.runner
+    }
+
+    /// Find the accounts on disk and load each one.
+    async fn init(&self) -> Result<()> {
+        let _ops = self.ops.lock().await;
+        let file = self.index_file();
+        let index: Index =
+            tokio::task::spawn_blocking(move || json_store::read_or_default(&file)).await?;
+        *self.index.lock() = index;
+        let dir = self.accounts_dir();
+        let ids = tokio::task::spawn_blocking(move || slot_ids_on_disk(&dir)).await?;
+        let current = self.slots();
+        let mut slots = vec![current[0].clone()];
+        for id in ids {
+            let slot = current.iter().find(|s| s.id == id).cloned();
+            slots.push(slot.unwrap_or_else(|| {
+                Arc::new(Slot {
+                    store: (self.make)(&self.dirs(&id)),
+                    id,
+                })
+            }));
+        }
+        let results = futures::future::join_all(slots.iter().map(|s| s.store.init())).await;
+        *self.slots.write() = Arc::new(slots.clone());
+        self.remember_signed_in().await;
+        let mut first_error = None;
+        for (slot, result) in slots.iter().zip(results) {
+            if let Err(e) = result {
+                if slot.id == MAIN_ACCOUNT {
+                    first_error.get_or_insert(e);
+                } else {
+                    tracing::error!("loading {} account {}: {e:#}", self.runner, slot.id);
+                }
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
+    fn user(&self) -> Option<UserInfo> {
+        self.slots().iter().find_map(|s| s.store.user())
+    }
+
+    fn login_flow(&self) -> LoginFlow {
+        self.account_login_flow(None)
+    }
+
+    async fn login(&self, input: &str) -> Result<UserInfo> {
+        self.account_login(None, input).await
+    }
+
+    /// Log out of every account.
+    async fn logout(&self) -> Result<()> {
+        for slot in self.slots().iter() {
+            if slot.store.user().is_some() {
+                self.account_logout(&slot.id).await?;
+            }
+        }
+        Ok(())
+    }
+
+    fn accounts(&self) -> Vec<StoreAccount> {
+        let index = self.index.lock().clone();
+        let expired = self.expired.read().clone();
+        self.slots()
+            .iter()
+            .filter_map(|slot| {
+                if let Some(user) = slot.store.user() {
+                    let games = slot.store.games();
+                    let owned = || games.iter().filter(|g| !g.is_dlc);
+                    return Some(StoreAccount {
+                        slot: slot.id.clone(),
+                        account_id: user.account_id,
+                        display_name: user.display_name,
+                        signed_in: true,
+                        games: owned().count(),
+                        installed: owned().filter(|g| g.is_installed).count(),
+                        expired: expired.get(&slot.id).cloned(),
+                    });
+                }
+                let remembered = index.accounts.get(&slot.id)?;
+                Some(StoreAccount {
+                    slot: slot.id.clone(),
+                    account_id: remembered.account_id.clone(),
+                    display_name: remembered.display_name.clone(),
+                    signed_in: false,
+                    games: 0,
+                    installed: remembered.installed,
+                    expired: None,
+                })
+            })
+            .collect()
+    }
+
+    fn can_add_account(&self) -> bool {
+        true
+    }
+
+    fn account_login_flow(&self, slot: Option<&str>) -> LoginFlow {
+        match slot {
+            Some(id) => match self.slot(id) {
+                Ok(slot) => slot.store.login_flow(),
+                Err(_) => self.slots()[0].store.login_flow(),
+            },
+            None => self.new_account_slot().store.login_flow(),
+        }
+    }
+
+    async fn account_login(&self, slot: Option<&str>, input: &str) -> Result<UserInfo> {
+        let _ops = self.ops.lock().await;
+        let target = match slot {
+            Some(id) => self.slot(id)?,
+            None => self.new_account_slot(),
+        };
+        let added = !self.slots().iter().any(|s| Arc::ptr_eq(s, &target));
+        let user = target.store.login(input).await?;
+        if let Some(why) = self.duplicate_of(&target.id, &user) {
+            if let Err(e) = target.store.logout().await {
+                tracing::warn!("{e:#}");
+            }
+            if added {
+                *self.pending.lock() = None;
+                self.remove_slot_dirs(&target.id).await;
+            }
+            bail!(why);
+        }
+        if added {
+            *self.pending.lock() = None;
+            let mut slots = (*self.slots()).clone();
+            slots.push(target.clone());
+            *self.slots.write() = Arc::new(slots);
+        }
+        self.expired.write().remove(&target.id);
+        self.remember_signed_in().await;
+        self.changed();
+        Ok(user)
+    }
+
+    /// Log out of one account. Its games installed here stay; the account
+    /// stays listed, signed out, while there are any.
+    async fn account_logout(&self, slot: &str) -> Result<()> {
+        let _ops = self.ops.lock().await;
+        let target = self.slot(slot)?;
+        let installed = target
+            .store
+            .games()
+            .iter()
+            .filter(|g| g.is_installed && !g.is_dlc)
+            .count();
+        let user = target.store.user();
+        target.store.logout().await?;
+        self.expired.write().remove(slot);
+        if installed > 0 {
+            let mut index = self.index.lock();
+            let entry = index.accounts.entry(slot.to_string()).or_default();
+            if let Some(user) = user {
+                entry.account_id = user.account_id;
+                entry.display_name = user.display_name;
+            }
+            entry.installed = installed;
+        } else {
+            self.index.lock().accounts.remove(slot);
+            if slot != MAIN_ACCOUNT {
+                let slots = self
+                    .slots()
+                    .iter()
+                    .filter(|s| s.id != slot)
+                    .cloned()
+                    .collect();
+                *self.slots.write() = Arc::new(slots);
+                self.remove_slot_dirs(slot).await;
+            }
+        }
+        self.save_index().await;
+        self.changed();
+        Ok(())
+    }
+
+    async fn refresh_account(&self, slot: &str, full: bool) -> Result<()> {
+        let target = self.slot(slot)?;
+        let result = target.store.refresh(full).await;
+        self.track(&target, result)
+    }
+
+    fn game_account(&self, app_name: &str) -> Option<UserInfo> {
+        if !self.several() {
+            return None;
+        }
+        let slots = self.slots();
+        let slot = self.owner_for(&slots, app_name)?;
+        slot.store.user().or_else(|| {
+            self.index.lock().accounts.get(&slot.id).map(|r| UserInfo {
+                account_id: r.account_id.clone(),
+                display_name: r.display_name.clone(),
+            })
+        })
+    }
+
+    fn game_owners(&self) -> HashMap<String, Vec<String>> {
+        let slots = self.signed_in();
+        let mut owners: HashMap<String, Vec<String>> = HashMap::new();
+        if slots.len() < 2 {
+            return owners;
+        }
+        for slot in &slots {
+            let Some(user) = slot.store.user() else {
+                continue;
+            };
+            for game in slot.store.games() {
+                owners
+                    .entry(game.app_name.clone())
+                    .or_default()
+                    .push(user.account_id.clone());
+            }
+        }
+        owners
+    }
+
+    /// Refresh every signed-in account. A refused login wins over other
+    /// errors, so the user is asked to log in again.
+    async fn refresh(&self, full: bool) -> Result<()> {
+        let slots = self.signed_in();
+        let results = futures::future::join_all(slots.iter().map(|s| s.store.refresh(full))).await;
+        let mut first_error: Option<anyhow::Error> = None;
+        for (slot, result) in slots.iter().zip(results) {
+            let Err(e) = self.track(slot, result) else {
+                continue;
+            };
+            let e = match self.name_of(slot).filter(|_| self.several()) {
+                Some(name) if SessionExpired::of(&e).is_none() => {
+                    e.context(format!("Could not refresh the games of “{name}”"))
+                }
+                _ => e,
+            };
+            let replaces = match &first_error {
+                None => true,
+                Some(old) => SessionExpired::of(old).is_none() && SessionExpired::of(&e).is_some(),
+            };
+            if replaces {
+                first_error = Some(e);
+            } else {
+                tracing::warn!("refreshing {}: {e:#}", self.runner);
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+
+    fn games(&self) -> Vec<Arc<GameInfo>> {
+        let slots = self.slots();
+        if slots.len() == 1 {
+            return slots[0].store.games();
+        }
+        let app_settings = self.settings.read().clone().map(|f| f());
+        let store_default = app_settings
+            .as_ref()
+            .and_then(|s| s.store_default_accounts.get(self.runner.id()).cloned());
+        let mut by_app: HashMap<String, (u8, Arc<GameInfo>)> = HashMap::new();
+        for slot in slots.iter() {
+            for game in slot.store.games() {
+                let game_override = app_settings.as_ref().and_then(|s| {
+                    s.game_accounts
+                        .get(&GameId::new(self.runner, game.app_name.as_str()).key())
+                        .cloned()
+                });
+                let is_override = game_override
+                    .as_deref()
+                    .is_some_and(|id| self.slot_matches_account(slot, id));
+                let is_default = store_default
+                    .as_deref()
+                    .is_some_and(|id| self.slot_matches_account(slot, id));
+                let rank = match (game.is_installed, is_override, is_default) {
+                    (true, true, _) => 4,
+                    (true, false, _) => 3,
+                    (false, true, _) => 2,
+                    (false, false, true) => 1,
+                    (false, false, false) => 0,
+                };
+                match by_app.get(&game.app_name) {
+                    Some((kept_rank, _)) if *kept_rank >= rank => {}
+                    _ => {
+                        by_app.insert(game.app_name.clone(), (rank, game));
+                    }
+                }
+            }
+        }
+        by_app.into_values().map(|(_, g)| g).collect()
+    }
+
+    fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+        self.store_for(app_name).game(app_name)
+    }
+
+    async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo> {
+        self.store_for(app_name).extra_info(app_name).await
+    }
+
+    async fn install_info(
+        &self,
+        app_name: &str,
+        platform: InstallPlatform,
+        query: &InstallInfoQuery,
+    ) -> Result<InstallInfo> {
+        self.store_for(app_name)
+            .install_info(app_name, platform, query)
+            .await
+    }
+
+    async fn updatable_games(&self) -> Result<Vec<String>> {
+        let slots = self.signed_in();
+        let results =
+            futures::future::join_all(slots.iter().map(|s| s.store.updatable_games())).await;
+        let mut apps = Vec::new();
+        let mut first_error = None;
+        for (slot, result) in slots.iter().zip(results) {
+            match self.track(slot, result) {
+                Ok(found) => apps.extend(found),
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        match first_error {
+            Some(e) if apps.is_empty() => Err(e),
+            Some(e) => {
+                tracing::warn!("update check for {}: {e:#}", self.runner);
+                Ok(apps)
+            }
+            None => {
+                apps.sort();
+                apps.dedup();
+                Ok(apps)
+            }
+        }
+    }
+
+    /// Installs with the account the request names when it owns the game
+    /// and the game is not installed with another one.
+    async fn install(
+        &self,
+        app_name: &str,
+        request: &InstallRequest,
+        ctx: OpContext,
+    ) -> Result<Outcome> {
+        let slots = self.slots();
+        let owning = self.owner_for(&slots, app_name).unwrap_or(&slots[0]);
+        let installed = owning.store.game(app_name).is_some_and(|g| g.is_installed);
+        let chosen = request
+            .account
+            .as_deref()
+            .filter(|_| !installed)
+            .and_then(|id| {
+                slots.iter().find(|s| {
+                    s.store.user().is_some_and(|u| u.account_id == id)
+                        && s.store.game(app_name).is_some()
+                })
+            });
+        let slot = chosen.unwrap_or(owning);
+        let result = slot.store.install(app_name, request, ctx).await;
+        self.track(slot, result)
+    }
+
+    async fn update(
+        &self,
+        app_name: &str,
+        request: &UpdateRequest,
+        ctx: OpContext,
+    ) -> Result<Outcome> {
+        let slots = self.slots();
+        let slot = self.owner_for(&slots, app_name).unwrap_or(&slots[0]);
+        let result = slot.store.update(app_name, request, ctx).await;
+        self.track(slot, result)
+    }
+
+    async fn repair(&self, app_name: &str, ctx: OpContext) -> Result<Outcome> {
+        let slots = self.slots();
+        let slot = self.owner_for(&slots, app_name).unwrap_or(&slots[0]);
+        let result = slot.store.repair(app_name, ctx).await;
+        self.track(slot, result)
+    }
+
+    async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> Result<()> {
+        self.store_for(app_name).uninstall(app_name, args).await
+    }
+
+    async fn import(&self, app_name: &str, path: &Path, platform: InstallPlatform) -> Result<()> {
+        self.store_for(app_name)
+            .import(app_name, path, platform)
+            .await
+    }
+
+    async fn set_install_path(&self, app_name: &str, path: &Path) -> Result<()> {
+        self.store_for(app_name)
+            .set_install_path(app_name, path)
+            .await
+    }
+
+    async fn forget_install(&self, app_name: &str) -> Result<()> {
+        self.store_for(app_name).forget_install(app_name).await
+    }
+
+    async fn set_version_pinned(&self, app_name: &str, pinned: bool) -> Result<()> {
+        self.store_for(app_name)
+            .set_version_pinned(app_name, pinned)
+            .await
+    }
+
+    async fn is_available(&self, app_name: &str) -> bool {
+        self.store_for(app_name).is_available(app_name).await
+    }
+
+    fn supports_cloud_saves(&self) -> bool {
+        self.main().supports_cloud_saves()
+    }
+
+    async fn default_save_path(&self, app_name: &str, prefix: Option<&Path>) -> Result<String> {
+        self.store_for(app_name)
+            .default_save_path(app_name, prefix)
+            .await
+    }
+
+    async fn sync_saves(
+        &self,
+        app_name: &str,
+        direction: SyncDirection,
+        save_path: &str,
+        ctx: OpContext,
+    ) -> Result<String> {
+        let slots = self.slots();
+        let slot = self.owner_for(&slots, app_name).unwrap_or(&slots[0]);
+        let result = slot
+            .store
+            .sync_saves(app_name, direction, save_path, ctx)
+            .await;
+        self.track(slot, result)
+    }
+
+    async fn launch_options(&self, app_name: &str) -> Result<Vec<LaunchOption>> {
+        self.store_for(app_name).launch_options(app_name).await
+    }
+
+    async fn launch(
+        &self,
+        app_name: &str,
+        request: &LaunchRequest,
+        ctx: OpContext,
+    ) -> Result<LaunchPlan> {
+        let slots = self.slots();
+        let slot = self.owner_for(&slots, app_name).unwrap_or(&slots[0]);
+        let result = slot.store.launch(app_name, request, ctx).await;
+        self.track(slot, result)
+    }
+
+    async fn after_exit(&self, app_name: &str, played_secs: u64) -> Result<()> {
+        self.store_for(app_name)
+            .after_exit(app_name, played_secs)
+            .await
+    }
+
+    async fn achievements(&self, app_name: &str, language: &str) -> Result<Vec<Achievement>> {
+        self.store_for(app_name)
+            .achievements(app_name, language)
+            .await
+    }
+
+    async fn forget_achievements(&self, app_name: &str) {
+        self.store_for(app_name).forget_achievements(app_name).await
+    }
+
+    async fn achievement_signal(&self, app_name: &str) -> irori_core::AchievementSignal {
+        self.store_for(app_name).achievement_signal(app_name).await
+    }
+
+    /// Each game's longest total across the accounts.
+    async fn remote_playtime(&self) -> Result<HashMap<String, u64>> {
+        let slots = self.signed_in();
+        let results =
+            futures::future::join_all(slots.iter().map(|s| s.store.remote_playtime())).await;
+        let mut totals: HashMap<String, u64> = HashMap::new();
+        let mut first_error = None;
+        for result in results {
+            match result {
+                Ok(found) => {
+                    for (app, minutes) in found {
+                        let total = totals.entry(app).or_default();
+                        *total = (*total).max(minutes);
+                    }
+                }
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        match first_error {
+            Some(e) if totals.is_empty() => Err(e),
+            _ => Ok(totals),
+        }
+    }
+
+    /// Each game's latest time across the accounts.
+    async fn remote_last_played(&self) -> Result<HashMap<String, String>> {
+        let slots = self.signed_in();
+        let results =
+            futures::future::join_all(slots.iter().map(|s| s.store.remote_last_played())).await;
+        let mut latest: HashMap<String, String> = HashMap::new();
+        let mut first_error = None;
+        for result in results {
+            match result {
+                Ok(found) => {
+                    for (app, at) in found {
+                        let later = latest.get(&app).is_none_or(|known| {
+                            irori_core::util::parse_rfc3339(&at)
+                                > irori_core::util::parse_rfc3339(known)
+                        });
+                        if later {
+                            latest.insert(app, at);
+                        }
+                    }
+                }
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        match first_error {
+            Some(e) if latest.is_empty() => Err(e),
+            _ => Ok(latest),
+        }
+    }
+
+    async fn extras(&self, app_name: &str) -> Result<Vec<ExtraFile>> {
+        self.store_for(app_name).extras(app_name).await
+    }
+
+    async fn extra_url(&self, app_name: &str, file: &ExtraFile) -> Result<(String, String)> {
+        self.store_for(app_name).extra_url(app_name, file).await
+    }
+}

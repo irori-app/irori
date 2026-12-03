@@ -969,7 +969,7 @@
   "game.hero.program_missing": "The program wasn’t found at {path}. Locate it, or remove the game from the library. Its details, playtime and settings are kept.",
   "game.hltb.automatic": "Find the match automatically",
   "game.hltb.change_match": "Change match",
-  "game.hltb.find": "Find on HowLongToBeat",
+  "game.hltb.find": "Find match",
   "game.hltb.match_title": "HowLongToBeat match for “{title}”",
   "game.hltb.no_match": "Not on HowLongToBeat",
   "game.hltb.no_results": "HowLongToBeat has no game by that name",
@@ -1178,5 +1178,6 @@
   "game.news.open_original": "Open original",
   "game.news.collapse": "Collapse",
   "game.news.read_more": "Read more",
-  "game.mods.browse_store": "Browse Mod Store"
+  "game.mods.browse_store": "Browse Mod Store",
+  "game.info.account_auto": "Automatic (store default)"
 }

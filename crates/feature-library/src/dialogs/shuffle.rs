@@ -20,7 +20,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, BoxShadow, Context, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
-    Styled as _, Task, Window, div, point, px, rems,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, point, px, rems,
 };
 use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner};
 use irori_ui::art::LruImageCache;
@@ -37,7 +37,7 @@ const INITIAL_DELAY_MS: f64 = 55.0;
 const DELAY_GROWTH: f64 = 1.16;
 const MAX_DELAY_MS: u64 = 320;
 const MAX_TAG_PILLS: usize = 5;
-const MAX_SYNOPSIS_CHARS: usize = 260;
+const MAX_SYNOPSIS_CHARS: usize = 205;
 
 /// Ten tag/genre-aware thematic kicker i18n keys (checked in specificity order
 /// so niche genres like Souls-like, Horror, Co-op or Retro are not drowned out
@@ -878,10 +878,11 @@ fn stat_pill(
         .px_2()
         .py_0p5()
         .rounded_full()
-        .bg(theme.secondary.opacity(0.75))
+        .bg(theme.secondary.opacity(0.72))
         .border_1()
-        .border_color(theme.border.opacity(0.5))
+        .border_color(irori_ui::surface::hairline_color(cx))
         .items_center()
+        .font_family(theme.mono_font_family.clone())
         .text_xs()
         .font_semibold()
         .text_color(theme.foreground)
@@ -985,6 +986,21 @@ impl Render for ShuffleDialog {
         let synopsis = raw_synopsis(&winner, extra).and_then(clean_synopsis);
         let has_synopsis = synopsis.is_some();
 
+        let is_dark = theme.mode.is_dark();
+        let top_sheen = if is_dark {
+            gpui_kit::white().opacity(0.10)
+        } else {
+            gpui_kit::white().opacity(0.50)
+        };
+        let cover_edge = if is_dark {
+            gpui_kit::white().opacity(0.12)
+        } else {
+            gpui_kit::black().opacity(0.08)
+        };
+        let fav = models(cx).library.read(cx).is_favourite(&winner_id);
+        let fav_color = legible(theme.warning, &[theme.secondary], TEXT_CONTRAST, cx);
+        let fav_id = winner_id.clone();
+        let cover_open_id = winner_id.clone();
         let action_id = winner_id.clone();
         let open_id = winner_id;
 
@@ -1120,43 +1136,50 @@ impl Render for ShuffleDialog {
             .min_h(rems(2.5))
             .pt_3()
             .border_t_1()
-            .border_color(border.opacity(0.5))
+            .border_color(irori_ui::surface::hairline_color(cx))
             .items_center()
             .justify_between()
             .gap_2()
             .flex_wrap()
             .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Button::new("shuffle-again")
-                            .debug_selector(|| "shuffle-again".into())
-                            .outline()
-                            .icon(IconName::Dices)
-                            .label(t("library.shuffle.again"))
-                            .tooltip(t("library.shuffle.again_hint"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.focus.focus(window, cx);
-                                this.reshuffle(cx);
-                            })),
-                    )
-                    .child(
-                        div()
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded_sm()
-                            .bg(secondary.opacity(0.6))
-                            .border_1()
-                            .border_color(border.opacity(0.6))
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("library.shuffle.key_space")),
-                    ),
+                Button::new("shuffle-again")
+                    .debug_selector(|| "shuffle-again".into())
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::Dices)
+                    .label(t("library.shuffle.again"))
+                    .tooltip(t("library.shuffle.again_hint"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.focus.focus(window, cx);
+                        this.reshuffle(cx);
+                    })),
             )
             .child(h_flex().items_center().gap_2().when(landed, |el| {
+                let fav_btn = Button::new("shuffle-favourite")
+                    .ghost()
+                    .rounded_full()
+                    .icon(if fav {
+                        Icon::new(IconName::StarFill).text_color(fav_color)
+                    } else {
+                        Icon::new(IconName::Star)
+                    })
+                    .tooltip(if fav {
+                        t("library.command.remove_favourite")
+                    } else {
+                        t("library.command.add_favourite")
+                    })
+                    .on_click(move |_, _, cx| {
+                        let b = backend(cx);
+                        let id = fav_id.clone();
+                        let next = !fav;
+                        irori_ui::state::run_infallible(cx, async move {
+                            b.userdata.set_favourite(&id, next);
+                        })
+                        .detach();
+                    });
                 let open_btn = Button::new("shuffle-open")
                     .debug_selector(|| "shuffle-open".into())
+                    .rounded_full()
                     .label(t("library.command.open_page"))
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
@@ -1167,33 +1190,47 @@ impl Render for ShuffleDialog {
                 } else {
                     open_btn.primary()
                 };
-                el.child(open_btn).when_some(primary_action, |el, action| {
-                    let (primary_icon, primary_label) = match action {
-                        ShufflePrimary::Play => (IconName::Play, t("library.command.play")),
-                        ShufflePrimary::Install => {
-                            (IconName::Download, t("library.command.install"))
-                        }
-                    };
-                    el.child(
-                        Button::new("shuffle-primary")
-                            .debug_selector(|| "shuffle-primary".into())
-                            .primary()
-                            .icon(primary_icon)
-                            .label(primary_label)
-                            .on_click(move |_, window, cx| {
-                                window.close_dialog(cx);
-                                let id = action_id.clone();
-                                window.defer(cx, move |window, cx| match action {
-                                    ShufflePrimary::Play => {
-                                        irori_ui::hooks::play_game(id, window, cx);
-                                    }
-                                    ShufflePrimary::Install => {
-                                        irori_ui::hooks::install_game(id, window, cx);
-                                    }
-                                });
-                            }),
-                    )
-                })
+                el.child(fav_btn)
+                    .child(open_btn)
+                    .when_some(primary_action, |el, action| {
+                        let (primary_icon, primary_label) = match action {
+                            ShufflePrimary::Play => (IconName::Play, t("library.command.play")),
+                            ShufflePrimary::Install => {
+                                (IconName::Download, t("library.command.install"))
+                            }
+                        };
+                        el.child(
+                            div()
+                                .rounded_full()
+                                .shadow(vec![BoxShadow {
+                                    color: primary.opacity(0.35),
+                                    offset: point(px(0.), px(4.)),
+                                    blur_radius: px(16.),
+                                    spread_radius: px(-2.),
+                                    inset: false,
+                                }])
+                                .child(
+                                    Button::new("shuffle-primary")
+                                        .debug_selector(|| "shuffle-primary".into())
+                                        .primary()
+                                        .rounded_full()
+                                        .icon(primary_icon)
+                                        .label(primary_label)
+                                        .on_click(move |_, window, cx| {
+                                            window.close_dialog(cx);
+                                            let id = action_id.clone();
+                                            window.defer(cx, move |window, cx| match action {
+                                                ShufflePrimary::Play => {
+                                                    irori_ui::hooks::play_game(id, window, cx);
+                                                }
+                                                ShufflePrimary::Install => {
+                                                    irori_ui::hooks::install_game(id, window, cx);
+                                                }
+                                            });
+                                        }),
+                                ),
+                        )
+                    })
             }));
 
         div()
@@ -1212,6 +1249,15 @@ impl Render for ShuffleDialog {
                     .image_cache(&self.images),
             )
             .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(1.))
+                    .bg(top_sheen),
+            )
+            .child(
                 v_flex()
                     .relative()
                     .w_full()
@@ -1224,9 +1270,22 @@ impl Render for ShuffleDialog {
                             .gap_6()
                             .child(
                                 div()
+                                    .id("shuffle-cover-open")
+                                    .relative()
                                     .flex_none()
                                     .rounded(radius)
+                                    .overflow_hidden()
+                                    .border_1()
+                                    .border_color(cover_edge)
                                     .when_some(glow, |el, shadow| el.shadow(vec![shadow]))
+                                    .when(landed, |el| {
+                                        el.cursor_pointer()
+                                            .hover(move |s| s.border_color(primary.opacity(0.85)))
+                                            .on_click(move |_, window, cx| {
+                                                window.close_dialog(cx);
+                                                navigate(Route::Game(cover_open_id.clone()), cx);
+                                            })
+                                    })
                                     .child(
                                         GameCover::new(self.shown.clone())
                                             .width(rems(11.5))
@@ -1279,193 +1338,4 @@ pub fn open_shuffle_dialog(window: &mut Window, cx: &mut App) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn delays_decelerate_and_stay_bounded() {
-        let delays = shuffle_delays_ms(SHUFFLE_STEPS);
-        assert_eq!(delays.len(), SHUFFLE_STEPS);
-        for pair in delays.windows(2) {
-            assert!(pair[1] >= pair[0], "must decelerate: {delays:?}");
-            assert!(pair[1] <= MAX_DELAY_MS);
-        }
-        assert!(*delays.last().unwrap() > delays[0]);
-    }
-
-    #[test]
-    fn reel_index_stays_in_bounds_and_varies() {
-        assert_eq!(reel_index(0, 0, 1), 0);
-        let mut prev = 0;
-        for step in 0..20 {
-            let next = reel_index(step, prev, 7);
-            assert!(next < 7);
-            assert_ne!(next, prev);
-            prev = next;
-        }
-    }
-
-    #[test]
-    fn primary_action_respects_installation_missing_files_and_installability() {
-        let store_game = |installed: bool, installable: bool| GameInfo {
-            runner: Some(Runner::Legendary),
-            app_name: "112".into(),
-            is_installed: installed,
-            installable,
-            ..Default::default()
-        };
-        assert_eq!(
-            shuffle_primary_action(&store_game(true, true), false),
-            Some(ShufflePrimary::Play)
-        );
-        // Installed record whose files went missing on disk -> Install, never Play.
-        assert_eq!(
-            shuffle_primary_action(&store_game(true, true), true),
-            Some(ShufflePrimary::Install)
-        );
-        // Uninstalled store game -> Install.
-        assert_eq!(
-            shuffle_primary_action(&store_game(false, true), false),
-            Some(ShufflePrimary::Install)
-        );
-        // Non-installable (e.g. third-party) and not ready -> no Play/Install button.
-        assert_eq!(
-            shuffle_primary_action(&store_game(false, false), false),
-            None
-        );
-        assert_eq!(shuffle_primary_action(&store_game(true, false), true), None);
-
-        // Sideloaded app whose program is missing cannot be installed via store.
-        let sideload = GameInfo {
-            runner: Some(Runner::Sideload),
-            app_name: "custom".into(),
-            is_installed: true,
-            installable: false,
-            ..Default::default()
-        };
-        assert_eq!(
-            shuffle_primary_action(&sideload, false),
-            Some(ShufflePrimary::Play)
-        );
-        assert_eq!(shuffle_primary_action(&sideload, true), None);
-
-        // Browser web apps remain playable even if `missing` were flagged.
-        let web = GameInfo {
-            runner: Some(Runner::Sideload),
-            app_name: "web".into(),
-            is_installed: true,
-            browser_url: Some("https://example.com".into()),
-            ..Default::default()
-        };
-        assert_eq!(
-            shuffle_primary_action(&web, true),
-            Some(ShufflePrimary::Play)
-        );
-    }
-
-    #[test]
-    fn twenty_kicker_variations_cover_all_ten_themes_and_ten_hearth_lines() {
-        let all_keys: HashSet<&str> = THEMATIC_KICKERS
-            .iter()
-            .map(|(k, _)| *k)
-            .chain(HEARTH_KICKERS)
-            .collect();
-        assert_eq!(all_keys.len(), 20);
-
-        let sample_tags = [
-            ("Souls-like", "library.shuffle.kicker.souls"),
-            ("Psychological Horror", "library.shuffle.kicker.horror"),
-            ("Online Co-Op", "library.shuffle.kicker.coop"),
-            ("Pixel Graphics", "library.shuffle.kicker.retro"),
-            ("Cyberpunk", "library.shuffle.kicker.scifi"),
-            ("JRPG", "library.shuffle.kicker.rpg"),
-            ("Turn-Based Strategy", "library.shuffle.kicker.strategy"),
-            ("Cozy", "library.shuffle.kicker.indie_cozy"),
-            ("Action", "library.shuffle.kicker.action"),
-            ("Story Rich", "library.shuffle.kicker.adventure"),
-        ];
-        for (tag, expected) in sample_tags {
-            let game = GameInfo {
-                store_tags: vec![tag.into()],
-                ..Default::default()
-            };
-            assert_eq!(
-                pick_kicker_key(&game, None, 0),
-                expected,
-                "tag {tag} should match {expected}"
-            );
-        }
-
-        // Emulated ROMs match Retro even without tags.
-        let rom = GameInfo {
-            system: Some("snes".into()),
-            ..Default::default()
-        };
-        assert_eq!(
-            pick_kicker_key(&rom, None, 0),
-            "library.shuffle.kicker.retro"
-        );
-
-        // Untagged games cycle through all 10 warm hearth lines.
-        let plain = GameInfo::default();
-        let fallback_seen: HashSet<&str> = (0..10)
-            .map(|seed| pick_kicker_key(&plain, None, seed))
-            .collect();
-        assert_eq!(fallback_seen.len(), 10);
-        for key in HEARTH_KICKERS {
-            assert!(fallback_seen.contains(key));
-        }
-    }
-
-    #[test]
-    fn clean_synopsis_strips_html_bbcode_markdown_entities_and_truncates_cleanly() {
-        let html = "<p><strong>Explore</strong> a <em>shattered</em> realm&mdash;fight &amp; survive!<br/>[b]Now with co-op[/b] and [url=https://example.com]secrets[/url].</p><script>alert(1)</script>";
-        let cleaned = clean_synopsis(html).unwrap();
-        assert_eq!(
-            cleaned,
-            "Explore a shattered realm—fight & survive! Now with co-op and secrets."
-        );
-
-        let md = "## Welcome\nPlay **boldly** with [friends](https://example.com) &amp; win&#39;s!";
-        assert_eq!(
-            clean_synopsis(md).unwrap(),
-            "Welcome Play boldly with friends & win's!"
-        );
-
-        assert_eq!(clean_synopsis("   <br/>  "), None);
-
-        // Long descriptions truncate at a word boundary with an ellipsis.
-        let long = "adventure ".repeat(40);
-        let clipped = clean_synopsis(&long).unwrap();
-        assert!(clipped.ends_with('…'));
-        assert!(clipped.chars().count() <= MAX_SYNOPSIS_CHARS + 1);
-    }
-
-    #[test]
-    fn extract_year_and_collect_tags_deduplicate_and_cap_at_five() {
-        assert_eq!(extract_year("2022-02-25").as_deref(), Some("2022"));
-        assert_eq!(extract_year("Feb 25, 2022").as_deref(), Some("2022"));
-        assert_eq!(extract_year("Coming soon"), None);
-        assert_eq!(extract_year("12345"), None);
-
-        let game = GameInfo {
-            store_tags: vec![
-                "RPG".into(),
-                "Souls-like".into(),
-                "Dark Fantasy".into(),
-                "rpg".into(),
-            ],
-            genres: vec![
-                "Action".into(),
-                "RPG".into(),
-                "Adventure".into(),
-                "Indie".into(),
-            ],
-            ..Default::default()
-        };
-        assert_eq!(
-            collect_tag_pills(&game, None),
-            vec!["RPG", "Souls-like", "Dark Fantasy", "Action", "Adventure"]
-        );
-    }
-}
+mod tests;

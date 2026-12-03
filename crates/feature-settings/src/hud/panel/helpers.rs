@@ -108,6 +108,8 @@ pub(super) struct CachedDisplay {
     /// GPU, CPU and RAM sample colors for each palette button, in the order
     /// hardware, Irori theme, monochrome, custom.
     pub(super) palette_dots: [[Hsla; 3]; 4],
+    /// Formatted display path for benchmark CSV logging folder.
+    pub(super) log_output_display: SharedString,
 }
 
 pub(super) fn choice_button(
@@ -142,7 +144,6 @@ pub(super) fn metric_chip(
 pub(super) fn locked_metric_chip(
     id: &'static str,
     label: SharedString,
-    auto_badge: SharedString,
     reason: SharedString,
     cx: &App,
 ) -> AnyElement {
@@ -152,6 +153,7 @@ pub(super) fn locked_metric_chip(
     };
     h_flex()
         .id(id)
+        .max_w_full()
         .h_7()
         .px_2p5()
         .gap_1p5()
@@ -165,17 +167,8 @@ pub(super) fn locked_metric_chip(
         .text_color(fg)
         .cursor_default()
         .tooltip(move |window, cx| Tooltip::new(reason.clone()).build(window, cx))
-        .child(Icon::new(IconName::Lock).xsmall())
-        .child(label)
-        .child(
-            div()
-                .px_1()
-                .rounded(px(4.))
-                .bg(primary.opacity(0.22))
-                .text_xs()
-                .text_color(fg.opacity(0.85))
-                .child(auto_badge),
-        )
+        .child(Icon::new(IconName::Lock).xsmall().flex_shrink_0())
+        .child(div().min_w_0().truncate().child(label))
         .into_any_element()
 }
 
@@ -639,6 +632,7 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
         ]),
         tally(&[
             p.effective_cpu_stats(),
+            p.core_load,
             p.cpu_temp,
             p.cpu_mhz,
             p.cpu_power,
@@ -648,17 +642,22 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
             p.fps,
             p.fps_avg,
             p.fps_1_low,
+            p.fps_0_1_low,
             p.frametime,
             p.frame_timing,
+            p.histogram,
             p.present_mode,
         ]),
         tally(&[
+            p.resolution,
+            p.refresh_rate,
             p.wine,
             p.winesync,
             p.fsr,
             p.hdr,
             p.gamemode,
             p.throttling_status,
+            p.device_battery,
             p.gamepad_battery,
         ]),
     ];
@@ -756,6 +755,12 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
         ]
     });
 
+    let log_output_display = if profile.log_output_folder.trim().is_empty() {
+        labels.logging_folder_default.clone()
+    } else {
+        SharedString::from(profile.log_output_folder.clone())
+    };
+
     CachedDisplay {
         round_corners: SharedString::from(format!("{} px", profile.round_corners)),
         font_scale: SharedString::from(format!("{}%", (profile.font_scale * 100.0).round() as u32)),
@@ -780,6 +785,7 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
         wcag_ratio_label,
         low_contrast_notice,
         palette_dots,
+        log_output_display,
     }
 }
 

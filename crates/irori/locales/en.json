@@ -347,5 +347,9 @@
   "shell.crash_toast.unknown": "The game exited unexpectedly. Click to inspect the log.",
   "shell.crash_toast.unknown_code": "Exited with code {code}. Click to inspect the log.",
   "shell.crash_toast.wineserver": "Another Wine version's wineserver is still running for this prefix.",
-  "shell.quit_downloads.pause_and_quit": "Pause & quit"
+  "shell.quit_downloads.pause_and_quit": "Pause & quit",
+  "shell.window.close": "Close",
+  "shell.window.maximize": "Maximize",
+  "shell.window.minimize": "Minimize",
+  "shell.window.restore": "Restore"
 }

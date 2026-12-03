@@ -45,6 +45,7 @@ pub mod save_backups;
 pub mod save_conflict;
 pub mod state;
 pub mod style;
+pub mod surface;
 pub mod system_notify;
 mod text_scale;
 pub mod theme;

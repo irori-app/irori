@@ -32,6 +32,15 @@ pub(crate) const COLLAPSED_REM: f32 = 4.25;
 /// How many recently played games are listed.
 const RECENT_GAMES: usize = 5;
 
+/// Routes that carry their own inner navigation rail and therefore collapse the
+/// outer main sidebar to a slim icon rail to avoid double sidebars.
+pub(crate) fn route_has_inner_nav(route: &Route) -> bool {
+    matches!(
+        route,
+        Route::Settings(_) | Route::WineManager | Route::Emulators
+    )
+}
+
 /// One destination of the sidebar.
 pub(crate) struct NavItem {
     pub id: &'static str,
@@ -55,29 +64,35 @@ pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
         suffix,
     } = item;
     let theme = cx.theme();
-    // Held readable whatever the theme and glass.
+    let primary = theme.primary;
     let palette = SidebarPalette::new(cx);
     let (fg, icon_color) = if active {
         (palette.selected_text, palette.selected_icon)
     } else {
         (palette.text, palette.icon)
     };
-    let hover_bg = palette.highlight;
+    let active_bg = primary.opacity(if theme.mode.is_dark() { 0.14 } else { 0.12 });
+    let active_border = primary.opacity(if theme.mode.is_dark() { 0.30 } else { 0.28 });
+    let hover_bg = irori_ui::surface::hover_wash(cx);
     let hover_fg = palette.selected_text;
     let tooltip = label.clone();
     h_flex()
         .id(id)
         .keyboard_focusable(cx)
         .relative()
-        .h(rems(2.5))
+        .h(rems(2.35))
         .px_2p5()
         .gap_2p5()
-        .rounded(theme.radius)
+        .rounded(rems(0.65))
+        .border_1()
         .text_color(fg)
         .when(collapsed, |d| d.justify_center().px_0())
-        .when(active, |d| d.bg(hover_bg).font_bold())
+        .when(active, |d| {
+            d.bg(active_bg).border_color(active_border).font_semibold()
+        })
         .when(!active, |d| {
-            d.font_medium()
+            d.border_color(gpui_kit::transparent_black())
+                .font_medium()
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         })
         .cursor_pointer()
@@ -85,9 +100,9 @@ pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
             d.child(
                 div()
                     .absolute()
-                    .left_0()
-                    .top(rems(0.6))
-                    .bottom(rems(0.6))
+                    .left(px(1.))
+                    .top(rems(0.55))
+                    .bottom(rems(0.55))
                     .w(px(3.))
                     .rounded_full()
                     .bg(palette.selected_icon),
@@ -153,7 +168,6 @@ impl Render for RecentGames {
         let palette = SidebarPalette::new(cx);
         let hover_bg = palette.highlight;
         let muted_bg = theme.muted;
-        let radius = theme.radius;
         let (active_fg, fg) = (palette.selected_text, palette.text);
         let rows: Vec<AnyElement> = games
             .iter()
@@ -168,10 +182,10 @@ impl Render for RecentGames {
                 h_flex()
                     .id(ElementId::Name(format!("recent:{}", id.key()).into()))
                     .keyboard_focusable(cx)
-                    .h(rems(2.75))
+                    .h(rems(2.85))
                     .px_2()
                     .gap_2p5()
-                    .rounded(radius)
+                    .rounded(rems(0.6))
                     .cursor_pointer()
                     .text_sm()
                     .text_color(if active { active_fg } else { fg })
@@ -181,17 +195,18 @@ impl Render for RecentGames {
                     })
                     .child(
                         div()
-                            .w(rems(1.5))
-                            .h(rems(2.))
+                            .w(rems(1.65))
+                            .h(rems(2.15))
                             .flex_shrink_0()
-                            .rounded_sm()
+                            .rounded(rems(0.35))
                             .overflow_hidden()
+                            .border_1()
+                            .border_color(irori_ui::surface::hairline_color(cx))
                             .bg(muted_bg)
                             .when_some(thumb, |d, img| {
                                 d.child(
                                     img.image_cache(&self.images)
                                         .size_full()
-                                        .rounded_sm()
                                         .object_fit(ObjectFit::Cover),
                                 )
                             }),
@@ -350,11 +365,20 @@ impl Render for SavedViewsNav {
     }
 }
 
-/// The way into Big Picture: a full-width button with the controller glyph.
+/// The way into Big Picture: a full-width warm-ember frosted button with the controller glyph.
 pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
+    let dark = theme.mode.is_dark();
     let palette = SidebarPalette::new(cx);
-    let hover_border = theme.sidebar_primary;
+    let primary = theme.primary;
+    let fill = gpui_kit::linear_gradient(
+        135.,
+        gpui_kit::linear_color_stop(primary.opacity(if dark { 0.22 } else { 0.16 }), 0.),
+        gpui_kit::linear_color_stop(primary.opacity(if dark { 0.08 } else { 0.06 }), 1.),
+    );
+    let hover_bg = primary.opacity(if dark { 0.26 } else { 0.20 });
+    let border = primary.opacity(if dark { 0.36 } else { 0.32 });
+    let hover_border = primary.opacity(0.65);
     let tooltip = t("shell.nav.big_picture_tooltip");
     h_flex()
         .id("big-picture")
@@ -363,18 +387,18 @@ pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
         .w_full()
         .flex_1()
         .min_w_0()
-        .h(rems(2.5))
+        .h(rems(2.55))
         .px_2p5()
         .gap_2()
         .justify_center()
-        .rounded(theme.radius)
+        .rounded(rems(0.75))
         .border_1()
-        .border_color(theme.sidebar_border)
-        .bg(palette.highlight)
+        .border_color(border)
+        .bg(fill)
         .text_color(palette.selected_text)
         .font_semibold()
         .cursor_pointer()
-        .hover(move |s| s.border_color(hover_border))
+        .hover(move |s| s.bg(hover_bg).border_color(hover_border))
         .when(collapsed, |d| d.px_0())
         .child(
             Icon::new(IconName::Gamepad2)
@@ -387,4 +411,20 @@ pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .on_click(|_, _, cx| nav::navigate(Route::BigPicture, cx))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::route_has_inner_nav;
+    use irori_ui::nav::Route;
+
+    #[test]
+    fn routes_with_inner_nav_collapse_outer_sidebar() {
+        assert!(route_has_inner_nav(&Route::Settings("general".into())));
+        assert!(route_has_inner_nav(&Route::WineManager));
+        assert!(route_has_inner_nav(&Route::Emulators));
+        assert!(!route_has_inner_nav(&Route::Library));
+        assert!(!route_has_inner_nav(&Route::Stats));
+        assert!(!route_has_inner_nav(&Route::Downloads));
+    }
 }

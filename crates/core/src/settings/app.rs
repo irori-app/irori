@@ -85,6 +85,7 @@ pub const DEFAULT_SAVE_SNAPSHOTS: u32 = 5;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherImports {
+    pub heroic: bool,
     pub lutris: bool,
     pub bottles: bool,
     pub faugus: bool,
@@ -92,7 +93,7 @@ pub struct LauncherImports {
 
 impl LauncherImports {
     pub fn any(&self) -> bool {
-        self.lutris || self.bottles || self.faugus
+        self.heroic || self.lutris || self.bottles || self.faugus
     }
 }
 
@@ -122,6 +123,18 @@ pub struct AppSettings {
     /// `defaultInstallPath` (`Games/Irori/GOG/<game>`). Irori-only.
     #[serde(rename = "iroriInstallPerStore")]
     pub install_per_store: bool,
+    /// Optional per-store install folder overrides (`runner.id()` -> folder path).
+    /// Takes precedence over `defaultInstallPath` when set. Irori-only.
+    #[serde(rename = "iroriStoreInstallFolders", default)]
+    pub store_install_folders: BTreeMap<String, String>,
+    /// Optional per-store default account IDs (`runner.id()` -> `account_id`)
+    /// used when multiple accounts of a store own the same game. Irori-only.
+    #[serde(rename = "iroriStoreDefaultAccounts", default)]
+    pub store_default_accounts: BTreeMap<String, String>,
+    /// Optional per-game account overrides (`GameId::key()` -> `account_id`)
+    /// used when multiple accounts of a store own the same game. Irori-only.
+    #[serde(rename = "iroriGameAccounts", default)]
+    pub game_accounts: BTreeMap<String, String>,
     /// More folders games install into beside `defaultInstallPath`, each
     /// with a name (another drive, an SD card). Irori-only.
     #[serde(rename = "iroriLibraryFolders")]
@@ -186,7 +199,7 @@ pub struct AppSettings {
     pub legacy_steam_grid_db_api_key: String,
     pub comet_support: bool,
     pub zoom_platform: bool,
-    /// The itch.io store (off until turned on). Irori-only.
+    /// The itch.io store (on by default; can be turned off). Irori-only.
     #[serde(rename = "iroriItchIo", alias = "emberItchIo")]
     pub itch_io: bool,
     /// The Xbox store: Microsoft Store and PC Game Pass games, Linux only
@@ -506,6 +519,9 @@ impl Default for AppSettings {
             generic_tray_icon: false,
             default_install_path: games.to_string_lossy().into_owned(),
             install_per_store: false,
+            store_install_folders: BTreeMap::new(),
+            store_default_accounts: BTreeMap::new(),
+            game_accounts: BTreeMap::new(),
             library_folders: Vec::new(),
             default_steam_path: crate::platform::steam_dir().to_string_lossy().into_owned(),
             default_wine_prefix_dir: games.join("Prefixes").to_string_lossy().into_owned(),
@@ -542,7 +558,7 @@ impl Default for AppSettings {
             legacy_steam_grid_db_api_key: String::new(),
             comet_support: true,
             zoom_platform: true,
-            itch_io: false,
+            itch_io: true,
             xbox: false,
             xbox_market: String::new(),
             steam_local: true,
@@ -615,7 +631,22 @@ impl AppSettings {
     /// store is (`Epic Games`, `GOG`). Stores whose games Irori doesn't
     /// install, and added games, keep `defaultInstallPath`.
     pub fn install_folder(&self, runner: Runner) -> String {
+        if let Some(custom) = self
+            .store_install_folders
+            .get(runner.id())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            return custom.to_string();
+        }
         self.install_folder_in(&self.default_install_path, runner)
+    }
+
+    /// Whether `runner` has an explicit per-store install folder override.
+    pub fn has_custom_install_folder(&self, runner: Runner) -> bool {
+        self.store_install_folders
+            .get(runner.id())
+            .is_some_and(|s| !s.trim().is_empty())
     }
 
     /// The folder new installs of a store's games go to inside the library

@@ -461,19 +461,8 @@ impl SettingsForm {
                 }
             }
             FieldKind::Action(action) => {
-                if action == ActionKind::ImportHeroic
-                    && let Some(summary) = &self.import_summary
-                    && let Some(row) = row
-                {
-                    row.help = summary.clone();
-                }
                 let (key, danger) = match action {
                     ActionKind::ResetSettings => ("settings.action.reset_settings", true),
-                    ActionKind::ImportHeroic
-                    | ActionKind::ImportLutris
-                    | ActionKind::ImportBottles
-                    | ActionKind::ImportFaugus
-                    | ActionKind::ImportPlaynite => ("settings.action.import", false),
                     ActionKind::OpenWindowsFiles => ("settings.action.use_irori", false),
                 };
                 Button::new(id("action"))
@@ -886,7 +875,9 @@ impl SettingsForm {
                 FieldKind::Panel(PanelKind::PerformanceHud | PanelKind::Optiscaler)
             ) {
                 body = body.children(rows.take());
-                body = body.child(section_heading(spec.group_text()));
+                if fields.len() > 1 {
+                    body = body.child(section_heading(spec.group_text()));
+                }
                 if let Some(view) = self.panels.get(spec.path) {
                     body = body.child(
                         div()

@@ -411,10 +411,11 @@ impl LibraryView {
         let add_button = Button::new("library-new-collection-tab")
             .debug_selector(|| "library-new-collection-tab".into())
             .xsmall()
-            .ghost()
+            .outline()
             .rounded_full()
             .icon(IconName::Plus)
-            .label(t("library.collection.new_button"))
+            .accessibility_label(t("library.collection.new_button"))
+            .tooltip(t("library.collection.new_button"))
             .text_color(muted)
             .on_click(|_, window, cx| open_collection_dialog(None, window, cx));
 

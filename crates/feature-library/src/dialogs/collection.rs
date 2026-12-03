@@ -211,32 +211,48 @@ pub(crate) fn build_collection_category(
     next
 }
 
-/// Combine library tags, library genres, and [`POPULAR_TAGS`] into a deduplicated,
-/// alphabetically sorted list of `(key, display_name)`.
+/// Combine library tags, library genres, and [`POPULAR_TAGS`] into a deduplicated
+/// list of `(key, display_name)`. Tags actually present in the user's library come
+/// first (ordered by frequency descending, then alphabetically) so real library
+/// genres appear immediately for 1-click picking, followed by remaining popular tags.
 pub(crate) fn available_terms(library: &irori_services::LibrarySnapshot) -> Vec<(String, String)> {
-    let mut map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    for (k, name) in crate::filter::present_genres(library) {
-        let key = tag_key(&name);
-        if !key.is_empty() {
-            map.entry(key).or_insert(name);
-        } else if !k.is_empty() {
-            map.entry(k).or_insert(name);
+    let mut map: std::collections::HashMap<String, (String, usize)> =
+        std::collections::HashMap::new();
+    for game in &library.games {
+        let mut seen_in_game = HashSet::new();
+        for raw in game.store_tags.iter().chain(game.genres.iter()) {
+            let trimmed = raw.trim();
+            let key = tag_key(trimmed);
+            if key.is_empty() || !seen_in_game.insert(key.clone()) {
+                continue;
+            }
+            let entry = map
+                .entry(key)
+                .or_insert_with(|| (trimmed.to_owned(), 0usize));
+            entry.1 += 1;
         }
     }
-    for tag in library.games.iter().flat_map(|g| g.store_tags.iter()) {
-        let trimmed = tag.trim();
-        let key = tag_key(trimmed);
-        if !key.is_empty() {
-            map.entry(key).or_insert_with(|| trimmed.to_owned());
+    for (k, name) in crate::filter::present_genres(library) {
+        let key = tag_key(&name);
+        let resolved = if !key.is_empty() { key } else { k };
+        if !resolved.is_empty() {
+            map.entry(resolved).or_insert((name, 1));
         }
     }
     for &popular in POPULAR_TAGS {
         let key = tag_key(popular);
-        map.entry(key).or_insert_with(|| popular.to_owned());
+        map.entry(key).or_insert_with(|| (popular.to_owned(), 0));
     }
-    let mut out: Vec<(String, String)> = map.into_iter().collect();
-    out.sort_by_cached_key(|(k, name)| (name.to_lowercase(), k.clone()));
-    out
+    let mut out: Vec<(String, String, usize)> = map
+        .into_iter()
+        .map(|(k, (name, count))| (k, name, count))
+        .collect();
+    out.sort_by(|(ka, na, ca), (kb, nb, cb)| {
+        cb.cmp(ca)
+            .then_with(|| na.to_lowercase().cmp(&nb.to_lowercase()))
+            .then_with(|| ka.cmp(kb))
+    });
+    out.into_iter().map(|(k, name, _)| (k, name)).collect()
 }
 
 /// Delete smart category `id`, remove its tab metadata, and push an Undo notification.
@@ -375,6 +391,7 @@ pub struct CollectionDialog {
     icon_popover: Entity<IconPickerPopover>,
     icon_popover_open: bool,
     icon_customized: bool,
+    auto_named: Option<String>,
     pinned: bool,
     picked: Vec<String>,
     included_games: BTreeSet<String>,
@@ -487,7 +504,13 @@ impl CollectionDialog {
                 cx.notify();
             }),
             cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
-                InputEvent::Change => cx.notify(),
+                InputEvent::Change => {
+                    let current = text(&this.name, cx);
+                    if this.auto_named.as_deref() != Some(current.as_str()) {
+                        this.auto_named = None;
+                    }
+                    cx.notify();
+                }
                 InputEvent::PressEnter { .. } => this.save(window, cx),
                 _ => {}
             }),
@@ -520,6 +543,7 @@ impl CollectionDialog {
             icon_popover,
             icon_popover_open: false,
             icon_customized,
+            auto_named: None,
             pinned,
             picked,
             included_games,
@@ -601,7 +625,27 @@ impl CollectionDialog {
         }
     }
 
-    fn toggle_term(&mut self, label: String, cx: &mut Context<Self>) {
+    fn sync_auto_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.id.is_some() {
+            return;
+        }
+        let current = text(&self.name, cx);
+        let is_auto_owned = current.is_empty()
+            || self
+                .auto_named
+                .as_deref()
+                .is_some_and(|auto| auto == current);
+        if !is_auto_owned {
+            return;
+        }
+        let next = self.picked.first().cloned().unwrap_or_default();
+        if next != current {
+            self.auto_named = (!next.is_empty()).then(|| next.clone());
+            self.name.update(cx, |s, cx| s.set_value(next, window, cx));
+        }
+    }
+
+    fn toggle_term(&mut self, label: String, window: &mut Window, cx: &mut Context<Self>) {
         let key = tag_key(&label);
         if key.is_empty() {
             return;
@@ -612,6 +656,7 @@ impl CollectionDialog {
             self.picked.push(label.trim().to_owned());
         }
         self.sync_auto_icon();
+        self.sync_auto_name(window, cx);
         cx.notify();
     }
 
@@ -630,6 +675,7 @@ impl CollectionDialog {
         self.tag_input
             .update(cx, |s, cx| s.set_value(String::new(), window, cx));
         self.sync_auto_icon();
+        self.sync_auto_name(window, cx);
         cx.notify();
     }
 
@@ -906,9 +952,7 @@ impl CollectionDialog {
         let primary = theme.primary;
         let active_fg = legible(primary, &[theme.background], TEXT_CONTRAST, cx);
         let muted = theme.muted_foreground;
-        let border = theme.border;
         let picker_bg = theme.secondary.opacity(0.24);
-        let radius = theme.radius;
 
         let body: AnyElement = if is_empty {
             if !query_lower.is_empty() {
@@ -998,10 +1042,10 @@ impl CollectionDialog {
                 div()
                     .debug_selector(|| "collection-games-viewport".into())
                     .w_full()
-                    .rounded(radius)
+                    .rounded(rems(0.75))
                     .bg(picker_bg)
                     .border_1()
-                    .border_color(border)
+                    .border_color(irori_ui::surface::hairline_color(cx))
                     .overflow_hidden()
                     .child(
                         div()
@@ -1039,7 +1083,8 @@ impl Render for CollectionDialog {
         let idle_bg = theme.secondary.opacity(0.35);
         let hover_bg = theme.secondary.opacity(0.8);
         let picker_bg = theme.secondary.opacity(0.24);
-        let radius = theme.radius;
+        let count_idle_bg = theme.secondary.opacity(0.45);
+        let mono = theme.mono_font_family.clone();
         let danger = theme.danger;
 
         let colour_row = self.render_colour_picker(cx);
@@ -1068,8 +1113,8 @@ impl Render for CollectionDialog {
                     .cursor_pointer()
                     .child(label.clone())
                     .child(Icon::new(IconName::X).xsmall())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_term(remove_label.clone(), cx);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.toggle_term(remove_label.clone(), window, cx);
                     }))
                     .into_any_element()
             })
@@ -1114,8 +1159,8 @@ impl Render for CollectionDialog {
                             .hover(move |s| s.bg(hover_bg).text_color(fg))
                     })
                     .child(div().min_w_0().truncate().child(label.clone()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_term(click_label.clone(), cx);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.toggle_term(click_label.clone(), window, cx);
                     }))
                     .into_any_element()
             })
@@ -1169,10 +1214,10 @@ impl Render for CollectionDialog {
                 div()
                     .debug_selector(|| "collection-tag-viewport".into())
                     .w_full()
-                    .rounded(radius)
+                    .rounded(rems(0.75))
                     .bg(picker_bg)
                     .border_1()
-                    .border_color(border)
+                    .border_color(irori_ui::surface::hairline_color(cx))
                     .overflow_hidden()
                     .child(
                         v_flex()
@@ -1193,24 +1238,70 @@ impl Render for CollectionDialog {
                     ),
             );
 
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let count_pill = h_flex()
+            .items_center()
+            .px_2p5()
+            .py_0p5()
+            .rounded_full()
+            .font_family(mono)
+            .text_xs()
+            .font_semibold()
+            .border_1()
+            .when_else(
+                count > 0,
+                |el| {
+                    el.bg(primary.opacity(0.14))
+                        .border_color(primary.opacity(0.35))
+                        .text_color(active_fg)
+                },
+                |el| {
+                    el.bg(count_idle_bg)
+                        .border_color(hairline)
+                        .text_color(muted)
+                },
+            )
+            .child(count_label);
+
+        let preview_glyph =
+            irori_ui::categories::icon_by_name(self.icon.as_deref(), IconName::Sparkles);
+        let preview_tint =
+            irori_ui::categories::colour(self.colour.as_deref(), cx).unwrap_or(active_fg);
+
         v_flex()
             .id("collection-dialog")
             .debug_selector(|| "collection-dialog".into())
             .w_full()
             .gap_3()
-            .child(v_flex().gap_1().child(Input::new(&self.name)).when(
-                name == Err(NameError::Exists),
-                |el| {
-                    el.child(
-                        div()
-                            .text_xs()
-                            .text_color(danger)
-                            .child(NameError::Exists.message()),
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        Input::new(&self.name)
+                            .prefix(Icon::new(preview_glyph).small().text_color(preview_tint)),
                     )
-                },
-            ))
-            .child(colour_row)
-            .child(icon_picker)
+                    .when(name == Err(NameError::Exists), |el| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .text_color(danger)
+                                .child(NameError::Exists.message()),
+                        )
+                    }),
+            )
+            .child(
+                v_flex()
+                    .w_full()
+                    .gap_2p5()
+                    .px_3()
+                    .py_2p5()
+                    .rounded(rems(0.75))
+                    .bg(picker_bg)
+                    .border_1()
+                    .border_color(hairline)
+                    .child(colour_row)
+                    .child(icon_picker),
+            )
             .child(
                 h_flex()
                     .w_full()
@@ -1225,33 +1316,30 @@ impl Render for CollectionDialog {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .pt_1()
+                    .pt_2()
                     .border_t_1()
-                    .border_color(border)
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(div().text_sm().text_color(muted).child(count_label))
-                            .when_some(editing_id, |el, id| {
-                                el.child(
-                                    Button::new("collection-advanced-rules")
-                                        .xsmall()
-                                        .ghost()
-                                        .icon(IconName::Settings2)
-                                        .label(t("library.categories.edit_rules"))
-                                        .on_click(move |_, window, cx| {
-                                            window.close_dialog(cx);
-                                            super::smart::open_smart_category_editor(
-                                                Some(id.clone()),
-                                                None,
-                                                window,
-                                                cx,
-                                            );
-                                        }),
-                                )
-                            }),
-                    )
+                    .border_color(hairline)
+                    .child(h_flex().items_center().gap_2().child(count_pill).when_some(
+                        editing_id,
+                        |el, id| {
+                            el.child(
+                                Button::new("collection-advanced-rules")
+                                    .xsmall()
+                                    .ghost()
+                                    .icon(IconName::Settings2)
+                                    .label(t("library.categories.edit_rules"))
+                                    .on_click(move |_, window, cx| {
+                                        window.close_dialog(cx);
+                                        super::smart::open_smart_category_editor(
+                                            Some(id.clone()),
+                                            None,
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                            )
+                        },
+                    ))
                     .child(
                         h_flex()
                             .justify_end()
@@ -1259,12 +1347,19 @@ impl Render for CollectionDialog {
                             .child(
                                 Button::new("collection-cancel")
                                     .ghost()
+                                    .rounded_full()
                                     .label(t("library.common.cancel"))
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             )
                             .child(
                                 Button::new("collection-save")
                                     .primary()
+                                    .rounded_full()
+                                    .icon(if self.id.is_some() {
+                                        IconName::Check
+                                    } else {
+                                        IconName::Plus
+                                    })
                                     .label(if self.id.is_some() {
                                         t("library.common.save")
                                     } else {
@@ -1336,120 +1431,4 @@ pub fn open_collection_dialog_with_games(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn builds_and_extracts_hybrid_collection_preserving_inclusions_exclusions_and_icon() {
-        let mut base = SmartCategory::default();
-        base.excluded_games.insert("steam:570".into());
-        let mut included = BTreeSet::new();
-        included.insert("gog:42".into());
-        let built = build_collection_category(
-            &base,
-            "Souls & Action".into(),
-            Some("red".into()),
-            Some("flame".into()),
-            true,
-            &[
-                "Souls-like".into(),
-                "souls-like".into(),
-                " Action ".into(),
-                "".into(),
-            ],
-            &included,
-            &base.excluded_games,
-        );
-        assert!(is_simple_tag_collection(&built));
-        assert!(!built.manual_only);
-        assert_eq!(built.name, "Souls & Action");
-        assert_eq!(built.matching, Match::Any);
-        assert!(built.look.pinned);
-        assert_eq!(built.look.colour.as_deref(), Some("red"));
-        assert_eq!(built.look.icon.as_deref(), Some("flame"));
-        assert_eq!(built.included_games, included);
-        assert_eq!(built.excluded_games, base.excluded_games);
-        assert_eq!(built.rules.len(), 2);
-        assert_eq!(
-            built.rules[0].rule,
-            Some(Rule::Tags {
-                tags: vec!["Souls-like".into(), "Action".into()]
-            })
-        );
-        assert_eq!(
-            built.rules[1].rule,
-            Some(Rule::Genre {
-                genres: vec!["Souls-like".into(), "Action".into()]
-            })
-        );
-        assert_eq!(extract_terms(&built), vec!["Souls-like", "Action"]);
-
-        // Manual-only collection (0 tags) marks `manual_only = true` and normalizes default icon.
-        let manual = build_collection_category(
-            &SmartCategory::default(),
-            "Weekend Backlog".into(),
-            None,
-            Some("sparkles".into()),
-            false,
-            &[],
-            &included,
-            &BTreeSet::new(),
-        );
-        assert!(is_simple_tag_collection(&manual));
-        assert!(manual.manual_only);
-        assert!(!manual.look.pinned);
-        assert!(manual.rules.is_empty());
-        assert_eq!(manual.look.icon, None);
-        assert_eq!(manual.included_games, included);
-    }
-
-    #[test]
-    fn non_tag_or_match_all_smart_categories_are_not_simple_tag_collections() {
-        let with_installed = SmartCategory::new(
-            "Installed RPGs",
-            Match::Any,
-            vec![
-                Rule::Tags {
-                    tags: vec!["RPG".into()],
-                },
-                Rule::Installed { installed: true },
-            ],
-            vec![],
-        );
-        assert!(!is_simple_tag_collection(&with_installed));
-
-        let match_all_tags = SmartCategory::new(
-            "Action AND RPG",
-            Match::All,
-            vec![
-                Rule::Tags {
-                    tags: vec!["Action".into()],
-                },
-                Rule::Genre {
-                    genres: vec!["RPG".into()],
-                },
-            ],
-            vec![],
-        );
-        assert!(!is_simple_tag_collection(&match_all_tags));
-    }
-
-    #[test]
-    fn popular_tags_include_souls_like_and_have_65_plus_unique_keys() {
-        let mut keys = HashSet::new();
-        for &tag in POPULAR_TAGS {
-            let key = tag_key(tag);
-            assert!(!key.is_empty(), "empty key for {tag}");
-            assert!(keys.insert(key), "duplicate tag_key for {tag}");
-        }
-        assert!(
-            keys.len() >= 65,
-            "expected at least 65 curated gamer tags, got {}",
-            keys.len()
-        );
-        assert!(
-            keys.contains(&tag_key("Souls-like")),
-            "POPULAR_TAGS must include Souls-like"
-        );
-    }
-}
+mod tests;

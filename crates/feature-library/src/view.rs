@@ -2,6 +2,7 @@
 
 mod actions;
 mod bulk;
+mod continue_card;
 pub(crate) mod details;
 mod empty;
 mod frame;
@@ -13,7 +14,7 @@ pub(crate) mod quick;
 pub(crate) mod remove;
 mod render_grid;
 mod render_list;
-mod sort;
+pub(crate) mod sort;
 mod tabs_manager;
 mod toolbar;
 
@@ -83,8 +84,7 @@ pub struct LibraryView {
     filters_panel: Entity<FiltersPanel>,
     pub(super) filters_open: bool,
     pub(super) look_open: bool,
-    pub(super) sort_open: bool,
-    pub(super) sort_more_open: Option<bool>,
+    look_tab: look::LookTab,
     pub(super) tabs_manager_open: bool,
     tile_slider: Entity<SliderState>,
     scroll: VirtualListScrollHandle,
@@ -343,8 +343,7 @@ impl LibraryView {
             filters_panel,
             filters_open: false,
             look_open: crate::take_pending_open_look(cx),
-            sort_open: false,
-            sort_more_open: None,
+            look_tab: look::LookTab::Layout,
             tabs_manager_open: false,
             tile_slider,
             scroll: VirtualListScrollHandle::new(),
@@ -595,8 +594,8 @@ impl LibraryView {
 
     #[cfg(test)]
     pub(crate) fn close_sort_popover_for_test(&mut self, cx: &mut Context<Self>) {
-        self.sort_open = false;
-        self.sort_more_open = None;
+        self.filters_open = false;
+        self.filters_panel.update(cx, |p, _| p.reset_sort_drawer());
         cx.notify();
     }
 
@@ -840,49 +839,87 @@ impl LibraryView {
             )
             .child({
                 let view = cx.entity().downgrade();
-                Button::new("library-add-game")
-                    .small()
-                    .outline()
-                    .icon(IconName::Plus)
-                    .label(t("library.header.add_game"))
-                    .dropdown_caret(true)
-                    .dropdown_menu(move |mut menu, _, _| {
-                        let view = view.clone();
-                        menu = menu
-                            .item(
-                                PopupMenuItem::new(t("library.header.add_game_item"))
-                                    .icon(Icon::new(IconName::Plus))
-                                    .on_click(|_, window, cx| {
-                                        dialogs::sideload::open_add_game_dialog(window, cx)
-                                    }),
-                            )
-                            .item(
-                                PopupMenuItem::new(t("library.sideload.scan_folder"))
+                let hairline = irori_ui::surface::hairline_strong(cx);
+                let fill = cx.theme().secondary.opacity(0.45);
+                h_flex()
+                    .items_center()
+                    .rounded_full()
+                    .bg(fill)
+                    .border_1()
+                    .border_color(hairline)
+                    .overflow_hidden()
+                    .child(
+                        Button::new("library-add-game")
+                            .small()
+                            .ghost()
+                            .rounded(px(0.))
+                            .pl_2p5()
+                            .pr_2()
+                            .icon(IconName::Plus)
+                            .label(t("library.header.add_game"))
+                            .on_click(|_, window, cx| {
+                                dialogs::sideload::open_add_game_dialog(window, cx)
+                            }),
+                    )
+                    .child(div().w(px(1.)).h(rems(0.95)).bg(hairline))
+                    .child(
+                        Button::new("library-add-game-more")
+                            .small()
+                            .ghost()
+                            .rounded(px(0.))
+                            .px_1p5()
+                            .icon(IconName::ChevronDown)
+                            .tooltip(t("library.header.more_add_options"))
+                            .dropdown_menu(move |mut menu, _, _| {
+                                let view = view.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::element(move |_, _| {
+                                        h_flex()
+                                            .h(rems(2.05))
+                                            .items_center()
+                                            .child(t("library.sideload.scan_folder"))
+                                    })
                                     .icon(Icon::new(IconName::FolderPlus))
-                                    .on_click(|_, window, cx| {
-                                        dialogs::folder::open_add_folder_dialog(window, cx)
-                                    }),
-                            );
-                        if gog_signed_in {
-                            menu = menu.item(
-                                PopupMenuItem::new(t("library.header.import_installers"))
-                                    .icon(Icon::new(IconName::FolderInput))
-                                    .on_click(move |_, _, cx| {
-                                        view.update(cx, |_, cx| {
-                                            cx.emit(LibraryEvent::RequestImportInstallers)
-                                        })
-                                        .ok();
-                                    }),
-                            );
-                        }
-                        menu.separator().item(
-                            PopupMenuItem::new(t("library.duplicates.open"))
-                                .icon(Icon::new(IconName::Copy))
-                                .on_click(|_, window, cx| {
-                                    dialogs::duplicates::open_duplicates_dialog(window, cx)
-                                }),
-                        )
-                    })
+                                    .on_click(
+                                        |_, window, cx| {
+                                            dialogs::folder::open_add_folder_dialog(window, cx)
+                                        },
+                                    ),
+                                );
+                                if gog_signed_in {
+                                    menu =
+                                        menu.item(
+                                            PopupMenuItem::element(move |_, _| {
+                                                h_flex()
+                                                    .h(rems(2.05))
+                                                    .items_center()
+                                                    .child(t("library.header.import_installers"))
+                                            })
+                                            .icon(Icon::new(IconName::FolderInput))
+                                            .on_click(move |_, _, cx| {
+                                                view.update(cx, |_, cx| {
+                                                    cx.emit(LibraryEvent::RequestImportInstallers)
+                                                })
+                                                .ok();
+                                            }),
+                                        );
+                                }
+                                menu.separator().item(
+                                    PopupMenuItem::element(move |_, _| {
+                                        h_flex()
+                                            .h(rems(2.05))
+                                            .items_center()
+                                            .child(t("library.duplicates.open"))
+                                    })
+                                    .icon(Icon::new(IconName::Copy))
+                                    .on_click(
+                                        |_, window, cx| {
+                                            dialogs::duplicates::open_duplicates_dialog(window, cx)
+                                        },
+                                    ),
+                                )
+                            }),
+                    )
                     .into_any_element()
             })
             .into_any_element()
@@ -1103,13 +1140,12 @@ impl LibraryView {
         let list = div()
             .size_full()
             .on_scroll_wheel(cx.listener(|this, _, _, cx| {
-                if this.filters_open || this.look_open || this.sort_open || this.tabs_manager_open {
-                    this.filters_open = false;
-                    this.look_open = false;
-                    if this.sort_open {
-                        this.sort_open = false;
-                        this.sort_more_open = None;
+                if this.filters_open || this.look_open || this.tabs_manager_open {
+                    if this.filters_open {
+                        this.filters_open = false;
+                        this.filters_panel.update(cx, |p, _| p.reset_sort_drawer());
                     }
+                    this.look_open = false;
                     this.tabs_manager_open = false;
                     cx.notify();
                 }
@@ -1336,99 +1372,9 @@ impl Render for LibraryView {
     }
 }
 
-/// The id, icon and name of a view's button in the header's switch.
-fn layout_button(layout: LibraryLayout) -> (&'static str, IconName, SharedString) {
-    match layout {
-        LibraryLayout::Grid => (
-            "layout-grid",
-            IconName::LayoutGrid,
-            t("library.toolbar.grid"),
-        ),
-        LibraryLayout::List => ("layout-list", IconName::List, t("library.toolbar.list")),
-        LibraryLayout::Focus => (
-            "layout-focus",
-            IconName::LayoutPanelLeft,
-            t("library.toolbar.focus"),
-        ),
-    }
-}
-
-fn slider_value(v: &SliderValue) -> f32 {
-    v.start().clamp(grid::MIN_TILE_REM, grid::MAX_TILE_REM)
-}
-
-/// Whether covers carry store badges: when they are on, and not while the
-/// library lists one store, where every badge would say the same, unless
-/// the user wants them there too.
-fn store_badges_shown(ui: &UiPrefs, one_store: bool) -> bool {
-    ui.show_store_badges && (!one_store || ui.store_badges_one_store)
-}
-
-/// Persist a UI preference off the UI thread.
-fn persist_ui(cx: &App, f: impl FnOnce(&mut irori_core::settings::UiPrefs) + Send + 'static) {
-    let b = backend(cx);
-    irori_ui::state::run_infallible(cx, async move { b.settings.update_app(|s| f(&mut s.ui)) })
-        .detach();
-}
-
-/// Label of a running operation: "Installing 42%".
-fn status_text(status: &GameStatus) -> String {
-    let label = crate::i18n::status_label(status.kind);
-    match status.progress.and_then(|p| p.percent) {
-        Some(pc) if status.kind != StatusKind::Playing => t_args(
-            "library.status.progress",
-            &[("status", &label), ("percent", &format!("{pc:.0}"))],
-        )
-        .to_string(),
-        _ => label,
-    }
-}
-
-/// Secondary line under a game's title.
-fn caption(game: &GameInfo, state: &GameState, status: Option<&GameStatus>) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    let text = |key: &str| t(key).to_string();
-    if state.hidden {
-        parts.push(text("library.caption.hidden"));
-    }
-    match status {
-        Some(s) if s.kind.is_busy() => parts.push(status_text(s)),
-        _ if state.unavailable => parts.push(text("library.caption.files_missing")),
-        _ if state.sideload && !state.installed && !state.browser => {
-            parts.push(text("library.caption.program_missing"))
-        }
-        // Installed games stand out by their full-colour cover; the caption
-        // only names what needs attention.
-        _ if state.installed => {
-            if state.has_update && !state.sideload {
-                parts.push(text("library.caption.update_available"));
-            }
-        }
-        _ => match &game.third_party_managed_app {
-            Some(app) => {
-                parts.push(t_args("library.caption.needs_launcher", &[("app", app)]).to_string())
-            }
-            None if !game.installable && !state.sideload => {
-                parts.push(text("library.caption.not_installable"))
-            }
-            None => {}
-        },
-    }
-    parts.join(" · ")
-}
-
-/// The text a key press types into the search field when the grid or list
-/// has focus: a printable character without Ctrl, Cmd or Fn (shortcuts),
-/// and not whitespace, which starts nothing.
-pub(crate) fn typed_search_text(keystroke: &Keystroke) -> Option<String> {
-    let m = &keystroke.modifiers;
-    if m.control || m.platform || m.function {
-        return None;
-    }
-    let text = keystroke.key_char.as_deref()?;
-    (!text.is_empty() && text.chars().all(|c| !c.is_control() && !c.is_whitespace()))
-        .then(|| text.to_string())
-}
+mod helpers;
+pub(crate) use helpers::typed_search_text;
+use helpers::{caption, layout_button, persist_ui, slider_value, status_text, store_badges_shown};
 
 #[cfg(test)]
 mod type_to_search_tests;

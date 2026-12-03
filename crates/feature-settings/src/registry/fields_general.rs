@@ -661,17 +661,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "certificate",
     ]),
     app(
-        "cometSupport",
-        "settings.field.comet_support.label",
-        General,
-        "settings.group.store_services",
-        Toggle,
-    )
-    .tag(Verbatim("GOG"))
-    .help("settings.field.comet_support.help")
-    .tooltip("settings.field.comet_support.tip")
-    .keywords(&["comet", "galaxy", "achievements", "gog"]),
-    app(
         "disablePlaytimeSync",
         "settings.field.disable_playtime_sync.label",
         General,
@@ -681,20 +670,8 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .inverted()
     .help("settings.field.disable_playtime_sync.help")
     .tooltip("settings.field.disable_playtime_sync.tip")
-    .tag(Verbatim("GOG · Epic"))
-    .keywords(&["playtime", "sync", "gog", "epic", "disable", "don't"]),
-    app(
-        "disableGOGPresence",
-        "settings.field.disable_gog_presence.label",
-        General,
-        "settings.group.store_services",
-        Toggle,
-    )
-    .inverted()
-    .help("settings.field.disable_gog_presence.help")
-    .tooltip("settings.field.disable_gog_presence.tip")
-    .tag(Verbatim("GOG"))
+    .tag(Verbatim("Steam · GOG · Epic"))
     .keywords(&[
-        "presence", "gog", "galaxy", "online", "disable", "hide", "don't",
+        "playtime", "sync", "steam", "gog", "epic", "disable", "don't",
     ]),
 ];

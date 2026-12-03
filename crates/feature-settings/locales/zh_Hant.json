@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "封面圖片與中繼資料",
   "settings.subtab.advanced.compat": "Epic 與 Wine",
   "settings.subtab.advanced.compat_windows": "Epic 工具",
-  "settings.subtab.advanced.imports": "匯入",
   "settings.group.artwork_sources": "封面圖片與中繼資料來源",
   "settings.group_desc.artwork_sources": "啟用選用來源以補齊缺少的封面、標籤與遊戲詳細資訊。",
   "settings.group.artwork_cache": "圖片快取",

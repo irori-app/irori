@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "아트워크 및 메타데이터",
   "settings.subtab.advanced.compat": "Epic 및 Wine",
   "settings.subtab.advanced.compat_windows": "Epic 도구",
-  "settings.subtab.advanced.imports": "가져오기",
   "settings.group.artwork_sources": "아트워크 및 메타데이터 소스",
   "settings.group_desc.artwork_sources": "누락된 표지, 태그, 게임 상세 정보를 채우려면 선택적 제공자를 활성화하세요.",
   "settings.group.artwork_cache": "아트워크 캐시",

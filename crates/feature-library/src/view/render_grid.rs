@@ -16,26 +16,22 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, BoxShadow, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement as _, Rems, SharedString, SpringAnimation,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, linear_color_stop,
-    linear_gradient, point, px, rems,
+    ParentElement as _, Rems, SharedString, SpringAnimation, StatefulInteractiveElement as _,
+    Styled as _, Window, div, linear_color_stop, linear_gradient, point, px, rems,
 };
 use irori_core::GameInfo;
 use irori_core::StatusKind;
 use irori_core::settings::{CoverCaption, CoverFit, CoverHover, CoverShape, LibraryLayout};
-use irori_ui::components::{
-    ArtImage, BadgeMark, GameCover, MAX_BADGES, StoreBadge, StoreLogo, art_image, art_img,
-    art_loading, art_missing, badge_row, physical_width,
-};
+use irori_ui::components::{BadgeMark, GameCover, MAX_BADGES, StoreBadge, StoreLogo, badge_row};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::models;
 use irori_ui::motion::{HOVER_SPRING, gliding_progress};
-use irori_ui::style::{KeyboardFocusable as _, art_tint, reduce_motion};
-use irori_ui::{Route, models, navigate};
+use irori_ui::style::reduce_motion;
 
 use super::menus::game_menu;
 use super::render_list::pick_mark;
-use super::{FAVOURITE_REM, Item, LibraryView, caption, item_rem, status_text, store_badges_shown};
-use crate::commands::{self, GameCommand};
+use super::{FAVOURITE_REM, Item, LibraryView, caption, item_rem, store_badges_shown};
+use crate::commands;
 use crate::filter::GroupKind;
 use crate::grid;
 use crate::top::TopKind;
@@ -43,8 +39,6 @@ use crate::top::TopKind;
 /// How far a hovered or focused cover rises, in pixels. Rows leave
 /// `grid::ROW_INSET_REM` above them, so this plus the focus ring must fit.
 const TILE_LIFT_PX: f32 = 3.0;
-/// Height of the logo art on a "Continue playing" card, in rem.
-const CARD_LOGO_REM: f32 = 3.25;
 /// The categories shown on a cover: the first two, then how many more, so
 /// the line stays on the cover however many there are.
 const COVER_CATEGORIES: usize = 2;
@@ -174,9 +168,10 @@ impl LibraryView {
                 .contains_focused(window, cx);
         let active =
             keyboard || self.hovered.as_ref() == Some(&id) || self.menu_open.as_ref() == Some(&id);
-        // The game the drawer or the Focus page shows keeps its ring.
-        let selected =
-            !in_recent && self.panel_kind().is_some() && self.focused.as_ref() == Some(&id);
+        // The clicked/selected game keeps its ring so it clearly anchors the
+        // details drawer, Focus pane, or selected-game blurred background.
+        let selected = !in_recent && self.focused.as_ref() == Some(&id);
+        let panel_selected = selected && self.panel_kind().is_some();
         let queue_place = models(cx).downloads.read(cx).queue.queue_place(&id);
         let busy = status.as_ref().filter(|s| {
             s.kind.is_busy() && !matches!(s.kind, StatusKind::Playing | StatusKind::Queued)
@@ -296,7 +291,7 @@ impl LibraryView {
         let actions_scrim = linear_gradient(
             180.,
             linear_color_stop(bg.opacity(0.), 0.),
-            linear_color_stop(bg.opacity(0.78), 1.),
+            linear_color_stop(bg.opacity(0.86), 1.),
         );
         let compat_enabled = self.ui_prefs.cover_compat_badges && !state.installed && !focus_view;
         if compat_enabled {
@@ -393,17 +388,19 @@ impl LibraryView {
         // Consistent theme accent keeps rapid cover hovering instant with zero
         // colour-swap flash and avoids generating *-ambient.jpg blur files on disk.
         let hover_glow = (active && lifts).then(|| BoxShadow {
-            color: primary_color.opacity(0.45),
+            color: gpui_kit::black().opacity(0.48),
             offset: point(px(0.), px(10.)),
-            blur_radius: px(28.),
-            spread_radius: px(-6.),
+            blur_radius: px(24.),
+            spread_radius: px(-4.),
             inset: false,
         });
         let draw_badges = show_badges && (active || badges_always) && !selecting;
         let has_top_right_markers = copies > 1
             || (state.has_update && state.installed && !state.sideload)
             || (state.favourite && favourite_star);
-        let hover_caption = (caption_kind == CoverCaption::Hover && active).then(|| {
+        let show_hover_title =
+            caption_kind == CoverCaption::Hover && active && !(focus_view && selected);
+        let hover_caption = show_hover_title.then(|| {
             let fade = linear_gradient(
                 180.,
                 linear_color_stop(bg_color.opacity(0.84), 0.0),
@@ -431,12 +428,31 @@ impl LibraryView {
                         .child(game.title.clone()),
                 )
         });
+        let cover_edge = if cx.theme().mode.is_dark() {
+            gpui_kit::white().opacity(0.09)
+        } else {
+            gpui_kit::black().opacity(0.07)
+        };
+        let picked_glow = picked.then(|| BoxShadow {
+            color: primary_color.opacity(0.36),
+            offset: point(px(0.), px(6.)),
+            blur_radius: px(20.),
+            spread_radius: px(-2.),
+            inset: false,
+        });
+        let cover_dim = if selecting {
+            if picked { 1.0 } else { 0.65 }
+        } else if dim {
+            0.45
+        } else {
+            1.0
+        };
         let cover = div()
             .relative()
             .rounded(radius)
-            .when_some(hover_glow, |el, glow| el.shadow(vec![glow]))
+            .when_some(picked_glow.or(hover_glow), |el, glow| el.shadow(vec![glow]))
             .when(keyboard, |el| el.focus_ring_style(window, cx))
-            .child(div().when(dim, |el| el.opacity(0.45)).child({
+            .child(div().opacity(cover_dim).child({
                 let cover = GameCover::new(game.clone())
                     .shape(cover_shape)
                     .radius(radius);
@@ -446,18 +462,40 @@ impl LibraryView {
                 }
             }))
             .children(hover_caption)
-            .when(active || selected, |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                        .rounded(radius)
-                        .border_2()
-                        .border_color(primary_color.opacity(if selected { 1. } else { 0.85 })),
-                )
-            })
+            // Crisp 1px inner glass edge when resting; vivid primary ring when active or selected.
+            .when_else(
+                active || selected,
+                |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .rounded(radius)
+                            .border_2()
+                            .border_color(primary_color.opacity(if panel_selected {
+                                1.
+                            } else if active {
+                                0.9
+                            } else {
+                                0.72
+                            })),
+                    )
+                },
+                |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .rounded(radius)
+                            .border_1()
+                            .border_color(cover_edge),
+                    )
+                },
+            )
             .when(draw_badges, |el| {
                 // An entry of several stores' copies names every store,
                 // the first few and a count of the rest.
@@ -509,8 +547,8 @@ impl LibraryView {
             })
             .when(actions.is_none(), |el| el.children(status_overlay))
             .children(actions)
-            // Selection mode: a ring and a tick on picked covers, an empty
-            // circle on the others.
+            // Selection mode: a subtle tinted veil + crisp primary ring on picked
+            // covers, and the floating pick badge pinned inside the top-left corner.
             .when(picked, |el| {
                 el.child(
                     div()
@@ -519,11 +557,22 @@ impl LibraryView {
                         .left_0()
                         .size_full()
                         .rounded(radius)
+                        .bg(primary_color.opacity(0.14))
                         .border_3()
                         .border_color(primary_color),
                 )
             })
-            .when(selecting, |el| el.child(pick_mark(picked, cx)));
+            .when(selecting, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top_2p5()
+                        .left_2p5()
+                        .rounded_full()
+                        .shadow_md()
+                        .child(pick_mark(picked, cx)),
+                )
+            });
 
         let view = cx.entity().downgrade();
         let menu_game = game.clone();
@@ -565,6 +614,12 @@ impl LibraryView {
             .id(ElementId::Name(format!("tile:{key}").into()))
             .w(width)
             .gap_2()
+            .when(focus_view, |el| {
+                let title: SharedString = game.title.clone().into();
+                el.tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
+                })
+            })
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 this.set_hovered(&hover_id, *hovered, cx)
             }))
@@ -722,207 +777,6 @@ impl LibraryView {
                     .gap(rems(grid::GAP_REM))
                     .children(cards),
             )
-            .into_any_element()
-    }
-
-    /// A landscape "Continue playing" card with one-click Play, sized
-    /// dynamically by [`grid::top_card_widths`].
-    fn render_card(
-        &mut self,
-        game: &Arc<GameInfo>,
-        featured: bool,
-        width_rem: f32,
-        height_rem: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let id = game.id();
-        let key = id.key();
-        let state = self.state_for(game, true, cx);
-        let status = models(cx).statuses.read(cx).get(&id).cloned();
-        let (minutes, last) = {
-            let lib = models(cx).library.read(cx);
-            (
-                lib.playtime_minutes(&id),
-                lib.last_played(&id).map(str::to_string),
-            )
-        };
-        let width = rems(width_rem);
-        let height = rems(height_rem);
-        let image = match game.hero_art() {
-            Some(url) => art_image(url, physical_width(width, window), false, cx),
-            None => ArtImage::Missing,
-        };
-        // Store logos are drawn for dark backgrounds (often white lettering);
-        // the card's fade is the theme's background, so light themes show
-        // the title as text, as the game page does.
-        let logo_max_rem = (width_rem * 0.55).min(16.0);
-        let logo = game
-            .art_logo
-            .clone()
-            .filter(|l| !l.is_empty() && cx.theme().mode.is_dark())
-            .and_then(|url| {
-                let px = physical_width(rems(logo_max_rem), window);
-                art_img(&url, px, true, cx)
-            });
-        // Hovered cards glow in their art's colour.
-        let glow = game
-            .hero_art()
-            .map(str::to_owned)
-            .and_then(|url| irori_ui::art::ambient(&url, cx))
-            .map(|a| BoxShadow {
-                color: art_tint(a.rgb, cx).opacity(0.5),
-                offset: point(px(0.), px(8.)),
-                blur_radius: px(32.),
-                spread_radius: px(-4.),
-                inset: false,
-            });
-        let theme = cx.theme();
-        let radius = theme.radius_lg;
-        let muted_bg = theme.muted;
-        let muted = theme.muted_foreground;
-
-        let now = crate::format::now();
-        let meta: Vec<String> = [
-            status
-                .as_ref()
-                .filter(|s| s.kind.is_busy())
-                .map(status_text),
-            crate::format::last_played(last.as_deref(), now)
-                .map(|when| t_args("library.card.last_played", &[("when", &when)]).to_string()),
-            crate::format::playtime(minutes),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-
-        let bg = theme.background;
-        let primary_color = theme.primary;
-        let fade = linear_gradient(
-            180.,
-            linear_color_stop(bg.opacity(0.), 0.35),
-            linear_color_stop(bg.opacity(0.92), 1.),
-        );
-
-        let compact_card = !featured;
-        let primary = commands::primary(&state).map(|command| {
-            let id = id.clone();
-            let playing = command == GameCommand::Stop;
-            let button = Button::new(ElementId::Name(format!("card-primary:{key}").into()))
-                .when(compact_card, |b| b.small())
-                .icon(command.icon(&state))
-                .when(!compact_card, |b| b.label(command.label(&state)))
-                .when(compact_card, |b| b.tooltip(command.label(&state)))
-                .loading(state.launching)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.run_command(&id, command.clone(), window, cx)
-                }));
-            if playing { button } else { button.primary() }
-        });
-
-        let group = SharedString::from(format!("card-group:{key}"));
-        let art = div()
-            .relative()
-            .w(width)
-            .h(height)
-            .rounded(radius)
-            .overflow_hidden()
-            .bg(muted_bg)
-            .child(match image {
-                ArtImage::Ready(img) => img
-                    .size_full()
-                    .rounded(radius)
-                    .object_fit(ObjectFit::Cover)
-                    .into_any_element(),
-                ArtImage::Loading => art_loading(),
-                ArtImage::Missing => art_missing(cx),
-            })
-            .child(div().absolute().top_0().left_0().size_full().bg(fade))
-            .child(
-                h_flex()
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
-                    .p_3()
-                    .gap_3()
-                    .items_end()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(match logo {
-                                // The game's logo says its name in its own type.
-                                // Its own height and width: sized only by its
-                                // box, a logo drew at its own size, over the
-                                // line below it.
-                                Some(logo) => div()
-                                    .h(rems(CARD_LOGO_REM))
-                                    .max_w_full()
-                                    .mb_1()
-                                    .overflow_hidden()
-                                    .child(
-                                        logo.h(rems(CARD_LOGO_REM))
-                                            .max_w(rems(logo_max_rem))
-                                            .object_fit(ObjectFit::Contain),
-                                    )
-                                    .into_any_element(),
-                                None => div()
-                                    .when(featured, |el| el.text_xl())
-                                    .when(!featured, |el| el.text_base())
-                                    .font_extrabold()
-                                    .truncate()
-                                    .child(game.title.clone())
-                                    .into_any_element(),
-                            })
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(muted)
-                                    .truncate()
-                                    .child(meta.join(" · ")),
-                            ),
-                    )
-                    .children(primary)
-                    .child(self.more_button(game, true, cx)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .rounded(radius)
-                    .border_2()
-                    .border_color(primary_color.opacity(0.))
-                    .group_hover(group.clone(), |s| {
-                        s.border_color(primary_color.opacity(0.85))
-                    }),
-            );
-
-        let view = cx.entity().downgrade();
-        let menu_game = game.clone();
-        let click_id = id.clone();
-        let debug_key = key.clone();
-        div()
-            .id(ElementId::Name(format!("card:{key}").into()))
-            .debug_selector(move || format!("top-card:{debug_key}"))
-            .keyboard_focusable(cx)
-            .group(group)
-            .w(width)
-            .flex_shrink_0()
-            .rounded(radius)
-            .hover(move |s| match glow {
-                Some(glow) => s.shadow(vec![glow]),
-                None => s.shadow_lg(),
-            })
-            .on_click(move |_, _, cx| navigate(Route::Game(click_id.clone()), cx))
-            .child(art)
-            .context_menu(move |menu, window, cx| {
-                game_menu(menu, &view, &menu_game, true, window, cx)
-            })
             .into_any_element()
     }
 }

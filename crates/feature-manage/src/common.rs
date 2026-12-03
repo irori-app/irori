@@ -16,6 +16,9 @@ use gpui_kit::{
 use irori_services::Backend;
 use irori_ui::backend;
 
+/// Pill/capsule border radius for buttons and chips across management screens.
+pub(crate) const PILL: Pixels = px(999.);
+
 /// Gap between cards in a [`card_grid`] (`gap_4`), in rem.
 const CARD_GAP_REM: f32 = 1.;
 /// Columns a [`card_grid`] uses before its width is known.
@@ -63,16 +66,34 @@ pub(crate) fn wrapped_tooltip(
     .build(window, cx)
 }
 
-/// A bordered surface for one object (a store, the current download).
+/// A hairline-bordered tonal surface for one object (a store, the current download),
+/// finished with a subtle top specular sheen and soft elevation shadow.
 pub(crate) fn card(cx: &App) -> Div {
     let theme = cx.theme();
+    let sheen = if theme.mode.is_dark() {
+        gpui_kit::white().opacity(0.06)
+    } else {
+        gpui_kit::white().opacity(0.45)
+    };
     v_flex()
+        .relative()
+        .overflow_hidden()
         .p_4()
         .gap_3()
-        .rounded(theme.radius_lg)
+        .rounded(rems(0.85))
         .border_1()
-        .border_color(theme.border)
+        .border_color(irori_ui::surface::hairline_color(cx))
         .bg(theme.group_box)
+        .shadow(irori_ui::surface::elevation_shadow(cx))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(1.))
+                .bg(sheen),
+        )
 }
 
 /// Wrapped plain-language tooltip built lazily on hover.

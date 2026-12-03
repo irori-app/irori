@@ -16,7 +16,7 @@ use gpui_kit::{
 };
 use irori_core::StatusKind;
 use irori_core::settings::ListRowSize;
-use irori_ui::components::{GameCover, SectionTitle};
+use irori_ui::components::{GameCover, SectionTitle, StoreLogo};
 use irori_ui::i18n::t;
 use irori_ui::motion::gliding_progress;
 use irori_ui::{models, play_status};
@@ -208,17 +208,73 @@ impl LibraryView {
     }
 
     fn render_list_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let border = cx.theme().border;
+        let theme = cx.theme();
+        let fg = theme.foreground;
+        let muted = theme.muted_foreground;
+        let active_fg = super::look::active_accent(cx);
+        let border = irori_ui::surface::hairline_color(cx);
         let shown = self.frame.list_columns;
         let thumb_rem = grid::list_thumb_rem_at(self.list_row_size, self.density);
-        let column = |w: f32, key: &str, right: bool| {
+        let (current_sort, current_desc) = {
+            let f = self.filters.read(cx).filter();
+            (f.sort, f.descending)
+        };
+        let is_asc = super::sort::sort_is_ascending(current_sort, current_desc);
+        let filters = self.filters.clone();
+
+        let static_col = |w: f32, key: &str, right: bool| {
             div()
                 .w(rems(w))
                 .flex_shrink_0()
                 .truncate()
                 .when(right, |el| el.text_right())
                 .child(t(key))
+        };
+        let sort_col = |id: &'static str,
+                        w: Option<f32>,
+                        key: &str,
+                        target: irori_services::LibrarySort,
+                        right: bool,
+                        pad_left: bool| {
+            let selected = current_sort == target;
+            let filters = filters.clone();
+            let arrow = selected.then(|| {
+                Icon::new(if is_asc {
+                    IconName::ChevronUp
+                } else {
+                    IconName::ChevronDown
+                })
+                .xsmall()
+                .flex_shrink_0()
+            });
+            h_flex()
+                .id(id)
+                .items_center()
+                .gap_1()
+                .cursor_pointer()
+                .when_some(w, |el, width| el.w(rems(width)).flex_shrink_0())
+                .when(w.is_none(), |el| el.flex_1().min_w_0())
+                .when(right, |el| el.justify_end())
+                .when(pad_left, |el| el.pl_2())
+                .when(selected, |el| el.text_color(active_fg))
+                .when(!selected, |el| el.hover(move |s| s.text_color(fg)))
+                .child(div().min_w_0().truncate().child(t(key)))
+                .children(arrow)
+                .on_click(move |_, _, cx| {
+                    filters.update(cx, |m, cx| {
+                        m.update(
+                            |f| {
+                                if f.sort == target {
+                                    f.descending = !f.descending;
+                                } else {
+                                    f.sort = target;
+                                    f.descending = false;
+                                }
+                            },
+                            cx,
+                        );
+                    });
+                })
         };
         h_flex()
             .debug_selector(|| "library-list-header".into())
@@ -227,39 +283,69 @@ impl LibraryView {
             .px(rems(grid::EDGE_REM))
             .gap_4()
             .text_xs()
-            .font_bold()
+            .font_semibold()
             .text_color(muted)
             .border_b_1()
             .border_color(border)
             .child(div().w(rems(thumb_rem)).flex_shrink_0())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(t("library.list.title")),
-            )
+            .child(sort_col(
+                "list-sort-title",
+                None,
+                "library.list.title",
+                irori_services::LibrarySort::Title,
+                false,
+                false,
+            ))
             .when(shown[0], |el| {
-                el.child(column(grid::LIST_COLUMNS[0], "library.list.store", false))
-            })
-            .when(shown[1], |el| {
-                el.child(column(grid::LIST_COLUMNS[1], "library.list.size", true))
-            })
-            .when(shown[2], |el| {
-                el.child(column(grid::LIST_COLUMNS[2], "library.list.playtime", true))
-            })
-            .when(shown[3], |el| {
-                el.child(column(
-                    grid::LIST_COLUMNS[3],
-                    "library.list.last_played",
+                el.child(static_col(
+                    grid::LIST_COLUMNS[0],
+                    "library.list.store",
                     false,
                 ))
             })
+            .when(shown[1], |el| {
+                el.child(sort_col(
+                    "list-sort-size",
+                    Some(grid::LIST_COLUMNS[1]),
+                    "library.list.size",
+                    irori_services::LibrarySort::InstallSize,
+                    true,
+                    false,
+                ))
+            })
+            .when(shown[2], |el| {
+                el.child(sort_col(
+                    "list-sort-playtime",
+                    Some(grid::LIST_COLUMNS[2]),
+                    "library.list.playtime",
+                    irori_services::LibrarySort::Playtime,
+                    true,
+                    false,
+                ))
+            })
+            .when(shown[3], |el| {
+                el.child(sort_col(
+                    "list-sort-last-played",
+                    Some(grid::LIST_COLUMNS[3]),
+                    "library.list.last_played",
+                    irori_services::LibrarySort::LastPlayed,
+                    false,
+                    true,
+                ))
+            })
             .when(shown[4], |el| {
-                el.child(column(grid::LIST_COLUMNS[4], "library.list.status", false))
+                el.child(static_col(
+                    grid::LIST_COLUMNS[4],
+                    "library.list.status",
+                    false,
+                ))
             })
             .when(shown[5], |el| {
-                el.child(column(grid::LIST_COLUMNS[5], "library.list.compat", false))
+                el.child(static_col(
+                    grid::LIST_COLUMNS[5],
+                    "library.list.compat",
+                    false,
+                ))
             })
             .child(div().w(rems(grid::LIST_COLUMNS[6])).flex_shrink_0())
             .into_any_element()
@@ -297,12 +383,17 @@ impl LibraryView {
             keyboard || self.hovered.as_ref() == Some(&id) || self.menu_open.as_ref() == Some(&id);
         let queue_place = models(cx).downloads.read(cx).queue.queue_place(&id);
         let theme = cx.theme();
-        let (muted, border, hover_bg, active_bg, ring) = (
+        let mono = theme.mono_font_family.clone();
+        let (muted, hover_bg, active_bg, ring) = (
             theme.muted_foreground,
-            theme.border,
-            theme.list_hover,
+            irori_ui::surface::hover_wash(cx),
             theme.list_active,
             theme.ring,
+        );
+        let (dot_ok, dot_warn, dot_idle) = (
+            theme.success,
+            theme.warning,
+            theme.muted_foreground.opacity(0.4),
         );
         let now = crate::format::now();
         let dash = || "—".to_string();
@@ -330,28 +421,33 @@ impl LibraryView {
                 .xsmall()
                 .child(crate::i18n::queued_label(queue_place))
                 .into_any_element(),
-            _ => div()
-                .text_xs()
-                .text_color(muted)
-                .truncate()
-                .child(t(if state.unavailable {
-                    "library.caption.files_missing"
+            _ => {
+                let (dot_color, key) = if state.unavailable {
+                    (dot_warn, "library.caption.files_missing")
                 } else if state.installed {
                     if state.has_update && !state.sideload {
-                        "library.caption.update_available"
+                        (dot_warn, "library.caption.update_available")
                     } else {
-                        "library.caption.installed"
+                        (dot_ok, "library.caption.installed")
                     }
                 } else {
-                    "library.caption.not_installed"
-                }))
-                .into_any_element(),
+                    (dot_idle, "library.caption.not_installed")
+                };
+                h_flex()
+                    .items_center()
+                    .gap_1p5()
+                    .min_w_0()
+                    .child(div().flex_none().size(px(6.)).rounded_full().bg(dot_color))
+                    .child(div().text_xs().text_color(muted).truncate().child(t(key)))
+                    .into_any_element()
+            }
         };
 
         let primary = commands::primary(&state).map(|command| {
             let id = id.clone();
             Button::new(ElementId::Name(format!("row-primary:{key}").into()))
                 .xsmall()
+                .rounded_full()
                 .icon(command.icon(&state))
                 .label(command.label(&state))
                 .loading(state.launching)
@@ -371,149 +467,203 @@ impl LibraryView {
             self.request_compat(&game, true, cx);
         }
         let compat_badge = shown[5].then(|| self.compat.get(&id)).flatten();
-        // An entry of several stores' copies names every store.
-        let stores = shown[0].then(|| {
-            irori_ui::copies::stores(&id, cx)
+        // An entry of several stores' copies names every store alongside the primary store glyph.
+        let store_cell = shown[0].then(|| {
+            let runners = irori_ui::copies::stores(&id, cx);
+            let mark = runners
+                .first()
+                .copied()
+                .and_then(StoreLogo::of_runner)
+                .map(|logo| logo.icon().xsmall());
+            let label = runners
                 .iter()
                 .map(|r| r.short_name())
                 .collect::<Vec<_>>()
-                .join(" · ")
+                .join(" · ");
+            h_flex()
+                .w(rems(grid::LIST_COLUMNS[0]))
+                .flex_shrink_0()
+                .items_center()
+                .gap_1p5()
+                .min_w_0()
+                .text_xs()
+                .text_color(muted)
+                .children(mark)
+                .child(div().min_w_0().truncate().child(label))
         });
-        let cell = |w: f32, right: bool, text: String| {
+        let cell = |w: f32, right: bool, tabular: bool, text: String| {
+            let mono_font = mono.clone();
             div()
                 .w(rems(w))
                 .flex_shrink_0()
-                .text_sm()
+                .text_xs()
+                .text_color(muted)
                 .truncate()
                 .when(right, |el| el.text_right())
+                .when(tabular, |el| el.font_family(mono_font))
                 .child(text)
         };
         let row_size = self.list_row_size;
         let thumb_rem = grid::list_thumb_rem_at(row_size, self.density);
-        h_flex()
-            .id(ElementId::Name(format!("row:{key}").into()))
+        let subtitle = (row_size != ListRowSize::Compact && !state.hidden)
+            .then(|| {
+                let mut parts: Vec<String> = game.genres.iter().take(2).cloned().collect();
+                if let Some(year) = game.release_date.as_deref().and_then(|d| d.get(..4))
+                    && year.bytes().all(|b| b.is_ascii_digit())
+                {
+                    parts.push(year.to_string());
+                }
+                (!parts.is_empty()).then(|| parts.join(" · "))
+            })
+            .flatten();
+        let row_inset = 0.5_f32;
+        let inner_pad = (grid::EDGE_REM - row_inset).max(0.5);
+        let row_hairline = irori_ui::surface::hairline_color(cx);
+        div()
             .w_full()
             .h(rems(self.frame.metrics.list_row_rem))
-            .px(rems(grid::EDGE_REM))
-            .gap_4()
+            .px(rems(row_inset))
+            .py(px(1.))
             .border_b_1()
-            .border_color(border)
-            .relative()
-            .hover(|s| s.bg(hover_bg))
-            // Rows span the list, where a ring around them would be clipped; the
-            // focused one gets a bar in the focus colour on its leading edge.
-            .when(keyboard, |el| {
-                el.bg(active_bg).child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .bottom_0()
-                        .w(px(3.))
-                        .bg(ring),
-                )
-            })
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                this.set_hovered(&hover_id, *hovered, cx)
-            }))
-            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                this.click_game(&click_id, e.modifiers(), e.click_count(), window, cx)
-            }))
-            .when(picked, |el| el.bg(active_bg))
-            .when(selecting, |el| {
-                el.child(div().flex_shrink_0().child(pick_mark(picked, cx)))
-            })
-            .child(
-                GameCover::new(game.clone())
-                    .width(rems(thumb_rem))
-                    .radius(cx.theme().radius / 2.),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .map(|el| match row_size {
-                                        ListRowSize::Compact => el.text_sm().font_medium(),
-                                        ListRowSize::Medium => el.text_base().font_semibold(),
-                                        ListRowSize::Large => el.text_lg().font_semibold(),
-                                    })
-                                    .truncate()
-                                    .child(game.title.clone()),
-                            )
-                            .when(state.favourite, |el| {
-                                el.child(Icon::new(IconName::Star).xsmall().text_color(muted))
-                            }),
-                    )
-                    .when(state.hidden, |el| {
-                        el.child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .truncate()
-                                .child(t("library.caption.hidden")),
-                        )
-                    }),
-            )
-            .when_some(stores, |el, stores| {
-                el.child(cell(grid::LIST_COLUMNS[0], false, stores))
-            })
-            .when(shown[1], |el| {
-                el.child(cell(
-                    grid::LIST_COLUMNS[1],
-                    true,
-                    crate::format::install_size(&game).unwrap_or_else(dash),
-                ))
-            })
-            .when(shown[2], |el| {
-                el.child(cell(
-                    grid::LIST_COLUMNS[2],
-                    true,
-                    crate::format::playtime(minutes).unwrap_or_else(dash),
-                ))
-            })
-            .when(shown[3], |el| {
-                el.child(cell(
-                    grid::LIST_COLUMNS[3],
-                    false,
-                    crate::format::last_played(last.as_deref(), now).unwrap_or_else(dash),
-                ))
-            })
-            .when(shown[4], |el| {
-                el.child(
-                    div()
-                        .w(rems(grid::LIST_COLUMNS[4]))
-                        .flex_shrink_0()
-                        .child(status_cell),
-                )
-            })
-            .when(shown[5], |el| {
-                el.child(
-                    div()
-                        .w(rems(grid::LIST_COLUMNS[5]))
-                        .flex_shrink_0()
-                        .child(crate::compat_badges::render_list_cell(compat_badge, cx)),
-                )
-            })
+            .border_color(row_hairline)
             .child(
                 h_flex()
-                    .w(rems(grid::LIST_COLUMNS[6]))
-                    .flex_shrink_0()
-                    .justify_end()
-                    .gap_1()
-                    .when(active, |el| {
-                        el.children(primary)
-                            .child(self.more_button(&game, false, cx))
+                    .id(ElementId::Name(format!("row:{key}").into()))
+                    .size_full()
+                    .px(rems(inner_pad))
+                    .gap_4()
+                    .rounded(rems(0.6))
+                    .relative()
+                    .hover(move |s| s.bg(hover_bg))
+                    .when(keyboard, |el| {
+                        el.bg(active_bg).child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top_1()
+                                .bottom_1()
+                                .w(px(3.))
+                                .rounded_full()
+                                .bg(ring),
+                        )
+                    })
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        this.set_hovered(&hover_id, *hovered, cx)
+                    }))
+                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                        this.click_game(&click_id, e.modifiers(), e.click_count(), window, cx)
+                    }))
+                    .when(picked, |el| el.bg(active_bg))
+                    .when(selecting, |el| {
+                        el.child(div().flex_shrink_0().child(pick_mark(picked, cx)))
+                    })
+                    .child(
+                        GameCover::new(game.clone())
+                            .width(rems(thumb_rem))
+                            .radius(cx.theme().radius * 0.65),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .map(|el| match row_size {
+                                                ListRowSize::Compact => el.text_sm().font_medium(),
+                                                ListRowSize::Medium => el.text_sm().font_semibold(),
+                                                ListRowSize::Large => {
+                                                    el.text_base().font_semibold()
+                                                }
+                                            })
+                                            .truncate()
+                                            .child(game.title.clone()),
+                                    )
+                                    .when(state.favourite, |el| {
+                                        el.child(
+                                            Icon::new(IconName::Star).xsmall().text_color(muted),
+                                        )
+                                    }),
+                            )
+                            .when(state.hidden, |el| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .truncate()
+                                        .child(t("library.caption.hidden")),
+                                )
+                            })
+                            .when_some(subtitle, |el, sub| {
+                                el.child(div().text_xs().text_color(muted).truncate().child(sub))
+                            }),
+                    )
+                    .when_some(store_cell, |el, store| el.child(store))
+                    .when(shown[1], |el| {
+                        el.child(cell(
+                            grid::LIST_COLUMNS[1],
+                            true,
+                            true,
+                            crate::format::install_size(&game).unwrap_or_else(dash),
+                        ))
+                    })
+                    .when(shown[2], |el| {
+                        el.child(cell(
+                            grid::LIST_COLUMNS[2],
+                            true,
+                            true,
+                            crate::format::playtime(minutes).unwrap_or_else(dash),
+                        ))
+                    })
+                    .when(shown[3], |el| {
+                        el.child(
+                            cell(
+                                grid::LIST_COLUMNS[3],
+                                false,
+                                false,
+                                crate::format::last_played(last.as_deref(), now)
+                                    .unwrap_or_else(dash),
+                            )
+                            .pl_2(),
+                        )
+                    })
+                    .when(shown[4], |el| {
+                        el.child(
+                            div()
+                                .w(rems(grid::LIST_COLUMNS[4]))
+                                .flex_shrink_0()
+                                .child(status_cell),
+                        )
+                    })
+                    .when(shown[5], |el| {
+                        el.child(
+                            div()
+                                .w(rems(grid::LIST_COLUMNS[5]))
+                                .flex_shrink_0()
+                                .child(crate::compat_badges::render_list_cell(compat_badge, cx)),
+                        )
+                    })
+                    .child(
+                        h_flex()
+                            .w(rems(grid::LIST_COLUMNS[6]))
+                            .flex_shrink_0()
+                            .justify_end()
+                            .gap_1()
+                            .when(active, |el| el.children(primary))
+                            .child(
+                                div()
+                                    .opacity(if active { 1.0 } else { 0.4 })
+                                    .child(self.more_button(&game, false, cx)),
+                            ),
+                    )
+                    .context_menu(move |menu, window, cx| {
+                        game_menu(menu, &view, &menu_game, false, window, cx)
                     }),
             )
-            .context_menu(move |menu, window, cx| {
-                game_menu(menu, &view, &menu_game, false, window, cx)
-            })
             .into_any_element()
     }
 }
@@ -523,7 +673,7 @@ impl LibraryView {
 pub(super) fn pick_mark(picked: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let mark = div()
-        .size(rems(1.5))
+        .size(rems(1.6))
         .flex()
         .items_center()
         .justify_center()
@@ -531,13 +681,13 @@ pub(super) fn pick_mark(picked: bool, cx: &App) -> AnyElement {
         .border_2();
     if picked {
         mark.bg(theme.primary)
-            .border_color(theme.primary)
+            .border_color(theme.background.opacity(0.9))
             .text_color(theme.primary_foreground)
-            .child(Icon::new(IconName::Check).xsmall())
+            .child(Icon::new(IconName::Check).small())
             .into_any_element()
     } else {
-        mark.bg(theme.background.opacity(0.6))
-            .border_color(theme.foreground.opacity(0.8))
+        mark.bg(theme.background.opacity(0.72))
+            .border_color(gpui_kit::white().opacity(0.85))
             .into_any_element()
     }
 }

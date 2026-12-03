@@ -5,8 +5,9 @@
 //! once the row scrolls away.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, MoveDown, MoveUp};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
@@ -18,14 +19,16 @@ use gpui_kit::{
     Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point,
     px, rems,
 };
+use irori_core::Runner;
+use irori_services::StoreFilter;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 
-use super::{Item, LibraryView, item_rem, layout_button};
-use crate::chips;
-use crate::filter::ViewFilter;
-use crate::{grid, layouts, views};
+use super::{Item, LibraryView, item_rem};
+use crate::chips::{self, FilterChipKind};
+use crate::filter::{AccountFilter, Grouping, ViewFilter};
+use crate::{grid, views};
 
 /// Height of the tabs + toolbar block before it was first measured, in rem.
 pub(super) const TOOLBAR_REM: f32 = 5.5;
@@ -65,12 +68,25 @@ impl LibraryView {
         let filter_chips = chips::active_filter_chips(filter, active_tab.as_ref(), &user);
         let active = filter_chips.len();
         let sort = filter.sort;
-        let descending = filter.descending;
         let group = filter.group;
-        let searching = !filter.query.trim().is_empty();
         let panel = self.filters_panel.clone();
-        let layout = self.layout;
-        let sort_popover = self.render_sort_popover(sort, descending, group, searching, cx);
+        let filters_tooltip = {
+            let order = crate::i18n::sort_label(sort);
+            let mut parts = vec![
+                t("library.toolbar.filters_tooltip").to_string(),
+                t_args("library.toolbar.filters_sort_summary", &[("order", &order)]).to_string(),
+            ];
+            if group != Grouping::None {
+                parts.push(
+                    t_args(
+                        "library.toolbar.filters_group_summary",
+                        &[("group", &group.label())],
+                    )
+                    .to_string(),
+                );
+            }
+            SharedString::from(parts.join(" · "))
+        };
 
         let anchor_bottom = panel.read(cx).anchor_bottom();
         let panel_for_anchor = panel.clone();
@@ -102,11 +118,128 @@ impl LibraryView {
         let chip_hover = primary.opacity(0.24);
         let chip_border = primary.opacity(0.36);
 
+        let multi_account_stores: Vec<(Runner, Vec<(String, String)>)> = {
+            let accounts_model = models(cx).accounts.read(cx);
+            Runner::ALL
+                .iter()
+                .copied()
+                .filter_map(|runner| {
+                    let signed_in: Vec<(String, String)> = accounts_model
+                        .accounts(runner)
+                        .iter()
+                        .filter(|a| a.signed_in)
+                        .map(|a| {
+                            let display = if a.display_name.trim().is_empty() {
+                                a.account_id.clone()
+                            } else {
+                                a.display_name.clone()
+                            };
+                            (a.account_id.clone(), display)
+                        })
+                        .collect();
+                    (signed_in.len() >= 2).then_some((runner, signed_in))
+                })
+                .collect()
+        };
+
+        let active_account_label: Option<String> = filter.account.as_ref().and_then(|acc| {
+            multi_account_stores
+                .iter()
+                .find(|(r, _)| *r == acc.runner)
+                .and_then(|(_, list)| {
+                    list.iter()
+                        .find(|(id, _)| id == &acc.account_id)
+                        .map(|(_, name)| name.clone())
+                })
+        });
+
+        let account_switcher = (!multi_account_stores.is_empty()).then(|| {
+            let several_stores = multi_account_stores.len() > 1;
+            let active_account = filter.account.clone();
+            let button_label: SharedString = active_account_label
+                .clone()
+                .map(SharedString::from)
+                .unwrap_or_else(|| t("library.toolbar.all_accounts"));
+            let filters_entity = self.filters.clone();
+            Button::new("library-account-filter")
+                .debug_selector(|| "library-account-filter".into())
+                .small()
+                .outline()
+                .rounded_full()
+                .icon(IconName::CircleUser)
+                .selected(active_account.is_some())
+                .tooltip(t("library.filters.section.account"))
+                .label(button_label)
+                .dropdown_menu(move |menu, _, _| {
+                    let clear_entity = filters_entity.clone();
+                    let active_for_clear = active_account.clone();
+                    let mut menu = menu.item(
+                        PopupMenuItem::new(t("library.toolbar.all_accounts"))
+                            .checked(active_account.is_none())
+                            .on_click(move |_, _, cx| {
+                                let prev = active_for_clear.clone();
+                                clear_entity.update(cx, |m, cx| {
+                                    m.update(
+                                        move |f| {
+                                            if let Some(prev_acc) = &prev
+                                                && f.store == StoreFilter::Store(prev_acc.runner)
+                                            {
+                                                f.store = StoreFilter::All;
+                                            }
+                                            f.account = None;
+                                        },
+                                        cx,
+                                    );
+                                });
+                            }),
+                    );
+                    for (runner, list) in &multi_account_stores {
+                        let runner = *runner;
+                        menu = menu.separator();
+                        for (account_id, display_name) in list {
+                            let label = if several_stores {
+                                format!("{display_name} ({})", runner.store_name())
+                            } else {
+                                display_name.clone()
+                            };
+                            let checked = active_account
+                                .as_ref()
+                                .is_some_and(|a| a.runner == runner && a.account_id == *account_id);
+                            let pick_entity = filters_entity.clone();
+                            let picked_id = account_id.clone();
+                            menu = menu.item(PopupMenuItem::new(label).checked(checked).on_click(
+                                move |_, _, cx| {
+                                    let id = picked_id.clone();
+                                    pick_entity.update(cx, |m, cx| {
+                                        m.update(
+                                            move |f| {
+                                                f.store = StoreFilter::Store(runner);
+                                                f.account = Some(AccountFilter {
+                                                    runner,
+                                                    account_id: id,
+                                                });
+                                            },
+                                            cx,
+                                        );
+                                    });
+                                },
+                            ));
+                        }
+                    }
+                    menu
+                })
+        });
+
         let chip_elements: Vec<AnyElement> = filter_chips
             .into_iter()
             .map(|chip| {
                 let kind = chip.kind;
-                let remove_tip = t_args("library.toolbar.remove_filter", &[("label", &chip.label)]);
+                let label = if kind == FilterChipKind::Account {
+                    active_account_label.clone().unwrap_or(chip.label)
+                } else {
+                    chip.label
+                };
+                let remove_tip = t_args("library.toolbar.remove_filter", &[("label", &label)]);
                 let chip_id = SharedString::from(format!("library-filter-chip-{}", kind.id()));
                 h_flex()
                     .id(chip_id.clone())
@@ -128,7 +261,7 @@ impl LibraryView {
                     .cursor_pointer()
                     .hover(move |s| s.bg(chip_hover))
                     .tooltip(move |window, cx| Tooltip::new(remove_tip.clone()).build(window, cx))
-                    .child(div().max_w(rems(14.)).truncate().child(chip.label))
+                    .child(div().max_w(rems(14.)).truncate().child(label))
                     .child(Icon::new(IconName::X).xsmall())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.update_filter(|f| chips::remove_filter_chip(f, kind), cx);
@@ -182,11 +315,11 @@ impl LibraryView {
                     .child(
                         Input::new(&self.search)
                             .small()
+                            .rounded_full()
                             .prefix(Icon::new(IconName::Search).small())
                             .cleanable(true),
                     ),
             )
-            .child(sort_popover)
             .child(
                 div()
                     .relative()
@@ -194,10 +327,14 @@ impl LibraryView {
                     .child(anchor_measure)
                     .child(
                         Popover::new("library-filters-popover")
+                            .appearance(false)
                             .open(self.filters_open)
                             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                                 if this.filters_open != *open {
                                     this.filters_open = *open;
+                                    if !*open {
+                                        this.filters_panel.update(cx, |p, _| p.reset_sort_drawer());
+                                    }
                                     cx.notify();
                                 }
                             }))
@@ -205,8 +342,10 @@ impl LibraryView {
                                 Button::new("library-filters")
                                     .small()
                                     .outline()
+                                    .rounded_full()
                                     .icon(IconName::ListFilter)
                                     .selected(active > 0)
+                                    .tooltip(filters_tooltip)
                                     .label(if active > 0 {
                                         t_args(
                                             "library.toolbar.filters_active",
@@ -219,6 +358,7 @@ impl LibraryView {
                             .content(move |_, _, _| panel.clone()),
                     ),
             )
+            .children(account_switcher)
             .children(chip_elements)
             .children(clear_chips);
 
@@ -231,6 +371,7 @@ impl LibraryView {
                     .debug_selector(|| "library-random-trigger".into())
                     .small()
                     .outline()
+                    .rounded_full()
                     .icon(IconName::Dices)
                     .label(t("library.random.button"))
                     .tooltip(t("library.random.tooltip"))
@@ -238,37 +379,26 @@ impl LibraryView {
                         crate::dialogs::shuffle::open_shuffle_dialog(window, cx)
                     }),
             )
-            .child(
-                div()
-                    .w(px(1.))
-                    .h(rems(1.))
-                    .bg(cx.theme().border)
-                    .flex_shrink_0(),
-            )
-            .child(
-                ButtonGroup::new("library-layout")
-                    .small()
-                    .outline()
-                    .children(layouts::LAYOUTS.into_iter().map(|l| {
-                        let (id, icon, label) = layout_button(l);
-                        Button::new(id)
-                            .icon(icon)
-                            .tooltip(label)
-                            .selected(layout == l)
-                    }))
-                    .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
-                        if let Some(l) = clicked.first().and_then(|ix| layouts::LAYOUTS.get(*ix)) {
-                            this.on_show_layout(*l, window, cx);
-                        }
-                    })),
-            )
             .child(self.render_look_popover(cx));
+
+        let bar_bg = cx.theme().secondary.opacity(if cx.theme().mode.is_dark() {
+            0.34
+        } else {
+            0.55
+        });
+        let bar_border = irori_ui::surface::hairline_color(cx);
 
         h_flex()
             .w_full()
+            .px_2p5()
+            .py_1p5()
             .gap_2()
             .items_center()
             .flex_wrap()
+            .rounded(rems(0.85))
+            .bg(bar_bg)
+            .border_1()
+            .border_color(bar_border)
             .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Toolbar))
             .on_key_down(cx.listener(|this, e, window, cx| {
                 this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);
@@ -352,7 +482,7 @@ impl LibraryView {
         .left_0()
         .size_full();
         let surface = irori_ui::glass::page(cx.theme().background, cx);
-        let border = cx.theme().border;
+        let border = irori_ui::surface::hairline_color(cx);
         div()
             .id("library-list-toolbar")
             .debug_selector(|| "library-list-toolbar".into())

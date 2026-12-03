@@ -209,10 +209,10 @@ pub const DEFAULT_STEAM_TAG_LIMIT: u32 = 20;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LibraryBackground {
-    #[default]
     None,
     /// The focused game's art, else the last played game's, else the first
     /// game shown, blurred.
+    #[default]
     GameArt,
     /// A picture the user picked (`libraryBackgroundPicture`), blurred.
     Picture,
@@ -256,6 +256,10 @@ pub struct UiPrefs {
     /// Copies of one game from several stores are one library entry
     /// (`groupCopies`, on unless turned off).
     pub group_copies: bool,
+    /// Optional store prioritised when an unplayed, uninstalled game is owned
+    /// on multiple stores (`primaryStore`, `None` by default).
+    #[serde(default)]
+    pub primary_store: Option<crate::Runner>,
     /// A game without cover art shows the icon of its Windows program on its
     /// stand-in cover (`programIconArt`, on unless turned off).
     pub program_icon_art: bool,
@@ -504,6 +508,7 @@ impl Default for UiPrefs {
             show_store_badges: true,
             cover_categories: false,
             group_copies: true,
+            primary_store: None,
             program_icon_art: true,
             trailer_autoplay: false,
             library_quick_controls: true,
@@ -526,7 +531,7 @@ impl Default for UiPrefs {
             accent_color: String::new(),
             density: Density::Comfortable,
             font_family: String::new(),
-            library_background: LibraryBackground::None,
+            library_background: LibraryBackground::GameArt,
             library_background_picture: String::new(),
             library_background_strength: 70,
             library_background_dim: 20,

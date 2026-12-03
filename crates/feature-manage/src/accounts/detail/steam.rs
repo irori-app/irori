@@ -1,0 +1,405 @@
+//! Steam store detail panel body.
+
+use super::*;
+
+impl AccountsView {
+    pub(super) fn render_steam_detail_body(
+        &self,
+        card_data: &StoreCard,
+        app: &irori_core::AppSettings,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (muted, radius, bg, info_color, muted_bg) = {
+            let theme = cx.theme();
+            (
+                theme.muted_foreground,
+                theme.radius,
+                theme.background,
+                theme.info,
+                theme.muted.opacity(0.45),
+            )
+        };
+        let border = irori_ui::surface::hairline_color(cx);
+        let runner = Runner::Steam;
+        let found = card_data.user.is_some();
+        let refreshing =
+            self.refreshing.contains(&(runner, STORE_WIDE.to_string())) || self.syncing_all;
+        let steam_store = crate::steam_library::steam_store(cx);
+        let steam_dir: PathBuf = steam_store
+            .as_ref()
+            .map(|s| s.steam_dir_path())
+            .unwrap_or_else(|| irori_runtime::locations::steam_path(app));
+        let remembered: HashSet<String> = steam_store
+            .as_ref()
+            .map(|s| s.local_remembered_steamids())
+            .unwrap_or_default();
+
+        // Paired Steam Accounts card (multi-account #479!) + Steam Folder card.
+        let several = card_data.accounts.len() > 1;
+        let explicit_default = app
+            .store_default_accounts
+            .get(runner.id())
+            .map(String::as_str);
+        let first_signed_in = card_data
+            .accounts
+            .iter()
+            .find(|a| a.signed_in)
+            .map(|a| a.account_id.as_str());
+        let effective_default = explicit_default.or(first_signed_in);
+
+        let steam_accounts_body: AnyElement = if !card_data.accounts.is_empty() {
+            v_flex()
+                .gap_2()
+                .children(card_data.accounts.iter().map(|account| {
+                    let is_default = effective_default == Some(account.account_id.as_str());
+                    let auto_switch = several.then(|| remembered.contains(&account.account_id));
+                    self.render_account(runner, account, several, is_default, auto_switch, cx)
+                }))
+                .into_any_element()
+        } else {
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .px_3()
+                .py_3()
+                .rounded(radius)
+                .bg(bg)
+                .border_1()
+                .border_color(border)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(t_args(
+                            "manage.accounts.optional_login_hint",
+                            &[("store", runner.store_name())],
+                        )),
+                )
+                .child(
+                    Button::new("steam-account-login")
+                        .small()
+                        .outline()
+                        .rounded(PILL)
+                        .icon(IconName::LogIn)
+                        .label(t("manage.accounts.login"))
+                        .disabled(!self.online)
+                        .on_click(|_, window, cx| open_login_dialog(Runner::Steam, window, cx)),
+                )
+                .into_any_element()
+        };
+
+        let add_steam_account_btn =
+            (card_data.can_add && !card_data.accounts.is_empty()).then(|| {
+                Button::new("add-account")
+                    .debug_selector(|| "add-account".into())
+                    .small()
+                    .outline()
+                    .rounded(PILL)
+                    .icon(IconName::Plus)
+                    .label(t("manage.accounts.add_account"))
+                    .disabled(!self.online)
+                    .on_click(|_, window, cx| {
+                        open_account_login_dialog(Runner::Steam, None, window, cx)
+                    })
+            });
+
+        let steam_optional_summary = (!card_data.accounts.is_empty()).then(|| {
+            let total: usize = card_data.accounts.iter().map(|a| a.games).sum();
+            let text = match total {
+                1 => t("manage.accounts.optional_games_one"),
+                n => t_args(
+                    "manage.accounts.optional_games_other",
+                    &[("count", &n.to_string())],
+                ),
+            };
+            div().text_xs().text_color(muted).child(text)
+        });
+
+        let steam_accounts_card = card(cx)
+            .p_4()
+            .gap_3()
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(muted)
+                                    .child(t("manage.accounts.steam_account_title")),
+                            )
+                            .child(info_tip(
+                                "steam-account-tip",
+                                t("manage.accounts.steam_account_tip"),
+                                cx,
+                            )),
+                    )
+                    .children(add_steam_account_btn),
+            )
+            .child(steam_accounts_body)
+            .children(steam_optional_summary);
+
+        let steam_dir_for_open = steam_dir.clone();
+        let steam_folder_card = card(cx)
+            .id("store-install-folder-steam")
+            .debug_selector(|| "store-install-folder-steam".into())
+            .p_4()
+            .gap_3()
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.accounts.folder.steam_title")),
+                    )
+                    .child(
+                        Button::new("steam-folder-open")
+                            .small()
+                            .outline()
+                            .rounded(PILL)
+                            .icon(IconName::FolderOpen)
+                            .label(t("manage.accounts.folder.open"))
+                            .on_click(move |_, _, cx| cx.reveal_path(&steam_dir_for_open)),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2p5()
+                    .px_3()
+                    .py_2p5()
+                    .rounded(radius)
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border)
+                    .child(
+                        Icon::new(IconName::FolderOpen)
+                            .small()
+                            .text_color(muted)
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_medium()
+                                    .truncate()
+                                    .child(shorten_home_path(&steam_dir)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(t("manage.accounts.folder.steam_source")),
+                            ),
+                    ),
+            );
+
+        // Local installs source row + hidden chip + Steam client library row.
+        let local_count_label = found.then(|| match card_data.installed {
+            1 => t("manage.accounts.installed_one"),
+            n => t_args(
+                "manage.accounts.installed_other",
+                &[("count", &n.to_string())],
+            ),
+        });
+        let local_subtitle = if found {
+            t_args(
+                "manage.accounts.local_hint",
+                &[("store", runner.store_name())],
+            )
+        } else {
+            t_args(
+                "manage.accounts.local_missing",
+                &[("store", runner.store_name())],
+            )
+        };
+        let hidden_chip = card_data.steam_hidden.clone().map(|full_text| {
+            let chip_label = card_data
+                .steam_hidden_chip
+                .clone()
+                .unwrap_or_else(|| t("manage.steam_hidden.chip_unknown"));
+            div()
+                .id(ElementId::Name("steam-hidden-note".into()))
+                .debug_selector(|| "steam-hidden-note".into())
+                .tooltip(move |window, cx| plain_tooltip(full_text.clone(), window, cx))
+                .child(
+                    h_flex()
+                        .gap_1p5()
+                        .items_center()
+                        .px_2p5()
+                        .py_1()
+                        .rounded_full()
+                        .bg(muted_bg)
+                        .border_1()
+                        .border_color(border)
+                        .text_xs()
+                        .text_color(muted)
+                        .child(Icon::new(IconName::Info).xsmall())
+                        .child(chip_label),
+                )
+        });
+
+        let local_row = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .px_3p5()
+            .py_3()
+            .rounded(radius)
+            .bg(bg)
+            .border_1()
+            .border_color(border)
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w(rems(16.))
+                    .items_start()
+                    .gap_3()
+                    .child(
+                        div()
+                            .w_8()
+                            .h_8()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(radius)
+                            .bg(if found {
+                                info_color.opacity(0.12)
+                            } else {
+                                muted_bg
+                            })
+                            .border_1()
+                            .border_color(if found {
+                                info_color.opacity(0.24)
+                            } else {
+                                border
+                            })
+                            .flex_shrink_0()
+                            .child(Icon::new(IconName::HardDrive).small().text_color(if found {
+                                info_color
+                            } else {
+                                muted
+                            })),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_medium()
+                                            .child(t("manage.accounts.local_source_title")),
+                                    )
+                                    .when_some(local_count_label, |row, count| {
+                                        row.child(
+                                            div()
+                                                .text_xs()
+                                                .font_medium()
+                                                .text_color(info_color)
+                                                .child(count),
+                                        )
+                                    }),
+                            )
+                            .child(div().text_xs().text_color(muted).child(local_subtitle)),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .children(hidden_chip)
+                    .child(
+                        div()
+                            .id(ElementId::Name(
+                                format!("rescan-tip-{}", runner.id()).into(),
+                            ))
+                            .tooltip(move |window, cx| {
+                                plain_tooltip(t("manage.accounts.rescan_tooltip"), window, cx)
+                            })
+                            .child(
+                                Button::new("rescan")
+                                    .small()
+                                    .outline()
+                                    .rounded(PILL)
+                                    .icon(IconName::RefreshCw)
+                                    .label(t("manage.accounts.rescan"))
+                                    .loading(refreshing)
+                                    .disabled(refreshing)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.refresh(runner, STORE_WIDE.to_string(), window, cx)
+                                    })),
+                            ),
+                    ),
+            );
+
+        let reading = self.steam_ops.read(cx).reading;
+        let client_row = card_data
+            .steam_client
+            .as_ref()
+            .filter(|s| s.steam_found)
+            .map(|s| crate::steam_library::render_section(s, reading, cx));
+
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_start()
+                    .gap_4()
+                    .child(div().flex_1().min_w(rems(20.)).child(steam_accounts_card))
+                    .child(div().flex_1().min_w(rems(17.)).child(steam_folder_card)),
+            )
+            .child(
+                card(cx)
+                    .p_4()
+                    .gap_2p5()
+                    .children(card_data.steam_waiting.clone().map(|text| {
+                        h_flex()
+                            .debug_selector(|| "steam-shortcuts-waiting".into())
+                            .gap_2()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(Icon::new(IconName::Clock).xsmall())
+                            .child(div().min_w_0().child(text))
+                    }))
+                    .child(local_row)
+                    .children(client_row),
+            )
+            .into_any_element()
+    }
+}

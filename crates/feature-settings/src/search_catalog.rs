@@ -10,9 +10,7 @@ use serde_json::Value;
 
 use crate::i18n::english;
 use crate::layout::{ADVANCED_TABS, BACKUP_TABS, CONTROLLER_TABS, GENERAL_TABS, SubTab, subtab_of};
-use crate::registry::{
-    ActionKind, CustomKind, FIELDS, FieldKind, FieldSpec, PanelKind, Scope, TextKind, find,
-};
+use crate::registry::{CustomKind, FIELDS, FieldKind, FieldSpec, Scope, TextKind, find};
 use crate::value::{bool_at, get_path, value_to_text};
 use crate::view::SettingsSection;
 
@@ -71,57 +69,15 @@ fn breadcrumb_for(section: SettingsSection, tab_id: Option<&str>) -> SharedStrin
 }
 
 /// Whether `spec` is currently relevant in application settings on this machine.
-fn available_in_app(spec: &FieldSpec, epic_available: bool) -> bool {
-    if !spec.supported_on_host() || spec.scope == Scope::GameOnly {
-        return false;
-    }
-    if matches!(spec.kind, FieldKind::Action(ActionKind::ImportHeroic))
-        && !irori_ui::hooks::heroic_detected()
-    {
-        return false;
-    }
-    if matches!(spec.kind, FieldKind::Action(ActionKind::ImportLutris))
-        && !irori_ui::hooks::lutris_detected()
-    {
-        return false;
-    }
-    if matches!(spec.kind, FieldKind::Action(ActionKind::ImportBottles))
-        && !irori_ui::hooks::bottles_detected()
-    {
-        return false;
-    }
-    if matches!(spec.kind, FieldKind::Action(ActionKind::ImportFaugus))
-        && !irori_ui::hooks::faugus_detected()
-    {
-        return false;
-    }
-    match spec.path {
-        "iroriLauncherImports.lutris" if !irori_ui::hooks::lutris_detected() => return false,
-        "iroriLauncherImports.bottles" if !irori_ui::hooks::bottles_detected() => return false,
-        "iroriLauncherImports.faugus" if !irori_ui::hooks::faugus_detected() => return false,
-        _ => {}
-    }
-    if matches!(spec.kind, FieldKind::Action(ActionKind::ImportPlaynite))
-        && !irori_extras::playnite::is_installed()
-    {
-        return false;
-    }
-    if matches!(
-        spec.kind,
-        FieldKind::Panel(PanelKind::EosOverlay | PanelKind::EglSync)
-    ) && !epic_available
-    {
-        return false;
-    }
-    true
+fn available_in_app(spec: &FieldSpec) -> bool {
+    spec.supported_on_host() && spec.scope != Scope::GameOnly
 }
 
 /// Every App and Shared setting available on the current host and environment.
-pub fn searchable_settings(cx: &App) -> Vec<SettingSearchEntry> {
-    let epic_available = crate::stores::epic(cx).is_some();
+pub fn searchable_settings(_cx: &App) -> Vec<SettingSearchEntry> {
     FIELDS
         .iter()
-        .filter(|spec| available_in_app(spec, epic_available))
+        .filter(|spec| available_in_app(spec))
         .map(|spec| {
             let section = SettingsSection::from_field_section(spec.section);
             let tab = subtab_of(spec);
@@ -298,11 +254,7 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
             ),
             "compat" => (
                 "advanced/compat",
-                "epic eos overlay egl sync wine prefix folder proton cpu steam folder windows files anti-cheat",
-            ),
-            "imports" => (
-                "advanced/imports",
-                "import migrate heroic lutris bottles faugus playnite",
+                "wine prefix folder proton cpu steam folder windows files anti-cheat",
             ),
             _ => continue,
         };

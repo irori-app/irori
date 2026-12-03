@@ -1,35 +1,46 @@
-//! The layout-aware Look popover in the library toolbar.
+//! Irori's original tabbed Display studio popover in the library toolbar.
 //!
-//! Shows the essential controls for the active layout (Grid, Focus, or List)
-//! in a compact layout so the full popover—including Background—fits comfortably
-//! without clipping. Per-tab controls (size and cover shape) save automatically
-//! on the active tab; global preferences stay synced with Settings → Appearance.
+//! Uses a horizontal Grid / List / Focus capsule strip paired with three
+//! studio sub-tabs (Layout, Cards, Backdrop) inside a custom frosted obsidian
+//! glass container so every option stays compact and unclipped without
+//! vertical accordion stacks.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
+    Anchor, AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    div, rems, transparent_black,
+    div, px, rems, transparent_black,
 };
 use irori_core::LibraryTopSection;
 use irori_core::settings::{
-    CoverCaption, CoverCorners, CoverFit, CoverShape, FocusCoverSize, LibraryBackground,
-    LibraryLayout, ListRowSize, UiPrefs,
+    CoverShape, FocusCoverSize, LibraryBackground, LibraryLayout, ListRowSize, UiPrefs,
 };
 use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::{backend, models};
 
 use super::{LibraryView, layout_button, persist_ui};
+use crate::layouts;
+
+mod sections;
+use sections::{build_backdrop_tab, build_cards_tab, build_layout_tab};
+
+/// Active sub-tab inside Irori's Display studio popover.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum LookTab {
+    #[default]
+    Layout,
+    Cards,
+    Backdrop,
+}
 
 /// Persist `AppSettings::library_top_section` off the UI thread.
-fn persist_top_section(cx: &App, section: LibraryTopSection) {
+pub(super) fn persist_top_section(cx: &App, section: LibraryTopSection) {
     let b = backend(cx);
     irori_ui::state::run_infallible(cx, async move {
         b.settings
@@ -38,7 +49,7 @@ fn persist_top_section(cx: &App, section: LibraryTopSection) {
     .detach();
 }
 
-/// Whether the Look popover offers `background`: a picture needs choosing
+/// Whether the Display popover offers `background`: a picture needs choosing
 /// first, in Settings, unless it is already the one shown.
 pub(super) fn offers_background(ui: &UiPrefs, background: LibraryBackground) -> bool {
     background != LibraryBackground::Picture
@@ -52,26 +63,6 @@ pub(super) fn active_accent(cx: &App) -> Hsla {
     legible(theme.primary, &[theme.popover], TEXT_CONTRAST, cx)
 }
 
-fn card_heading(label: SharedString, hint: Option<SharedString>, cx: &App) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    h_flex()
-        .w_full()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(
-            div()
-                .text_xs()
-                .font_semibold()
-                .text_color(muted)
-                .child(label),
-        )
-        .when_some(hint, |el, text| {
-            el.child(div().text_xs().text_color(muted.opacity(0.8)).child(text))
-        })
-        .into_any_element()
-}
-
 pub(super) fn control_label(label: SharedString, cx: &App) -> AnyElement {
     div()
         .text_xs()
@@ -81,40 +72,8 @@ pub(super) fn control_label(label: SharedString, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-pub(super) fn section_card(
-    title: SharedString,
-    children: impl IntoIterator<Item = AnyElement>,
-    cx: &App,
-) -> AnyElement {
-    section_card_with_hint(title, None, children, cx)
-}
-
-fn section_card_with_hint(
-    title: SharedString,
-    hint: Option<SharedString>,
-    children: impl IntoIterator<Item = AnyElement>,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    v_flex()
-        .w_full()
-        .p_2()
-        .gap_2()
-        .rounded(theme.radius)
-        .bg(theme.secondary.opacity(0.32))
-        .border_1()
-        .border_color(theme.border.opacity(0.65))
-        .child(card_heading(title, hint, cx))
-        .children(children)
-        .into_any_element()
-}
-
 pub(super) fn separator(cx: &App) -> AnyElement {
-    div()
-        .w_full()
-        .h(gpui_kit::px(1.))
-        .bg(cx.theme().border)
-        .into_any_element()
+    irori_ui::surface::hairline(cx).into_any_element()
 }
 
 /// One segment inside [`segmented_bar`].
@@ -141,24 +100,22 @@ impl Segment {
     }
 }
 
-/// Single-line segmented control with unmistakable accent styling on the
-/// active option.
+/// Single-line segmented control with hairline rail and accent active state.
 pub(super) fn segmented_bar(segments: impl IntoIterator<Item = Segment>, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let primary = theme.primary;
     let active_fg = active_accent(cx);
     let fg = theme.foreground;
     let muted = theme.muted_foreground;
-    let hover_bg = theme.secondary.opacity(0.8);
+    let hover_bg = irori_ui::surface::hover_wash(cx);
     let rail_bg = theme.secondary.opacity(0.45);
-    let border = theme.border;
-    let radius = theme.radius;
+    let border = irori_ui::surface::hairline_color(cx);
 
     h_flex()
         .w_full()
         .p_0p5()
         .gap_1()
-        .rounded(radius)
+        .rounded(rems(0.55))
         .bg(rail_bg)
         .border_1()
         .border_color(border)
@@ -174,14 +131,14 @@ pub(super) fn segmented_bar(segments: impl IntoIterator<Item = Segment>, cx: &Ap
                 .items_center()
                 .px_1p5()
                 .py_1()
-                .rounded_md()
+                .rounded(rems(0.4))
                 .border_1()
                 .cursor_pointer()
                 .keyboard_focusable(cx)
                 .text_xs()
                 .when(seg.selected, |el| {
-                    el.bg(primary.opacity(0.18))
-                        .border_color(primary)
+                    el.bg(primary.opacity(0.16))
+                        .border_color(primary.opacity(0.65))
                         .text_color(active_fg)
                         .font_semibold()
                 })
@@ -209,9 +166,9 @@ pub(super) fn toggle_pill(
     let active_fg = active_accent(cx);
     let fg = theme.foreground;
     let muted = theme.muted_foreground;
-    let border = theme.border;
-    let idle_bg = theme.secondary.opacity(0.45);
-    let hover_bg = theme.secondary.opacity(0.85);
+    let border = irori_ui::surface::hairline_color(cx);
+    let idle_bg = theme.secondary.opacity(0.4);
+    let hover_bg = irori_ui::surface::hover_wash(cx);
     let id: SharedString = id.into();
     let debug_id = id.to_string();
 
@@ -223,14 +180,14 @@ pub(super) fn toggle_pill(
         .items_center()
         .px_2p5()
         .py_1()
-        .rounded_md()
+        .rounded_full()
         .border_1()
         .cursor_pointer()
         .keyboard_focusable(cx)
         .text_xs()
         .when(selected, |el| {
-            el.bg(primary.opacity(0.18))
-                .border_color(primary)
+            el.bg(primary.opacity(0.16))
+                .border_color(primary.opacity(0.65))
                 .text_color(active_fg)
                 .font_semibold()
         })
@@ -245,571 +202,236 @@ pub(super) fn toggle_pill(
         .into_any_element()
 }
 
-fn background_control(ui: &UiPrefs, cx: &App) -> AnyElement {
-    let current = ui.library_background;
-    let items: [(LibraryBackground, &'static str, &'static str); 3] = [
-        (
-            LibraryBackground::None,
-            "look-bg-none",
-            "library.look.background_none",
-        ),
-        (
-            LibraryBackground::GameArt,
-            "look-bg-art",
-            "library.look.background_art",
-        ),
-        (
-            LibraryBackground::Picture,
-            "look-bg-picture",
-            "library.look.background_picture",
-        ),
-    ];
-    let segments = items
-        .into_iter()
-        .filter(|&(value, _, _)| offers_background(ui, value))
-        .map(|(value, id, key)| {
-            Segment::new(id, t(key), current == value, move |cx| {
-                persist_ui(cx, move |u| u.library_background = value);
-            })
-        });
-    v_flex()
-        .debug_selector(|| "look-section-background".into())
-        .gap_1()
-        .child(control_label(t("library.look.background"), cx))
-        .child(segmented_bar(segments, cx))
-        .into_any_element()
-}
-
-fn top_section_control(current: LibraryTopSection, cx: &App) -> AnyElement {
-    let selected = match current {
-        LibraryTopSection::RecentlyPlayedInstalled => LibraryTopSection::RecentlyPlayed,
-        other => other,
-    };
-    let items: [(LibraryTopSection, &'static str, &'static str); 3] = [
-        (
-            LibraryTopSection::RecentlyPlayed,
-            "look-top-recent",
-            "library.look.top_recent",
-        ),
-        (
-            LibraryTopSection::Favourites,
-            "look-top-favourites",
-            "library.look.top_favourites",
-        ),
-        (
-            LibraryTopSection::Disabled,
-            "look-top-none",
-            "library.look.top_none",
-        ),
-    ];
-    v_flex()
-        .gap_1()
-        .child(control_label(t("library.look.top_of_page"), cx))
-        .child(segmented_bar(
-            items.into_iter().map(|(value, id, key)| {
-                Segment::new(id, t(key), selected == value, move |cx| {
-                    persist_top_section(cx, value);
-                })
-            }),
-            cx,
-        ))
-        .into_any_element()
-}
-
-fn caption_control(current: CoverCaption, for_focus: bool, cx: &App) -> AnyElement {
-    let items: [(CoverCaption, &'static str, &'static str); 4] = [
-        (
-            CoverCaption::Full,
-            if for_focus {
-                "look-fcap-full"
-            } else {
-                "look-cap-full"
-            },
-            "library.look.caption_full",
-        ),
-        (
-            CoverCaption::Title,
-            if for_focus {
-                "look-fcap-title"
-            } else {
-                "look-cap-title"
-            },
-            "library.look.caption_title",
-        ),
-        (
-            CoverCaption::Hover,
-            if for_focus {
-                "look-fcap-hover"
-            } else {
-                "look-cap-hover"
-            },
-            "library.look.caption_hover",
-        ),
-        (
-            CoverCaption::None,
-            if for_focus {
-                "look-fcap-none"
-            } else {
-                "look-cap-none"
-            },
-            "library.look.caption_none",
-        ),
-    ];
-    v_flex()
-        .gap_1()
-        .child(control_label(t("library.look.under_covers"), cx))
-        .child(segmented_bar(
-            items.into_iter().map(|(value, id, key)| {
-                Segment::new(id, t(key), current == value, move |cx| {
-                    persist_ui(cx, move |u| {
-                        if for_focus {
-                            u.library_focus_cover_caption = Some(value);
-                        } else {
-                            u.cover_caption = value;
-                        }
-                    });
-                })
-            }),
-            cx,
-        ))
-        .into_any_element()
-}
-
-fn corners_control(ui: &UiPrefs, cx: &App) -> AnyElement {
-    let corners = ui.cover_corners;
-    let corner_items: [(CoverCorners, &'static str, &'static str); 3] = [
-        (
-            CoverCorners::Square,
-            "look-corners-square",
-            "library.look.corners_square",
-        ),
-        (
-            CoverCorners::Rounded,
-            "look-corners-rounded",
-            "library.look.corners_rounded",
-        ),
-        (
-            CoverCorners::Round,
-            "look-corners-round",
-            "library.look.corners_round",
-        ),
-    ];
-    v_flex()
-        .gap_1()
-        .child(control_label(t("library.look.corners"), cx))
-        .child(segmented_bar(
-            corner_items.into_iter().map(|(value, id, key)| {
-                Segment::new(id, t(key), corners == value, move |cx| {
-                    persist_ui(cx, move |u| u.cover_corners = value);
-                })
-            }),
-            cx,
-        ))
-        .into_any_element()
-}
-
-fn on_covers_pills(ui: &UiPrefs, include_grid_only: bool, cx: &App) -> AnyElement {
-    let mut pills = vec![
-        toggle_pill(
-            "look-star",
-            t("library.look.star"),
-            ui.cover_favourite,
-            |cx| persist_ui(cx, |u| u.cover_favourite = !u.cover_favourite),
-            cx,
-        ),
-        toggle_pill(
-            "look-badges",
-            t("library.look.badges"),
-            ui.show_store_badges,
-            |cx| persist_ui(cx, |u| u.show_store_badges = !u.show_store_badges),
-            cx,
-        ),
-    ];
-    if ui.show_store_badges {
-        pills.push(toggle_pill(
-            "look-badges-always",
-            t("library.look.badges_always_short"),
-            ui.store_badges_always,
-            |cx| persist_ui(cx, |u| u.store_badges_always = !u.store_badges_always),
-            cx,
-        ));
-        pills.push(toggle_pill(
-            "look-badges-one-store",
-            t("library.look.badges_one_store_short"),
-            ui.store_badges_one_store,
-            |cx| persist_ui(cx, |u| u.store_badges_one_store = !u.store_badges_one_store),
-            cx,
-        ));
-    }
-    if include_grid_only {
-        pills.push(toggle_pill(
-            "look-compat-badges",
-            t("library.look.compat_badges"),
-            ui.cover_compat_badges,
-            |cx| persist_ui(cx, |u| u.cover_compat_badges = !u.cover_compat_badges),
-            cx,
-        ));
-        pills.push(toggle_pill(
-            "look-categories",
-            t("library.look.categories"),
-            ui.cover_categories,
-            |cx| persist_ui(cx, |u| u.cover_categories = !u.cover_categories),
-            cx,
-        ));
-    }
-    h_flex()
-        .w_full()
-        .flex_wrap()
-        .gap_1p5()
-        .children(pills)
-        .into_any_element()
-}
-
-struct TabLookState {
-    cover_shape: CoverShape,
-    list_row_size: ListRowSize,
-    focus_cover_size: FocusCoverSize,
-    per_tab: bool,
-}
-
-fn build_look_body(
-    layout: LibraryLayout,
-    tab_state: &TabLookState,
-    ui: &UiPrefs,
-    top_section: LibraryTopSection,
-    tile_slider: &Entity<SliderState>,
+/// Horizontal Grid / List / Focus capsule strip at the top of Irori's Display studio.
+fn layout_strip(
+    current: LibraryLayout,
+    tab_hint: Option<SharedString>,
     view: &WeakEntity<LibraryView>,
     cx: &App,
-) -> Vec<AnyElement> {
-    let muted = cx.theme().muted_foreground;
-    let tab_hint = tab_state.per_tab.then(|| t("library.look.per_tab_hint"));
-    match layout {
-        LibraryLayout::Grid => {
-            let shape = tab_state.cover_shape;
-            let shapes: [(CoverShape, &'static str, &'static str); 3] = [
-                (
-                    CoverShape::Portrait,
-                    "look-shape-portrait",
-                    "library.look.shape_portrait",
-                ),
-                (
-                    CoverShape::Square,
-                    "look-shape-square",
-                    "library.look.shape_square",
-                ),
-                (
-                    CoverShape::Banner,
-                    "look-shape-banner",
-                    "library.look.shape_banner",
-                ),
-            ];
-            let mut covers = vec![
-                v_flex()
-                    .debug_selector(|| "look-section-tile-size".into())
-                    .gap_1()
-                    .child(control_label(t("library.toolbar.tile_size"), cx))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .gap_1()
-                            .child(Icon::new(IconName::Grid3x3).xsmall().text_color(muted))
-                            .child(
-                                div()
-                                    .debug_selector(|| "look-tile-slider-wrap".into())
-                                    .flex_1()
-                                    .min_w_0()
-                                    .px_3()
-                                    .py_0p5()
-                                    .child(
-                                        Slider::new(tile_slider)
-                                            .accessibility_label(t("library.toolbar.tile_size"))
-                                            .w_full(),
-                                    ),
-                            )
-                            .child(Icon::new(IconName::Grid2x2).xsmall().text_color(muted)),
-                    )
-                    .into_any_element(),
-                v_flex()
-                    .gap_1()
-                    .child(control_label(t("library.look.shape"), cx))
-                    .child(segmented_bar(
-                        shapes.into_iter().map(|(value, id, key)| {
-                            let view = view.clone();
-                            Segment::new(id, t(key), shape == value, move |cx| {
-                                view.update(cx, |this, cx| this.set_cover_shape(value, cx))
-                                    .ok();
-                            })
-                        }),
-                        cx,
-                    ))
-                    .into_any_element(),
-            ];
-            if shape == CoverShape::Portrait {
-                covers.push(
-                    v_flex()
-                        .gap_1()
-                        .child(control_label(t("library.look.fit"), cx))
-                        .child(segmented_bar(
-                            [
-                                (CoverFit::Crop, "look-fit-crop", "library.look.fit_crop"),
-                                (CoverFit::Whole, "look-fit-whole", "library.look.fit_whole"),
-                            ]
-                            .into_iter()
-                            .map(|(value, id, key)| {
-                                Segment::new(id, t(key), ui.cover_fit == value, move |cx| {
-                                    persist_ui(cx, move |u| u.cover_fit = value)
-                                })
-                            }),
-                            cx,
-                        ))
-                        .into_any_element(),
-                );
-            }
-            covers.push(corners_control(ui, cx));
+) -> AnyElement {
+    let theme = cx.theme();
+    let primary = theme.primary;
+    let active_fg = active_accent(cx);
+    let fg = theme.foreground;
+    let muted = theme.muted_foreground;
+    let rail_bg = theme.secondary.opacity(0.5);
+    let border = irori_ui::surface::hairline_color(cx);
+    let hover = irori_ui::surface::hover_wash(cx);
 
-            let details = vec![
-                caption_control(ui.cover_caption, false, cx),
-                on_covers_pills(ui, true, cx),
-            ];
-            let page = vec![
-                top_section_control(top_section, cx),
-                background_control(ui, cx),
-            ];
-
-            vec![
-                section_card_with_hint(t("library.look.section.covers"), tab_hint, covers, cx),
-                section_card(t("library.look.on_covers"), details, cx),
-                section_card(t("library.look.section.page"), page, cx),
-            ]
-        }
-        LibraryLayout::Focus => {
-            let focus_size = tab_state.focus_cover_size;
-            let sizes: [(FocusCoverSize, &'static str, &'static str); 3] = [
-                (
-                    FocusCoverSize::Small,
-                    "look-focus-small",
-                    "library.look.focus_small",
-                ),
-                (
-                    FocusCoverSize::Medium,
-                    "look-focus-medium",
-                    "library.look.focus_medium",
-                ),
-                (
-                    FocusCoverSize::Large,
-                    "look-focus-large",
-                    "library.look.focus_large",
-                ),
-            ];
-            let focus_columns = ui.library_focus_columns.min(3);
-            let col_options: [(u32, &'static str, SharedString); 4] = [
-                (
-                    0,
-                    "look-focus-cols-auto",
-                    t("library.look.focus_columns_auto"),
-                ),
-                (1, "look-focus-cols-1", SharedString::from("1")),
-                (2, "look-focus-cols-2", SharedString::from("2")),
-                (3, "look-focus-cols-3", SharedString::from("3")),
-            ];
-            let covers = vec![
-                v_flex()
-                    .debug_selector(|| "look-section-focus-size".into())
-                    .gap_1()
-                    .child(control_label(t("library.look.focus_size"), cx))
-                    .child(segmented_bar(
-                        sizes.into_iter().map(|(value, id, key)| {
-                            let view = view.clone();
-                            Segment::new(id, t(key), focus_size == value, move |cx| {
-                                view.update(cx, |this, cx| this.set_focus_cover_size(value, cx))
-                                    .ok();
-                            })
-                        }),
-                        cx,
-                    ))
-                    .into_any_element(),
-                v_flex()
-                    .debug_selector(|| "look-section-focus-columns".into())
-                    .gap_1()
-                    .child(control_label(t("library.look.focus_columns"), cx))
-                    .child(segmented_bar(
-                        col_options.into_iter().map(|(value, id, label)| {
-                            let view = view.clone();
-                            Segment::new(id, label, focus_columns == value, move |cx| {
-                                view.update(cx, |this, cx| {
-                                    this.set_focus_columns(value as usize, cx)
-                                })
-                                .ok();
-                            })
-                        }),
-                        cx,
-                    ))
-                    .into_any_element(),
-                corners_control(ui, cx),
-            ];
-            let details = vec![
-                caption_control(ui.focus_cover_caption(), true, cx),
-                on_covers_pills(ui, false, cx),
-            ];
-
-            vec![
-                section_card_with_hint(t("library.look.section.covers"), tab_hint, covers, cx),
-                section_card(t("library.look.on_covers"), details, cx),
-                section_card(
-                    t("library.look.section.page"),
-                    [background_control(ui, cx)],
-                    cx,
-                ),
-            ]
-        }
-        LibraryLayout::List => {
-            let row_size = tab_state.list_row_size;
-            let row_sizes: [(ListRowSize, &'static str, &'static str); 3] = [
-                (
-                    ListRowSize::Compact,
-                    "look-row-compact",
-                    "library.look.row_size_compact",
-                ),
-                (
-                    ListRowSize::Medium,
-                    "look-row-medium",
-                    "library.look.row_size_medium",
-                ),
-                (
-                    ListRowSize::Large,
-                    "look-row-large",
-                    "library.look.row_size_large",
-                ),
-            ];
-            let row_size_control = v_flex()
-                .debug_selector(|| "look-section-row-size".into())
-                .gap_1()
-                .child(control_label(t("library.look.row_size"), cx))
-                .child(segmented_bar(
-                    row_sizes.into_iter().map(|(value, id, key)| {
-                        let view = view.clone();
-                        Segment::new(id, t(key), row_size == value, move |cx| {
-                            view.update(cx, |this, cx| this.set_list_row_size(value, cx))
-                                .ok();
-                        })
-                    }),
-                    cx,
-                ))
-                .into_any_element();
-
-            let cols = ui.library_list_columns;
-            let columns = h_flex()
-                .debug_selector(|| "look-section-columns".into())
+    v_flex()
+        .debug_selector(|| "look-section-layout".into())
+        .w_full()
+        .gap_1p5()
+        .child(
+            h_flex()
                 .w_full()
-                .flex_wrap()
-                .gap_1p5()
-                .child(toggle_pill(
-                    "look-col-store",
-                    t("library.list.store"),
-                    cols.store,
-                    |cx| {
-                        persist_ui(cx, |u| {
-                            u.library_list_columns.store = !u.library_list_columns.store
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_bold()
+                        .text_color(fg)
+                        .child(t("library.look.button")),
+                )
+                .when_some(tab_hint, |el, text| {
+                    el.child(
+                        div()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_full()
+                            .bg(theme.secondary.opacity(0.65))
+                            .border_1()
+                            .border_color(border)
+                            .text_xs()
+                            .text_color(muted)
+                            .child(text),
+                    )
+                }),
+        )
+        .child(
+            h_flex()
+                .w_full()
+                .p_1()
+                .gap_1()
+                .rounded(rems(0.65))
+                .bg(rail_bg)
+                .border_1()
+                .border_color(border)
+                .children(layouts::LAYOUTS.into_iter().map(|l| {
+                    let (id, icon, label) = layout_button(l);
+                    let selected = current == l;
+                    let view = view.clone();
+                    h_flex()
+                        .id(id)
+                        .debug_selector(move || format!("look-{id}"))
+                        .flex_1()
+                        .min_w_0()
+                        .justify_center()
+                        .items_center()
+                        .gap_1p5()
+                        .py_1p5()
+                        .px_2()
+                        .rounded(rems(0.45))
+                        .border_1()
+                        .cursor_pointer()
+                        .keyboard_focusable(cx)
+                        .text_xs()
+                        .when(selected, |el| {
+                            el.bg(primary.opacity(0.18))
+                                .border_color(primary.opacity(0.65))
+                                .text_color(active_fg)
+                                .font_semibold()
                         })
-                    },
-                    cx,
-                ))
-                .child(toggle_pill(
-                    "look-col-size",
-                    t("library.list.size"),
-                    cols.size,
-                    |cx| {
-                        persist_ui(cx, |u| {
-                            u.library_list_columns.size = !u.library_list_columns.size
+                        .when(!selected, |el| {
+                            el.border_color(transparent_black())
+                                .text_color(muted)
+                                .hover(move |s| s.bg(hover).text_color(fg))
                         })
-                    },
-                    cx,
-                ))
-                .child(toggle_pill(
-                    "look-col-playtime",
-                    t("library.list.playtime"),
-                    cols.playtime,
-                    |cx| {
-                        persist_ui(cx, |u| {
-                            u.library_list_columns.playtime = !u.library_list_columns.playtime
+                        .child(Icon::new(icon).xsmall().flex_shrink_0())
+                        .child(div().truncate().child(label))
+                        .on_click(move |_, window, cx| {
+                            view.update(cx, |this, cx| this.on_show_layout(l, window, cx))
+                                .ok();
                         })
-                    },
-                    cx,
-                ))
-                .child(toggle_pill(
-                    "look-col-last-played",
-                    t("library.list.last_played"),
-                    cols.last_played,
-                    |cx| {
-                        persist_ui(cx, |u| {
-                            u.library_list_columns.last_played = !u.library_list_columns.last_played
-                        })
-                    },
-                    cx,
-                ))
-                .child(toggle_pill(
-                    "look-col-status",
-                    t("library.list.status"),
-                    cols.status,
-                    |cx| {
-                        persist_ui(cx, |u| {
-                            u.library_list_columns.status = !u.library_list_columns.status
-                        })
-                    },
-                    cx,
-                ))
-                .child(toggle_pill(
-                    "look-col-compat",
-                    t("library.list.compat"),
-                    cols.compat,
-                    |cx| {
-                        persist_ui(cx, |u| {
-                            u.library_list_columns.compat = !u.library_list_columns.compat
-                        })
-                    },
-                    cx,
-                ))
-                .into_any_element();
+                })),
+        )
+        .into_any_element()
+}
 
-            vec![
-                section_card_with_hint(
-                    t("library.look.section.list"),
-                    tab_hint,
-                    [
-                        row_size_control,
-                        v_flex()
-                            .gap_1()
-                            .child(control_label(t("library.look.columns"), cx))
-                            .child(columns)
-                            .into_any_element(),
-                    ],
-                    cx,
-                ),
-                section_card(
-                    t("library.look.section.page"),
-                    [
-                        top_section_control(top_section, cx),
-                        background_control(ui, cx),
-                    ],
-                    cx,
-                ),
-            ]
-        }
+/// Studio sub-tab strip (`Layout` | `Cards` | `Backdrop`) using underlined editorial tabs.
+fn studio_tabs(
+    layout: LibraryLayout,
+    active: LookTab,
+    view: &WeakEntity<LibraryView>,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let primary = theme.primary;
+    let fg = theme.foreground;
+    let muted = theme.muted_foreground;
+    let border = irori_ui::surface::hairline_color(cx);
+
+    let mut tabs: Vec<(LookTab, &'static str, IconName, SharedString)> = vec![(
+        LookTab::Layout,
+        "look-tab-layout",
+        IconName::SlidersHorizontal,
+        t("library.look.tab.layout"),
+    )];
+    if layout != LibraryLayout::List {
+        tabs.push((
+            LookTab::Cards,
+            "look-tab-cards",
+            IconName::LayoutGrid,
+            t("library.look.tab.cards"),
+        ));
     }
+    tabs.push((
+        LookTab::Backdrop,
+        "look-tab-backdrop",
+        IconName::Image,
+        t("library.look.tab.backdrop"),
+    ));
+
+    h_flex()
+        .w_full()
+        .gap_1()
+        .border_b_1()
+        .border_color(border)
+        .children(tabs.into_iter().map(|(tab, id, icon, label)| {
+            let selected = active == tab;
+            let view = view.clone();
+            h_flex()
+                .id(id)
+                .debug_selector(move || id.into())
+                .flex_1()
+                .min_w_0()
+                .justify_center()
+                .items_center()
+                .gap_1p5()
+                .pb_2()
+                .pt_1()
+                .border_b_2()
+                .cursor_pointer()
+                .keyboard_focusable(cx)
+                .text_xs()
+                .when(selected, |el| {
+                    el.border_color(primary).text_color(fg).font_semibold()
+                })
+                .when(!selected, |el| {
+                    el.border_color(transparent_black())
+                        .text_color(muted)
+                        .hover(move |s| s.text_color(fg))
+                })
+                .child(Icon::new(icon).xsmall().flex_shrink_0())
+                .child(div().truncate().child(label))
+                .on_click(move |_, _, cx| {
+                    view.update(cx, |this, cx| {
+                        this.look_tab = tab;
+                        cx.notify();
+                    })
+                    .ok();
+                })
+        }))
+        .into_any_element()
+}
+
+pub(super) struct TabLookState {
+    pub(super) cover_shape: CoverShape,
+    pub(super) list_row_size: ListRowSize,
+    pub(super) focus_cover_size: FocusCoverSize,
+    pub(super) tile_rem: f32,
+    pub(super) per_tab: bool,
+}
+
+/// Reset visual display preferences to defaults.
+fn reset_display_defaults(cx: &App) {
+    let defaults = UiPrefs::default();
+    persist_ui(cx, move |u| {
+        u.tile_size = defaults.tile_size;
+        u.cover_shape = defaults.cover_shape;
+        u.cover_fit = defaults.cover_fit;
+        u.cover_corners = defaults.cover_corners;
+        u.cover_caption = defaults.cover_caption;
+        u.cover_hover = defaults.cover_hover;
+        u.density = defaults.density;
+        u.cover_favourite = defaults.cover_favourite;
+        u.show_store_badges = defaults.show_store_badges;
+        u.store_badges_always = defaults.store_badges_always;
+        u.store_badges_one_store = defaults.store_badges_one_store;
+        u.cover_categories = defaults.cover_categories;
+        u.group_copies = defaults.group_copies;
+        u.library_background = defaults.library_background;
+        u.library_background_strength = defaults.library_background_strength;
+        u.library_background_dim = defaults.library_background_dim;
+        u.translucency = defaults.translucency;
+        u.library_focus_columns = defaults.library_focus_columns;
+        u.library_focus_cover_size = defaults.library_focus_cover_size;
+        u.library_focus_cover_caption = defaults.library_focus_cover_caption;
+        u.library_list_columns = defaults.library_list_columns;
+        u.library_list_row_size = defaults.library_list_row_size;
+        u.library_open_details_on_select = defaults.library_open_details_on_select;
+    });
 }
 
 impl LibraryView {
-    /// The layout-aware Look popover button.
+    /// The layout-aware Display studio popover pill button and frosted glass panel.
     pub(super) fn render_look_popover(&self, cx: &mut Context<Self>) -> AnyElement {
         let view: WeakEntity<LibraryView> = cx.entity().downgrade();
         let tile_slider = self.tile_slider.clone();
         let layout = self.layout;
         let selecting = self.selection.is_active();
         let open = self.look_open;
+        let active_tab = if layout == LibraryLayout::List && self.look_tab == LookTab::Cards {
+            LookTab::Layout
+        } else {
+            self.look_tab
+        };
+        let (_, layout_icon, layout_name) = layout_button(layout);
 
         Popover::new("library-look-popover")
             .anchor(Anchor::TopRight)
+            .appearance(false)
             .open(open)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                 if this.look_open != *open {
@@ -822,8 +444,10 @@ impl LibraryView {
                     .debug_selector(|| "library-look-trigger".into())
                     .small()
                     .outline()
-                    .icon(IconName::Palette)
-                    .label(t("library.look.button"))
+                    .rounded_full()
+                    .icon(layout_icon)
+                    .label(layout_name)
+                    .dropdown_caret(true)
                     .tooltip(t("library.look.tooltip")),
             )
             .content(move |_, window, cx| {
@@ -838,6 +462,7 @@ impl LibraryView {
                             cover_shape: lib.cover_shape,
                             list_row_size: lib.list_row_size,
                             focus_cover_size: lib.focus_cover_size,
+                            tile_rem: lib.tile_rem,
                             per_tab: lib.active_tab.is_some(),
                         }
                     })
@@ -845,48 +470,56 @@ impl LibraryView {
                         cover_shape: ui.cover_shape,
                         list_row_size: ui.library_list_row_size,
                         focus_cover_size: ui.library_focus_cover_size,
+                        tile_rem: ui.tile_size,
                         per_tab: false,
                     });
-                let (_, layout_icon, layout_name) = layout_button(layout);
-                let theme = cx.theme();
-                let primary = theme.primary;
-                let active_fg = active_accent(cx);
+                let tab_hint = tab_state.per_tab.then(|| t("library.look.per_tab_hint"));
                 let visible = irori_ui::style::visible_bounds(window);
                 let rem = window.rem_size();
-                let max_h = (visible.size.height - rem * 11.).max(rem * 12.);
+                let max_h = (visible.size.height - rem * 12.).max(rem * 12.);
                 let select_view = view.clone();
                 let more_view = view.clone();
-                let body_items =
-                    build_look_body(layout, &tab_state, ui, top_section, &tile_slider, &view, cx);
+                let body_items = match active_tab {
+                    LookTab::Layout => build_layout_tab(
+                        layout,
+                        &tab_state,
+                        ui,
+                        top_section,
+                        &tile_slider,
+                        f32::from(rem),
+                        &view,
+                        cx,
+                    ),
+                    LookTab::Cards => build_cards_tab(layout, &tab_state, ui, &view, cx),
+                    LookTab::Backdrop => build_backdrop_tab(ui, cx),
+                };
 
+                let theme = cx.theme();
                 v_flex()
                     .id("library-look-panel")
                     .debug_selector(|| "library-look-panel".into())
-                    .w(rems(22.))
-                    .gap_2()
+                    .relative()
+                    .w(rems(24.))
+                    .p_3p5()
+                    .gap_3()
+                    .rounded(rems(0.95))
+                    .overflow_hidden()
+                    .bg(theme.popover)
+                    .text_color(theme.popover_foreground)
+                    .border_1()
+                    .border_color(irori_ui::surface::hairline_strong(cx))
+                    .shadow(irori_ui::surface::elevation_shadow(cx))
                     .child(
-                        h_flex()
-                            .w_full()
-                            .justify_between()
-                            .items_center()
-                            .child(div().text_sm().font_bold().child(t("library.look.button")))
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(primary.opacity(0.18))
-                                    .border_1()
-                                    .border_color(primary.opacity(0.45))
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(active_fg)
-                                    .child(Icon::new(layout_icon).xsmall())
-                                    .child(layout_name),
-                            ),
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(1.))
+                            .bg(irori_ui::surface::specular_color(cx)),
                     )
+                    .child(layout_strip(layout, tab_hint, &view, cx))
+                    .child(studio_tabs(layout, active_tab, &view, cx))
                     .child(
                         v_flex().w_full().max_h(max_h).child(
                             v_flex().flex_1().overflow_hidden().child(
@@ -896,8 +529,8 @@ impl LibraryView {
                                         .debug_selector(|| "library-look-body".into())
                                         .size_full()
                                         .overflow_y_scrollbar()
-                                        .pr_2()
-                                        .gap_2()
+                                        .pr_1p5()
+                                        .gap_2p5()
                                         .children(body_items),
                                 ),
                             ),
@@ -909,10 +542,11 @@ impl LibraryView {
                             .w_full()
                             .items_center()
                             .justify_between()
-                            .gap_2()
+                            .gap_1p5()
                             .child({
                                 let btn = Button::new("library-look-select")
                                     .xsmall()
+                                    .rounded_full()
                                     .icon(IconName::ListChecks)
                                     .label(if selecting {
                                         t("library.bulk.done")
@@ -934,22 +568,35 @@ impl LibraryView {
                                 }
                             })
                             .child(
-                                Button::new("library-look-more")
-                                    .xsmall()
-                                    .ghost()
-                                    .label(t("library.look.more"))
-                                    .on_click(move |_, _, cx| {
-                                        more_view
-                                            .update(cx, |this, cx| {
-                                                this.look_open = false;
-                                                cx.notify();
-                                            })
-                                            .ok();
-                                        irori_ui::navigate(
-                                            irori_ui::Route::Settings("appearance".into()),
-                                            cx,
-                                        );
-                                    }),
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        Button::new("library-look-reset")
+                                            .xsmall()
+                                            .ghost()
+                                            .icon(IconName::RotateCcw)
+                                            .tooltip(t("library.look.reset"))
+                                            .on_click(|_, _, cx| reset_display_defaults(cx)),
+                                    )
+                                    .child(
+                                        Button::new("library-look-more")
+                                            .xsmall()
+                                            .ghost()
+                                            .label(t("library.look.more"))
+                                            .on_click(move |_, _, cx| {
+                                                more_view
+                                                    .update(cx, |this, cx| {
+                                                        this.look_open = false;
+                                                        cx.notify();
+                                                    })
+                                                    .ok();
+                                                irori_ui::navigate(
+                                                    irori_ui::Route::Settings("appearance".into()),
+                                                    cx,
+                                                );
+                                            }),
+                                    ),
                             ),
                     )
             })

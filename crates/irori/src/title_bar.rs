@@ -19,16 +19,20 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Pixels, Render, RenderOnce, StatefulInteractiveElement as _, Styled as _,
-    Window, WindowButton, WindowButtonLayout, WindowControlArea, WindowControls, div, px, relative,
-    rems,
+    AnyElement, App, ClickEvent, InteractiveElement as _, IntoElement, MouseButton,
+    ParentElement as _, Pixels, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    relative, rems,
 };
 use irori_ui::components::{BrandMark, BrandWordmark};
 use irori_ui::i18n::t;
 use irori_ui::models::models;
 use irori_ui::nav::{self, Route, navigator};
 use irori_ui::style::{KeyboardFocusable as _, SidebarPalette};
+
+mod desktop;
+pub(crate) use desktop::desktop_layout;
+#[allow(unused_imports)] // Re-exported for tests and callers.
+pub use desktop::{DesktopTitleBar, is_kits_layout, shown};
 
 use crate::sidebar;
 
@@ -46,8 +50,8 @@ const COMPACT_LEFT_RAIL_REM: f32 = 2.125;
 /// Horizontal padding (in rem) on each side of the content-area title bar row.
 pub(crate) const CONTENT_PADDING_REM: f32 = 0.75;
 /// Title bar height in rem, giving the rounded search and downloads pills
-/// clear vertical breathing room above the bottom divider across desktop zooms.
-pub(crate) const BAR_HEIGHT_REM: f32 = 2.35;
+/// clear vertical breathing room across desktop zooms.
+pub(crate) const BAR_HEIGHT_REM: f32 = 2.55;
 
 /// Configuration for the brand rail aligned above the sidebar.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -127,7 +131,7 @@ pub(crate) fn vertical_divider(cx: &App) -> AnyElement {
         .w(px(1.))
         .h(rems(1.))
         .mx_1()
-        .bg(cx.theme().border)
+        .bg(irori_ui::surface::hairline_color(cx))
         .into_any_element()
 }
 
@@ -152,7 +156,6 @@ fn brand_rail(
     on_toggle_sidebar: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
     let palette = SidebarPalette::new(cx);
     let hover_bg = palette.highlight;
     let fg = palette.selected_text;
@@ -164,9 +167,7 @@ fn brand_rail(
         .h_full()
         .w(width)
         .flex_shrink_0()
-        .items_center()
-        .border_r_1()
-        .border_color(theme.sidebar_border);
+        .items_center();
 
     if collapsed {
         rail.justify_center()
@@ -270,7 +271,6 @@ fn search_pill(
             theme.muted.opacity(0.85),
         )
     };
-    let pill_border = theme.border.opacity(0.45);
     let pill_hover_border = theme.border.opacity(0.85);
     let kbd_border = theme.border.opacity(0.35);
     let muted = theme.muted_foreground;
@@ -286,20 +286,20 @@ fn search_pill(
         .debug_selector(|| "open-palette".into())
         .keyboard_focusable(cx)
         .relative()
-        .w(rems(22.))
+        .w(rems(24.))
         .max_w_full()
         .min_w_0()
         .flex_shrink(1.)
-        .h(rems(1.55))
+        .h(rems(1.75))
         .pl_3()
-        .pr_1()
+        .pr_1p5()
         .gap_2()
         .items_center()
         .justify_between()
         .rounded_full()
         .bg(pill_bg)
         .border_1()
-        .border_color(pill_border)
+        .border_color(irori_ui::surface::hairline_strong(cx))
         .text_xs()
         .text_color(muted)
         .cursor_pointer()
@@ -336,6 +336,7 @@ fn search_pill(
                 .bg(kbd_bg)
                 .border_1()
                 .border_color(kbd_border)
+                .font_family(cx.theme().mono_font_family.clone())
                 .text_color(muted)
                 .text_xs()
                 .line_height(relative(1.))
@@ -495,164 +496,10 @@ pub(crate) fn content(
         .into_any_element()
 }
 
-/// The buttons of one side to draw, in the layout's order: minimize and
-/// maximize only where the window manager offers them, close always.
-pub fn shown(side: &[Option<WindowButton>], controls: WindowControls) -> Vec<WindowButton> {
-    side.iter()
-        .flatten()
-        .copied()
-        .filter(|b| match b {
-            WindowButton::Minimize => controls.minimize,
-            WindowButton::Maximize => controls.maximize,
-            WindowButton::Close => true,
-        })
-        .collect()
-}
-
-/// Whether gpui-kit's own bar already draws this layout.
-pub fn is_kits_layout(layout: &WindowButtonLayout) -> bool {
-    layout.left.iter().all(Option::is_none)
-        && layout.right
-            == [
-                Some(WindowButton::Minimize),
-                Some(WindowButton::Maximize),
-                Some(WindowButton::Close),
-            ]
-}
-
-/// Whether a dragged title bar should move the window on the next move.
-struct DragState {
-    pressed: bool,
-}
-
-impl Render for DragState {
-    fn render(&mut self, _: &mut Window, _: &mut gpui_kit::Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
-
-/// The title bar with the desktop's button layout around `content`.
-#[derive(IntoElement)]
-pub struct DesktopTitleBar {
-    layout: WindowButtonLayout,
-    content: AnyElement,
-    background: Option<Hsla>,
-}
-
-impl DesktopTitleBar {
-    pub fn new(layout: WindowButtonLayout, content: AnyElement) -> Self {
-        Self {
-            layout,
-            content,
-            background: None,
-        }
-    }
-
-    /// Flat chrome background colour (opaque or translucent glass).
-    pub fn flat(mut self, color: Hsla) -> Self {
-        self.background = Some(color);
-        self
-    }
-}
-
-fn button(kind: WindowButton, window: &Window, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let close = kind == WindowButton::Close;
-    let (hover_bg, hover_fg, active_bg) = if close {
-        (theme.danger, theme.danger_foreground, theme.danger_active)
-    } else {
-        (
-            theme.secondary_hover,
-            theme.secondary_foreground,
-            theme.secondary_active,
-        )
-    };
-    let icon = match kind {
-        WindowButton::Minimize => IconName::WindowMinimize,
-        WindowButton::Maximize if window.is_maximized() => IconName::WindowRestore,
-        WindowButton::Maximize => IconName::WindowMaximize,
-        WindowButton::Close => IconName::WindowClose,
-    };
-    div()
-        .id(kind.id())
-        .debug_selector(|| format!("window-button-{}", kind.id()))
-        .flex()
-        .w(TITLE_BAR_HEIGHT)
-        .h_full()
-        .flex_shrink_0()
-        .justify_center()
-        .items_center()
-        .text_color(theme.foreground)
-        .hover(|s| s.bg(hover_bg).text_color(hover_fg))
-        .active(|s| s.bg(active_bg).text_color(hover_fg))
-        // Not the start of a window drag.
-        .on_mouse_down(MouseButton::Left, |_, window, cx| {
-            window.prevent_default();
-            cx.stop_propagation();
-        })
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
-            match kind {
-                WindowButton::Minimize => window.minimize_window(),
-                WindowButton::Maximize => window.zoom_window(),
-                WindowButton::Close => window.remove_window(),
-            }
-        })
-        .child(Icon::new(icon).small())
-        .into_any_element()
-}
-
-impl RenderOnce for DesktopTitleBar {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let controls = window.window_controls();
-        let left = shown(&self.layout.left, controls);
-        let right = shown(&self.layout.right, controls);
-        let state = window.use_state(cx, |_, _| DragState { pressed: false });
-        let theme = cx.theme();
-        let border = theme.title_bar_border;
-        let background = self.background.unwrap_or(theme.title_bar);
-        h_flex()
-            .id("title-bar")
-            .flex_shrink_0()
-            .h(rems(BAR_HEIGHT_REM))
-            .min_h(TITLE_BAR_HEIGHT)
-            .border_b_1()
-            .border_color(border)
-            .bg(background)
-            .window_control_area(WindowControlArea::Drag)
-            .on_click(|event, window, _| {
-                if event.click_count() == 2 {
-                    window.zoom_window();
-                }
-            })
-            .on_mouse_down(
-                MouseButton::Left,
-                window.listener_for(&state, |s, _, _, _| s.pressed = true),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                window.listener_for(&state, |s, _, _, _| s.pressed = false),
-            )
-            .on_mouse_down_out(window.listener_for(&state, |s, _, _, _| s.pressed = false))
-            .on_mouse_move(window.listener_for(&state, |s, _, window, _| {
-                if s.pressed {
-                    s.pressed = false;
-                    window.start_window_move();
-                }
-            }))
-            .on_mouse_down(MouseButton::Right, |event, window, _| {
-                window.show_window_menu(event.position)
-            })
-            .children(left.into_iter().map(|b| button(b, window, cx)))
-            .child(h_flex().flex_1().min_w_0().h_full().child(self.content))
-            .when(!right.is_empty(), |d| d.child(vertical_divider(cx)))
-            .children(right.into_iter().map(|b| button(b, window, cx)))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_kit::{WindowButton, WindowButtonLayout, WindowControls};
 
     fn all() -> WindowControls {
         WindowControls::default()

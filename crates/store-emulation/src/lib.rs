@@ -163,15 +163,21 @@ impl EmulationStore {
     /// folder to the library. Also resolves LaunchBox covers when its index
     /// is already downloaded. Blocking; call off the UI thread.
     pub fn scan_folder_preview(&self, folder: &Path) -> Vec<RomEntry> {
-        let entries = scan::scan(
+        self.scan_folder_preview_report(folder).0
+    }
+
+    /// Preview the ROMs in `folder` along with the count of game-like files
+    /// (such as ambiguous `.bin`/`.cue`/`.iso`/`.chd` disc images) that could
+    /// not be matched to a console without a console-named folder.
+    pub fn scan_folder_preview_report(&self, folder: &Path) -> (Vec<RomEntry>, usize) {
+        let scanned = scan::scan(
             &[folder.to_path_buf()],
             &scan::ScanCache::default(),
             &self.playlists,
             &|_| {},
-        )
-        .entries;
-        self.launchbox.match_entries(&entries);
-        entries
+        );
+        self.launchbox.match_entries(&scanned.entries);
+        (scanned.entries, scanned.unrecognized)
     }
 
     /// Preview the box-art URL Irori shows for `entry` (eXo local art,

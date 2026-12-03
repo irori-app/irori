@@ -106,6 +106,8 @@ pub struct AddFolderDialog {
     /// future console games.
     can_watch_roms: bool,
     watch_roms: bool,
+    /// Game-like disc/ROM files whose console could not be inferred automatically.
+    unrecognized_roms: usize,
     adding: bool,
     sizes: Rc<Vec<Size<Pixels>>>,
     sized_for: (usize, Pixels),
@@ -118,6 +120,7 @@ impl AddFolderDialog {
         folder: PathBuf,
         found_pc: Vec<FoundGame>,
         found_roms: Vec<(RomEntry, Option<String>)>,
+        unrecognized_roms: usize,
         known: HashMap<PathBuf, (GameId, Option<String>)>,
         already_watched: bool,
         cx: &mut Context<Self>,
@@ -173,6 +176,7 @@ impl AddFolderDialog {
             find_art: true,
             can_watch_roms: has_roms && !already_watched,
             watch_roms: false,
+            unrecognized_roms,
             adding: false,
             sizes: Rc::default(),
             sized_for: (0, px(0.)),
@@ -711,26 +715,28 @@ fn offer_folder(folder: PathBuf, window: &mut Window, cx: &mut App) {
                 let emulation = crate::emulation_store(cx);
                 let scan = irori_ui::backend(cx).spawn_blocking(move || {
                     let pc = irori_sideload::scan::scan_folder(&folder);
-                    let roms = emulation
+                    let (roms, unrecognized) = emulation
                         .as_ref()
                         .map(|e| {
-                            e.scan_folder_preview(&folder)
+                            let (entries, unrecognized) = e.scan_folder_preview_report(&folder);
+                            let preview = entries
                                 .into_iter()
                                 .map(|entry| {
                                     let cover = e.preview_cover(&entry);
                                     (entry, cover)
                                 })
-                                .collect::<Vec<_>>()
+                                .collect::<Vec<_>>();
+                            (preview, unrecognized)
                         })
                         .unwrap_or_default();
-                    (pc, roms)
+                    (pc, roms, unrecognized)
                 });
                 irori_ui::run(cx, async move { Ok(scan.await?) })
             });
             let Ok(scan) = scan else { return };
             let found = scan.await;
             let _ = cx.update(|window, cx| {
-                let (found_pc, found_roms) = match found {
+                let (found_pc, found_roms, unrecognized_roms) = match found {
                     Ok(found) => found,
                     Err(e) => {
                         crate::notify_error(t("library.folder.title"), &e, window, cx);
@@ -764,6 +770,7 @@ fn offer_folder(folder: PathBuf, window: &mut Window, cx: &mut App) {
                         folder.clone(),
                         found_pc,
                         found_roms,
+                        unrecognized_roms,
                         known,
                         already_watched,
                         cx,

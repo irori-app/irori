@@ -16,7 +16,6 @@ use crate::appearance::{AccentPicker, FontPicker, LibraryLookShortcut, ThemeGall
 use crate::artwork::ArtworkPanel;
 use crate::controller_map::ButtonMapPanel;
 use crate::controllers::ControllersPanel;
-use crate::epic::{EglSyncPanel, EosOverlayPanel};
 use crate::hud::{HudPanel, HudPanelScope};
 use crate::igdb::IgdbPanel;
 use crate::launch_presets::LaunchPresetsPanel;
@@ -24,8 +23,8 @@ use crate::launch_programs::LaunchProgramsPanel;
 use crate::optiscaler::OptiscalerPanel;
 use crate::overlay::OverlayPanel;
 use crate::registry::{
-    self, ActionKind, ChoiceOption, CustomKind, FieldKind, FieldSection, FieldSpec, NeedContext,
-    PanelKind, TextKind,
+    self, ChoiceOption, CustomKind, FieldKind, FieldSection, FieldSpec, NeedContext, PanelKind,
+    TextKind,
 };
 use crate::replay::ReplayPanel;
 use crate::saves::SaveSyncPanel;
@@ -40,48 +39,9 @@ use super::{ChoiceItem, FormFilter, FormTarget, PairEditor, SettingsForm, WinePi
 impl SettingsForm {
     pub(super) fn visible_fields(&self) -> impl Iterator<Item = &'static FieldSpec> + '_ {
         self.fields.iter().copied().filter(move |f| {
-            if matches!(f.kind, FieldKind::Action(ActionKind::ImportHeroic))
-                && !self.heroic_detected
-            {
-                return false;
-            }
-            if matches!(f.kind, FieldKind::Action(ActionKind::ImportLutris))
-                && !self.lutris_detected
-            {
-                return false;
-            }
-            if matches!(f.kind, FieldKind::Action(ActionKind::ImportBottles))
-                && !self.bottles_detected
-            {
-                return false;
-            }
-            if matches!(f.kind, FieldKind::Action(ActionKind::ImportFaugus))
-                && !self.faugus_detected
-            {
-                return false;
-            }
-            // Keeping a launcher in sync is offered where it is found.
-            match f.path {
-                "iroriLauncherImports.lutris" if !self.lutris_detected => return false,
-                "iroriLauncherImports.bottles" if !self.bottles_detected => return false,
-                "iroriLauncherImports.faugus" if !self.faugus_detected => return false,
-                _ => {}
-            }
-            if matches!(f.kind, FieldKind::Action(ActionKind::ImportPlaynite))
-                && !self.playnite_detected
-            {
-                return false;
-            }
             if matches!(f.kind, FieldKind::Panel(PanelKind::LaunchBox))
                 && self.compact
                 && !self.launchbox_visible
-            {
-                return false;
-            }
-            if matches!(
-                f.kind,
-                FieldKind::Panel(PanelKind::EosOverlay | PanelKind::EglSync)
-            ) && !self.epic_available
             {
                 return false;
             }
@@ -305,10 +265,6 @@ impl SettingsForm {
                 Some(entity.into())
             }
             PanelKind::Overlay => Some(cx.new(OverlayPanel::new).into()),
-            PanelKind::EosOverlay => crate::stores::epic(cx)
-                .map(|epic| cx.new(|cx| EosOverlayPanel::new(epic, window, cx)).into()),
-            PanelKind::EglSync => crate::stores::epic(cx)
-                .map(|epic| cx.new(|cx| EglSyncPanel::new(epic, window, cx)).into()),
             PanelKind::UserActions => match &self.target {
                 FormTarget::Game(id) => {
                     let id = id.clone();

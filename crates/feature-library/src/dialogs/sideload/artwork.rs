@@ -210,14 +210,14 @@ impl SideloadDialog {
         };
         let fetching_art = self.fetching_art;
 
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let hairline_strong = irori_ui::surface::hairline_strong(cx);
+        let specular = irori_ui::surface::specular_color(cx);
         let theme = cx.theme();
-        let radius = theme.radius;
-        let radius_lg = theme.radius_lg;
-        let border = theme.border;
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
         let muted_bg = theme.muted;
-        let card_bg = theme.secondary.opacity(0.32);
+        let card_bg = theme.secondary.opacity(0.36);
         let scrim_bg = theme.background.opacity(0.86);
         let editor_bg = theme.background.opacity(0.55);
         let primary = theme.primary;
@@ -318,10 +318,10 @@ impl SideloadDialog {
                 .items_center()
                 .gap_0p5()
                 .p_0p5()
-                .rounded_md()
+                .rounded_full()
                 .bg(scrim_bg)
                 .border_1()
-                .border_color(border.opacity(0.8))
+                .border_color(hairline_strong)
                 .child(
                     Button::new(browse_id)
                         .xsmall()
@@ -384,14 +384,10 @@ impl SideloadDialog {
             .w_full()
             .h(rems(12.25))
             .overflow_hidden()
-            .rounded(radius)
+            .rounded(rems(0.65))
             .bg(muted_bg)
             .border_1()
-            .border_color(if has_cover {
-                border
-            } else {
-                border.opacity(0.85)
-            })
+            .border_color(hairline_strong)
             .when(!has_cover, |el| el.border_dashed())
             .map(|frame| match cover_img {
                 Some(img) => frame.child(img.size_full().object_fit(ObjectFit::Cover)),
@@ -435,7 +431,7 @@ impl SideloadDialog {
                     .py_2()
                     .bg(scrim_bg)
                     .border_t_1()
-                    .border_color(border.opacity(0.55))
+                    .border_color(hairline)
                     .child(
                         div()
                             .flex_1()
@@ -449,12 +445,12 @@ impl SideloadDialog {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .px_1p5()
+                            .px_2()
                             .py_0p5()
-                            .rounded_sm()
+                            .rounded_full()
                             .bg(primary.opacity(0.16))
                             .border_1()
-                            .border_color(primary.opacity(0.45))
+                            .border_color(primary.opacity(0.4))
                             .text_xs()
                             .font_medium()
                             .text_color(active_fg)
@@ -467,10 +463,10 @@ impl SideloadDialog {
             .w_full()
             .h(rems(5.0))
             .overflow_hidden()
-            .rounded(radius)
+            .rounded(rems(0.65))
             .bg(muted_bg)
             .border_1()
-            .border_color(if has_bg { border } else { border.opacity(0.85) })
+            .border_color(hairline_strong)
             .when(!has_bg, |el| el.border_dashed())
             .map(|frame| match bg_img {
                 Some(img) => frame.child(img.size_full().object_fit(ObjectFit::Cover)),
@@ -495,12 +491,12 @@ impl SideloadDialog {
                     .absolute()
                     .top_2()
                     .left_2()
-                    .px_1p5()
+                    .px_2()
                     .py_0p5()
-                    .rounded_sm()
+                    .rounded_full()
                     .bg(scrim_bg)
                     .border_1()
-                    .border_color(border.opacity(0.6))
+                    .border_color(hairline_strong)
                     .text_xs()
                     .font_medium()
                     .text_color(fg)
@@ -528,10 +524,10 @@ impl SideloadDialog {
                 .w_full()
                 .gap_1p5()
                 .p_2()
-                .rounded(radius)
+                .rounded(rems(0.65))
                 .bg(editor_bg)
                 .border_1()
-                .border_color(border)
+                .border_color(hairline_strong)
                 .child(
                     h_flex()
                         .w_full()
@@ -550,6 +546,7 @@ impl SideloadDialog {
                             Button::new("sideload-art-url-done")
                                 .xsmall()
                                 .ghost()
+                                .rounded_full()
                                 .label(t("library.sideload.preview.done"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.art_url_editor = None;
@@ -571,17 +568,34 @@ impl SideloadDialog {
         } else {
             t("library.sideload.fetch_art_auto")
         };
+        let fetch_tip = if title_empty {
+            t("library.sideload.fetch_art_enter_title")
+        } else {
+            t("library.sideload.fetch_art_tooltip")
+        };
+        let highlight_fetch = !title_empty && !fetching_art && !has_cover && !has_bg;
 
         v_flex()
             .id("sideload-panel-artwork")
             .debug_selector(|| "sideload-panel-artwork".into())
+            .relative()
+            .overflow_hidden()
             .w_full()
             .gap_2p5()
             .p_3()
-            .rounded(radius_lg)
+            .rounded(rems(0.85))
             .bg(card_bg)
             .border_1()
-            .border_color(border.opacity(0.75))
+            .border_color(hairline)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(rems(0.85))
+                    .right(rems(0.85))
+                    .h(px(1.))
+                    .bg(specular),
+            )
             .child(
                 h_flex()
                     .w_full()
@@ -617,9 +631,15 @@ impl SideloadDialog {
                     .debug_selector(|| "sideload-fetch-art".into())
                     .w_full()
                     .outline()
-                    .icon(IconName::Sparkles)
+                    .rounded_full()
+                    .when(highlight_fetch, |btn| {
+                        btn.bg(primary.opacity(0.12))
+                            .border_color(primary.opacity(0.38))
+                            .text_color(active_fg)
+                    })
+                    .icon(IconName::Image)
                     .label(fetch_label)
-                    .tooltip(t("library.sideload.fetch_art_tooltip"))
+                    .tooltip(fetch_tip)
                     .loading(fetching_art)
                     .disabled(fetching_art || title_empty)
                     .on_click(cx.listener(|this, _, window, cx| this.fetch_art(window, cx))),

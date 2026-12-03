@@ -14,7 +14,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div,
+    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_sideload::SideloadPlatform;
 use irori_ui::i18n::{t, t_args};
@@ -160,9 +160,11 @@ impl SideloadDialog {
                 .into_any_element(),
             );
         } else if self.editing.is_none() {
+            let hairline = irori_ui::surface::hairline_color(cx);
+            let active_fg = active_accent(cx);
             let theme = cx.theme();
             let muted = theme.muted_foreground;
-            let active_fg = active_accent(cx);
+            let bar_bg = theme.secondary.opacity(0.4);
             let shortcuts = h_flex()
                 .items_center()
                 .flex_wrap()
@@ -180,6 +182,7 @@ impl SideloadDialog {
                     Button::new("sideload-folder")
                         .xsmall()
                         .outline()
+                        .rounded_full()
                         .icon(IconName::FolderPlus)
                         .label(t("library.sideload.scan_folder_chip"))
                         .tooltip(t("library.folder.open_tooltip"))
@@ -193,6 +196,7 @@ impl SideloadDialog {
                         Button::new("sideload-lutris")
                             .xsmall()
                             .outline()
+                            .rounded_full()
                             .icon(IconName::ScrollText)
                             .label(t("library.sideload.lutris_chip"))
                             .tooltip(t("library.sideload.lutris_script_tooltip"))
@@ -211,12 +215,12 @@ impl SideloadDialog {
                     .justify_between()
                     .flex_wrap()
                     .gap_2()
-                    .px_2p5()
-                    .py_1p5()
-                    .rounded(theme.radius)
-                    .bg(theme.secondary.opacity(0.35))
+                    .px_3()
+                    .py_2()
+                    .rounded(rems(0.75))
+                    .bg(bar_bg)
                     .border_1()
-                    .border_color(theme.border.opacity(0.7))
+                    .border_color(hairline)
                     .child(shortcuts)
                     .child(
                         h_flex()
@@ -233,6 +237,7 @@ impl SideloadDialog {
                                 Button::new("sideload-accounts")
                                     .xsmall()
                                     .ghost()
+                                    .rounded_full()
                                     .text_color(active_fg)
                                     .label(t("library.sideload.accounts_link"))
                                     .child(Icon::new(IconName::ArrowRight).xsmall())
@@ -358,16 +363,18 @@ impl SideloadDialog {
             )
         };
 
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let hairline_strong = irori_ui::surface::hairline_strong(cx);
         let theme = cx.theme();
-        let radius = theme.radius;
-        let border = theme.border;
-        let card_bg = theme.secondary.opacity(0.32);
+        let card_bg = theme.secondary.opacity(0.35);
         let body_bg = theme.background.opacity(0.35);
         let hover_bg = theme.secondary.opacity(0.55);
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
         let primary = theme.primary;
         let warning = theme.warning;
+        let icon_bg = theme.muted.opacity(0.65);
+        let pill_muted_bg = theme.muted.opacity(0.75);
         let active_fg = active_accent(cx);
         let warn_fg = legible(warning, &[theme.background], TEXT_CONTRAST, cx);
 
@@ -384,25 +391,17 @@ impl SideloadDialog {
                 active_fg,
             )
         } else {
-            (
-                t("library.sideload.compat_default"),
-                theme.muted.opacity(0.75),
-                muted,
-            )
+            (t("library.sideload.compat_default"), pill_muted_bg, muted)
         };
 
         v_flex()
             .id("sideload-compatibility-card")
             .debug_selector(|| "sideload-compatibility-card".into())
             .w_full()
-            .rounded(radius)
+            .rounded(rems(0.75))
             .bg(card_bg)
             .border_1()
-            .border_color(if expanded {
-                border
-            } else {
-                border.opacity(0.75)
-            })
+            .border_color(if expanded { hairline_strong } else { hairline })
             .overflow_hidden()
             .child(
                 h_flex()
@@ -430,10 +429,10 @@ impl SideloadDialog {
                                 div()
                                     .flex_shrink_0()
                                     .p_1p5()
-                                    .rounded_md()
-                                    .bg(theme.muted.opacity(0.65))
+                                    .rounded(rems(0.45))
+                                    .bg(icon_bg)
                                     .border_1()
-                                    .border_color(border.opacity(0.6))
+                                    .border_color(hairline)
                                     .text_color(muted)
                                     .child(Icon::new(IconName::Cpu).xsmall()),
                             )
@@ -503,7 +502,7 @@ impl SideloadDialog {
                         .p_3()
                         .bg(body_bg)
                         .border_t_1()
-                        .border_color(border.opacity(0.75))
+                        .border_color(hairline)
                         .child(wine),
                 )
             })
@@ -524,15 +523,16 @@ impl SideloadDialog {
         let count = self.launch_details_count(cx);
         let expanded = self.more;
 
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let hairline_strong = irori_ui::surface::hairline_strong(cx);
         let theme = cx.theme();
-        let radius = theme.radius;
-        let border = theme.border;
-        let card_bg = theme.secondary.opacity(0.32);
+        let card_bg = theme.secondary.opacity(0.35);
         let body_bg = theme.background.opacity(0.35);
         let hover_bg = theme.secondary.opacity(0.55);
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
         let primary = theme.primary;
+        let icon_bg = theme.muted.opacity(0.65);
         let active_fg = active_accent(cx);
 
         let count_pill = (count > 0).then(|| {
@@ -564,14 +564,10 @@ impl SideloadDialog {
 
         v_flex()
             .w_full()
-            .rounded(radius)
+            .rounded(rems(0.75))
             .bg(card_bg)
             .border_1()
-            .border_color(if expanded {
-                border
-            } else {
-                border.opacity(0.75)
-            })
+            .border_color(if expanded { hairline_strong } else { hairline })
             .overflow_hidden()
             .child(
                 h_flex()
@@ -599,10 +595,10 @@ impl SideloadDialog {
                                 div()
                                     .flex_shrink_0()
                                     .p_1p5()
-                                    .rounded_md()
-                                    .bg(theme.muted.opacity(0.65))
+                                    .rounded(rems(0.45))
+                                    .bg(icon_bg)
                                     .border_1()
-                                    .border_color(border.opacity(0.6))
+                                    .border_color(hairline)
                                     .text_color(muted)
                                     .child(Icon::new(IconName::SlidersHorizontal).xsmall()),
                             )
@@ -664,7 +660,7 @@ impl SideloadDialog {
                         .p_3()
                         .bg(body_bg)
                         .border_t_1()
-                        .border_color(border.opacity(0.75))
+                        .border_color(hairline)
                         .child(
                             v_form()
                                 .when(!browser, |form| {

@@ -252,7 +252,9 @@ impl SteamSignInView {
                 .child(
                     Button::new("steam-web-use-api-key")
                         .debug_selector(|| "steam-web-use-api-key".into())
+                        .small()
                         .primary()
+                        .rounded(crate::common::PILL)
                         .label(t("manage.steam.web.use_api_key"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.set_mode(Mode::ApiKey, window, cx)
@@ -265,7 +267,9 @@ impl SteamSignInView {
                     .child(
                         Button::new("steam-web-open")
                             .debug_selector(|| "steam-web-open".into())
+                            .small()
                             .primary()
+                            .rounded(crate::common::PILL)
                             .icon(IconName::LogIn)
                             .label(t("manage.steam.web.open"))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -296,7 +300,9 @@ impl SteamSignInView {
                     )
                     .child(
                         Button::new("steam-web-reopen")
+                            .small()
                             .primary()
+                            .rounded(crate::common::PILL)
                             .icon(IconName::LogIn)
                             .label(t("manage.steam.web.reopen"))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -357,6 +363,7 @@ impl SteamSignInView {
                             .debug_selector(|| "steam-api-open-key-page".into())
                             .small()
                             .outline()
+                            .rounded(crate::common::PILL)
                             .icon(IconName::ExternalLink)
                             .label(t("manage.steam.api.open_key_page"))
                             .on_click(|_, _, cx| cx.open_url(STEAM_API_KEY_URL)),
@@ -380,6 +387,7 @@ impl SteamSignInView {
                             .debug_selector(|| "steam-api-open-privacy-page".into())
                             .small()
                             .outline()
+                            .rounded(crate::common::PILL)
                             .icon(IconName::ExternalLink)
                             .label(t("manage.steam.api.open_privacy_page"))
                             .on_click(|_, _, cx| cx.open_url(STEAM_PRIVACY_URL)),
@@ -406,7 +414,9 @@ impl SteamSignInView {
                         h_flex().pt_1().justify_end().child(
                             Button::new("steam-api-connect")
                                 .debug_selector(|| "steam-api-connect".into())
+                                .small()
                                 .primary()
+                                .rounded(crate::common::PILL)
                                 .icon(IconName::LogIn)
                                 .label(t("manage.steam.api.connect"))
                                 .on_click(cx.listener(|this, _, _, cx| this.submit_api_key(cx))),

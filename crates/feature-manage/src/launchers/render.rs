@@ -1,0 +1,263 @@
+//! Focused detail and top-level Render for LaunchersSection.
+
+use super::*;
+
+impl LaunchersSection {
+    fn render_focused_detail(&self, kind: Launcher, cx: &mut Context<Self>) -> AnyElement {
+        let Some(status) = self.statuses.iter().find(|s| s.launcher == kind).cloned() else {
+            return div().into_any_element();
+        };
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let prefix = status
+            .setup
+            .as_ref()
+            .map(|s| s.prefix.clone())
+            .filter(|p| !p.as_os_str().is_empty());
+
+        let prefix_card = (!cfg!(windows)).then(|| {
+            let folder_text = prefix
+                .as_ref()
+                .map(|p| shorten_home_path(p))
+                .unwrap_or_else(|| t("manage.accounts.folder.not_detected").to_string());
+            let open_btn = prefix.clone().map(|dir| {
+                Button::new("launcher-prefix-open")
+                    .small()
+                    .outline()
+                    .icon(IconName::FolderOpen)
+                    .label(t("manage.accounts.folder.open"))
+                    .on_click(move |_, _, cx| cx.reveal_path(&dir))
+            });
+            card(cx)
+                .id("launcher-prefix-card")
+                .p_4()
+                .gap_3()
+                .child(
+                    h_flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(muted)
+                                        .child(t("manage.accounts.folder.prefix_title")),
+                                )
+                                .child(div().text_sm().font_medium().truncate().child(folder_text))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(t("manage.accounts.folder.prefix_source")),
+                                ),
+                        )
+                        .children(open_btn),
+                )
+                .into_any_element()
+        });
+
+        let wine_bar = (!cfg!(windows)).then(|| {
+            card(cx)
+                .id("launcher-wine-default-card")
+                .p_4()
+                .gap_3()
+                .child(
+                    h_flex()
+                        .items_center()
+                        .justify_between()
+                        .flex_wrap()
+                        .gap_3()
+                        .child(
+                            div()
+                                .id("launchers-wine-label")
+                                .text_sm()
+                                .font_medium()
+                                .text_color(muted)
+                                .tooltip(|window, cx| {
+                                    crate::common::wrapped_tooltip(
+                                        t("manage.launchers.wine_tooltip"),
+                                        window,
+                                        cx,
+                                    )
+                                })
+                                .child(t("manage.launchers.wine")),
+                        )
+                        .child(div().w(rems(18.)).child(Select::new(&self.wine_select))),
+                )
+                .into_any_element()
+        });
+
+        let brand_logo = irori_ui::components::StoreLogo::of_launcher(kind.id());
+        let accent = theme.primary;
+        let hero = div()
+            .id(ElementId::Name(
+                format!("launcher-detail-hero-{}", kind.id()).into(),
+            ))
+            .debug_selector(move || format!("launcher-detail-{}", kind.id()))
+            .relative()
+            .overflow_hidden()
+            .rounded(rems(1.0))
+            .border_1()
+            .border_color(hairline)
+            .bg(theme.group_box)
+            .p_5()
+            .when_some(brand_logo, |el, logo| {
+                el.child(
+                    div()
+                        .absolute()
+                        .right(rems(-1.0))
+                        .top(rems(-1.5))
+                        .text_color(accent.opacity(0.06))
+                        .child(logo.icon().size(rems(8.5))),
+                )
+            })
+            .child(
+                h_flex()
+                    .relative()
+                    .items_center()
+                    .gap_4()
+                    .child(
+                        div()
+                            .w(rems(3.5))
+                            .h(rems(3.5))
+                            .rounded(rems(0.85))
+                            .bg(accent.opacity(0.12))
+                            .border_1()
+                            .border_color(accent.opacity(0.28))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .child(
+                                brand_logo
+                                    .map(|l| l.icon().size(rems(1.75)).text_color(theme.foreground))
+                                    .unwrap_or_else(|| {
+                                        Icon::new(IconName::Rocket)
+                                            .size(rems(1.5))
+                                            .text_color(theme.foreground)
+                                    }),
+                            ),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_xl()
+                                    .font_bold()
+                                    .truncate()
+                                    .child(kind.display_name()),
+                            )
+                            .child(div().text_sm().text_color(muted).child(match kind {
+                                Launcher::BattleNet => t("manage.launchers.about.battlenet"),
+                                Launcher::EaApp => t("manage.launchers.about.ea"),
+                                Launcher::Ubisoft => t("manage.launchers.about.ubisoft"),
+                                Launcher::Rockstar => t("manage.launchers.about.rockstar"),
+                            })),
+                    ),
+            );
+
+        v_flex()
+            .w_full()
+            .gap_4()
+            .child(hero)
+            .child(self.render_card(&status, cx))
+            .children(prefix_card)
+            .children(wine_bar)
+            .into_any_element()
+    }
+}
+
+fn shorten_home_path(path: &std::path::Path) -> String {
+    let home = irori_runtime::locations::home();
+    if !home.as_os_str().is_empty()
+        && let Ok(rel) = path.strip_prefix(&home)
+    {
+        return format!("~/{}", rel.display());
+    }
+    path.display().to_string()
+}
+
+impl Render for LaunchersSection {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(kind) = self.focused {
+            return self.render_focused_detail(kind, cx);
+        }
+        let muted = cx.theme().muted_foreground;
+        let cards: Vec<AnyElement> = self
+            .statuses
+            .clone()
+            .iter()
+            .map(|s| self.render_card(s, cx))
+            .collect();
+        #[cfg(not(target_os = "linux"))]
+        let mut cards = cards;
+        #[cfg(not(target_os = "linux"))]
+        cards.extend(self.xbox.map(|x| self.render_xbox_card(x, cx)));
+        let max_cols = if cfg!(target_os = "linux") { 4 } else { 5 };
+        v_flex()
+            .gap_4()
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_6()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        v_flex()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_semibold()
+                                    .child(t("manage.launchers.title")),
+                            )
+                            .child(div().text_sm().text_color(muted).child(if cfg!(windows) {
+                                t("manage.launchers.description_windows")
+                            } else {
+                                t("manage.launchers.description")
+                            })),
+                    )
+                    .when(!cfg!(windows), |bar| {
+                        bar.child(
+                            h_flex()
+                                .gap_3()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .id("launchers-wine-label")
+                                        .text_sm()
+                                        .text_color(muted)
+                                        .tooltip(|window, cx| {
+                                            crate::common::wrapped_tooltip(
+                                                t("manage.launchers.wine_tooltip"),
+                                                window,
+                                                cx,
+                                            )
+                                        })
+                                        .child(t("manage.launchers.wine")),
+                                )
+                                .child(div().w(rems(16.)).child(Select::new(&self.wine_select))),
+                        )
+                    }),
+            )
+            .child(crate::common::card_grid_capped(
+                &self.grid_width,
+                20.,
+                max_cols,
+                cards,
+                window,
+            ))
+            .into_any_element()
+    }
+}

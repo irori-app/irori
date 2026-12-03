@@ -27,7 +27,6 @@ use crate::backup::BackupPanel;
 use crate::form::{FormTarget, SettingsForm};
 use crate::hud::{HudPanel, HudPanelScope};
 use crate::i18n::{LanguageStamp, english};
-use crate::imports::ImportsPanel;
 use crate::logs::LogsHubView;
 use crate::registry::FieldSection;
 use crate::storage::{STORAGE_MAX_WIDTH_REM, StoragePanel};
@@ -301,7 +300,6 @@ pub struct SettingsView {
     query: String,
     app_form: Entity<SettingsForm>,
     defaults_form: Entity<SettingsForm>,
-    imports: Entity<ImportsPanel>,
     hud: Entity<HudPanel>,
     log: Entity<LogsHubView>,
     backup: Entity<BackupPanel>,
@@ -347,7 +345,6 @@ impl SettingsView {
         });
         let log = cx.new(|cx| LogsHubView::new(window, cx));
         let storage = cx.new(|cx| StoragePanel::new(window, cx));
-        let imports = cx.new(ImportsPanel::new);
         let settings_model = models(cx).settings.clone();
         let default_defaults_tab = crate::layout::supported_defaults_tabs()
             .first()
@@ -363,7 +360,6 @@ impl SettingsView {
             query: String::new(),
             app_form,
             defaults_form,
-            imports,
             hud,
             log,
             backup: cx.new(|cx| BackupPanel::new(window, cx)),
@@ -612,11 +608,6 @@ impl SettingsView {
     #[cfg(test)]
     pub(crate) fn storage_panel(&self) -> &Entity<StoragePanel> {
         &self.storage
-    }
-
-    #[cfg(test)]
-    pub(crate) fn imports_panel(&self) -> &Entity<ImportsPanel> {
-        &self.imports
     }
 
     #[cfg(test)]
@@ -875,13 +866,11 @@ impl SettingsView {
         }
         let selected = tabs.iter().position(|tab| tab.id == current).unwrap_or(0);
         let tab_ids: Vec<&'static str> = tabs.iter().map(|tab| tab.id).collect();
-        let advanced_badges = (self.section == SettingsSection::Advanced).then(|| {
-            let active_sources = count_active_artwork_sources(
+        let active_artwork_sources = (self.section == SettingsSection::Advanced).then(|| {
+            count_active_artwork_sources(
                 &models(cx).settings.read(cx).app,
                 backend(cx).steamgrid_key_saved_cached(),
-            );
-            let detected_launchers = self.imports.read(cx).detected_count();
-            (active_sources, detected_launchers)
+            )
         });
         Some(
             div()
@@ -890,12 +879,10 @@ impl SettingsView {
                     CapsuleTabs::new(id)
                         .selected_index(selected)
                         .children(tabs.iter().map(|tab| {
-                            let badge =
-                                advanced_badges.and_then(|(sources, launchers)| match tab.id {
-                                    "artwork" => Some(format!("{sources}/{TOTAL_ARTWORK_SOURCES}")),
-                                    "imports" => Some(launchers.to_string()),
-                                    _ => None,
-                                });
+                            let badge = active_artwork_sources.and_then(|sources| match tab.id {
+                                "artwork" => Some(format!("{sources}/{TOTAL_ARTWORK_SOURCES}")),
+                                _ => None,
+                            });
                             CapsuleTab::new(t(tab.label_key))
                                 .icon(tab.icon)
                                 .opt_badge(badge.map(SharedString::from))
@@ -911,7 +898,7 @@ impl SettingsView {
     }
 
     fn render_search(&self, cx: &mut Context<Self>) -> AnyElement {
-        const STORES_KEYWORDS: &str = "stores accounts login sign in logout disconnect unlink auto-detect startup store epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals";
+        const STORES_KEYWORDS: &str = "stores accounts login sign in logout disconnect unlink auto-detect startup store epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals comet galaxy presence online status eos overlay egl sync import heroic lutris bottles faugus playnite auto-sync";
         const CONFIG_FOLDER_KEYWORDS: &str =
             "settings folder config directory open json state irori appdata";
         let q = irori_services::search::fold(&self.query);
@@ -1145,11 +1132,11 @@ impl Render for SettingsView {
                 .flex_1()
                 .min_w_0()
                 .min_h_0()
-                .max_w(rems(52.))
-                .p_5()
+                .w_full()
+                .max_w(rems(108.))
+                .px_5()
+                .pt_4()
                 .pb_4()
-                .gap_2()
-                .child(PageHeader::new(section.label()).description(section.description()))
                 .child(div().flex_1().min_h_0().child(self.hud.clone()))
                 .into_any_element()
         } else if !searching && section == SettingsSection::Appearance {
@@ -1246,7 +1233,6 @@ impl Render for SettingsView {
                         });
                         let app_snapshot = models(cx).settings.read(cx).app.clone();
                         let tab_body: AnyElement = match self.advanced_tab {
-                            "imports" => self.imports.clone().into_any_element(),
                             "artwork" => v_flex()
                                 .gap_2()
                                 .child(render_artwork_summary(

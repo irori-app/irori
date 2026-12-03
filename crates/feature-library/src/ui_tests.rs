@@ -2277,24 +2277,44 @@ fn slim_toolbar_look_popover_and_background_fits_unclipped(cx: &mut TestAppConte
         let panel = vcx
             .debug_bounds("library-look-panel")
             .expect("Look panel rendered");
+        assert!(vcx.debug_bounds("look-section-tile-size").is_some());
+        assert!(vcx.debug_bounds("look-section-focus-size").is_none());
+        assert!(vcx.debug_bounds("look-section-columns").is_none());
+        assert!(
+            panel.bottom() <= px(900.),
+            "Grid Look popover must fit within 1400×900 window: panel={panel:?}"
+        );
+        let backdrop_tab = vcx
+            .debug_bounds("look-tab-backdrop")
+            .expect("Backdrop tab rendered in Grid Look");
+        vcx.simulate_click(backdrop_tab.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let panel = vcx
+            .debug_bounds("library-look-panel")
+            .expect("Look panel rendered");
         let body = vcx
             .debug_bounds("library-look-body")
             .expect("Look body rendered");
         let bg = vcx
             .debug_bounds("look-section-background")
-            .expect("Background section rendered in Grid Look");
-        assert!(vcx.debug_bounds("look-section-tile-size").is_some());
-        assert!(vcx.debug_bounds("look-section-focus-size").is_none());
-        assert!(vcx.debug_bounds("look-section-columns").is_none());
+            .expect("Background section rendered on Backdrop tab");
         assert!(
             bg.bottom() <= body.bottom() + px(1.),
             "Background section must not clip past Look body: bg={bg:?} body={body:?}"
         );
         assert!(
             panel.bottom() <= px(900.),
-            "Grid Look popover must fit within 1400×900 window: panel={panel:?}"
+            "Backdrop tab must fit within 1400×900 window: panel={panel:?}"
         );
+        let layout_tab = vcx
+            .debug_bounds("look-tab-layout")
+            .expect("Layout tab rendered");
+        vcx.simulate_click(layout_tab.center(), Default::default());
     }
+    settle(cx);
 
     // Switching to Focus adapts the Look popover to Focus controls.
     cx.update(|cx| view.update(cx, |v, cx| v.show_layout_for_test(LibraryLayout::Focus, cx)));
@@ -2695,27 +2715,29 @@ fn look_popover_slider_clearance_and_single_line_segments(cx: &mut TestAppContex
     }
     settle(cx);
 
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let body = vcx
+            .debug_bounds("library-look-body")
+            .expect("Look body rendered");
+        let slider_wrap = vcx
+            .debug_bounds("look-tile-slider-wrap")
+            .expect("Tile size slider wrap rendered");
+        assert!(
+            slider_wrap.left() - body.left() >= px(12.),
+            "slider must leave clearance for left thumb + hover ring: wrap={slider_wrap:?} body={body:?}"
+        );
+        assert!(
+            body.right() - slider_wrap.right() >= px(12.),
+            "slider must leave clearance on right edge too: wrap={slider_wrap:?} body={body:?}"
+        );
+    }
+
+    // Top of page (3 segments: Continue, Favourites, Off) is directly on the default Layout tab.
     let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
     let panel = vcx
         .debug_bounds("library-look-panel")
         .expect("Look panel rendered");
-    let body = vcx
-        .debug_bounds("library-look-body")
-        .expect("Look body rendered");
-    let slider_wrap = vcx
-        .debug_bounds("look-tile-slider-wrap")
-        .expect("Tile size slider wrap rendered");
-    assert!(
-        slider_wrap.left() - body.left() >= px(12.),
-        "slider must leave clearance for left thumb + hover ring: wrap={slider_wrap:?} body={body:?}"
-    );
-    assert!(
-        body.right() - slider_wrap.right() >= px(12.),
-        "slider must leave clearance on right edge too: wrap={slider_wrap:?} body={body:?}"
-    );
-
-    // Top of page (3 segments: Continue, Favourites, Off) stays on one
-    // horizontal line and omits the redundant Installed option.
     assert!(vcx.debug_bounds("look-top-installed").is_none());
     let top_ids = ["look-top-recent", "look-top-favourites", "look-top-none"];
     let top_bounds: Vec<_> = top_ids
@@ -3003,12 +3025,12 @@ fn sort_popover_collapses_more_and_auto_expands_for_secondary(cx: &mut TestAppCo
     };
     settle(cx);
 
-    // Click Sort & Group trigger; More options starts collapsed.
+    // Click unified Filters & Sort trigger; More options starts collapsed.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let trigger = vcx
-            .debug_bounds("library-sort-trigger")
-            .expect("Sort trigger rendered");
+            .debug_bounds("library-filters-trigger")
+            .expect("Filters trigger rendered");
         vcx.simulate_click(trigger.center(), Default::default());
     }
     settle(cx);
@@ -3042,8 +3064,8 @@ fn sort_popover_collapses_more_and_auto_expands_for_secondary(cx: &mut TestAppCo
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let trigger = vcx
-            .debug_bounds("library-sort-trigger")
-            .expect("Sort trigger rendered");
+            .debug_bounds("library-filters-trigger")
+            .expect("Filters trigger rendered");
         vcx.simulate_click(trigger.center(), Default::default());
     }
     settle(cx);
@@ -4049,6 +4071,14 @@ fn look_popover_categories_pill_and_open_look_helper(cx: &mut TestAppContext) {
     settle(cx);
 
     assert!(!backend.settings.app().ui.cover_categories);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let cards = vcx
+            .debug_bounds("look-tab-cards")
+            .expect("Cards tab rendered in Grid Look popover");
+        vcx.simulate_click(cards.center(), Default::default());
+    }
+    settle(cx);
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let pill = vcx

@@ -47,7 +47,7 @@ pub fn install_steam_library_store(store: Arc<SteamStore>, cx: &mut App) {
     cx.set_global(SteamHandle(store));
 }
 
-fn steam_store(cx: &App) -> Option<Arc<SteamStore>> {
+pub(crate) fn steam_store(cx: &App) -> Option<Arc<SteamStore>> {
     cx.try_global::<SteamHandle>().map(|h| h.0.clone())
 }
 
@@ -653,6 +653,7 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
         .debug_selector(|| "steam-library-read".into())
         .small()
         .outline()
+        .rounded(crate::common::PILL)
         .icon(read_icon)
         .label(read_label)
         .loading(reading)
@@ -673,6 +674,7 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
             .debug_selector(|| "steam-library-more".into())
             .xsmall()
             .ghost()
+            .rounded(crate::common::PILL)
             .icon(IconName::Ellipsis)
             .tooltip(t("manage.steam_library.more_actions"))
             .disabled(reading)
@@ -697,20 +699,14 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
             })
     });
 
-    let mut debug_notes = Vec::new();
+    let mut tip_parts = vec![t("manage.steam_library.section_tip").to_string()];
     if state.mode == ClientLibraryMode::Keep {
-        debug_notes.push(t("manage.steam_library.kept_on").to_string());
+        tip_parts.push(t("manage.steam_library.kept_on").to_string());
     }
     if state.marker && !state.own_marker {
-        debug_notes.push(t("manage.steam_library.other_program").to_string());
+        tip_parts.push(t("manage.steam_library.other_program").to_string());
     }
-    let debug_tip = (!debug_notes.is_empty()).then(|| {
-        info_tip(
-            "steam-library-debug",
-            SharedString::from(debug_notes.join("\n\n")),
-            cx,
-        )
-    });
+    let combined_tip = SharedString::from(tip_parts.join("\n\n"));
 
     h_flex()
         .w_full()
@@ -760,12 +756,7 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
                                         .font_medium()
                                         .child(t("manage.steam_library.section_title")),
                                 )
-                                .child(info_tip(
-                                    "steam-library",
-                                    t("manage.steam_library.section_tip"),
-                                    cx,
-                                ))
-                                .children(debug_tip),
+                                .child(info_tip("steam-library", combined_tip, cx)),
                         )
                         .child(
                             div()

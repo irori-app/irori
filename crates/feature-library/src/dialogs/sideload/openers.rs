@@ -49,7 +49,7 @@ impl Render for SideloadFooter {
             return v_flex().id("sideload-footer");
         }
         let adding = state.editing.is_none();
-        let browser = state.platform == SideloadPlatform::Browser;
+        let browser = !state.emulated && state.platform == SideloadPlatform::Browser;
         let saving = state.saving;
         let error = state.error.clone();
         let (hint, ready) = state.readiness_hint(cx);
@@ -101,12 +101,19 @@ impl Render for SideloadFooter {
                             .child(
                                 Button::new("sideload-cancel")
                                     .ghost()
+                                    .rounded_full()
                                     .label(t("library.common.cancel"))
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             )
                             .child(
                                 Button::new("sideload-save")
                                     .primary()
+                                    .rounded_full()
+                                    .icon(if adding {
+                                        IconName::Plus
+                                    } else {
+                                        IconName::Check
+                                    })
                                     .label(submit_label)
                                     .loading(saving)
                                     .disabled(saving)

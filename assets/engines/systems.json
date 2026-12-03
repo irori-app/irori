@@ -698,7 +698,8 @@
         "chd",
         "cso",
         "iso.gz",
-        "bin"
+        "bin",
+        "cue"
       ],
       "folders": [
         "ps2",

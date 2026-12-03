@@ -1,5 +1,5 @@
-//! The "Epic Games" group of Advanced: EOS overlay management and Epic
-//! Games Launcher (EGL) sync, driven through `irori_epic::EpicStore`.
+//! Epic Games store tools displayed directly inside Stores -> Epic Games:
+//! EOS overlay management and Epic Games Launcher (EGL) Wine prefix sync.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -11,23 +11,40 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, PathPromptOptions, Render,
-    SharedString, Styled as _, Subscription, Task, Window, div,
+    App, AppContext as _, Context, Entity, Global, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Task,
+    Window, div,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{OpContext, Outcome};
 use irori_epic::{EosOverlayStatus, EpicStore};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::{LanguageStamp, t, t_args};
 use irori_ui::{backend, models};
 
-use crate::i18n::LanguageStamp;
-use crate::widgets::muted;
+use crate::common::{PILL, card, info_tip};
+
+use super::model::{StatusTone, status_pill};
+
+struct EpicHandle(Option<Arc<EpicStore>>);
+
+impl Global for EpicHandle {}
+
+/// Give the management feature the concrete Epic store, enabling EOS overlay
+/// and Epic Games Launcher (EGL) sync cards inside Stores -> Epic Games.
+pub fn install_epic_store(epic: Option<Arc<EpicStore>>, cx: &mut App) {
+    cx.set_global(EpicHandle(epic));
+}
+
+/// The Epic store handle, when the shell installed it.
+pub(super) fn epic_store(cx: &App) -> Option<Arc<EpicStore>> {
+    cx.try_global::<EpicHandle>().and_then(|h| h.0.clone())
+}
 
 /// A running overlay operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,39 +55,36 @@ enum OverlayOp {
 }
 
 impl OverlayOp {
-    /// Progress line, with the percent when known.
     fn progress_label(self, percent: Option<f32>) -> SharedString {
-        let (plain, with_percent) = match self {
-            OverlayOp::Install => (
-                "settings.eos.progress.installing",
-                "settings.eos.progress.installing_percent",
+        match (self, percent) {
+            (OverlayOp::Install, Some(p)) => t_args(
+                "manage.epic.eos.progress.installing_percent",
+                &[("percent", &format!("{p:.0}"))],
             ),
-            OverlayOp::Update => (
-                "settings.eos.progress.updating",
-                "settings.eos.progress.updating_percent",
+            (OverlayOp::Install, None) => t("manage.epic.eos.progress.installing"),
+            (OverlayOp::Update, Some(p)) => t_args(
+                "manage.epic.eos.progress.updating_percent",
+                &[("percent", &format!("{p:.0}"))],
             ),
-            OverlayOp::Remove => (
-                "settings.eos.progress.removing",
-                "settings.eos.progress.removing_percent",
+            (OverlayOp::Update, None) => t("manage.epic.eos.progress.updating"),
+            (OverlayOp::Remove, Some(p)) => t_args(
+                "manage.epic.eos.progress.removing_percent",
+                &[("percent", &format!("{p:.0}"))],
             ),
-        };
-        match percent {
-            Some(p) => t_args(with_percent, &[("percent", &format!("{p:.0}"))]),
-            None => t(plain),
+            (OverlayOp::Remove, None) => t("manage.epic.eos.progress.removing"),
         }
     }
 
     fn done_label(self) -> SharedString {
-        t(match self {
-            OverlayOp::Install => "settings.eos.done.installed",
-            OverlayOp::Update => "settings.eos.done.updated",
-            OverlayOp::Remove => "settings.eos.done.removed",
-        })
+        match self {
+            OverlayOp::Install => t("manage.epic.eos.done.installed"),
+            OverlayOp::Update => t("manage.epic.eos.done.updated"),
+            OverlayOp::Remove => t("manage.epic.eos.done.removed"),
+        }
     }
 }
 
 /// Whether `latest` is a different version than the installed `current`.
-/// Unknown versions never count as an update.
 pub(crate) fn overlay_update_available(current: Option<&str>, latest: Option<&str>) -> bool {
     match (current, latest) {
         (Some(c), Some(l)) => !c.trim().is_empty() && !l.trim().is_empty() && c.trim() != l.trim(),
@@ -78,25 +92,26 @@ pub(crate) fn overlay_update_available(current: Option<&str>, latest: Option<&st
     }
 }
 
-/// Status line of the overlay.
+/// Status line of the EOS overlay.
 pub(crate) fn overlay_status_text(status: &EosOverlayStatus, latest: Option<&str>) -> SharedString {
     if !status.installed {
-        return t("settings.eos.status.not_installed");
+        return t("manage.epic.eos.status.not_installed");
     }
     let version = status.version.as_deref().filter(|v| !v.is_empty());
     let update = latest.filter(|_| overlay_update_available(status.version.as_deref(), latest));
     match (version, update) {
         (Some(v), Some(l)) => t_args(
-            "settings.eos.status.update_available",
+            "manage.epic.eos.status.update_available",
             &[("version", v), ("latest", l)],
         ),
-        (Some(v), None) => t_args("settings.eos.status.installed_version", &[("version", v)]),
-        _ => t("settings.eos.status.installed"),
+        (Some(v), None) => t_args(
+            "manage.epic.eos.status.installed_version",
+            &[("version", v)],
+        ),
+        _ => t("manage.epic.eos.status.installed"),
     }
 }
 
-/// Progress percent shared with the backend's progress callback; `NaN`
-/// means unknown.
 #[derive(Clone)]
 struct SharedPercent(Arc<AtomicU32>);
 
@@ -115,10 +130,9 @@ impl SharedPercent {
     }
 }
 
-/// EOS overlay status with install, update, check and remove actions.
-pub(crate) struct EosOverlayPanel {
+/// EOS overlay card rendered inside Stores -> Epic Games.
+pub(super) struct EosOverlayPanel {
     epic: Arc<EpicStore>,
-    /// `None` while the first status read runs.
     status: Option<EosOverlayStatus>,
     latest: Option<String>,
     checking: bool,
@@ -129,7 +143,7 @@ pub(crate) struct EosOverlayPanel {
 }
 
 impl EosOverlayPanel {
-    pub(crate) fn new(epic: Arc<EpicStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(epic: Arc<EpicStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
             epic,
             status: None,
@@ -144,8 +158,6 @@ impl EosOverlayPanel {
         this
     }
 
-    /// Read the installed state and the latest known version; with
-    /// `check`, ask legendary to refresh the latest version first.
     fn load(&mut self, check: bool, window: &mut Window, cx: &mut Context<Self>) {
         if check {
             self.checking = true;
@@ -179,7 +191,7 @@ impl EosOverlayPanel {
                         this.status.get_or_insert_with(Default::default);
                         window.push_notification(
                             Notification::error(format!("{e:#}"))
-                                .title(t("settings.eos.error.check")),
+                                .title(t("manage.epic.eos.error.check")),
                             cx,
                         );
                     }
@@ -218,7 +230,6 @@ impl EosOverlayPanel {
                 OverlayOp::Remove => epic.eos_overlay_remove().await.map(|()| Outcome::Done),
             }
         });
-        // Repaint while the operation runs so the progress bar moves.
         self._ticker = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -247,12 +258,12 @@ impl EosOverlayPanel {
                     }
                     Ok(Outcome::Abort) => {}
                     Ok(Outcome::Error(e)) => window.push_notification(
-                        Notification::error(e).title(t("settings.eos.error.operation")),
+                        Notification::error(e).title(t("manage.epic.eos.error.operation")),
                         cx,
                     ),
                     Err(e) => window.push_notification(
                         Notification::error(format!("{e:#}"))
-                            .title(t("settings.eos.error.operation")),
+                            .title(t("manage.epic.eos.error.operation")),
                         cx,
                     ),
                 }
@@ -269,15 +280,21 @@ impl EosOverlayPanel {
         window.open_alert_dialog(cx, move |alert, _, _| {
             let weak = weak.clone();
             alert
-                .title(t("settings.eos.remove.title"))
-                .description(t("settings.eos.remove.description"))
+                .title(t("manage.epic.eos.remove.title"))
+                .description(t("manage.epic.eos.remove.description"))
                 .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.common.remove"))
+                .cancel_text(t("manage.login.cancel"))
+                .ok_text(t("manage.epic.eos.remove.confirm"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
-                    weak.update(cx, |this, cx| this.start(OverlayOp::Remove, window, cx))
-                        .ok();
+                    let handle = window.window_handle();
+                    let weak = weak.clone();
+                    cx.defer(move |cx| {
+                        let _ = handle.update(cx, |_, window, cx| {
+                            weak.update(cx, |this, cx| this.start(OverlayOp::Remove, window, cx))
+                                .ok();
+                        });
+                    });
                     true
                 })
         });
@@ -286,112 +303,164 @@ impl EosOverlayPanel {
 
 impl Render for EosOverlayPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(status) = &self.status else {
-            return v_flex().child(muted(t("settings.eos.status.checking"), cx));
-        };
-        if let Some(op) = self.op {
+        let muted = cx.theme().muted_foreground;
+        let body = if let Some(op) = self.op {
             let percent = self.percent.get();
             let label = op.progress_label(percent);
-            return v_flex().gap_2().w_full().child(
-                h_flex()
-                    .gap_3()
-                    .child(
-                        Progress::new("eos-overlay-progress")
-                            .accessibility_label(t("settings.eos.progress.label"))
-                            .loading(percent.is_none())
-                            .value(percent.unwrap_or(0.))
-                            .flex_1(),
-                    )
-                    .child(div().text_sm().flex_shrink_0().child(label))
-                    .when(op != OverlayOp::Remove, |r| {
-                        r.child(
-                            Button::new("eos-overlay-cancel")
-                                .ghost()
-                                .small()
-                                .label(t("settings.common.cancel"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(t) = &this.cancel {
-                                        t.cancel();
-                                    }
-                                    cx.notify();
-                                })),
-                        )
-                    }),
-            );
-        }
-        let update = overlay_update_available(status.version.as_deref(), self.latest.as_deref());
-        let installed = status.installed;
-        let status_tag = if !installed {
-            Tag::secondary()
-                .xsmall()
-                .outline()
-                .child(t("settings.eos.status.not_installed"))
-        } else if update {
-            Tag::warning()
-                .xsmall()
-                .child(overlay_status_text(status, self.latest.as_deref()))
-        } else {
-            Tag::success()
-                .xsmall()
-                .child(overlay_status_text(status, self.latest.as_deref()))
-        };
-        let actions = if installed {
             h_flex()
-                .gap_2()
-                .flex_shrink_0()
-                .when(update, |r| {
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .gap_2p5()
+                .child(
+                    Progress::new("eos-overlay-progress")
+                        .accessibility_label(t("manage.epic.eos.progress.label"))
+                        .loading(percent.is_none())
+                        .value(percent.unwrap_or(0.))
+                        .flex_1(),
+                )
+                .child(div().text_xs().flex_shrink_0().child(label))
+                .when(op != OverlayOp::Remove, |r| {
                     r.child(
-                        Button::new("eos-overlay-update")
-                            .primary()
+                        Button::new("eos-overlay-cancel")
+                            .ghost()
                             .small()
-                            .label(t("settings.eos.update"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.start(OverlayOp::Update, window, cx)
+                            .rounded(PILL)
+                            .label(t("manage.login.cancel"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(t) = &this.cancel {
+                                    t.cancel();
+                                }
+                                cx.notify();
                             })),
                     )
                 })
-                .child(
-                    Button::new("eos-overlay-check")
-                        .small()
-                        .outline()
-                        .icon(IconName::RefreshCw)
-                        .label(t("settings.eos.check_updates"))
-                        .loading(self.checking)
-                        .disabled(self.checking)
-                        .on_click(cx.listener(|this, _, window, cx| this.load(true, window, cx))),
+                .into_any_element()
+        } else if let Some(status) = &self.status {
+            let update =
+                overlay_update_available(status.version.as_deref(), self.latest.as_deref());
+            let installed = status.installed;
+            let pill = if !installed {
+                status_pill(
+                    t("manage.epic.eos.status.not_installed"),
+                    StatusTone::Muted,
+                    cx,
                 )
-                .child(
-                    Button::new("eos-overlay-remove")
-                        .small()
-                        .ghost()
-                        .danger()
-                        .label(t("settings.eos.remove.action"))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.confirm_remove(window, cx)),
-                        ),
+            } else if update {
+                status_pill(
+                    overlay_status_text(status, self.latest.as_deref()),
+                    StatusTone::Warning,
+                    cx,
                 )
-        } else {
-            h_flex().gap_2().flex_shrink_0().child(
-                Button::new("eos-overlay-install")
-                    .primary()
-                    .small()
-                    .icon(IconName::Download)
-                    .label(t("settings.common.install"))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.start(OverlayOp::Install, window, cx)
-                    })),
-            )
-        };
-        v_flex().w_full().child(
+            } else {
+                status_pill(
+                    overlay_status_text(status, self.latest.as_deref()),
+                    StatusTone::Connected,
+                    cx,
+                )
+            };
+            let actions = if installed {
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .flex_shrink_0()
+                    .when(update, |r| {
+                        r.child(
+                            Button::new("eos-overlay-update")
+                                .primary()
+                                .small()
+                                .rounded(PILL)
+                                .label(t("manage.epic.eos.update"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.start(OverlayOp::Update, window, cx)
+                                })),
+                        )
+                    })
+                    .child(
+                        Button::new("eos-overlay-check")
+                            .small()
+                            .outline()
+                            .rounded(PILL)
+                            .icon(IconName::RefreshCw)
+                            .label(t("manage.epic.eos.check_updates"))
+                            .loading(self.checking)
+                            .disabled(self.checking)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.load(true, window, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("eos-overlay-remove")
+                            .small()
+                            .ghost()
+                            .danger()
+                            .rounded(PILL)
+                            .label(t("manage.epic.eos.remove.action"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.confirm_remove(window, cx)),
+                            ),
+                    )
+            } else {
+                h_flex().flex_shrink_0().child(
+                    Button::new("eos-overlay-install")
+                        .primary()
+                        .small()
+                        .rounded(PILL)
+                        .icon(IconName::Download)
+                        .label(t("manage.epic.eos.install"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.start(OverlayOp::Install, window, cx)
+                        })),
+                )
+            };
             h_flex()
                 .w_full()
-                .gap_3()
                 .flex_wrap()
                 .items_center()
                 .justify_between()
-                .child(status_tag)
-                .child(actions),
-        )
+                .gap_2()
+                .child(pill)
+                .child(actions)
+                .into_any_element()
+        } else {
+            div()
+                .text_xs()
+                .text_color(muted)
+                .child(t("manage.epic.eos.status.checking"))
+                .into_any_element()
+        };
+
+        card(cx)
+            .id("store-epic-eos-overlay")
+            .debug_selector(|| "store-epic-eos-overlay".into())
+            .overflow_hidden()
+            .p_4()
+            .gap_3()
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(muted)
+                                    .child(t("manage.epic.eos.title")),
+                            )
+                            .child(info_tip("epic-eos-tip", t("manage.epic.eos.tip"), cx)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(t("manage.epic.eos.help")),
+                    ),
+            )
+            .child(body)
     }
 }
 
@@ -399,7 +468,7 @@ fn egl_path_hint() -> SharedString {
     if cfg!(windows) {
         r"C:\ProgramData\Epic\EpicGamesLauncher\Data".into()
     } else {
-        t("settings.egl.prefix_placeholder")
+        t("manage.epic.egl.prefix_placeholder")
     }
 }
 
@@ -408,13 +477,13 @@ fn egl_path_hint() -> SharedString {
 pub(crate) fn egl_prefix_from_text(text: &str) -> Result<PathBuf, String> {
     let text = text.trim();
     if text.is_empty() {
-        return Err(t("settings.egl.prefix_required").into());
+        return Err(t("manage.epic.egl.prefix_required").into());
     }
     Ok(irori_core::paths::expand_home(text))
 }
 
-/// Link legendary with an Epic Games Launcher in a Wine prefix, or unlink.
-pub(crate) struct EglSyncPanel {
+/// Epic Games Launcher (EGL) sync card rendered inside Stores -> Epic Games.
+pub(super) struct EglSyncPanel {
     epic: Arc<EpicStore>,
     input: Entity<InputState>,
     busy: bool,
@@ -424,7 +493,7 @@ pub(crate) struct EglSyncPanel {
 }
 
 impl EglSyncPanel {
-    pub(crate) fn new(epic: Arc<EpicStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(epic: Arc<EpicStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let linked = backend(cx).settings.app().egs_linked_path.clone();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -458,7 +527,7 @@ impl EglSyncPanel {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some(t("settings.egl.select_prefix")),
+            prompt: Some(t("manage.epic.egl.select_prefix")),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = rx.await
@@ -477,7 +546,6 @@ impl EglSyncPanel {
         .detach();
     }
 
-    /// Link (`link == true`) with the typed prefix, or unlink.
     fn sync(&mut self, link: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -500,7 +568,7 @@ impl EglSyncPanel {
         let target = prefix.clone();
         let not_folder = prefix.as_ref().map(|p| {
             t_args(
-                "settings.egl.not_a_folder",
+                "manage.epic.egl.not_a_folder",
                 &[("path", &p.display().to_string())],
             )
         });
@@ -531,16 +599,15 @@ impl EglSyncPanel {
                         }
                         window.push_notification(
                             Notification::success(if prefix.is_some() {
-                                t("settings.egl.synced")
+                                t("manage.epic.egl.synced")
                             } else {
-                                t("settings.egl.unlinked")
+                                t("manage.epic.egl.unlinked")
                             }),
                             cx,
                         );
                         models::refresh_library(true, cx);
                     }
                     Err(e) => {
-                        // The previous link stays in place (Heroic clears it on failure).
                         this.error = Some(format!("{e:#}").into());
                     }
                 }
@@ -565,54 +632,78 @@ impl Render for EglSyncPanel {
         let linked = backend(cx).settings.app().egs_linked_path.clone();
         let is_linked = !linked.is_empty();
         let danger = cx.theme().danger;
-        let muted_fg = cx.theme().muted_foreground;
+        let muted = cx.theme().muted_foreground;
         let busy = self.busy;
-        let status_tag = if is_linked {
-            Tag::success()
-                .xsmall()
-                .child(t("settings.egl.status_linked"))
+        let pill = if is_linked {
+            status_pill(
+                t("manage.epic.egl.status_linked"),
+                StatusTone::Connected,
+                cx,
+            )
         } else {
-            Tag::secondary()
-                .xsmall()
-                .outline()
-                .child(t("settings.egl.status_not_linked"))
+            status_pill(
+                t("manage.epic.egl.status_not_linked"),
+                StatusTone::Muted,
+                cx,
+            )
         };
-        v_flex()
-            .gap_2()
-            .w_full()
+
+        card(cx)
+            .id("store-epic-egl-sync")
+            .debug_selector(|| "store-epic-egl-sync".into())
+            .overflow_hidden()
+            .p_4()
+            .gap_3()
             .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .flex_wrap()
-                    .child(status_tag)
-                    .when(is_linked, |row| {
-                        row.child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .text_color(muted_fg)
-                                .child(t_args("settings.egl.linked", &[("path", &linked)])),
-                        )
-                    }),
+                v_flex()
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .text_color(muted)
+                                            .child(t("manage.epic.egl.title")),
+                                    )
+                                    .child(info_tip("epic-egl-tip", t("manage.epic.egl.tip"), cx)),
+                            )
+                            .child(pill),
+                    )
+                    .child(div().text_xs().text_color(muted).child(if is_linked {
+                        t_args("manage.epic.egl.linked", &[("path", &linked)])
+                    } else {
+                        t("manage.epic.egl.help")
+                    })),
             )
             .child(
                 h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
                     .gap_2()
                     .child(
                         Input::new(&self.input)
                             .id("egl-sync-prefix")
-                            .aria_label(t("settings.egl.prefix_label"))
+                            .aria_label(t("manage.epic.egl.prefix_label"))
                             .disabled(busy)
                             .flex_1()
+                            .min_w(gpui_kit::rems(12.))
                             .suffix(
                                 Button::new("egl-sync-pick")
                                     .ghost()
                                     .xsmall()
+                                    .rounded(PILL)
                                     .icon(IconName::FolderOpen)
-                                    .tooltip(t("settings.picker.choose_folder"))
+                                    .tooltip(t("manage.epic.egl.select_prefix"))
                                     .disabled(busy)
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.pick(window, cx)),
@@ -623,10 +714,11 @@ impl Render for EglSyncPanel {
                         Button::new("egl-sync-link")
                             .outline()
                             .small()
+                            .rounded(PILL)
                             .label(if linked.is_empty() {
-                                t("settings.egl.sync")
+                                t("manage.epic.egl.sync")
                             } else {
-                                t("settings.egl.sync_again")
+                                t("manage.epic.egl.sync_again")
                             })
                             .loading(busy)
                             .disabled(busy)
@@ -639,7 +731,8 @@ impl Render for EglSyncPanel {
                             Button::new("egl-sync-unlink")
                                 .ghost()
                                 .small()
-                                .label(t("settings.egl.unlink"))
+                                .rounded(PILL)
+                                .label(t("manage.epic.egl.unlink"))
                                 .disabled(busy)
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.sync(false, window, cx)),

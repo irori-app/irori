@@ -177,9 +177,122 @@ impl RenderOnce for MoreIconsTrigger {
 
 type IconPickCallback = Rc<dyn Fn(&'static str, &mut Window, &mut App)>;
 
-/// Searchable popover displaying all 64 curated collection icons.
+/// Category filter tabs inside [`IconPickerPopover`] matching the 6 sections of
+/// `irori_ui::categories::ICON_CATALOG`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IconGroup {
+    All,
+    Action,
+    Fantasy,
+    Strategy,
+    Media,
+    Cozy,
+    Awards,
+}
+
+impl IconGroup {
+    const ALL: [Self; 7] = [
+        Self::All,
+        Self::Action,
+        Self::Fantasy,
+        Self::Strategy,
+        Self::Media,
+        Self::Cozy,
+        Self::Awards,
+    ];
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Action => "action",
+            Self::Fantasy => "fantasy",
+            Self::Strategy => "strategy",
+            Self::Media => "media",
+            Self::Cozy => "cozy",
+            Self::Awards => "awards",
+        }
+    }
+
+    fn label(self) -> SharedString {
+        match self {
+            Self::All => t("library.collection.icon_group.all"),
+            Self::Action => t("library.collection.icon_group.action"),
+            Self::Fantasy => t("library.collection.icon_group.fantasy"),
+            Self::Strategy => t("library.collection.icon_group.strategy"),
+            Self::Media => t("library.collection.icon_group.media"),
+            Self::Cozy => t("library.collection.icon_group.cozy"),
+            Self::Awards => t("library.collection.icon_group.awards"),
+        }
+    }
+
+    /// Inclusive index range in `ICON_CATALOG` (64 entries grouped by theme).
+    fn matches_index(self, ix: usize) -> bool {
+        match self {
+            Self::All => true,
+            Self::Action => ix < 9,
+            Self::Fantasy => (9..19).contains(&ix),
+            Self::Strategy => (19..29).contains(&ix),
+            Self::Media => (29..41).contains(&ix),
+            Self::Cozy => (41..52).contains(&ix),
+            Self::Awards => ix >= 52,
+        }
+    }
+}
+
+/// Turn an icon slug like `"wand-sparkles"` into `"Wand sparkles"` for tooltips.
+fn icon_tooltip(slug: &str) -> SharedString {
+    let mut out = String::with_capacity(slug.len());
+    for (ix, ch) in slug.chars().enumerate() {
+        if ch == '-' {
+            out.push(' ');
+        } else if ix == 0 {
+            for upper in ch.to_uppercase() {
+                out.push(upper);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out.into()
+}
+
+/// Frosted obsidian glass shell matching Display, Filters, and Edit tabs popovers.
+fn glass_popover_frame(content: impl IntoElement, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let is_dark = theme.mode.is_dark();
+    let glass_bg = theme.popover.opacity(if is_dark { 0.95 } else { 0.98 });
+    let specular = if is_dark {
+        gpui_kit::white().opacity(0.08)
+    } else {
+        gpui_kit::white().opacity(0.6)
+    };
+    v_flex()
+        .relative()
+        .overflow_hidden()
+        .p_3()
+        .rounded(rems(0.9))
+        .bg(glass_bg)
+        .text_color(theme.popover_foreground)
+        .border_1()
+        .border_color(irori_ui::surface::hairline_strong(cx))
+        .shadow(irori_ui::surface::elevation_shadow(cx))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(gpui_kit::px(1.))
+                .bg(specular),
+        )
+        .child(content)
+        .into_any_element()
+}
+
+/// Searchable popover displaying all 64 curated collection icons with category filters.
 pub(crate) struct IconPickerPopover {
     search: Entity<InputState>,
+    group: IconGroup,
     selected_slug: String,
     tint_colour: Option<String>,
     on_pick: IconPickCallback,
@@ -204,6 +317,7 @@ impl IconPickerPopover {
         });
         Self {
             search,
+            group: IconGroup::All,
             selected_slug: selected_slug.unwrap_or("sparkles").to_owned(),
             tint_colour,
             on_pick: Rc::new(on_pick),
@@ -223,6 +337,7 @@ impl IconPickerPopover {
     }
 
     pub(crate) fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.group = IconGroup::All;
         if !self.search.read(cx).value().is_empty() {
             self.search
                 .update(cx, |s, cx| s.set_value(String::new(), window, cx));
@@ -233,22 +348,72 @@ impl IconPickerPopover {
 impl Render for IconPickerPopover {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let query = text(&self.search, cx);
-        let matches = filter_icons(&query);
+        let searching = !query.trim().is_empty();
+        let matches: Vec<&'static irori_ui::categories::IconEntry> = if searching {
+            filter_icons(&query)
+        } else {
+            irori_ui::categories::ICON_CATALOG
+                .iter()
+                .enumerate()
+                .filter(|(ix, _)| self.group.matches_index(*ix))
+                .map(|(_, entry)| entry)
+                .collect()
+        };
         let theme = cx.theme();
         let primary = theme.primary;
         let tint = irori_ui::categories::colour(self.tint_colour.as_deref(), cx).unwrap_or(primary);
         let active_fg = legible(tint, &[theme.background], TEXT_CONTRAST, cx);
         let muted = theme.muted_foreground;
         let fg = theme.foreground;
-        let border = theme.border;
+        let hairline = irori_ui::surface::hairline_color(cx);
         let idle_bg = theme.secondary.opacity(0.32);
         let hover_bg = theme.secondary.opacity(0.75);
         let radius = theme.radius;
+        let active_group = self.group;
+
+        let group_chips = (!searching).then(|| {
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .gap_1()
+                .children(IconGroup::ALL.into_iter().map(|group| {
+                    let active = group == active_group;
+                    h_flex()
+                        .id(SharedString::from(format!("icon-group-{}", group.id())))
+                        .px_2()
+                        .py_0p5()
+                        .rounded_full()
+                        .border_1()
+                        .text_xs()
+                        .cursor_pointer()
+                        .when_else(
+                            active,
+                            |el| {
+                                el.bg(tint.opacity(0.18))
+                                    .border_color(tint.opacity(0.45))
+                                    .font_semibold()
+                                    .text_color(active_fg)
+                            },
+                            |el| {
+                                el.bg(idle_bg)
+                                    .border_color(hairline)
+                                    .font_medium()
+                                    .text_color(muted)
+                                    .hover(move |s| s.bg(hover_bg).text_color(fg))
+                            },
+                        )
+                        .child(group.label())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.group = group;
+                            cx.notify();
+                        }))
+                }))
+        });
 
         v_flex()
             .id("collection-icon-popover-body")
             .debug_selector(|| "collection-icon-popover-body".into())
-            .w(rems(19.5))
+            .w(rems(21.5))
             .gap_2()
             .child(
                 Input::new(&self.search)
@@ -256,6 +421,7 @@ impl Render for IconPickerPopover {
                     .cleanable(true)
                     .prefix(Icon::new(IconName::Search).xsmall()),
             )
+            .children(group_chips)
             .child(if matches.is_empty() {
                 div()
                     .w_full()
@@ -286,11 +452,12 @@ impl Render for IconPickerPopover {
                                     .size_full()
                                     .overflow_y_scrollbar()
                                     .pr_3()
-                                    .child(h_flex().w_full().flex_wrap().gap_1().children(
+                                    .child(h_flex().w_full().flex_wrap().gap_1p5().children(
                                         matches.into_iter().map(|entry| {
                                             let slug = entry.slug;
                                             let selected = self.selected_slug == slug;
                                             let on_pick = self.on_pick.clone();
+                                            let tip = icon_tooltip(slug);
                                             div()
                                                 .id(SharedString::from(format!(
                                                     "collection-more-icon-{slug}"
@@ -298,7 +465,7 @@ impl Render for IconPickerPopover {
                                                 .debug_selector(move || {
                                                     format!("collection-more-icon-{slug}")
                                                 })
-                                                .size(rems(1.8))
+                                                .size(rems(1.9))
                                                 .rounded(radius)
                                                 .border_1()
                                                 .cursor_pointer()
@@ -306,6 +473,9 @@ impl Render for IconPickerPopover {
                                                 .flex()
                                                 .items_center()
                                                 .justify_center()
+                                                .tooltip(move |window, cx| {
+                                                    Tooltip::new(tip.clone()).build(window, cx)
+                                                })
                                                 .when(selected, |el| {
                                                     el.bg(tint.opacity(0.2))
                                                         .border_color(tint)
@@ -313,7 +483,7 @@ impl Render for IconPickerPopover {
                                                 })
                                                 .when(!selected, |el| {
                                                     el.bg(idle_bg)
-                                                        .border_color(border)
+                                                        .border_color(hairline)
                                                         .text_color(muted)
                                                         .hover(move |s| {
                                                             s.bg(hover_bg).text_color(fg)
@@ -422,13 +592,14 @@ pub(crate) fn render_colour_picker<V: 'static>(
                 }))
                 .child(
                     Popover::new("collection-colour-wheel-popover")
+                        .appearance(false)
                         .anchor(Anchor::TopLeft)
                         .open(popover_open)
                         .trigger(CustomColourTrigger::new(custom_colour, custom_tip))
                         .on_open_change(cx.listener(move |this, open: &bool, window, cx| {
                             on_popover_toggle(this, *open, window, cx);
                         }))
-                        .content(move |_, _, _| color_wheel.clone()),
+                        .content(move |_, _, cx| glass_popover_frame(color_wheel.clone(), cx)),
                 ),
         )
         .into_any_element()
@@ -488,6 +659,7 @@ pub(crate) fn render_icon_picker<V: 'static>(
                         irori_ui::categories::icon_by_name(Some(slug.as_str()), IconName::Sparkles);
                     let id_slug = slug.clone();
                     let dbg_slug = slug.clone();
+                    let tip = icon_tooltip(&slug);
                     div()
                         .id(SharedString::from(format!("collection-icon-{id_slug}")))
                         .debug_selector(move || format!("collection-icon-{dbg_slug}"))
@@ -499,6 +671,7 @@ pub(crate) fn render_icon_picker<V: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
+                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                         .when(selected, |el| {
                             el.bg(tint.opacity(0.2))
                                 .border_color(tint)
@@ -517,13 +690,14 @@ pub(crate) fn render_icon_picker<V: 'static>(
                 }))
                 .child(
                     Popover::new("collection-icon-popover")
+                        .appearance(false)
                         .anchor(Anchor::TopRight)
                         .open(popover_open)
                         .trigger(MoreIconsTrigger::new(t("library.collection.more_icons")))
                         .on_open_change(cx.listener(move |this, open: &bool, window, cx| {
                             on_popover_toggle(this, *open, window, cx);
                         }))
-                        .content(move |_, _, _| icon_popover.clone()),
+                        .content(move |_, _, cx| glass_popover_frame(icon_popover.clone(), cx)),
                 ),
         )
         .into_any_element()

@@ -33,10 +33,35 @@ impl Render for AddFolderDialog {
         )
         .h(rems((count.min(7) as f32) * ROW_REMS))
         .w_full();
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let hint_bg = cx.theme().secondary.opacity(0.4);
+        let unrecognized_roms = self.unrecognized_roms;
         v_flex()
             .id("folder-dialog-body")
             .gap_3()
             .child(div().text_sm().text_color(muted).child(summary))
+            .when(count == 0 && unrecognized_roms > 0, |d| {
+                d.child(
+                    h_flex()
+                        .items_start()
+                        .gap_2()
+                        .px_3()
+                        .py_2()
+                        .rounded(rems(0.75))
+                        .bg(hint_bg)
+                        .border_1()
+                        .border_color(hairline)
+                        .text_xs()
+                        .text_color(muted)
+                        .child(Icon::new(IconName::Info).xsmall().mt_0p5().flex_shrink_0())
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(t("library.folder.unrecognized_roms_hint")),
+                        ),
+                )
+            })
             .when(count > 0, |d| {
                 d.child(
                     h_flex()
@@ -102,23 +127,41 @@ impl Render for AddFolderDialog {
                     .child(
                         Button::new("folder-cancel")
                             .ghost()
+                            .rounded_full()
                             .label(t("library.common.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
-                    .child(
-                        Button::new("folder-add")
-                            .primary()
-                            .icon(IconName::Plus)
-                            .label(match picked {
-                                1 => t("library.folder.add_one"),
-                                n => {
-                                    t_args("library.folder.add_other", &[("count", &n.to_string())])
-                                }
-                            })
-                            .loading(self.adding)
-                            .disabled(picked == 0 || self.adding)
-                            .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
-                    ),
+                    .when(count == 0, |footer| {
+                        footer.child(
+                            Button::new("folder-add-single")
+                                .primary()
+                                .rounded_full()
+                                .icon(IconName::Plus)
+                                .label(t("library.folder.add_single"))
+                                .on_click(|_, window, cx| {
+                                    window.close_dialog(cx);
+                                    crate::dialogs::sideload::open_add_game_dialog(window, cx);
+                                }),
+                        )
+                    })
+                    .when(count > 0, |footer| {
+                        footer.child(
+                            Button::new("folder-add")
+                                .primary()
+                                .rounded_full()
+                                .icon(IconName::Plus)
+                                .label(match picked {
+                                    1 => t("library.folder.add_one"),
+                                    n => t_args(
+                                        "library.folder.add_other",
+                                        &[("count", &n.to_string())],
+                                    ),
+                                })
+                                .loading(self.adding)
+                                .disabled(picked == 0 || self.adding)
+                                .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
+                        )
+                    }),
             )
     }
 }

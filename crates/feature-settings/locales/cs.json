@@ -2773,7 +2773,6 @@
   "settings.subtab.advanced.artwork": "Grafika a metadata",
   "settings.subtab.advanced.compat": "Epic a Wine",
   "settings.subtab.advanced.compat_windows": "Nástroje Epic",
-  "settings.subtab.advanced.imports": "Importy",
   "settings.group.artwork_sources": "Zdroje grafiky a metadat",
   "settings.group_desc.artwork_sources": "Povolte volitelné poskytovatele pro doplnění chybějících obalů, štítků a podrobností o hrách.",
   "settings.group.artwork_cache": "Mezipaměť grafiky",
