@@ -1251,6 +1251,25 @@ fn build(plan: &Plan, measurer: &mut Measurer, drives: Vec<Drive>) -> StorageRep
             });
         }
     }
+    let mut mod_mirrors: HashSet<PathBuf> = HashSet::new();
+    for dir in &game_dirs {
+        if let Some(parent) = dir.parent() {
+            let mirror = parent.join(irori_mods::mirror::MIRROR_DIR_NAME);
+            if mirror.is_dir() {
+                mod_mirrors.insert(resolve(&mirror));
+            }
+        }
+    }
+    for mirror in mod_mirrors {
+        if let Some(size) = measurer.measure(&mirror) {
+            located.push(Located {
+                holding: Holding::IroriData,
+                path: mirror,
+                bytes: size.bytes,
+                game: None,
+            });
+        }
+    }
     let mut art: Vec<CleanupItem> = Vec::new();
     let thumbs = paths.images_dir().join("thumbs");
     if let Some(s) = measurer.measure(&thumbs).filter(|s| s.bytes > 0) {

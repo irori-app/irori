@@ -31,6 +31,7 @@ mod fsutil;
 pub mod gamebanana;
 pub mod layout;
 mod library;
+pub mod mirror;
 mod model;
 mod net;
 pub mod nexus;

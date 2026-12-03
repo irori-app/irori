@@ -228,7 +228,7 @@ Key environment variables: `IRORI_HOME` (relocate config/data/cache), `IRORI_LOG
 
 ### Mods (`irori-mods`)
 
-- Stored under `<data>/mods/<runner>/<app>/` (`mods.json`, `<mod>/files/`, `.written/`, `deployment.json`) with `[a-z0-9-]` IDs only.
+- Stored under `<data>/mods/<runner>/<app>/` (`mods.json`, `<mod>/files/`, `.written/`, `deployment.json`) with `[a-z0-9-]` IDs only. On Windows cross-drive installs, `crates/mods/src/mirror.rs` incrementally mirrors enabled mods into `<game_parent>/.irori-mods/<runner>/<app>/` so launches use instant NTFS hard links while preserving `<data>/mods` untouched and capturing in-place game edits into `.written/`.
 - Applied right before `store.launch` and restored after session exit (`recover_mods` cleans crash leftovers at app start, never during CLI runs).
 - Never delete game files: link deployment writes the full manifest first, renames replaced files to `<name>.irori-original`, validates `fs_guard::ensure_deletable`, retries Windows sharing locks up to 5 s, and preserves game writes in `.written/`. Linux `fuse-overlayfs` leaves the game directory untouched as a lower layer.
 - Supports Bethesda `Plugins.txt`/`ini` management (`bethesda.json`), Unreal Engine `~mods` layouts, Wine proxy DLL overrides (`PROXY_DLLS`), safe archive extraction (`archive_guard`, zero symlinks), data-only FOMOD XML, Thunderstore (`ror2mm://`), and Nexus Mods (`nxm://`, personal API key in `irori_secrets`).
