@@ -143,8 +143,8 @@ pub(super) fn commit(stage: &Path, root: &Path, name: &str) -> io::Result<()> {
     fs::File::open(&from)?.sync_all()?;
     crate::install::state::begin(root)?;
     fs::rename(&from, &to)?;
-    fs::File::open(to.parent().unwrap())?.sync_all()?;
-    fs::File::open(from.parent().unwrap())?.sync_all()
+    fs::File::open(to.parent().unwrap_or(root))?.sync_all()?;
+    fs::File::open(from.parent().unwrap_or(stage))?.sync_all()
 }
 
 pub(super) fn completed(

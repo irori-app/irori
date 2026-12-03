@@ -569,12 +569,9 @@ impl TokenManager {
             slot.epoch = epoch();
         }
         if selected == AccountRole::License
-            && s.store
-                .credentials
-                .as_ref()
-                .is_some_and(|c| c.authenticated)
+            && let Some(creds) = s.store.credentials.clone().filter(|c| c.authenticated)
         {
-            s.remember(s.store.credentials.clone().unwrap())?;
+            s.remember(creds)?;
         }
         self.write_accounts_unlocked(&s)
     }

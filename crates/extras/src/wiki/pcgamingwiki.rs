@@ -131,12 +131,16 @@ fn rating(text: &str, names: &[&str]) -> Option<Support> {
     })
 }
 
-static ENGINE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\{\{Infobox game/row/engine\s*\|\s*([^|}\n]+)").unwrap());
-static FIXBOX: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\{\{\s*fixbox").unwrap());
-static REFS: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?s)<ref[^>]*/>|<ref[^>]*>.*?</ref>").unwrap());
-static PATH_TOKEN: Lazy<Regex> = Lazy::new(|| Regex::new(r"\{\{\s*[pP]\s*\|([^}|]*)\}\}").unwrap());
+static ENGINE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"\{\{Infobox game/row/engine\s*\|\s*([^|}\n]+)").expect("static regex is valid")
+});
+static FIXBOX: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?i)\{\{\s*fixbox").expect("static regex is valid"));
+static REFS: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?s)<ref[^>]*/>|<ref[^>]*>.*?</ref>").expect("static regex is valid")
+});
+static PATH_TOKEN: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"\{\{\s*[pP]\s*\|([^}|]*)\}\}").expect("static regex is valid"));
 
 /// The wiki's path token `{{p|<name>}}` spelt out.
 fn path_token(name: &str) -> String {
@@ -271,22 +275,33 @@ impl PcGamingWikiInfo {
     }
 }
 
-static METACRITIC: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)game/row/reception\|Metacritic\|(\S+)\|([0-9]+)").unwrap());
-static OPENCRITIC: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)game/row/reception\|OpenCritic\|(\S+)\|([0-9]+)").unwrap());
-static IGDB: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)game/row/reception\|IGDB\|(\S+)\|([0-9]+)").unwrap());
-static STEAM_ID: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)steam appid {2}= ([0-9]+)").unwrap());
-static HLTB_ID: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)hltb {9}= ([0-9]+)").unwrap());
-static D3D: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)direct3d versions {6}= (.+)").unwrap());
-static GENRES: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"game/row/taxonomy/genres\s*\|\s*(.*?)\s*\}\}").unwrap());
-static MODES: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"game/row/taxonomy/modes\s*\|\s*(.*?)\s*\}\}").unwrap());
+static METACRITIC: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?m)game/row/reception\|Metacritic\|(\S+)\|([0-9]+)")
+        .expect("static regex is valid")
+});
+static OPENCRITIC: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?m)game/row/reception\|OpenCritic\|(\S+)\|([0-9]+)")
+        .expect("static regex is valid")
+});
+static IGDB: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?m)game/row/reception\|IGDB\|(\S+)\|([0-9]+)").expect("static regex is valid")
+});
+static STEAM_ID: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?m)steam appid {2}= ([0-9]+)").expect("static regex is valid"));
+static HLTB_ID: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?m)hltb {9}= ([0-9]+)").expect("static regex is valid"));
+static D3D: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?m)direct3d versions {6}= (.+)").expect("static regex is valid"));
+static GENRES: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"game/row/taxonomy/genres\s*\|\s*(.*?)\s*\}\}").expect("static regex is valid")
+});
+static MODES: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"game/row/taxonomy/modes\s*\|\s*(.*?)\s*\}\}").expect("static regex is valid")
+});
 /// One field of the `{{Network/Multiplayer}}` table (`|online play modes = Co-op, Versus`).
 static NETWORK_FIELD: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?m)^\|\s*(local play|lan play|online play)( modes)?\s*=[ \t]*(.*?)\s*$").unwrap()
+    Regex::new(r"(?m)^\|\s*(local play|lan play|online play)( modes)?\s*=[ \t]*(.*?)\s*$")
+        .expect("static regex is valid")
 });
 
 /// Game modes of a page: "Singleplayer" in the infobox's modes, local,
@@ -331,7 +346,8 @@ pub fn game_modes(text: &str) -> Vec<GameMode> {
     irori_core::game_mode::normalized(modes)
 }
 
-static RELEASE: Lazy<Regex> = Lazy::new(|| Regex::new(r"game/row/date\|([^|]+)\|([^}]*)").unwrap());
+static RELEASE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"game/row/date\|([^|]+)\|([^}]*)").expect("static regex is valid"));
 
 fn score(re: &Regex, text: &str) -> GameScore {
     re.captures(text)
@@ -419,8 +435,9 @@ pub fn names_gog_id(wikitext: &str, gog_id: &str) -> bool {
         .any(|c| c[1].split(',').any(|id| id.trim() == gog_id))
 }
 
-static GOG_IDS: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?m)^\|gogcom id(?: side)? *= *([0-9, ]+)").unwrap());
+static GOG_IDS: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?m)^\|gogcom id(?: side)? *= *([0-9, ]+)").expect("static regex is valid")
+});
 
 /// The pages of a `prop=revisions` answer (`formatversion=2`), as
 /// (page id, wikitext), in the order asked.

@@ -354,6 +354,7 @@ pub async fn register_url_scheme(launcher: &LauncherCommand) -> Result<()> {
 }
 
 #[cfg(all(test, target_os = "macos"))]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     #[tokio::test]

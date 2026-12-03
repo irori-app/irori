@@ -17,7 +17,7 @@ pub struct MemoryBackend {
 
 impl TokenBackend for MemoryBackend {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, TokenStoreError> {
-        let mut map = self.inner.lock().unwrap();
+        let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(slot) = map.get(key) {
             if slot.expires_at.is_some_and(|exp| exp <= Instant::now()) {
                 map.remove(key);
@@ -29,7 +29,7 @@ impl TokenBackend for MemoryBackend {
     }
 
     fn set(&self, key: &str, value: &[u8]) -> Result<(), TokenStoreError> {
-        self.inner.lock().unwrap().insert(
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).insert(
             key.to_string(),
             Slot {
                 value: value.to_vec(),
@@ -40,7 +40,10 @@ impl TokenBackend for MemoryBackend {
     }
 
     fn remove(&self, key: &str) -> Result<(), TokenStoreError> {
-        self.inner.lock().unwrap().remove(key);
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(key);
         Ok(())
     }
 }
@@ -52,7 +55,7 @@ impl ExpiringTokenBackend for MemoryBackend {
         value: &[u8],
         expires_at: Instant,
     ) -> Result<(), TokenStoreError> {
-        self.inner.lock().unwrap().insert(
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).insert(
             key.to_string(),
             Slot {
                 value: value.to_vec(),

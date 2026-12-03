@@ -234,6 +234,7 @@ fn decompress_lzma(data: &[u8]) -> Result<Vec<u8>> {
 
 /// Signed manifests for tests of this and dependent crates.
 #[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::unwrap_used)]
 pub mod testing {
     use prost::Message as _;
     use rsa::pkcs1::DecodeRsaPrivateKey as _;

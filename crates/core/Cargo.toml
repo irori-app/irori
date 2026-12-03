@@ -41,5 +41,15 @@ windows-sys = { version = "0.61", features = [
 [dev-dependencies]
 tempfile = "3"
 
-[lints]
-workspace = true
+# This crate contains audited OS FFI calls; unsafe_code is allowed here while
+# mirroring every workspace clippy lint (including unwrap_used = "deny").
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+large_futures = "warn"
+needless_collect = "warn"

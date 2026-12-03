@@ -58,5 +58,15 @@ tempfile = "3"
 # `#[gpui_kit::test]` through `gpui_kit::*` by feature unification.
 gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }
 
-[lints]
-workspace = true
+# This crate contains audited OS FFI calls; unsafe_code is allowed here while
+# mirroring every workspace clippy lint (including unwrap_used = "deny").
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+large_futures = "warn"
+needless_collect = "warn"

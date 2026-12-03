@@ -139,7 +139,7 @@ impl WikiInfo {
 }
 
 static SPECIAL_CHARS: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"[:|/*?<>\\&{}%$@`!™+'"®]"#).unwrap());
+    Lazy::new(|| Regex::new(r#"[:|/*?<>\\&{}%$@`!™+'"®]"#).expect("static regex is valid"));
 
 /// Title with characters that break wiki searches removed (`: | / * ? < > \
 /// & { } % $ @ \` ! ™ + ' " ®`).
@@ -1244,11 +1244,15 @@ where
     let fetch_tier = &fetch_tier;
     let outcomes: Vec<ResolveOutcome> = stream::iter(items)
         .map(|item| async move {
-            let had_explicit_id = item.steam_app_id.as_deref().is_some_and(|s| {
-                !s.trim().is_empty() && s.trim().chars().all(|c| c.is_ascii_digit())
+            let explicit_id = item.steam_app_id.as_deref().and_then(|s| {
+                let trimmed = s.trim();
+                (!trimmed.is_empty() && trimmed.chars().all(|c| c.is_ascii_digit()))
+                    .then(|| item.steam_app_id.clone())
+                    .flatten()
             });
-            let mut id = if had_explicit_id {
-                item.steam_app_id.clone().unwrap()
+            let had_explicit_id = explicit_id.is_some();
+            let mut id = if let Some(id) = explicit_id {
+                id
             } else {
                 match resolve_deal_steam_app_id(&item.title, item.gog_id.as_deref()).await {
                     Ok(Some(id)) => id,
