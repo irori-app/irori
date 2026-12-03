@@ -902,12 +902,12 @@ impl LibraryView {
                 menu = menu.separator();
                 let view = view.clone();
                 menu.item(
-                    PopupMenuItem::new(t("library.bulk.manage_categories")).on_click(
-                        move |_, window, cx| {
+                    PopupMenuItem::new(t("library.bulk.manage_categories"))
+                        .icon(IconName::Settings2)
+                        .on_click(move |_, window, cx| {
                             let _ = view.update(cx, |_, cx| cx.notify());
                             crate::dialogs::categories::open_categories_dialog(None, window, cx)
-                        },
-                    ),
+                        }),
                 )
             });
         let status_ids = ids.clone();
