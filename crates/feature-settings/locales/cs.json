@@ -2842,5 +2842,8 @@
   "settings.mods_quick.actions_help": "Spusťte hru jednou bez módů nebo otevřete plný obchod s PC módy.",
   "settings.mods_quick.empty": "Pro tuto hru zatím nejsou nainstalované žádné módy.",
   "settings.mods_quick.mod_meta": "v{version} · soubory: {files}",
-  "settings.mods_quick.mod_files_only": "Soubory: {files}"
+  "settings.mods_quick.mod_files_only": "Soubory: {files}",
+  "settings.controller_map.cal.rumble_alternate": "L ↔ P",
+  "settings.controller_map.cal.rumble_heartbeat": "Tep",
+  "settings.controller_map.cal.rumble_intensity": "Síla"
 }

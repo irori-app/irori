@@ -96,6 +96,23 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .placeholder(Key("settings.field.language.placeholder"))
     .keywords(&["language", "locale", "translation"]),
     game_only(
+        "iroriControllerProfile",
+        "settings.field.controller_profile.label",
+        Launch,
+        "settings.group.command",
+        Custom(CustomKind::ControllerProfile),
+    )
+    .help("settings.field.controller_profile.help")
+    .keywords(&[
+        "controller",
+        "gamepad",
+        "remap",
+        "profile",
+        "buttons",
+        "sdl",
+        "controle",
+    ]),
+    game_only(
         "iroriSteamAppId",
         "settings.field.steam_app_id.label",
         Launch,

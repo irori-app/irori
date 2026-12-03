@@ -230,7 +230,9 @@ pub(crate) fn paired_field_row(pair: PairedRow, cx: &App) -> Div {
         .child(
             h_flex()
                 .w_full()
-                .gap_4()
+                .gap_x_4()
+                .gap_y_2()
+                .flex_wrap()
                 .justify_between()
                 .child(text)
                 .child(controls),

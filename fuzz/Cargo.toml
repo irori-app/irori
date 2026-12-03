@@ -1,0 +1,61 @@
+[workspace]
+
+[package]
+name = "irori-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+irori-core = { path = "../crates/core" }
+irori-extras = { path = "../crates/extras" }
+irori-scripts = { path = "../crates/scripts" }
+irori-troubleshoot = { path = "../crates/troubleshoot" }
+irori-ui = { path = "../crates/ui" }
+irori-web-downloads = { path = "../crates/web-downloads" }
+
+[[bin]]
+name = "pe_parse"
+path = "fuzz_targets/pe_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "torrent_meta"
+path = "fuzz_targets/torrent_meta.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scripts_parse"
+path = "fuzz_targets/scripts_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rich_text_html"
+path = "fuzz_targets/rich_text_html.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "archive_guard"
+path = "fuzz_targets/archive_guard.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "playnite_litedb"
+path = "fuzz_targets/playnite_litedb.rs"
+test = false
+doc = false
+bench = false

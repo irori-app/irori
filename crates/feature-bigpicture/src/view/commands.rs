@@ -12,7 +12,7 @@ use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use super::{BigPictureView, Overlay};
+use super::{BigPictureView, Overlay, page};
 use crate::model::{
     GameAction, MenuItem, default_install_request, default_platform, menu_items, next_scale,
 };
@@ -61,6 +61,59 @@ impl BigPictureView {
                     }),
                     error("bigpicture.error.launch"),
                 )
+            }
+            GameAction::Prepare => {
+                let id = id.clone();
+                let bundled = self
+                    .page
+                    .as_ref()
+                    .map(|p| p.extras.matched_bundled.clone())
+                    .unwrap_or_default();
+                let ready = t_args("bigpicture.prepare.ready", &[("title", title.as_str())]);
+                let failed_title = error("bigpicture.error.prepare");
+                let task = irori_ui::run(cx, async move {
+                    if !bundled.is_empty() {
+                        b.install_bundled_redists(&id, bundled).await
+                    } else {
+                        b.prepare_game(&id, irori_core::PrepareMode::Interactive)
+                            .await
+                    }
+                });
+                cx.spawn_in(window, async move |this, cx| {
+                    let result = task.await;
+                    let _ = this.update_in(cx, |this, window, cx| match result {
+                        Ok(report) if report.has_failures() => {
+                            this.show_log = true;
+                            let detail = report
+                                .failed_steps()
+                                .next()
+                                .map(|s| s.label.clone())
+                                .unwrap_or_default();
+                            window.push_notification(
+                                Notification::error(detail).title(failed_title),
+                                cx,
+                            );
+                            cx.notify();
+                        }
+                        Ok(_) => {
+                            if let Some(page) = &mut this.page {
+                                page.extras.needs_prepare = false;
+                                page.extras.matched_bundled.clear();
+                            }
+                            window.push_notification(Notification::success(ready), cx);
+                            cx.notify();
+                        }
+                        Err(e) if irori_services::LaunchCancelled::of(&e) => {}
+                        Err(e) => {
+                            window.push_notification(
+                                Notification::error(format!("{e:#}")).title(failed_title),
+                                cx,
+                            );
+                        }
+                    });
+                })
+                .detach();
+                return;
             }
             GameAction::PlayWithLog => {
                 if irori_ui::hooks::before_launch(&id, &verbose, window, cx) {
@@ -333,5 +386,93 @@ impl BigPictureView {
             MenuItem::Power(action) => self.overlay = Some(Overlay::Power { action, choice: 0 }),
         }
         cx.notify();
+    }
+
+    /// Load locally cached compat, achievements, HLTB, and per-game settings
+    /// overrides off the UI thread (zero network calls).
+    pub(super) fn load_page_extras(
+        id: GameId,
+        game: Option<Arc<GameInfo>>,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        let b = irori_ui::backend(cx);
+        let defaults = models(cx).settings.read(cx).app.game.clone();
+        let (key, read_id) = (id.key(), id.clone());
+        let read_task = irori_ui::run(cx, async move {
+            let compat = match game.as_ref() {
+                Some(g) => b
+                    .cached_compat(g)
+                    .await
+                    .flatten()
+                    .map(|c| page::CachedCompat {
+                        protondb: c
+                            .protondb
+                            .map(|t| t.label())
+                            .filter(|l| !matches!(*l, "Pending" | "Unknown")),
+                        steam_deck: c.steam_deck.map(|d| d.label()).filter(|l| *l != "Unknown"),
+                    }),
+                None => None,
+            };
+            let achievements = b.achievement_index().await.games.get(&key).cloned();
+            let b_set = b.clone();
+            let mods_id = read_id.clone();
+            let prep_id = read_id.clone();
+            let overrides_count = b
+                .spawn_blocking(move || b_set.settings.overrides(&read_id))
+                .await
+                .ok()
+                .map(|o| page::count_effective_overrides(&defaults, &o));
+            let b_mods = b.clone();
+            let mods = b
+                .spawn_blocking(move || b_mods.game_mods_summary(&mods_id))
+                .await
+                .unwrap_or_default();
+            let offer = b.first_launch_offer(&prep_id).await;
+            let needs_prepare = offer.should_prompt;
+            let matched_bundled = offer
+                .matched_bundled
+                .into_iter()
+                .map(|r| r.rel_path)
+                .collect();
+            let hltb_main_hours = b.hltb_times().hours.get(&key).copied();
+            Ok(page::PageExtras {
+                compat,
+                achievements,
+                hltb_main_hours,
+                overrides_count,
+                mods,
+                needs_prepare,
+                matched_bundled,
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(extras) = read_task.await {
+                let _ = this.update(cx, |this, cx| {
+                    let prev_row = this.page.as_ref().and_then(|page| {
+                        (page.id == id && page.ix > 0).then(|| {
+                            this.page_game(cx)
+                                .and_then(|g| this.current_page_rows(&g, cx).get(page.ix).copied())
+                        })?
+                    });
+                    if let Some(page) = &mut this.page
+                        && page.id == id
+                    {
+                        page.extras = extras;
+                        let new_ix = prev_row.and_then(|prev| {
+                            let game = this.page_game(cx)?;
+                            this.current_page_rows(&game, cx)
+                                .iter()
+                                .position(|r| *r == prev)
+                        });
+                        if let Some(ix) = new_ix
+                            && let Some(page) = &mut this.page
+                        {
+                            page.ix = ix;
+                        }
+                        cx.notify();
+                    }
+                });
+            }
+        })
     }
 }

@@ -15,9 +15,12 @@ pub struct TweakGenerator {
 
 impl TweakGenerator {
     pub fn new(region_id: XvcRegionId, vduid: Uuid) -> Self {
+        let bytes = vduid.to_bytes_le();
         Self {
             region_id: region_id.to_le_bytes(),
-            vduid: vduid.to_bytes_le()[..8].try_into().unwrap(),
+            vduid: [
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ],
         }
     }
 
@@ -93,10 +96,10 @@ fn transform_page_xts<F>(
     for chunk in page.chunks_exact_mut(16 * BLOCKS) {
         let mut blocks = [Block::default(); BLOCKS];
         let mut tweaks = [0u128; BLOCKS];
-        for (i, input) in chunk.chunks_exact(16).enumerate() {
+        let (inputs, _) = chunk.as_chunks::<16>();
+        for (i, input) in inputs.iter().enumerate() {
             tweaks[i] = next_tweak;
-            blocks[i] =
-                Array((u128::from_le_bytes(input.try_into().unwrap()) ^ next_tweak).to_le_bytes());
+            blocks[i] = Array((u128::from_le_bytes(*input) ^ next_tweak).to_le_bytes());
             next_tweak = gf_mul_x(next_tweak);
         }
         transform(&mut blocks);

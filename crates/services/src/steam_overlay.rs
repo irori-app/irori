@@ -126,6 +126,7 @@ impl SteamLaunch {
 // These cover a part of Irori that runs only on Linux and macOS, with
 // Unix paths and rules.
 #[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use std::collections::HashMap;
 

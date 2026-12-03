@@ -1,29 +1,55 @@
-//! Interactive controller diagram stage and live readout bar for
-//! [`ButtonMapPanel`].
+//! Hero interactive controller diagram stage with zero-lag cached base SVGs,
+//! GPU-composited button/stick/trigger/rumble overlays, flanking callouts or
+//! unified tester wings, and contextual bottom dock.
+
+mod overlays;
 
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::tag::Tag;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Hsla, Image, ImageFormat, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    div, img, rems,
+    AnyElement, Context, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _, div, img, rems,
 };
-use irori_bigpicture::gamepad::bindings::{ButtonMap, REBINDABLE};
+use irori_bigpicture::gamepad::bindings::{ButtonMap, CALIBRATION_ORDER, REBINDABLE};
 use irori_bigpicture::gamepad::drawing::{self, Colours, Part, Shape};
-use irori_bigpicture::gamepad::{ControllerKind, GamepadInput, PadButton};
+use irori_bigpicture::gamepad::telemetry::button_bit;
+use irori_bigpicture::gamepad::{
+    ControllerInfo, ControllerKind, GamepadInput, LivePadSnapshot, PadButton,
+};
+use irori_core::controller_prefs::ControllerPrefs;
 use irori_ui::i18n::{t, t_args};
 
 use crate::appearance::hex;
-use crate::controllers::kind_text;
+use crate::controllers::render_connection_badge;
 
+use super::calibrate::RumbleSide;
+use super::wizard::{calibration_button_name, calibration_cap_label};
 use super::{
-    ButtonMapPanel, Job, Place, entries, entry_for_part, guide_label, is_rebindable,
-    is_round_button, job_label, job_title, lit_parts, render_keycap,
+    ButtonMapPanel, Job, Place, entries, entry_for_part, guide_label, is_round_button, job_label,
+    job_title, layout_family_name, lit_parts, render_keycap, wizard,
 };
 
-const DRAWING_REM: f32 = 18.5;
+const HERO_WIDTH_FLANKED_REM: f32 = 20.5;
+const HERO_WIDTH_SOLO_REM: f32 = 25.0;
+
+pub(super) struct OverlaySpec<'a> {
+    pub(super) shape: Shape,
+    pub(super) shown: ControllerKind,
+    pub(super) size: (f32, f32),
+    pub(super) lit: &'a [Part],
+    pub(super) active: &'a [Part],
+    pub(super) remapped_mask: u32,
+    pub(super) chord_guide: bool,
+    pub(super) live: &'a LivePadSnapshot,
+    pub(super) rumble: Option<RumbleSide>,
+}
 
 fn readout_line(text: SharedString, color: Hsla, bold: bool) -> AnyElement {
     div()
@@ -37,57 +63,63 @@ fn readout_line(text: SharedString, color: Hsla, bold: bool) -> AnyElement {
         .into_any_element()
 }
 
+pub(super) struct HeroStageCtx<'a> {
+    pub(super) prefs: &'a ControllerPrefs,
+    pub(super) map: &'a ButtonMap,
+    pub(super) pad: &'a ControllerInfo,
+    pub(super) primary_pad: Option<ControllerInfo>,
+    pub(super) actual: ControllerKind,
+    pub(super) shown: ControllerKind,
+    pub(super) live: &'a LivePadSnapshot,
+}
+
 impl ButtonMapPanel {
-    fn part_hover_target(
-        &self,
-        id: impl Into<ElementId>,
-        part: Part,
-        (left, top, w, h): (f32, f32, f32, f32),
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Stateful<gpui_kit::Div> {
-        div()
-            .id(id.into())
-            .absolute()
-            .left(rems(left))
-            .top(rems(top))
-            .w(rems(w))
-            .h(rems(h))
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .justify_center()
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                let next = hovered.then_some(part);
-                if this.hovered_part != next {
-                    this.hovered_part = next;
-                    if next.is_some() {
-                        this.hovered_job = None;
-                    }
-                    cx.notify();
-                }
-            }))
+    /// Cached static base SVG rasterized at most once per `(Shape, Colours)`.
+    pub(super) fn base_svg_image(&mut self, shape: Shape, colours: &Colours) -> Arc<Image> {
+        let key = (shape, colours.clone());
+        if let Some(existing) = self.base_svgs.get(&key) {
+            return Arc::clone(existing);
+        }
+        let svg = drawing::svg_base(shape, colours);
+        let image = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
+        // Keep cache strictly bounded (3 shapes * 2 themes = 6).
+        if self.base_svgs.len() >= 12 {
+            self.base_svgs.clear();
+        }
+        self.base_svgs.insert(key, Arc::clone(&image));
+        image
     }
 
-    pub(super) fn render_drawing_stage(
-        &self,
-        map: &ButtonMap,
-        actual: ControllerKind,
-        shown: ControllerKind,
+    /// Render the Hero controller stage: header + 3-column arena (flanking callouts
+    /// + large cached Hero SVG with `Remap with controller` nestled between grips)
+    /// + contextual bottom dock.
+    pub(super) fn render_hero_stage(
+        &mut self,
+        ctx: HeroStageCtx<'_>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let HeroStageCtx {
+            prefs,
+            map,
+            pad,
+            primary_pad,
+            actual,
+            shown,
+            live,
+        } = ctx;
         let theme = cx.theme();
-        let (fg_main, fg_muted, fg_primary, primary, border, bg, body, muted, ring) = (
+        let (fg_main, fg_muted, primary, border, bg, body, muted, ring, success, radius_lg) = (
             theme.foreground,
             theme.muted_foreground,
-            theme.primary_foreground,
             theme.primary,
             theme.border,
             theme.background,
             theme.secondary,
             theme.muted,
             theme.ring,
+            theme.success,
+            theme.radius_lg,
         );
-        let radius_lg = theme.radius_lg;
 
         let shape = Shape::of(shown);
         let colours = Colours {
@@ -101,136 +133,117 @@ impl ButtonMapPanel {
         };
         let lit = lit_parts(self.place, map, actual);
         let active = self.active_parts(map, actual);
-        let chord_guide = self.place == Place::Guide;
-        let svg = drawing::svg(shape, &colours, &lit, &active, chord_guide);
-        let image = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
-        let (w, h) = (DRAWING_REM, DRAWING_REM * drawing::HEIGHT / drawing::WIDTH);
+        let chord_guide =
+            self.place == Place::Irori && matches!(self.hovered_job, Some(Job::Chord(_)));
 
-        let text_for = |part: Part| {
-            if active.contains(&part) {
-                fg_primary
-            } else if lit.contains(&part) {
-                fg_main
-            } else {
-                fg_muted
-            }
-        };
-        let caption_under = |lx: f32, ly: f32, lit_on: bool, label: &'static str| {
-            div()
-                .absolute()
-                .left(rems(w * lx - 1.8))
-                .top(rems(h * ly - 0.55))
-                .w(rems(3.6))
-                .h(rems(1.1))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_xs()
-                .text_color(if lit_on { fg_main } else { fg_muted })
-                .child(label)
-                .into_any_element()
-        };
-
-        let mut overlays: Vec<AnyElement> = Vec::with_capacity(REBINDABLE.len() + 6);
-        for button in REBINDABLE {
-            let part = Part::Button(button);
-            let (sx, sy) = drawing::spot(shape, part);
-            let under_capsule = matches!(button, PadButton::Select | PadButton::Start);
-            let label = shown.button_label(button);
-            let (hw, hh) = match button {
-                PadButton::LeftShoulder | PadButton::RightShoulder => (3.8, 1.5),
-                PadButton::Select | PadButton::Start => (2.4, 1.5),
-                _ => (1.8, 1.8),
-            };
-            let hit = self
-                .part_hover_target(
-                    ElementId::Name(format!("ctrl-hit-{}", button.id()).into()),
-                    part,
-                    (w * sx - hw * 0.5, h * sy - hh * 0.5, hw, hh),
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Some(job) = this.editing_job {
-                        this.assign(job, button, window, cx);
-                        return;
-                    }
-                    let map = ButtonMap::from_prefs(&Self::prefs(cx));
-                    let actual = Self::actual_kind(cx);
-                    if let Some(entry) = entry_for_part(this.place, part, &map, actual)
-                        && is_rebindable(this.place, entry.job)
-                        && let Job::Input(job) = entry.job
-                    {
-                        this.start_editing(job, window, cx);
-                    }
-                }))
-                .when(!under_capsule, |el| {
-                    el.text_xs()
-                        .font_bold()
-                        .text_color(text_for(part))
-                        .child(label)
-                });
-            overlays.push(hit.into_any_element());
-            if under_capsule {
-                let (lx, ly) = drawing::label_spot(shape, part);
-                overlays.push(caption_under(
-                    lx,
-                    ly,
-                    active.contains(&part) || lit.contains(&part),
-                    label,
-                ));
+        let active_profile = prefs.active_game_profile_id();
+        let pad_id = pad.identity();
+        let mut remapped_mask = 0u32;
+        if self.place == Place::Games {
+            for btn in CALIBRATION_ORDER {
+                if ButtonMap::physical_for_game_profile(prefs, active_profile, btn, &pad_id) != btn
+                {
+                    remapped_mask |= button_bit(btn);
+                }
             }
         }
-
-        let (lsx, lsy) = drawing::spot(shape, Part::LeftStick);
-        let (ux, uy) = drawing::spot(shape, Part::Button(PadButton::DPadUp));
-        let (_, dy) = drawing::spot(shape, Part::Button(PadButton::DPadDown));
-        let guide = Part::Button(PadButton::Guide);
-        let (gx, gy) = drawing::spot(shape, guide);
-        let (glx, gly) = drawing::label_spot(shape, guide);
-        let lstick_hit = self
-            .part_hover_target(
-                "ctrl-hit-lstick",
-                Part::LeftStick,
-                (w * lsx - 1.15, h * lsy - 1.15, 2.3, 2.3),
-                cx,
-            )
-            .text_xs()
-            .font_bold()
-            .text_color(text_for(Part::LeftStick))
-            .child("L")
-            .into_any_element();
-        let dpad_hit = self
-            .part_hover_target(
-                "ctrl-hit-dpad",
-                Part::Button(PadButton::DPadUp),
-                (w * ux - 1.35, h * ((uy + dy) * 0.5) - 1.35, 2.7, 2.7),
-                cx,
-            )
-            .into_any_element();
-        let guide_hit = self
-            .part_hover_target(
-                "ctrl-hit-guide",
-                guide,
-                (w * gx - 0.9, h * gy - 0.9, 1.8, 1.8),
-                cx,
-            )
-            .into_any_element();
-        let guide_cap = caption_under(
-            glx,
-            gly,
-            active.contains(&guide) || lit.contains(&guide) || chord_guide,
-            guide_label(shown),
-        );
-        overlays.extend([lstick_hit, dpad_hit, guide_hit, guide_cap]);
-
-        let editing = self.editing_job.is_some();
-        let hint_key = if editing {
-            "settings.controller_map.stage_pick"
-        } else if chord_guide {
-            "settings.controller_map.stage_chord"
+        let box_w = if self.place == Place::Games {
+            HERO_WIDTH_SOLO_REM
         } else {
-            "settings.controller_map.stage_hint"
+            HERO_WIDTH_FLANKED_REM
         };
+        let box_h = box_w * drawing::HEIGHT / drawing::WIDTH;
+
+        let cur_image = self.base_svg_image(shape, &colours);
+        let spec = OverlaySpec {
+            shape,
+            shown,
+            size: (box_w, box_h),
+            lit: &lit,
+            active: &active,
+            remapped_mask,
+            chord_guide,
+            live,
+            rumble: self.calibrate.active_rumble(),
+        };
+        let overlays = self.build_front_overlays(&spec, cx);
+
+        // `Remap with controller` button nestled in the natural cradle between the grips!
+        let cradle_remap = (self.place != Place::Calibrate).then(|| {
+            let target_pad = primary_pad.clone();
+            let disabled = target_pad.is_none();
+            let label_text = t("settings.controller_map.remap_with_controller");
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(rems(box_h * 0.80))
+                .flex()
+                .justify_center()
+                .child(
+                    Button::new("controller-remap-wizard")
+                        .primary()
+                        .small()
+                        .rounded_full()
+                        .h_8()
+                        .px_3p5()
+                        .accessibility_label(label_text.clone())
+                        .disabled(disabled)
+                        .when(disabled, |btn| {
+                            btn.tooltip(t("settings.controller_map.remap_connect_tooltip"))
+                        })
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(Icon::new(IconName::Gamepad2).small())
+                                .child(div().text_xs().font_semibold().child(label_text))
+                                .when(!disabled, |row| {
+                                    row.child(div().size_1p5().rounded_full().bg(success))
+                                }),
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let Some(target) = target_pad.clone() else {
+                                return;
+                            };
+                            this.stop_editing(cx);
+                            let target_profile = (this.place == Place::Games).then(|| {
+                                ButtonMapPanel::prefs(cx)
+                                    .active_game_profile_id()
+                                    .to_owned()
+                            });
+                            wizard::open_calibration_wizard_for_profile(
+                                target,
+                                target_profile,
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+        });
+
+        let diagram = div()
+            .image_cache(self.images.clone())
+            .relative()
+            .flex_shrink_0()
+            .w(rems(box_w))
+            .h(rems(box_h))
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .w(rems(box_w))
+                    .h(rems(box_h))
+                    .child(img(cur_image).size_full())
+                    .children(overlays),
+            )
+            .children(cradle_remap);
+
+        let editing = self.editing_job.is_some() || self.editing_game_btn.is_some();
+        let stage_conn_badge = primary_pad
+            .as_ref()
+            .and_then(|p| render_connection_badge("controller-stage-connection", p.connection, cx));
         let stage_top = h_flex()
             .w_full()
             .flex_wrap()
@@ -238,87 +251,428 @@ impl ButtonMapPanel {
             .justify_between()
             .gap_2()
             .child(
-                div()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(fg_main)
-                    .child(t_args(
-                        "settings.controller_map.layout_name",
-                        &[("family", kind_text(shown).as_ref())],
-                    )),
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(fg_main)
+                            .child(layout_family_name(shown)),
+                    )
+                    .children(stage_conn_badge)
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(fg_muted)
+                            .child(t(match self.place {
+                                Place::Irori => "settings.controller_map.scope_irori",
+                                Place::Games => "settings.controller_map.scope_games",
+                                Place::Calibrate => "settings.controller_map.scope_calibrate",
+                            })),
+                    ),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(if editing { primary } else { fg_muted })
-                    .child(t(hint_key)),
-            );
+            .when(self.place == Place::Calibrate, |row| {
+                row.child(self.render_cal_header_badges(live, primary_pad.is_some(), cx))
+            });
 
-        let readout = self.render_stage_readout(map, actual, shown, cx);
-        v_flex()
-            .w(rems(20.5))
-            .flex_shrink_0()
+        let arena: AnyElement = match self.place {
+            Place::Irori => {
+                let left_col = v_flex()
+                    .flex_1()
+                    .min_w(rems(10.5))
+                    .max_w(rems(14.5))
+                    .gap_2()
+                    .child(self.render_irori_callout_pill(
+                        Job::Input(GamepadInput::PrevPage),
+                        map,
+                        actual,
+                        shown,
+                        cx,
+                    ))
+                    .child(self.render_irori_callout_pill(
+                        Job::Input(GamepadInput::Menu),
+                        map,
+                        actual,
+                        shown,
+                        cx,
+                    ))
+                    .child(self.render_irori_callout_pill(Job::Move, map, actual, shown, cx))
+                    .child(self.render_irori_callout_pill(
+                        Job::Input(GamepadInput::Guide),
+                        map,
+                        actual,
+                        shown,
+                        cx,
+                    ));
+                let right_col = v_flex()
+                    .flex_1()
+                    .min_w(rems(10.5))
+                    .max_w(rems(14.5))
+                    .gap_2()
+                    .child(self.render_irori_callout_pill(
+                        Job::Input(GamepadInput::NextPage),
+                        map,
+                        actual,
+                        shown,
+                        cx,
+                    ))
+                    .child(self.render_irori_callout_pill(
+                        Job::Input(GamepadInput::Search),
+                        map,
+                        actual,
+                        shown,
+                        cx,
+                    ))
+                    .child(self.render_irori_callout_pill(
+                        Job::Input(GamepadInput::Alt),
+                        map,
+                        actual,
+                        shown,
+                        cx,
+                    ))
+                    .child(self.render_irori_callout_pill(
+                        Job::Input(GamepadInput::Back),
+                        map,
+                        actual,
+                        shown,
+                        cx,
+                    ))
+                    .child(self.render_irori_callout_pill(
+                        Job::Input(GamepadInput::Confirm),
+                        map,
+                        actual,
+                        shown,
+                        cx,
+                    ));
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .child(left_col)
+                    .child(diagram)
+                    .child(right_col)
+                    .into_any_element()
+            }
+            Place::Games => h_flex()
+                .w_full()
+                .min_w_0()
+                .items_center()
+                .justify_center()
+                .py_1()
+                .child(diagram)
+                .into_any_element(),
+            Place::Calibrate => {
+                let left_col = self.render_cal_stage_wing(true, live, shown, cx);
+                let right_col = self.render_cal_stage_wing(false, live, shown, cx);
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .child(left_col)
+                    .child(diagram)
+                    .child(right_col)
+                    .into_any_element()
+            }
+        };
+
+        let dock = if self.place == Place::Calibrate {
+            self.render_cal_buttons_dock(live, shown, cx)
+        } else {
+            self.render_stage_dock(prefs, map, pad, actual, shown, cx)
+        };
+
+        let hero_card = v_flex()
+            .w_full()
+            .min_w_0()
+            .overflow_hidden()
             .gap_3()
             .p_3()
             .rounded(radius_lg)
             .bg(bg.opacity(0.45))
             .border_1()
             .border_color(if editing { primary } else { border })
-            .child(stage_top)
-            .child(
-                div()
-                    .image_cache(self.images.clone())
-                    .relative()
-                    .mx_auto()
-                    .flex_shrink_0()
-                    .w(rems(w))
-                    .h(rems(h))
-                    .child(img(image).size_full())
-                    .children(overlays),
+            .when(
+                self.place == Place::Games && !prefs.game_remap_enabled,
+                |v| v.opacity(0.58),
             )
-            .child(readout)
-            .into_any_element()
+            .child(stage_top)
+            .child(arena)
+            .child(dock);
+
+        if self.place == Place::Calibrate {
+            let dashboard = self.render_cal_dashboard(live, primary_pad.as_ref(), cx);
+            v_flex()
+                .w_full()
+                .min_w_0()
+                .gap_3()
+                .child(hero_card)
+                .child(dashboard)
+                .into_any_element()
+        } else {
+            hero_card.into_any_element()
+        }
     }
 
-    fn render_stage_readout(
+    fn render_stage_dock(
         &self,
+        prefs: &ControllerPrefs,
         map: &ButtonMap,
+        pad: &ControllerInfo,
         actual: ControllerKind,
         shown: ControllerKind,
-        cx: &App,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let box_base = h_flex()
+        let (border, muted_fg, fg, primary, secondary, radius) = (
+            theme.border,
+            theme.muted_foreground,
+            theme.foreground,
+            theme.primary,
+            theme.secondary,
+            theme.radius,
+        );
+        let editing = self.editing_job.is_some() || self.editing_game_btn.is_some();
+
+        let dock_base = v_flex()
             .w_full()
             .min_w_0()
-            .min_h(rems(2.25))
-            .px_2p5()
-            .py_1p5()
+            .px_3()
+            .py_2()
             .gap_2()
-            .items_center()
-            .rounded(theme.radius)
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(if self.editing_job.is_some() {
-                theme.primary
+            .rounded(radius)
+            .bg(if editing {
+                primary.opacity(0.08)
             } else {
-                theme.border
+                secondary
             })
+            .border_1()
+            .border_color(if editing { primary } else { border })
             .debug_selector(|| "controller-stage-readout".into());
 
+        // Active listening + inline quick-pick dock for Big Picture mode.
         if let Some(job) = self.editing_job {
-            return box_base
-                .child(readout_line(
-                    t_args(
-                        "settings.controller_map.remapping_prompt",
-                        &[("job", job_label(job).as_ref())],
-                    ),
-                    theme.foreground,
-                    false,
-                ))
+            let current = map.button_for(job, actual);
+            let picks = REBINDABLE.into_iter().enumerate().map(|(ix, b)| {
+                let selected = current == Some(b);
+                Button::new(("dock-irori-pick", ix))
+                    .when(selected, |btn| btn.primary())
+                    .when(!selected, |btn| btn.outline())
+                    .xsmall()
+                    .rounded_full()
+                    .label(shown.button_label(b))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.assign(job, b, window, cx);
+                    }))
+            });
+            return dock_base
+                .child(
+                    h_flex()
+                        .w_full()
+                        .justify_between()
+                        .items_center()
+                        .gap_2()
+                        .child(readout_line(
+                            t_args(
+                                "settings.controller_map.remapping_prompt",
+                                &[("job", job_label(job).as_ref())],
+                            ),
+                            fg,
+                            true,
+                        ))
+                        .child(
+                            Button::new("dock-cancel-edit")
+                                .ghost()
+                                .xsmall()
+                                .rounded_full()
+                                .label(t("settings.common.cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| this.stop_editing(cx))),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .flex_wrap()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(primary)
+                                .child(t("settings.controller_map.assign_button")),
+                        )
+                        .children(picks),
+                )
                 .into_any_element();
         }
 
+        // Active listening + inline 17-button quick-pick dock for In games mode.
+        if let Some(logical) = self.editing_game_btn {
+            let active_profile = prefs.active_game_profile_id();
+            let current_phys = ButtonMap::physical_for_game_profile(
+                prefs,
+                active_profile,
+                logical,
+                &pad.identity(),
+            );
+            let picks = CALIBRATION_ORDER.into_iter().enumerate().map(|(ix, b)| {
+                let selected = current_phys == b;
+                Button::new(("dock-game-pick", ix))
+                    .when(selected, |btn| btn.primary())
+                    .when(!selected, |btn| btn.outline())
+                    .xsmall()
+                    .rounded_full()
+                    .label(calibration_cap_label(b, shown))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.assign_game_button(logical, b, cx);
+                    }))
+            });
+            return dock_base
+                .child(
+                    h_flex()
+                        .w_full()
+                        .justify_between()
+                        .items_center()
+                        .gap_2()
+                        .child(readout_line(
+                            t_args(
+                                "settings.controller_map.remapping_prompt",
+                                &[("job", calibration_button_name(logical, shown).as_ref())],
+                            ),
+                            fg,
+                            true,
+                        ))
+                        .child(
+                            Button::new("dock-cancel-game-edit")
+                                .ghost()
+                                .xsmall()
+                                .rounded_full()
+                                .label(t("settings.common.cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| this.stop_editing(cx))),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .flex_wrap()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(primary)
+                                .child(t("settings.controller_map.assign_button")),
+                        )
+                        .children(picks),
+                )
+                .into_any_element();
+        }
+
+        // In games idle dock: show hovered readout OR compact removable chips of active remaps.
+        if self.place == Place::Games {
+            let active_profile = prefs.active_game_profile_id();
+            let pad_id = pad.identity();
+            if let Some(Part::Button(logical)) = self.hovered_part {
+                let physical =
+                    ButtonMap::physical_for_game_profile(prefs, active_profile, logical, &pad_id);
+                let logical_name = calibration_button_name(logical, shown);
+                let msg = if physical != logical {
+                    let physical_name = calibration_button_name(physical, shown);
+                    t_args(
+                        "settings.controller_map.games.row_remapped",
+                        &[
+                            ("physical", physical_name.as_ref()),
+                            ("logical", logical_name.as_ref()),
+                        ],
+                    )
+                } else {
+                    t_args(
+                        "settings.controller_map.games.row_default",
+                        &[("button", logical_name.as_ref())],
+                    )
+                };
+                return dock_base
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .child(render_keycap(
+                                calibration_cap_label(physical, shown),
+                                is_round_button(physical),
+                                true,
+                                cx,
+                            ))
+                            .child(readout_line(msg, fg, physical != logical)),
+                    )
+                    .into_any_element();
+            }
+
+            let remaps: Vec<(PadButton, PadButton)> = CALIBRATION_ORDER
+                .into_iter()
+                .filter_map(|logical| {
+                    let phys = ButtonMap::physical_for_game_profile(
+                        prefs,
+                        active_profile,
+                        logical,
+                        &pad_id,
+                    );
+                    (phys != logical).then_some((logical, phys))
+                })
+                .collect();
+
+            if remaps.is_empty() {
+                return dock_base
+                    .child(readout_line(
+                        t("settings.controller_map.games.no_remaps_hint"),
+                        muted_fg,
+                        false,
+                    ))
+                    .into_any_element();
+            }
+
+            let count_str = remaps.len().to_string();
+            let chips = remaps.into_iter().enumerate().map(|(ix, (logical, phys))| {
+                let label = format!(
+                    "{} -> {}",
+                    calibration_cap_label(phys, shown),
+                    calibration_cap_label(logical, shown)
+                );
+                Button::new(("dock-remap-chip", ix))
+                    .outline()
+                    .xsmall()
+                    .rounded_full()
+                    .icon(IconName::X)
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.assign_game_button(logical, logical, cx);
+                    }))
+            });
+
+            return dock_base
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .gap_1p5()
+                        .items_center()
+                        .child(div().text_xs().font_semibold().text_color(fg).child(t_args(
+                            "settings.controller_map.games.active_remaps",
+                            &[("count", count_str.as_str())],
+                        )))
+                        .children(chips),
+                )
+                .into_any_element();
+        }
+
+        // Big Picture idle dock: hovered readout OR compact Guide shortcuts strip.
         let inspected = self
             .hovered_job
             .and_then(|job| entries(self.place).iter().copied().find(|e| e.job == job))
@@ -346,35 +700,68 @@ impl ButtonMapPanel {
                     t_args("settings.controller_map.with_guide", &[("button", &button)])
                 }
             };
-            return box_base
-                .child(render_keycap(badge, false, true, cx))
-                .child(readout_line(job_title(entry.job), theme.foreground, true))
+            return dock_base
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(render_keycap(badge, false, true, cx))
+                        .child(readout_line(
+                            format!("{}: {}", job_title(entry.job), t(entry.text)).into(),
+                            fg,
+                            true,
+                        )),
+                )
                 .into_any_element();
         }
 
-        if let Some(Part::Button(button)) = self.hovered_part {
-            let label: SharedString = if button == PadButton::Guide {
-                guide_label(shown).into()
-            } else {
-                shown.button_label(button).into()
-            };
-            let msg = if self.place == Place::Guide && button == PadButton::Guide {
-                t("settings.controller_map.guide_modifier_hint")
-            } else {
-                t("settings.controller_map.unmapped_button")
-            };
-            return box_base
-                .child(render_keycap(label, is_round_button(button), false, cx))
-                .child(readout_line(msg, theme.muted_foreground, false))
-                .into_any_element();
-        }
-
-        box_base
-            .child(readout_line(
-                t("settings.controller_map.stage_idle"),
-                theme.muted_foreground,
-                false,
-            ))
+        // Compact Guide shortcuts strip + idle hint.
+        let guide_name = guide_label(shown);
+        let alt_btn = map
+            .button_for(GamepadInput::Alt, actual)
+            .map_or("X", |b| shown.button_label(b));
+        let next_btn = map
+            .button_for(GamepadInput::NextPage, actual)
+            .map_or("RB", |b| shown.button_label(b));
+        dock_base
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(fg)
+                                    .child(t("settings.controller_map.guide_shortcuts_label")),
+                            )
+                            .child(Tag::secondary().xsmall().outline().child(format!(
+                                "{guide_name} + {alt_btn} · {}",
+                                t("settings.controller_map.guide.clip")
+                            )))
+                            .child(Tag::secondary().xsmall().outline().child(format!(
+                                "{guide_name} + {next_btn} · {}",
+                                t("settings.controller_map.guide.screenshot")
+                            )))
+                            .child(Tag::secondary().xsmall().outline().child(format!(
+                                "{guide_name} + ↑↓ · {}",
+                                t("settings.controller_map.guide.volume_up")
+                            ))),
+                    )
+                    .child(readout_line(
+                        t("settings.controller_map.stage_idle"),
+                        muted_fg,
+                        false,
+                    )),
+            )
             .into_any_element()
     }
 }

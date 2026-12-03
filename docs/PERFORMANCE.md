@@ -82,18 +82,21 @@ Root `Cargo.toml` defines five build profiles:
 
 | Profile | Configuration | Use for |
 | --- | --- | --- |
-| `release` | `lto = "thin"`, `codegen-units = 16`, `opt-level = 3` (`opt-level = "s"` on cold IPC/SQL/YAML/XML/SVG deps), `panic = "abort"`, `strip = true` | Shipped binaries and final release measurements |
+| `release` | `lto = "thin"`, `codegen-units = 16`, `opt-level = 3` (`opt-level = "s"` on cold IPC/SQL/YAML/XML/SVG deps), `panic = "abort"`, `strip = true` (release workflow overrides `LTO=fat`, `codegen-units=1`) | Shipped binaries and final release measurements |
 | `quick` | Inherits `release`, `lto = false`, `codegen-units = 256`, `incremental = true`, `strip = false` | Fast local contributor testing with release-like runtime speed |
 | `dev` | `opt-level = 1` for workspace, `opt-level = 2` for dependencies | Iterative local debugging without sluggish UI performance |
 | `ci` | Inherits `dev`, `opt-level = 0`, `debug = 0`, `incremental = false` | Fast compilation with low disk footprint on CI runners |
 | `profiling` | Inherits `release`, `debug = "line-tables-only"`, `strip = false`, `lto = "thin"`, `codegen-units = 16` | CPU and heap profiling with symbols |
 
+The `irori` binary enables `mimalloc` as its global allocator by default (`default = ["mimalloc"]` in `crates/irori/Cargo.toml`) to reduce allocation latency and fragmentation across GPUI frame updates and catalog parsing. Disable it with `--no-default-features` when running `heaptrack` or sanitizers that intercept the system allocator.
+
 ### Profiling with `--profile profiling`
 
-Build the symbol-bearing release binary:
+Build the symbol-bearing release binary (pass `--no-default-features` when profiling allocations with `heaptrack`):
 
 ```bash
 cargo build --locked --profile profiling -p irori
+cargo build --locked --profile profiling --no-default-features -p irori
 ```
 
 Run it against an isolated `IRORI_HOME` under `perf` or `heaptrack`:
@@ -123,3 +126,13 @@ python3 docs/benchmarks/compare.py --irori target/release/irori --irori-only \
 ```
 
 When introducing a change that touches library indexing, cover art decoding, background tasks, or GPUI rendering hot paths, verify that idle CPU stays near 0.0% and memory scales cleanly across a 1,000-game library before merging.
+
+### Hot-path microbenchmarks
+
+`crates/services/benches/library_index.rs` benchmarks `SearchIndex::build` (300 and 1,000 games), `SearchIndex::score`, and `CategoryIndex::build` with `criterion`:
+
+```bash
+cargo bench --locked -p irori-services --bench library_index
+```
+
+Run `-- --test` to execute each benchmark once as a smoke check without statistical sampling.

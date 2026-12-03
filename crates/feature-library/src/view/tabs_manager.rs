@@ -567,3 +567,15 @@ impl LibraryView {
             .into_any_element()
     }
 }
+
+/// Default filter criteria for a tab before per-tab sort/group overrides.
+pub(super) fn tab_default_filter(tab: &TabKey) -> crate::ViewFilter {
+    match tab {
+        TabKey::All | TabKey::View(_) => PresetChip::All.filter(),
+        TabKey::Installed => PresetChip::Installed.filter(),
+        TabKey::Favorites => PresetChip::Favourites.filter(),
+        TabKey::Emulated => PresetChip::Emulated.filter(),
+        TabKey::RecentlyAdded => PresetChip::RecentlyAdded.filter(),
+        TabKey::Collection(id) => crate::chips::collection_filter(id),
+    }
+}

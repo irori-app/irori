@@ -11,7 +11,12 @@ publish.workspace = true
 name = "irori"
 path = "src/main.rs"
 
+[features]
+default = ["mimalloc"]
+mimalloc = ["dep:mimalloc"]
+
 [dependencies]
+mimalloc = { workspace = true, optional = true }
 dirs.workspace = true
 irori-core.workspace = true
 irori-secrets.workspace = true
@@ -49,7 +54,7 @@ tracing-subscriber.workspace = true
 url.workspace = true
 uuid.workspace = true
 libc = "0.2"
-resvg = "0.45"
+resvg = "0.46"
 
 [dev-dependencies]
 tempfile = "3"
@@ -125,5 +130,15 @@ assets = [
 irori-sign-in = "*"
 aria2 = "*"
 
-[lints]
-workspace = true
+# This crate contains audited OS FFI calls; unsafe_code is allowed here while
+# mirroring every workspace clippy lint (including unwrap_used = "deny").
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+large_futures = "warn"
+needless_collect = "warn"

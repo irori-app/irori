@@ -395,8 +395,8 @@ impl XvdFile {
                 && file.offset < section.section_offset + section.section_length
         });
         let ciphers = if !file.keep_encrypted && section.is_some() {
-            let tweak_key: [u8; 16] = key[..16].try_into().unwrap();
-            let data_key: [u8; 16] = key[16..].try_into().unwrap();
+            let tweak_key: [u8; 16] = key[..16].try_into().expect("32-byte key split");
+            let data_key: [u8; 16] = key[16..].try_into().expect("32-byte key split");
             Some((
                 Aes128Enc::new((&tweak_key).into()),
                 Aes128Enc::new((&data_key).into()),
@@ -554,8 +554,9 @@ impl XvdFile {
                         hash_tree_end,
                     )
                     .await?;
-                for entry in bytes.chunks_exact(XvdHashEntry::SIZE) {
-                    let hash = XvdHashEntry::from_array(entry.try_into().unwrap());
+                let (entries, _) = bytes.as_chunks::<{ XvdHashEntry::SIZE }>();
+                for entry in entries {
+                    let hash = XvdHashEntry::from_array(entry.into());
                     data_units.push(hash.unit);
                     data_hashs.push(hash.block_hash);
                 }
@@ -698,7 +699,7 @@ impl XvdFile {
                 ))
                 .await?;
                 file.read_exact(buf.as_mut_bytes()).await?;
-                let file_name: String = String::from_utf16(buf.as_slice()).unwrap();
+                let file_name = String::from_utf16(buf.as_slice())?;
                 let page_length = if segment.filesize == 0 {
                     1
                 } else {
@@ -845,8 +846,8 @@ impl XvdFile {
                     io::Error::new(ErrorKind::NotFound, "no used GPT partition found")
                 })?;
 
-            let part_start = part.bytes_start(*gp.logical_block_size()).unwrap();
-            let part_len = part.bytes_len(*gp.logical_block_size()).unwrap();
+            let part_start = part.bytes_start(*gp.logical_block_size())?;
+            let part_len = part.bytes_len(*gp.logical_block_size())?;
 
             let bridge = gp.take_device().into_inner().into_inner();
             let partition_offset = drive_data_offset + part_start;
@@ -959,32 +960,27 @@ impl XvdFile {
             return Ok(());
         }
 
-        let s = &sections.iter().find(|s| {
+        let s = sections.iter().find(|s| {
             sfile.offset >= s.section_offset && sfile.offset < s.section_offset + s.section_length
         });
 
-        let mut tweak = None;
-        let mut tweak_cipher = None;
-        let mut data_cipher = None;
-
-        let file_offset_in_section;
-
-        if let Some(s) = s
+        let (decrypt, file_offset_in_section) = if let Some(s) = s
             && !sfile.keep_encrypted
         {
             let mut tweak_key = [0u8; 16];
             let mut data_key = [0u8; 16];
             tweak_key.copy_from_slice(&full_key[..16]);
             data_key.copy_from_slice(&full_key[16..]);
-
-            tweak = Some(TweakGenerator::new(s.header_id, s.vduid));
-            tweak_cipher = Some(Aes128Enc::new((&tweak_key).into()));
-            data_cipher = Some(Aes128Dec::new((&data_key).into()));
-            file_offset_in_section = sfile.offset - s.section_offset;
+            let state = (
+                s,
+                TweakGenerator::new(s.header_id, s.vduid),
+                Aes128Enc::new((&tweak_key).into()),
+                Aes128Dec::new((&data_key).into()),
+            );
+            (Some(state), sfile.offset - s.section_offset)
         } else {
-            // TODO for data integrity we need a section for unencrypted sections...
-            file_offset_in_section = sfile.offset;
-        }
+            (None, sfile.offset)
+        };
         let page_start = file_offset_in_section / PAGE_SIZE as u64;
         let page_count = sfile.length.div_ceil(PAGE_SIZE as u64);
 
@@ -1074,8 +1070,8 @@ impl XvdFile {
                 let chunk = pending.split_to(4096);
                 page.copy_from_slice(&chunk);
                 let to_write_remaining = remaining.min(PAGE_SIZE as u64) as usize;
-                let to_write = if let Some(tweak) = &tweak {
-                    let tweak = tweak.with_data_unit(match &s.unwrap().data_units {
+                let to_write = if let Some((s, tweak, tweak_cipher, data_cipher)) = &decrypt {
+                    let tweak = tweak.with_data_unit(match &s.data_units {
                         Some(units) => *units.get(page_in_section as usize).ok_or_else(|| {
                             io::Error::new(
                                 io::ErrorKind::InvalidInput,
@@ -1091,12 +1087,7 @@ impl XvdFile {
                         })?,
                         None => page_in_section as u32,
                     });
-                    decrypt_page_xts(
-                        &mut page,
-                        tweak,
-                        tweak_cipher.as_ref().unwrap(),
-                        data_cipher.as_ref().unwrap(),
-                    );
+                    decrypt_page_xts(&mut page, tweak, tweak_cipher, data_cipher);
                     to_write_remaining
                 } else if sfile.keep_encrypted {
                     // Decryption needs full 4k blocks
@@ -1152,32 +1143,27 @@ impl XvdFile {
             return Ok(());
         }
 
-        let s = &self.encrypted_section_infos.iter().find(|s| {
+        let s = self.encrypted_section_infos.iter().find(|s| {
             sfile.offset >= s.section_offset && sfile.offset < s.section_offset + s.section_length
         });
 
-        let mut tweak = None;
-        let mut tweak_cipher = None;
-        let mut data_cipher = None;
-
-        let file_offset_in_section;
-
-        if let Some(s) = s
+        let (decrypt, file_offset_in_section) = if let Some(s) = s
             && (!sfile.keep_encrypted || decrypt_all)
         {
             let mut tweak_key = [0u8; 16];
             let mut data_key = [0u8; 16];
             tweak_key.copy_from_slice(&full_key[..16]);
             data_key.copy_from_slice(&full_key[16..]);
-
-            tweak = Some(TweakGenerator::new(s.header_id, s.vduid));
-            tweak_cipher = Some(Aes128Enc::new((&tweak_key).into()));
-            data_cipher = Some(Aes128Dec::new((&data_key).into()));
-            file_offset_in_section = sfile.offset - s.section_offset;
+            let state = (
+                s,
+                TweakGenerator::new(s.header_id, s.vduid),
+                Aes128Enc::new((&tweak_key).into()),
+                Aes128Dec::new((&data_key).into()),
+            );
+            (Some(state), sfile.offset - s.section_offset)
         } else {
-            // TODO for data integrity we need a section for unencrypted sections...
-            file_offset_in_section = sfile.offset;
-        }
+            (None, sfile.offset)
+        };
         let page_start = file_offset_in_section / PAGE_SIZE as u64;
         let page_count = sfile.length.div_ceil(PAGE_SIZE as u64);
 
@@ -1197,8 +1183,8 @@ impl XvdFile {
                         sfile.length as usize,
                     ),
             ) as usize;
-            let to_write = if let Some(tweak) = &tweak {
-                let tweak = tweak.with_data_unit(match &s.unwrap().data_units {
+            let to_write = if let Some((s, tweak, tweak_cipher, data_cipher)) = &decrypt {
+                let tweak = tweak.with_data_unit(match &s.data_units {
                     Some(units) => *units.get(page_in_section as usize).ok_or_else(|| {
                         io::Error::new(
                             io::ErrorKind::InvalidInput,
@@ -1214,12 +1200,7 @@ impl XvdFile {
                     })?,
                     None => page_in_section as u32,
                 });
-                decrypt_page_xts(
-                    &mut page,
-                    tweak,
-                    tweak_cipher.as_ref().unwrap(),
-                    data_cipher.as_ref().unwrap(),
-                );
+                decrypt_page_xts(&mut page, tweak, tweak_cipher, data_cipher);
                 to_write
             } else if sfile.keep_encrypted {
                 // Decryption needs full 4k blocks

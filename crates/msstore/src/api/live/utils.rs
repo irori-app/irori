@@ -53,7 +53,7 @@ pub fn generate_shared_key(
     shared_key_material[offset..offset + context.len()].copy_from_slice(context);
     offset += context.len();
 
-    let key_bit_length = u32::try_from(key_length * 8).unwrap();
+    let key_bit_length = u32::try_from(key_length * 8).expect("key bit length fits in u32");
     shared_key_material[offset..offset + 4].copy_from_slice(&key_bit_length.to_be_bytes());
 
     offset += 4;
@@ -70,7 +70,8 @@ pub fn generate_shared_key(
 
         type HmacSha256 = Hmac<Sha256>;
 
-        let mut hmac = HmacSha256::new_from_slice(in_key).unwrap();
+        let mut hmac =
+            HmacSha256::new_from_slice(in_key).expect("HMAC-SHA256 accepts keys of any size");
         hmac.update(&shared_key_material[..offset]);
         let signature = hmac.finalize().into_bytes();
         let amount = min(signature.len(), key_length - current_key_length);
@@ -108,7 +109,10 @@ pub fn sign_xml(
 
     kmgr.add_key(bergshamra::Key::new(key, bergshamra::KeyUsage::Sign));
     let ctx = bergshamra::DsigContext::new(kmgr).with_strict_verification(false);
-    let signed = bergshamra::sign(&ctx, std::str::from_utf8(&min_xml).unwrap())?;
+    let signed = bergshamra::sign(
+        &ctx,
+        std::str::from_utf8(&min_xml).expect("canonicalized XML is valid UTF-8"),
+    )?;
     Ok(signed)
 }
 

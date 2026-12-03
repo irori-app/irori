@@ -275,6 +275,39 @@ pub(crate) fn build_menu(
                 },
             ));
         }
+        if id.runner.manages_installs()
+            && id.runner != Runner::Emulation
+            && game.browser_url.is_none()
+            && game
+                .installed_platform()
+                .is_none_or(|p| p == InstallPlatform::Windows)
+        {
+            let i = id.clone();
+            let needs_prepare = page
+                .as_ref()
+                .and_then(|p| p.upgrade())
+                .is_some_and(|p| p.read(cx).needs_prepare);
+            let label = if needs_prepare {
+                "game.menu.prepare_first_launch"
+            } else {
+                "game.menu.rerun_setup"
+            };
+            menu = menu.item(item(label, IconName::Wrench).disabled(!idle).on_click(
+                move |_, window, cx| {
+                    ops::prepare_game(&i, window, cx).detach();
+                },
+            ));
+            if matches!(id.runner, Runner::Itch | Runner::Zoom | Runner::Sideload) {
+                let i = id.clone();
+                menu = menu.item(
+                    item("game.menu.bundled_prerequisites", IconName::Package)
+                        .disabled(!idle)
+                        .on_click(move |_, window, cx| {
+                            crate::prepare_sheet::open_bundled_redists_sheet(i.clone(), window, cx);
+                        }),
+                );
+            }
+        }
         // The user's own actions, then the way to add or edit them.
         menu = irori_ui::user_actions::menu_items(menu, id, true, cx);
         if id.runner == Runner::Emulation {
@@ -745,54 +778,4 @@ pub(crate) fn rating_submenu(
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui_kit::{Bounds, point, px, size};
-
-    use super::*;
-
-    #[test]
-    fn menu_max_height_fits_below_trigger_when_room_is_ample() {
-        let visible = Bounds::new(point(px(0.), px(0.)), size(px(1920.), px(1032.)));
-        let rem = px(16.);
-        let h = menu_max_height(visible, Some(px(290.)), rem);
-        // 1032 - 290 - 1.75 * 16 = 714
-        assert_eq!(h, px(714.));
-        assert!(px(290.) + h < visible.bottom());
-    }
-
-    #[test]
-    fn menu_max_height_respects_linux_csd_visible_origin() {
-        let visible = Bounds::new(point(px(20.), px(20.)), size(px(1880.), px(1040.)));
-        let rem = px(16.);
-        let h = menu_max_height(visible, Some(px(310.)), rem);
-        // visible.bottom() = 1060; 1060 - 310 - 28 = 722
-        assert_eq!(h, px(722.));
-        assert!(px(310.) + h < visible.bottom());
-    }
-
-    #[test]
-    fn menu_max_height_falls_back_to_viewport_when_trigger_is_near_bottom() {
-        let visible = Bounds::new(point(px(0.), px(0.)), size(px(1920.), px(1032.)));
-        let rem = px(16.);
-        let h = menu_max_height(visible, Some(px(940.)), rem);
-        // Room below (64px) is under 12rem (192px), so fall back to viewport cap (992px).
-        assert_eq!(h, px(992.));
-    }
-
-    #[test]
-    fn menu_max_height_caps_context_menus_to_visible_viewport() {
-        let visible = Bounds::new(point(px(0.), px(0.)), size(px(1280.), px(720.)));
-        let rem = px(16.);
-        let h = menu_max_height(visible, None, rem);
-        // 720 - 2.5 * 16 = 680
-        assert_eq!(h, px(680.));
-    }
-
-    #[test]
-    fn menu_max_height_never_exceeds_tiny_viewport() {
-        let visible = Bounds::new(point(px(0.), px(0.)), size(px(400.), px(100.)));
-        let rem = px(16.);
-        let h = menu_max_height(visible, Some(px(40.)), rem);
-        assert!(h <= visible.size.height);
-    }
-}
+mod tests;

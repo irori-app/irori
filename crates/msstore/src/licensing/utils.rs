@@ -14,7 +14,8 @@ pub fn generate_string(length: usize) -> String {
 }
 
 pub fn parse_bcrypt_rsa_private(blob: &BCryptRsaBlock) -> rsa::errors::Result<RsaPrivateKey> {
-    let u32_at = |o: usize| u32::from_le_bytes(blob[o..o + 4].try_into().unwrap()) as usize;
+    let u32_at =
+        |o: usize| u32::from_le_bytes([blob[o], blob[o + 1], blob[o + 2], blob[o + 3]]) as usize;
 
     let magic = u32_at(0);
     let cb_pub_exp = u32_at(8);

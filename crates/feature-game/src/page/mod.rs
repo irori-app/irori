@@ -27,6 +27,7 @@ mod menu;
 mod news;
 mod overlay;
 mod pc_check;
+mod prepare_strip;
 mod reception;
 mod related;
 mod sandbox;
@@ -270,6 +271,13 @@ pub struct GamePage {
     image_cache: Entity<LruImageCache>,
     was_installed: bool,
     was_playing: bool,
+    was_preparing: bool,
+    /// Pre-computed off the UI thread: whether first-launch preparation is pending.
+    needs_prepare: bool,
+    /// Pre-computed bundled redistributables inside the game's install folder.
+    bundled_redists: Vec<irori_services::troubleshoot::BundledRedist>,
+    /// User dismissed the inline bundled-redistributables strip this session.
+    bundled_dismissed: bool,
     scroll: ScrollHandle,
     /// Where the primary action ends in the scrolled content, measured each
     /// frame; past it the sticky bar shows.
@@ -381,9 +389,10 @@ impl GamePage {
                 }
             }),
             cx.observe(&m.accounts, |_, _, cx| cx.notify()),
-            cx.observe(&m.settings, |this, _, cx| {
+            cx.observe_in(&m.settings, window, |this, _, window, cx| {
                 this.sandbox = sandbox::configured(&this.id, cx);
                 this.possible_copies = backend(cx).possible_copies(&this.id);
+                this.load_install_state(window, cx);
                 cx.notify()
             }),
             cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
@@ -452,6 +461,10 @@ impl GamePage {
             image_cache: LruImageCache::new(48, cx),
             was_installed,
             was_playing: false,
+            was_preparing: false,
+            needs_prepare: false,
+            bundled_redists: Vec::new(),
+            bundled_dismissed: false,
             scroll: ScrollHandle::new(),
             header_height: Rc::new(Cell::new(px(0.))),
             page_width: Rc::new(Cell::new(px(0.))),
@@ -526,65 +539,7 @@ impl GamePage {
         self.load_timeline(window, cx);
     }
 
-    /// Data that depends on the game being installed.
-    fn load_install_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(game) = self.game.clone() else {
-            return;
-        };
-        self.overlay = overlay::applies(&game, cx).then(|| {
-            let game = game.clone();
-            cx.new(|cx| EosOverlayPanel::new(game, window, cx))
-        });
-        if game.is_installed && self.setup.is_none() {
-            self.setup = irori_ui::hooks::game_setup(self.id.clone(), window, cx);
-        }
-        if !game.is_installed {
-            self.launch_options.clear();
-            self.selected_option = None;
-            self.files_available = true;
-            self.shortcuts_exist = None;
-            self.measured_size = None;
-            return;
-        }
-        let b = backend(cx);
-        let id = self.id.clone();
-        let browser = game.browser_url.is_some();
-        let measure = game
-            .install
-            .as_ref()
-            .is_some_and(|i| i.install_size_bytes == 0 && i.install_size.trim().is_empty());
-        let task = irori_ui::run(cx, {
-            let game = game.clone();
-            async move {
-                let store = b
-                    .store(id.runner)
-                    .ok_or_else(|| crate::i18n::store_unavailable(id.runner))?;
-                let options = store.launch_options(&id.app_name).await.unwrap_or_default();
-                let available = browser || store.is_available(&id.app_name).await;
-                let shortcuts = irori_extras::shortcuts::exists(&game).await;
-                let size = match measure {
-                    true => b.install_folder_size(&id).await,
-                    false => None,
-                };
-                Ok((options, available, shortcuts, size))
-            }
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok((options, available, shortcuts, size)) = task.await else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.files_available = available;
-                this.shortcuts_exist = Some(shortcuts);
-                this.measured_size = size;
-                this.set_launch_options(options, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn set_launch_options(
+    pub(super) fn set_launch_options(
         &mut self,
         options: Vec<LaunchOption>,
         window: &mut Window,
@@ -779,11 +734,22 @@ impl GamePage {
 
     fn on_status_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let playing = models(cx).statuses.read(cx).is_playing(&self.id);
+        let preparing =
+            models(cx).statuses.read(cx).kind(&self.id) == Some(irori_core::StatusKind::Redist);
         if self.was_playing && !playing {
             // Unlocks happen while playing; refresh after the session.
             self.load_achievements(window, cx);
+            self.load_install_state(window, cx);
+        } else if self.was_preparing && !preparing {
+            self.load_install_state(window, cx);
         }
         self.was_playing = playing;
+        self.was_preparing = preparing;
+        cx.notify();
+    }
+
+    pub(super) fn dismiss_bundled_redists(&mut self, cx: &mut Context<Self>) {
+        self.bundled_dismissed = true;
         cx.notify();
     }
 

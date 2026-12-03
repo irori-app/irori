@@ -261,14 +261,14 @@ Key environment variables: `IRORI_HOME` (relocate config/data/cache), `IRORI_LOG
 - Platform code: isolate OS-specific logic in dedicated modules gated with `#[cfg(target_os = "...")]` and ensure every branch builds on Linux, macOS, and Windows.
 - Docs and naming: start modules with `//!`, document public items with `///`, avoid TODOs without issues, and follow `irori-<area>` / `*View` / `*Event` / `open_*_dialog` / `init(cx)` naming.
 - Comment hygiene: write comments only to explain *why* a non-obvious decision, OS quirk, protocol invariant, or `// SAFETY:` block exists. Never write comments that merely narrate the next line or record historical archaeology (`// moved from ...`, `// was ...`, `// Phase 2`, `// added for PR #...`); git history holds that context.
-- Workspace lints (`[workspace.lints.clippy]` in root `Cargo.toml`, inherited by all non-vendored crates via `[lints] workspace = true`): `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`, `large_futures = "warn"`, `needless_collect = "warn"`. Root `clippy.toml` sets `allow-unwrap-in-tests = true` and `allow-expect-in-tests = true`.
+- Workspace lints (`[workspace.lints.clippy]` in root `Cargo.toml`, inherited by all non-vendored crates via `[lints] workspace = true`): `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`, `large_futures = "warn"`, `needless_collect = "warn"`. Root `clippy.toml` sets `allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`, and `future-size-threshold = 12288` so Linux CI catches borderline async state machines with `Box::pin(...)` before Windows MSVC crosses 16 KiB.
 
 ### Splitting large modules into submodules
 
 - Split `.rs` files before they grow past roughly 600 to 800 lines instead of letting views, forms, or schemas become monoliths.
 - Prefer the Rust 2018+ sibling facade layout (`<module>.rs` + `<module>/*.rs`) when refactoring an existing file, as used in `crates/core/src/settings.rs` + `crates/core/src/settings/`, `crates/feature-settings/src/form.rs` + `crates/feature-settings/src/form/`, `crates/feature-library/src/view.rs` + `crates/feature-library/src/view/`, and `crates/feature-settings/src/hud/panel.rs` + `crates/feature-settings/src/hud/panel/` (alongside existing directory modules such as `crates/feature-settings/src/registry/mod.rs`, `crates/feature-game/src/page/mod.rs`, and `crates/extras/src/discounts/mod.rs`).
 - Keep `<module>.rs` thin (module docs, `mod` declarations, `pub` or `pub(crate)` re-exports, and core struct definitions) and move focused concerns into `<module>/{actions,render,sections,helpers,tests}.rs` using `pub(super)` or `pub(crate)` visibility so external crate paths never change.
-- Run `python3 .github/scripts/check_agent_docs.py` whenever splitting, moving, or renaming modules or crates so `docs/`, `docs/GRAPHS.md`, and `.agents/skills/` stay synchronized with the source tree.
+- Run `python3 .github/scripts/check_agent_docs.py` whenever splitting, moving, or renaming modules or crates so `docs/`, `docs/GRAPHS.md`, `.agents/skills/`, and the `.github/scripts/large_rs_baseline.json` size ratchet stay synchronized with the source tree (remove a file's baseline entry once a split brings it to 800 lines or fewer).
 
 ### Testing conventions
 

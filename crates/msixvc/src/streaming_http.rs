@@ -203,11 +203,11 @@ impl RangeReader {
                 self.body = Some(Box::pin(response.bytes_stream()));
             }
             let started = Instant::now();
-            let next = timeout(
-                self.policy.timeout.min(self.remaining()),
-                self.body.as_mut().unwrap().next(),
-            )
-            .await;
+            let wait = self.policy.timeout.min(self.remaining());
+            let Some(body) = self.body.as_mut() else {
+                continue;
+            };
+            let next = timeout(wait, body.next()).await;
             self.idle_spent += started.elapsed();
             match next {
                 Ok(Some(Ok(bytes))) if !bytes.is_empty() => {

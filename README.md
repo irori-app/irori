@@ -11,6 +11,7 @@
   <a href="https://github.com/irori-app/irori/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/irori-app/irori?color=ff6b2c&label=release"></a>
   <a href="https://github.com/irori-app/irori/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/irori-app/irori/total?color=ff6b2c&label=downloads"></a>
   <a href="https://github.com/irori-app/irori/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/irori-app/irori?color=ff6b2c"></a>
+  <a href="https://discord.gg/SxqY7ExZxY"><img alt="Join the Irori Discord" src="https://img.shields.io/badge/discord-join%20the%20hearth-ff6b2c?logo=discord&logoColor=white"></a>
   <img alt="Linux, macOS and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-ff6b2c">
   <img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-ff6b2c">
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-ff6b2c"></a>
@@ -19,6 +20,7 @@
 <p align="center">
   <a href="https://irori.app"><b>Website</b></a> ·
   <a href="#download"><b>Download</b></a> ·
+  <a href="https://discord.gg/SxqY7ExZxY"><b>Discord</b></a> ·
   <a href="#highlights"><b>Highlights</b></a> ·
   <a href="SECURITY.md"><b>Security & Privacy</b></a> ·
   <a href="THIRD-PARTY-NOTICES.md"><b>Third-Party Notices</b></a> ·
@@ -385,4 +387,4 @@ GPL-3.0-or-later, see [LICENSE](LICENSE). See [THIRD-PARTY-NOTICES.md](THIRD-PAR
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and our [code of conduct](CODE_OF_CONDUCT.md) before opening a pull request.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and our [code of conduct](CODE_OF_CONDUCT.md) before opening a pull request. Questions, setup help and testing happen on the [Irori Discord](https://discord.gg/SxqY7ExZxY).

@@ -404,7 +404,7 @@ impl ClepHmacState {
         HmacBinarySecret(
             decrypt_cbc_zero_iv(self.key_schedule, &self.key_data)[12..44]
                 .try_into()
-                .unwrap(),
+                .expect("HMAC state slice is 32 bytes"),
         )
     }
 }
@@ -442,7 +442,11 @@ impl PackedContentKey {
         let packer = aes_keywrap::Aes128KeyWrapAligned::new(key);
 
         match packer.decapsulate(&self.0) {
-            Ok(unpaked) => Ok(ContentKey(unpaked.try_into().unwrap())),
+            Ok(unpaked) => Ok(ContentKey(
+                unpaked
+                    .try_into()
+                    .map_err(|_| ContentKeyAuthenticationFailed)?,
+            )),
 
             // These errors do not make sense for decapsulate
             Err(aes_keywrap::KeywrapError::InvalidExpectedLen)

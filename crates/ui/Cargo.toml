@@ -78,5 +78,15 @@ wayland-client = "0.31.11"
 wayland-protocols = { version = "0.32.9", features = ["client", "staging"] }
 x11rb = { version = "0.13.1", default-features = false }
 
-[lints]
-workspace = true
+# This crate contains audited OS FFI calls; unsafe_code is allowed here while
+# mirroring every workspace clippy lint (including unwrap_used = "deny").
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+large_futures = "warn"
+needless_collect = "warn"

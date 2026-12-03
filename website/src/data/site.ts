@@ -6,6 +6,8 @@ export const REPO_API = 'https://api.github.com/repos/irori-app/irori'
 /** Irori's account on X. */
 export const X_HANDLE = '@irorilauncher'
 export const X_ACCOUNT = 'https://x.com/irorilauncher'
+/** Permanent invite to the Irori community server on Discord. */
+export const DISCORD = 'https://discord.gg/SxqY7ExZxY'
 /** Irori's AlternativeTo listing; the query string is the one their badge code uses. */
 export const ALTERNATIVETO = 'https://alternativeto.net/software/irori/about/?utm_source=badge&utm_medium=referral'
 

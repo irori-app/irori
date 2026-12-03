@@ -90,9 +90,19 @@ pub(crate) const GENERAL_TABS: &[SubTab] = &[
 /// Sub-tabs of Settings -> Controller.
 pub(crate) const CONTROLLER_TABS: &[SubTab] = &[
     SubTab {
-        id: "controller",
-        label_key: "settings.subtab.controller.controller",
+        id: "overview",
+        label_key: "settings.subtab.controller.overview",
         icon: IconName::Gamepad2,
+    },
+    SubTab {
+        id: "in-game-remaps",
+        label_key: "settings.subtab.controller.in_game_remaps",
+        icon: IconName::SlidersHorizontal,
+    },
+    SubTab {
+        id: "test",
+        label_key: "settings.subtab.controller.test",
+        icon: IconName::Gauge,
     },
     SubTab {
         id: "big-picture",
@@ -301,15 +311,11 @@ pub(crate) fn subtab_of(spec: &FieldSpec) -> Option<&'static str> {
 
 fn controller_subtab(path: &str) -> Option<&'static str> {
     match path {
-        "panel.controllers"
-        | "disableController"
-        | "panel.button-map"
-        | "iroriController.hidePointer"
-        | "gamepadInitialRepeatDelay"
-        | "gamepadRepeatDelay"
-        | "iroriUi.bigPictureHoldButton"
-        | "iroriUi.bigPictureHoldMs" => Some("controller"),
-        "iroriUi.bigPictureScale"
+        "panel.button-map" => Some("overview"),
+        "panel.game-remaps" => Some("in-game-remaps"),
+        "panel.controllers" | "panel.controller-test" => Some("test"),
+        "iroriUi.bigPictureHoldButton"
+        | "iroriUi.bigPictureScale"
         | "startInConsoleMode"
         | "iroriUi.bigPictureInGameMode"
         | "iroriUi.bigPictureOnController"
@@ -535,16 +541,6 @@ pub(crate) const FIELD_PAIRS: &[FieldPair] = &[
         tooltip_key: "settings.pair.fps_limits.tip",
         first_sublabel_key: "settings.pair.active",
         second_sublabel_key: "settings.pair.unfocused",
-        separator: None,
-    },
-    FieldPair {
-        first: "gamepadInitialRepeatDelay",
-        second: "gamepadRepeatDelay",
-        label_key: "settings.pair.controller_repeat",
-        help_key: "settings.pair.controller_repeat_help",
-        tooltip_key: "settings.pair.controller_repeat.tip",
-        first_sublabel_key: "settings.pair.delay",
-        second_sublabel_key: "settings.pair.interval",
         separator: None,
     },
     FieldPair {

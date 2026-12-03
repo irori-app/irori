@@ -32,6 +32,7 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Classify changed files
         id: filter
@@ -62,6 +63,8 @@ jobs:
           echo "Docs/governance-only change: skipping rustfmt and cargo-deny audit."
       - if: needs.changes.outputs.code_changed == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - if: needs.changes.outputs.code_changed == 'true'
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
@@ -95,6 +98,8 @@ jobs:
           echo "Docs/governance-only change: skipping native Rust build and tests."
       - if: needs.changes.outputs.code_changed == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Linux system libraries and fast linker
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
         run: |
@@ -227,6 +232,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Rust and clang on Windows on Arm
         if: matrix.os == 'windows-11-arm'
         uses: ./.github/actions/windows-arm64-tools

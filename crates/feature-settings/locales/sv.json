@@ -2842,5 +2842,8 @@
   "settings.mods_quick.actions_help": "Starta en gång utan mods eller öppna hela PC Mod-butiken.",
   "settings.mods_quick.empty": "Inga mods installerade för det här spelet ännu.",
   "settings.mods_quick.mod_meta": "v{version} · {files} fil(er)",
-  "settings.mods_quick.mod_files_only": "{files} fil(er)"
+  "settings.mods_quick.mod_files_only": "{files} fil(er)",
+  "settings.controller_map.cal.rumble_alternate": "V ↔ H",
+  "settings.controller_map.cal.rumble_heartbeat": "Hjärtslag",
+  "settings.controller_map.cal.rumble_intensity": "Styrka"
 }

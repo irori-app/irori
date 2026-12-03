@@ -840,3 +840,54 @@ fn recomp_store_prefs_defaults_and_round_trip() {
     assert_eq!(unknown.recomps.sort, RecompSortPref::Popular);
     assert!(unknown.recomps.consoles_only);
 }
+
+#[test]
+fn overlay_chord_remapping_swaps_clears_and_round_trips() {
+    let mut prefs = OverlayPrefs::default();
+    assert_eq!(
+        prefs.chord_button(OverlayChordAction::Screenshot),
+        Some("right_shoulder")
+    );
+    assert_eq!(prefs.chord_button(OverlayChordAction::Clip), Some("west"));
+    assert_eq!(
+        prefs.chord_button(OverlayChordAction::Moment),
+        Some("north")
+    );
+    assert_eq!(
+        prefs.volume_chord_mode(),
+        Some(VolumeChordMode::DPadVertical)
+    );
+    assert!(prefs.chords.is_empty());
+
+    // Assigning Screenshot to Clip's button swaps cleanly.
+    prefs.set_chord_button(OverlayChordAction::Screenshot, Some("west"));
+    assert_eq!(
+        prefs.chord_button(OverlayChordAction::Screenshot),
+        Some("west")
+    );
+    assert_eq!(
+        prefs.chord_button(OverlayChordAction::Clip),
+        Some("right_shoulder")
+    );
+
+    // Turning Screenshot off syncs the legacy flag and remembers no phantom chord.
+    prefs.set_chord_button(OverlayChordAction::Screenshot, None);
+    assert!(!prefs.screenshot_chord);
+    assert_eq!(prefs.chord_button(OverlayChordAction::Screenshot), None);
+
+    // Turning Volume to Shoulders clears conflicting shoulder chords (Clip had right_shoulder).
+    prefs.set_volume_chord_mode(Some(VolumeChordMode::Shoulders));
+    assert_eq!(prefs.volume_chord_mode(), Some(VolumeChordMode::Shoulders));
+    assert_eq!(prefs.chord_button(OverlayChordAction::Clip), None);
+
+    // Turning Volume off syncs legacy volume_chords flag.
+    prefs.set_volume_chord_mode(None);
+    assert!(!prefs.volume_chords);
+    assert_eq!(prefs.volume_chord_mode(), None);
+
+    // JSON round-trip preserves custom chords cleanly.
+    prefs.set_chord_button(OverlayChordAction::Moment, Some("left_shoulder"));
+    let json = serde_json::to_string(&prefs).unwrap();
+    let back: OverlayPrefs = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, prefs);
+}

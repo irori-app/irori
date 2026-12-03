@@ -660,7 +660,7 @@ pub(crate) async fn download_with_test_config(
             }
         }
     };
-    let result = with_progress(stats, progress, async {
+    let result = Box::pin(with_progress(stats, progress, async {
         tokio::pin!(work);
         let tune_fut = tune(&ctx, tuner);
         tokio::pin!(tune_fut);
@@ -673,7 +673,7 @@ pub(crate) async fn download_with_test_config(
             }
             () = &mut tune_fut => unreachable!(),
         }
-    })
+    }))
     .await;
     match result {
         Ok(()) => Ok(Finished::Done),

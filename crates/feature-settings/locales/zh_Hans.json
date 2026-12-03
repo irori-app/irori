@@ -2842,5 +2842,8 @@
   "settings.mods_quick.actions_help": "临时以无模组模式启动一次，或打开完整的 PC 模组商店。",
   "settings.mods_quick.empty": "该游戏尚未安装模组。",
   "settings.mods_quick.mod_meta": "v{version} · {files} 个文件",
-  "settings.mods_quick.mod_files_only": "{files} 个文件"
+  "settings.mods_quick.mod_files_only": "{files} 个文件",
+  "settings.controller_map.cal.rumble_alternate": "左 ↔ 右",
+  "settings.controller_map.cal.rumble_heartbeat": "心跳",
+  "settings.controller_map.cal.rumble_intensity": "强度"
 }

@@ -2842,5 +2842,8 @@
   "settings.mods_quick.actions_help": "Lancez une partie sans mods ou ouvrez la boutique complète de Mods PC.",
   "settings.mods_quick.empty": "Aucun mod n'est encore installé pour ce jeu.",
   "settings.mods_quick.mod_meta": "v{version} · {files} fichier(s)",
-  "settings.mods_quick.mod_files_only": "{files} fichier(s)"
+  "settings.mods_quick.mod_files_only": "{files} fichier(s)",
+  "settings.controller_map.cal.rumble_alternate": "G ↔ D",
+  "settings.controller_map.cal.rumble_heartbeat": "Battement",
+  "settings.controller_map.cal.rumble_intensity": "Intensité"
 }

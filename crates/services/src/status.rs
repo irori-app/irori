@@ -122,9 +122,19 @@ impl StatusRegistry {
     /// [`Self::cancel_launch`] fires until the guard is dropped, which the
     /// launch does once the game started (or the launch ended).
     pub fn launch_guard(&self, id: &GameId) -> (StatusGuard, CancellationToken) {
+        self.cancellable_guard(id, StatusKind::Launching)
+    }
+
+    /// Enter [`StatusKind::Redist`] with a cancellation token shared with
+    /// [`Self::cancel_launch`].
+    pub fn redist_guard(&self, id: &GameId) -> (StatusGuard, CancellationToken) {
+        self.cancellable_guard(id, StatusKind::Redist)
+    }
+
+    fn cancellable_guard(&self, id: &GameId, kind: StatusKind) -> (StatusGuard, CancellationToken) {
         let token = CancellationToken::new();
         self.launches.lock().insert(id.clone(), token.clone());
-        self.set(id, StatusKind::Launching);
+        self.set(id, kind);
         let guard = StatusGuard {
             registry: self.clone(),
             id: id.clone(),

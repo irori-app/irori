@@ -349,12 +349,7 @@ fn controller_and_epic_rows_are_findable() {
     let pads = paths("controller");
     for p in [
         "panel.controllers",
-        "disableController",
-        "gamepadInitialRepeatDelay",
-        "gamepadRepeatDelay",
         "iroriUi.bigPictureHoldButton",
-        "iroriUi.bigPictureHoldMs",
-        "iroriController.hidePointer",
         "panel.button-map",
     ] {
         assert!(pads.contains(&p), "{p}");

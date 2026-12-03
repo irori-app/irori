@@ -114,5 +114,6 @@ pub(super) async fn run_request(
 }
 
 #[cfg(all(test, target_os = "linux"))]
+#[allow(clippy::unwrap_used)]
 #[path = "peer_tests.rs"]
 mod tests;

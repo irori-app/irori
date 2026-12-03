@@ -2842,5 +2842,8 @@
   "settings.mods_quick.actions_help": "Modsuz olarak bir kez başlatın veya tam PC Mod Mağazasını açın.",
   "settings.mods_quick.empty": "Bu oyun için henüz kurulu mod yok.",
   "settings.mods_quick.mod_meta": "v{version} · {files} dosya",
-  "settings.mods_quick.mod_files_only": "{files} dosya"
+  "settings.mods_quick.mod_files_only": "{files} dosya",
+  "settings.controller_map.cal.rumble_alternate": "Sol ↔ Sağ",
+  "settings.controller_map.cal.rumble_heartbeat": "Kalp atışı",
+  "settings.controller_map.cal.rumble_intensity": "Şiddet"
 }

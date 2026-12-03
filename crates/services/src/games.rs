@@ -13,16 +13,19 @@ use crate::Backend;
 
 mod launch;
 mod lifecycle;
+mod log;
 mod move_install;
 mod prefix_tools;
+mod prepare;
 mod saves;
 #[cfg(test)]
 mod tests;
 mod windows_elevate;
 
-pub(crate) use launch::append_log;
 use lifecycle::titles_in_prefix;
+pub(crate) use log::{append_log, write_log_header};
 pub(crate) use move_install::free_space;
+pub use prepare::FirstLaunchOffer;
 #[cfg(windows)]
 pub(crate) use windows_elevate::run_windows_command_spec;
 
@@ -83,6 +86,9 @@ pub struct RunningGame {
     /// What the started program leaves running when it hands over to the
     /// game and exits; stopping ends that too.
     pub(crate) handoff: Option<Arc<crate::follow::Handoff>>,
+    /// The Wine build and prefix this process started in when run directly in a
+    /// prefix, so Stop finds `wineserver` even for auto-detected Wine builds.
+    pub(crate) wine_prefix: Option<(irori_core::WineInstallation, PathBuf)>,
 }
 
 /// What [`Backend::finish_session`] needs of a session that ended.
