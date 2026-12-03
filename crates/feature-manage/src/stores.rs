@@ -20,6 +20,7 @@ use irori_ui::i18n::t;
 use irori_ui::models;
 
 use crate::accounts::AccountsView;
+use crate::common::PILL;
 use crate::deals::DealsSection;
 use crate::mod_store::ModStoreSection;
 use crate::news::NewsSection;
@@ -463,6 +464,7 @@ impl Render for StoresView {
                         .debug_selector(|| "accounts-sync-all".into())
                         .small()
                         .outline()
+                        .rounded(PILL)
                         .icon(IconName::RefreshCw)
                         .label(t("manage.accounts.sync_all"))
                         .loading(state.syncing_all)
@@ -477,6 +479,7 @@ impl Render for StoresView {
                         .debug_selector(|| "accounts-disconnect-all".into())
                         .small()
                         .ghost()
+                        .rounded(PILL)
                         .icon(IconName::Unlink)
                         .label(t("manage.accounts.disconnect_all"))
                         .loading(state.disconnecting_all)

@@ -303,7 +303,7 @@
   "manage.time.yesterday": "yesterday",
   "manage.time.days_ago": "{count} days ago",
   "manage.login.title": "Log in to {store}",
-  "manage.login.add_title": "Add a {store} account",
+  "manage.login.add_title": "Add {store} account",
   "manage.login.another_in_browser": "If the page signs you in to an account that’s already here, log out on the {store} website first, then sign in with the other account.",
   "manage.login.input_placeholder": "Paste the code or address here",
   "manage.login.not_in_build": "{store} isn’t available in this build.",

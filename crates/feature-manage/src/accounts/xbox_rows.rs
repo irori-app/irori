@@ -49,6 +49,7 @@ impl AccountsView {
             Button::new(id)
                 .debug_selector(|| "launcher-xbox-sign-in".to_string())
                 .small()
+                .rounded(crate::common::PILL)
                 .when(primary, |b| b.primary())
                 .when(!primary, |b| b.outline())
                 .icon(IconName::LogIn)
@@ -180,6 +181,7 @@ impl AccountsView {
                                     .debug_selector(|| "launcher-xbox-friends".to_string())
                                     .ghost()
                                     .small()
+                                    .rounded(crate::common::PILL)
                                     .icon(IconName::Users)
                                     .label(t("manage.friends.button"))
                                     .on_click(|_, window, cx| {
@@ -194,6 +196,7 @@ impl AccountsView {
                                 Button::new("launcher-xbox-sign-out")
                                     .ghost()
                                     .small()
+                                    .rounded(crate::common::PILL)
                                     .icon(IconName::LogOut)
                                     .label(t("manage.launchers.xbox.account.sign_out"))
                                     .loading(self.xbox_live_signing_out)

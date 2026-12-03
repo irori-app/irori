@@ -21,7 +21,7 @@ use irori_core::Runner;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use crate::common::{backend_op, card, info_tip, plain_tooltip};
+use crate::common::{PILL, backend_op, card, info_tip, plain_tooltip};
 use crate::login::{open_account_login_dialog, open_login_dialog};
 use crate::stores::website_url_and_blurb;
 
@@ -111,6 +111,7 @@ impl AccountsView {
                     Button::new(ElementId::Name(star_id.clone().into()))
                         .debug_selector(move || star_id.clone())
                         .small()
+                        .rounded(PILL)
                         .when(is_primary, |b| b.primary())
                         .when(!is_primary, |b| b.outline())
                         .icon(IconName::Star)
@@ -129,6 +130,7 @@ impl AccountsView {
             Button::new(ElementId::Name(format!("enable-{}", runner.id()).into()))
                 .small()
                 .primary()
+                .rounded(PILL)
                 .label(t("manage.accounts.turn_on"))
                 .on_click(move |_, _, cx| {
                     backend_op(cx, move |b| {
@@ -143,6 +145,7 @@ impl AccountsView {
                 .debug_selector(move || disconnect_id.clone())
                 .small()
                 .ghost()
+                .rounded(PILL)
                 .icon(IconName::Unlink)
                 .label(t("manage.accounts.disconnect"))
                 .loading(disconnecting)
@@ -156,6 +159,7 @@ impl AccountsView {
                 .debug_selector(|| "connect-steam".into())
                 .small()
                 .primary()
+                .rounded(PILL)
                 .icon(IconName::LogIn)
                 .label(t("manage.accounts.connect"))
                 .on_click(|_, window, cx| connect_steam_one_click(window, cx))
@@ -167,6 +171,7 @@ impl AccountsView {
             Button::new("login")
                 .small()
                 .primary()
+                .rounded(PILL)
                 .icon(IconName::LogIn)
                 .label(t("manage.accounts.connect"))
                 .disabled(!self.online)
@@ -477,6 +482,7 @@ impl AccountsView {
             let connect_btn = Button::new("xbox-store-connect")
                 .small()
                 .outline()
+                .rounded(PILL)
                 .icon(IconName::LogIn)
                 .label(t("manage.accounts.connect"))
                 .disabled(!self.online)
@@ -517,6 +523,7 @@ impl AccountsView {
             let connect_btn = Button::new("panel-login")
                 .small()
                 .outline()
+                .rounded(PILL)
                 .icon(IconName::LogIn)
                 .label(t("manage.accounts.connect"))
                 .disabled(!self.online)
@@ -558,7 +565,8 @@ impl AccountsView {
                 Button::new("add-account")
                     .debug_selector(|| "add-account".into())
                     .small()
-                    .ghost()
+                    .outline()
+                    .rounded(PILL)
                     .icon(IconName::Plus)
                     .label(t("manage.accounts.add_account"))
                     .disabled(!self.online)
@@ -628,11 +636,61 @@ impl AccountsView {
             .p_4()
             .gap_3()
             .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(muted)
-                    .child(t("manage.accounts.folder.install_title")),
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.accounts.folder.install_title")),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                Button::new(ElementId::Name(
+                                    format!("folder-open-{}", runner.id()).into(),
+                                ))
+                                .small()
+                                .outline()
+                                .rounded(PILL)
+                                .icon(IconName::FolderOpen)
+                                .label(t("manage.accounts.folder.open"))
+                                .on_click(move |_, _, cx| cx.reveal_path(&folder_for_open)),
+                            )
+                            .child(
+                                Button::new(ElementId::Name(
+                                    format!("folder-change-{}", runner.id()).into(),
+                                ))
+                                .small()
+                                .outline()
+                                .rounded(PILL)
+                                .label(t("manage.accounts.folder.change"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.pick_install_folder(runner, window, cx);
+                                })),
+                            )
+                            .when(is_custom, |row| {
+                                row.child(
+                                    Button::new(ElementId::Name(
+                                        format!("folder-reset-{}", runner.id()).into(),
+                                    ))
+                                    .small()
+                                    .ghost()
+                                    .rounded(PILL)
+                                    .label(t("manage.accounts.folder.reset"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.reset_install_folder(runner, cx);
+                                    })),
+                                )
+                            }),
+                    ),
             )
             .child(
                 h_flex()
@@ -658,50 +716,6 @@ impl AccountsView {
                             .child(div().text_sm().font_medium().truncate().child(display_path))
                             .child(div().text_xs().text_color(muted).child(subtitle)),
                     ),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Button::new(ElementId::Name(
-                            format!("folder-open-{}", runner.id()).into(),
-                        ))
-                        .small()
-                        .outline()
-                        .icon(IconName::FolderOpen)
-                        .label(t("manage.accounts.folder.open"))
-                        .on_click(move |_, _, cx| cx.reveal_path(&folder_for_open)),
-                    )
-                    .child(
-                        Button::new(ElementId::Name(
-                            format!("folder-change-{}", runner.id()).into(),
-                        ))
-                        .small()
-                        .outline()
-                        .label(t("manage.accounts.folder.change"))
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.pick_install_folder(runner, window, cx);
-                            },
-                        )),
-                    )
-                    .when(is_custom, |row| {
-                        row.child(
-                            Button::new(ElementId::Name(
-                                format!("folder-reset-{}", runner.id()).into(),
-                            ))
-                            .small()
-                            .ghost()
-                            .label(t("manage.accounts.folder.reset"))
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.reset_install_folder(runner, cx);
-                                },
-                            )),
-                        )
-                    }),
             )
             .into_any_element()
     }
@@ -787,6 +801,7 @@ impl AccountsView {
                     Button::new("steam-account-login")
                         .small()
                         .outline()
+                        .rounded(PILL)
                         .icon(IconName::LogIn)
                         .label(t("manage.accounts.login"))
                         .disabled(!self.online)
@@ -800,7 +815,8 @@ impl AccountsView {
                 Button::new("add-account")
                     .debug_selector(|| "add-account".into())
                     .small()
-                    .ghost()
+                    .outline()
+                    .rounded(PILL)
                     .icon(IconName::Plus)
                     .label(t("manage.accounts.add_account"))
                     .disabled(!self.online)
@@ -858,11 +874,27 @@ impl AccountsView {
             .p_4()
             .gap_3()
             .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(muted)
-                    .child(t("manage.accounts.folder.steam_title")),
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.accounts.folder.steam_title")),
+                    )
+                    .child(
+                        Button::new("steam-folder-open")
+                            .small()
+                            .outline()
+                            .rounded(PILL)
+                            .icon(IconName::FolderOpen)
+                            .label(t("manage.accounts.folder.open"))
+                            .on_click(move |_, _, cx| cx.reveal_path(&steam_dir_for_open)),
+                    ),
             )
             .child(
                 h_flex()
@@ -899,16 +931,6 @@ impl AccountsView {
                                     .child(t("manage.accounts.folder.steam_source")),
                             ),
                     ),
-            )
-            .child(
-                h_flex().child(
-                    Button::new("steam-folder-open")
-                        .small()
-                        .outline()
-                        .icon(IconName::FolderOpen)
-                        .label(t("manage.accounts.folder.open"))
-                        .on_click(move |_, _, cx| cx.reveal_path(&steam_dir_for_open)),
-                ),
             );
 
         // Local installs source row + hidden chip + Steam client library row.
@@ -941,11 +963,14 @@ impl AccountsView {
                 .tooltip(move |window, cx| plain_tooltip(full_text.clone(), window, cx))
                 .child(
                     h_flex()
-                        .gap_1()
+                        .gap_1p5()
                         .items_center()
-                        .px_2()
+                        .px_2p5()
                         .py_1()
-                        .rounded(radius)
+                        .rounded_full()
+                        .bg(muted_bg)
+                        .border_1()
+                        .border_color(border)
                         .text_xs()
                         .text_color(muted)
                         .child(Icon::new(IconName::Info).xsmall())
@@ -1044,6 +1069,7 @@ impl AccountsView {
                                 Button::new("rescan")
                                     .small()
                                     .outline()
+                                    .rounded(PILL)
                                     .icon(IconName::RefreshCw)
                                     .label(t("manage.accounts.rescan"))
                                     .loading(refreshing)
@@ -1124,6 +1150,7 @@ impl AccountsView {
             .debug_selector(move || import_btn_id.clone())
             .small()
             .primary()
+            .rounded(PILL)
             .icon(IconName::Download)
             .label(if importing {
                 t("manage.importers.importing")
@@ -1297,6 +1324,7 @@ impl AccountsView {
             ))
             .small()
             .outline()
+            .rounded(PILL)
             .icon(IconName::FolderOpen)
             .label(t("manage.accounts.folder.open"))
             .on_click(move |_, _, cx| cx.reveal_path(&dir))
@@ -1306,11 +1334,19 @@ impl AccountsView {
             .p_4()
             .gap_3()
             .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(muted)
-                    .child(t("manage.accounts.folder.data_title")),
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.accounts.folder.data_title")),
+                    )
+                    .children(open_dir_btn),
             )
             .child(
                 h_flex()
@@ -1341,8 +1377,7 @@ impl AccountsView {
                                     .child(t("manage.accounts.folder.data_source")),
                             ),
                     ),
-            )
-            .when_some(open_dir_btn, |col, btn| col.child(h_flex().child(btn)));
+            );
 
         v_flex()
             .w_full()
@@ -1366,9 +1401,9 @@ fn kpi_pill(label: SharedString, value: String, cx: &gpui_kit::App) -> gpui_kit:
     h_flex()
         .items_center()
         .gap_2()
-        .px_2p5()
+        .px_3()
         .py_1()
-        .rounded(theme.radius)
+        .rounded_full()
         .bg(theme.background)
         .border_1()
         .border_color(irori_ui::surface::hairline_color(cx))

@@ -16,6 +16,9 @@ use gpui_kit::{
 use irori_services::Backend;
 use irori_ui::backend;
 
+/// Pill/capsule border radius for buttons and chips across management screens.
+pub(crate) const PILL: Pixels = px(999.);
+
 /// Gap between cards in a [`card_grid`] (`gap_4`), in rem.
 const CARD_GAP_REM: f32 = 1.;
 /// Columns a [`card_grid`] uses before its width is known.

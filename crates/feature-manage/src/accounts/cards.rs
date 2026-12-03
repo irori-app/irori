@@ -14,7 +14,7 @@ use gpui_kit::{
 use irori_core::{Runner, StoreAccount};
 use irori_ui::i18n::{t, t_args};
 
-use crate::common::{backend_op, plain_tooltip};
+use crate::common::{PILL, backend_op, plain_tooltip};
 use crate::login::open_account_login_dialog;
 
 use super::AccountsView;
@@ -35,6 +35,7 @@ impl AccountsView {
                         .debug_selector(move || btn_id.clone())
                         .small()
                         .ghost()
+                        .rounded(PILL)
                         .icon(IconName::PowerOff)
                         .label(t("manage.accounts.turn_off"))
                         .on_click(move |_, _, cx| {
@@ -86,6 +87,7 @@ impl AccountsView {
             let slot = account.slot.clone();
             Button::new(id)
                 .small()
+                .rounded(PILL)
                 .when(primary, |b| b.primary())
                 .when(!primary, |b| b.outline())
                 .icon(IconName::LogIn)
@@ -104,6 +106,7 @@ impl AccountsView {
             Button::new(menu_id)
                 .xsmall()
                 .ghost()
+                .rounded(PILL)
                 .icon(IconName::Ellipsis)
                 .tooltip(t("manage.accounts.account_actions"))
                 .loading(logging_out)
@@ -168,6 +171,7 @@ impl AccountsView {
                             Button::new("xbox-offline-play")
                                 .small()
                                 .ghost()
+                                .rounded(PILL)
                                 .icon(IconName::HardDrive)
                                 .label(t("manage.xbox.offline.button"))
                                 .on_click(|_, window, cx| {
@@ -180,6 +184,7 @@ impl AccountsView {
                     Button::new("refresh")
                         .small()
                         .ghost()
+                        .rounded(PILL)
                         .icon(IconName::RefreshCw)
                         .label(t("manage.accounts.sync"))
                         .tooltip(t("manage.accounts.refresh"))

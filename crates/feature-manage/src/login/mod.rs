@@ -42,7 +42,7 @@ use capture::{ClipboardWatcher, compile_capture};
 use irori_core::process::CancellationToken;
 use window::WindowOutcome;
 
-use crate::common::notify_success;
+use crate::common::{PILL, notify_success};
 
 /// How often the clipboard is checked while the dialog is open.
 const CLIPBOARD_POLL: Duration = Duration::from_millis(700);
@@ -658,81 +658,46 @@ impl Render for LoginDialog {
                 } else {
                     t("manage.login.window.closed")
                 };
-                v_flex()
-                    .gap_4()
-                    .child(
-                        h_flex()
-                            .gap_3()
-                            .items_start()
-                            .when(open || self.submitting, |row| {
-                                row.child(div().pt_0p5().child(Spinner::new().small()))
-                            })
-                            .child(div().flex_1().min_w_0().text_sm().child(status)),
-                    )
-                    .when(!open && !self.submitting, |this| {
-                        this.child(
-                            h_flex().child(
-                                Button::new("reopen-window")
-                                    .primary()
-                                    .label(t("manage.login.window.reopen"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.open_window(window, cx)
-                                    })),
-                            ),
-                        )
+                h_flex()
+                    .gap_3()
+                    .items_start()
+                    .p_3p5()
+                    .rounded(theme.radius)
+                    .bg(theme.background)
+                    .border_1()
+                    .border_color(irori_ui::surface::hairline_color(cx))
+                    .when(open || self.submitting, |row| {
+                        row.child(div().pt_0p5().child(Spinner::new().small()))
                     })
+                    .child(div().flex_1().min_w_0().text_sm().child(status))
                     .into_any_element()
             }
             FlowState::Ready { .. } if !matches!(self.window, SignInWindow::None) => {
                 let open = matches!(self.window, SignInWindow::Open { .. });
                 let store = login_name(self.runner);
-                v_flex()
-                    .gap_4()
+                h_flex()
+                    .gap_3()
+                    .items_start()
+                    .p_3p5()
+                    .rounded(theme.radius)
+                    .bg(theme.background)
+                    .border_1()
+                    .border_color(irori_ui::surface::hairline_color(cx))
+                    .when(open || self.submitting, |row| {
+                        row.child(div().pt_0p5().child(Spinner::new().small()))
+                    })
                     .child(
-                        h_flex()
-                            .gap_3()
-                            .items_start()
-                            .when(open || self.submitting, |row| {
-                                row.child(div().pt_0p5().child(Spinner::new().small()))
-                            })
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_sm()
-                                    .child(if self.submitting {
-                                        t("manage.login.window.finishing")
-                                    } else if open {
-                                        t_args("manage.login.window.waiting", &[("store", store)])
-                                    } else {
-                                        t("manage.login.window.closed")
-                                    }),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .when(!open && !self.submitting, |row| {
-                                row.child(
-                                    Button::new("reopen-window")
-                                        .primary()
-                                        .label(t("manage.login.window.reopen"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.open_window(window, cx)
-                                        })),
-                                )
-                            })
-                            .child(
-                                Button::new("use-browser")
-                                    .outline()
-                                    .icon(IconName::ExternalLink)
-                                    .label(t("manage.login.use_browser"))
-                                    .disabled(self.submitting)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.use_browser(window, cx)
-                                    })),
-                            ),
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .child(if self.submitting {
+                                t("manage.login.window.finishing")
+                            } else if open {
+                                t_args("manage.login.window.waiting", &[("store", store)])
+                            } else {
+                                t("manage.login.window.closed")
+                            }),
                     )
                     .into_any_element()
             }
@@ -775,6 +740,7 @@ impl Render for LoginDialog {
                                     Button::new("reopen")
                                         .small()
                                         .outline()
+                                        .rounded(PILL)
                                         .icon(IconName::ExternalLink)
                                         .label(t("manage.login.reopen"))
                                         .on_click(cx.listener(|this, _, _, cx| this.reopen(cx))),
@@ -783,6 +749,7 @@ impl Render for LoginDialog {
                                     Button::new("copy-link")
                                         .small()
                                         .ghost()
+                                        .rounded(PILL)
                                         .label(t("manage.login.copy_link"))
                                         .on_click(cx.listener(|this, _, _, cx| this.copy_link(cx))),
                                 ),
@@ -824,9 +791,14 @@ impl Render for LoginDialog {
                 .into_any_element(),
         };
         let ready = matches!(self.flow, FlowState::Ready { .. });
+        let window_open = matches!(self.window, SignInWindow::Open { .. });
+        let ready_in_window = ready && !matches!(self.window, SignInWindow::None);
+        let microsoft_flow = matches!(self.flow, FlowState::Microsoft { .. });
         let browser = matches!(self.window, SignInWindow::None)
             && !matches!(self.flow, FlowState::InApp(_) | FlowState::Microsoft { .. });
         let has_input = !self.input.read(cx).value().trim().is_empty();
+        let show_reopen = (ready_in_window || microsoft_flow) && !window_open && !self.submitting;
+        let has_footer_left = show_reopen || ready_in_window;
         v_flex()
             .gap_4()
             .w_full()
@@ -836,27 +808,73 @@ impl Render for LoginDialog {
             })
             .child(
                 h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
                     .gap_2()
-                    .justify_end()
-                    .child(
-                        Button::new("login-cancel")
-                            .label(t("manage.login.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .when(browser, |row| {
+                    .when(has_footer_left, |row| row.justify_between())
+                    .when(!has_footer_left, |row| row.justify_end())
+                    .when(has_footer_left, |row| {
                         row.child(
-                            Button::new("login-submit")
-                                .primary()
-                                .label(t("manage.login.submit"))
-                                .loading(self.submitting)
-                                .disabled(!ready || !has_input || self.submitting)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.submit_input(window, cx)
-                                    }),
-                                ),
+                            h_flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .when(show_reopen, |left| {
+                                    left.child(
+                                        Button::new("reopen-window")
+                                            .small()
+                                            .primary()
+                                            .rounded(PILL)
+                                            .label(t("manage.login.window.reopen"))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.open_window(window, cx)
+                                            })),
+                                    )
+                                })
+                                .when(ready_in_window, |left| {
+                                    left.child(
+                                        Button::new("use-browser")
+                                            .small()
+                                            .outline()
+                                            .rounded(PILL)
+                                            .icon(IconName::ExternalLink)
+                                            .label(t("manage.login.use_browser"))
+                                            .disabled(self.submitting)
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.use_browser(window, cx)
+                                            })),
+                                    )
+                                }),
                         )
-                    }),
+                    })
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("login-cancel")
+                                    .small()
+                                    .ghost()
+                                    .rounded(PILL)
+                                    .label(t("manage.login.cancel"))
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .when(browser, |right| {
+                                right.child(
+                                    Button::new("login-submit")
+                                        .small()
+                                        .primary()
+                                        .rounded(PILL)
+                                        .label(t("manage.login.submit"))
+                                        .loading(self.submitting)
+                                        .disabled(!ready || !has_input || self.submitting)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.submit_input(window, cx)
+                                        })),
+                                )
+                            }),
+                    ),
             )
     }
 }

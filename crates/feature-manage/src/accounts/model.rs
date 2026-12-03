@@ -122,6 +122,7 @@ pub(super) fn render_storefront_buttons(
             .debug_selector(move || selector.clone())
             .small()
             .outline()
+            .rounded(crate::common::PILL)
             .icon(IconName::Store)
             .label(t("manage.stores.open_store"))
             .on_click(move |_, _, cx| open_store(cx))
