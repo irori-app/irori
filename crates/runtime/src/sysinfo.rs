@@ -127,7 +127,7 @@ pub async fn get(refresh: bool) -> Arc<SystemInfo> {
     if !refresh && let Some(info) = guard.as_ref() {
         return info.clone();
     }
-    let info = Arc::new(collect().await);
+    let info = Arc::new(Box::pin(collect()).await);
     *guard = Some(info.clone());
     info
 }

@@ -180,10 +180,14 @@ pub async fn start(account: Account) -> Result<Service> {
     let pusher_stop = shutdown.clone();
     let access_token = account.access_token.clone();
     tokio::spawn(async move {
-        if let Some(mut pusher) =
-            NotificationPusherClient::new(&access_token, pusher_topics, pusher_stop).await
+        if let Some(mut pusher) = Box::pin(NotificationPusherClient::new(
+            &access_token,
+            pusher_topics,
+            pusher_stop,
+        ))
+        .await
         {
-            pusher.handle_loop().await;
+            Box::pin(pusher.handle_loop()).await;
         }
     });
 
