@@ -1,6 +1,12 @@
 use super::*;
 use irori_core::AppSettings;
+use std::path::Path;
+
+use irori_core::{
+    ClientAction, EnvVar, GameSettings, LaunchRequest, LoginFlow, OpContext, Store as _, WineKind,
+};
 use irori_launchers_data::LaunchSpec;
+use irori_launchers_data::ubisoft;
 
 #[test]
 fn a_launchers_own_variables_lay_over_the_defaults() {
