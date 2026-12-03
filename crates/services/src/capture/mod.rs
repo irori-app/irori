@@ -55,6 +55,79 @@ pub(crate) fn bgrx_to_rgba(pixels: &mut [u8]) {
     }
 }
 
+/// Whether `XDG_CURRENT_DESKTOP` names a KDE Plasma session (colon-separated
+/// list, case-insensitive).
+// Used on Linux; tested everywhere.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn is_kde_desktop(xdg_current_desktop: Option<&str>) -> bool {
+    xdg_current_desktop.is_some_and(|raw| {
+        raw.split(':')
+            .any(|part| part.trim().eq_ignore_ascii_case("KDE"))
+    })
+}
+
+/// Convert raw `QImage` pixel rows streamed by `org.kde.KWin.ScreenShot2` into
+/// tightly packed opaque `RGBA8` bytes (`width * height * 4`).
+///
+/// Supported Qt `QImage::Format` values on little-endian hosts:
+/// - `4` (`Format_RGB32`): `B, G, R, X`
+/// - `5` (`Format_ARGB32`): `B, G, R, A`
+/// - `6` (`Format_ARGB32_Premultiplied`): `B, G, R, A`
+/// - `17` (`Format_RGBA8888`): `R, G, B, A`
+/// - `18` (`Format_RGBA8888_Premultiplied`): `R, G, B, A`
+/// - `26` (`Format_RGBX8888`): `R, G, B, X`
+// Used on Linux; tested everywhere.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn kwin_qimage_to_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    stride: u32,
+    format: u32,
+) -> Result<Vec<u8>> {
+    if width == 0 || height == 0 {
+        anyhow::bail!("KWin returned an empty screenshot");
+    }
+    let row_bytes = usize::try_from(width)?
+        .checked_mul(4)
+        .ok_or_else(|| anyhow::anyhow!("screenshot dimensions overflow"))?;
+    let stride_bytes = usize::try_from(stride)?;
+    if stride_bytes < row_bytes {
+        anyhow::bail!("KWin screenshot stride {stride} is smaller than width * 4");
+    }
+    let height_usize = usize::try_from(height)?;
+    let needed = stride_bytes
+        .checked_mul(height_usize)
+        .ok_or_else(|| anyhow::anyhow!("screenshot buffer size overflow"))?;
+    if raw.len() < needed {
+        anyhow::bail!(
+            "KWin screenshot was truncated ({} of {needed} bytes)",
+            raw.len()
+        );
+    }
+    let out_len = row_bytes
+        .checked_mul(height_usize)
+        .ok_or_else(|| anyhow::anyhow!("screenshot output size overflow"))?;
+    let bgra = match format {
+        4..=6 => true,
+        17 | 18 | 26 => false,
+        other => anyhow::bail!("unsupported KWin screenshot format {other}"),
+    };
+    let mut out = Vec::with_capacity(out_len);
+    for y in 0..height_usize {
+        let start = y * stride_bytes;
+        let row = &raw[start..start + row_bytes];
+        for px in row.as_chunks::<4>().0 {
+            if bgra {
+                out.extend_from_slice(&[px[2], px[1], px[0], 255]);
+            } else {
+                out.extend_from_slice(&[px[0], px[1], px[2], 255]);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// An IEEE 754 half-precision float's bits as an `f32`.
 // Used on Windows; tested everywhere.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -418,5 +491,39 @@ mod tests {
         assert_eq!(settle(&from, &target), target);
         assert!(!from.exists());
         assert_eq!(std::fs::read(&target).unwrap(), b"png");
+    }
+
+    #[test]
+    fn detects_kde_plasma_sessions_from_xdg_current_desktop() {
+        assert!(is_kde_desktop(Some("KDE")));
+        assert!(is_kde_desktop(Some("ubuntu:kde")));
+        assert!(!is_kde_desktop(Some("GNOME")));
+        assert!(!is_kde_desktop(Some("Hyprland")));
+        assert!(!is_kde_desktop(None));
+    }
+
+    #[test]
+    fn converts_kwin_qimage_rows_with_stride_padding_to_rgba() {
+        // 2x2 Format_ARGB32 (5) with 4 bytes of row padding (stride = 12).
+        let raw_bgra: Vec<u8> = vec![
+            10, 20, 30, 255, 40, 50, 60, 128, 0, 0, 0, 0, // row 0 + pad
+            70, 80, 90, 0, 1, 2, 3, 255, 9, 9, 9, 9, // row 1 + pad
+        ];
+        let rgba = kwin_qimage_to_rgba(&raw_bgra, 2, 2, 12, 5).unwrap();
+        assert_eq!(
+            rgba,
+            vec![
+                30, 20, 10, 255, 60, 50, 40, 255, // row 0
+                90, 80, 70, 255, 3, 2, 1, 255, // row 1
+            ]
+        );
+
+        // 1x1 Format_RGBA8888 (17).
+        let rgba_direct = kwin_qimage_to_rgba(&[11, 22, 33, 44], 1, 1, 4, 17).unwrap();
+        assert_eq!(rgba_direct, vec![11, 22, 33, 255]);
+
+        // Reject unsupported format and truncated buffers.
+        assert!(kwin_qimage_to_rgba(&[0; 16], 2, 2, 8, 99).is_err());
+        assert!(kwin_qimage_to_rgba(&[0; 4], 2, 2, 8, 5).is_err());
     }
 }

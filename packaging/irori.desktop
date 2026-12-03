@@ -10,6 +10,7 @@ Categories=Game;
 Keywords=epic;gog;amazon;zoom;launcher;wine;proton;heroic;
 MimeType=x-scheme-handler/irori;application/x-msdownload;application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;application/x-msi;application/x-bat;text/x-ms-regedit;
 StartupWMClass=irori
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
 Actions=BigPicture;
 
 [Desktop Action BigPicture]
