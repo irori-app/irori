@@ -205,7 +205,7 @@ pub struct RemoteEntry {
 }
 
 /// Files by path relative to Irori's folder there (`devices/<id>/backups/
-/// a.json`), for the cloud copies ([`super::copies`]). Paths use `/` and
+/// a.json`), for the cloud copies (`sync::copies`). Paths use `/` and
 /// are made by Irori from plain names.
 impl Target {
     /// What a folder holds; empty when it doesn't exist.

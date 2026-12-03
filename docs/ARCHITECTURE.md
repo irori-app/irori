@@ -45,6 +45,7 @@ Directory names and Cargo package names differ; always pass the package name to 
 | `crates/sunshine` | `irori-sunshine` | Sunshine/Apollo host detection, TOFU-pinned TLS client, cover formatting, and app sync planning (`#![forbid(unsafe_code)]`) |
 | `crates/web-downloads` | `irori-web-downloads` | Direct HTTP probing, torrent/magnet metadata parsing, and on-demand `aria2c` discovery and loopback WebSocket RPC (`#![forbid(unsafe_code)]`) |
 | `crates/file-achievements` | `irori-file-achievements` | Steam API emulator achievement file discovery, parsing, and public schema merging (`#![forbid(unsafe_code)]`) |
+| `crates/sync` | `irori-sync` | Multi-device sync transports (folder, WebDAV, rclone) and generic LWW hybrid-clock register primitives (`#![forbid(unsafe_code)]`) |
 | `crates/extras` | `irori-extras` | Shortcuts, PCGamingWiki/HLTB/ProtonDB/anticheat metadata, known fixes, SteamGridDB, IGDB, VNDB, LaunchBox, deals, Heroic/Lutris/Bottles/Faugus/Playnite import planners |
 | `crates/services` | `irori-services` | `Backend` facade: library, settings, user data, download queue, launching, playtime, sync, backups, Sunshine, storage, audio, capture, Steam launch composer, PC Mod Store, Lutris script hosting |
 | `crates/ui` | `irori-ui` | Shared UI bridge, reactive models, navigation, art cache, themes, translucency, shared components, Easy/Raw log viewer, i18n |
@@ -78,6 +79,7 @@ irori-core                        (zero internal deps)
   |- irori-sunshine  (core, runtime; Sunshine/Apollo host detection, TOFU TLS client, sync plan)
   |- irori-web-downloads (core, runtime; HTTP probing, torrent/magnet parsing, aria2c RPC/discovery)
   |- irori-file-achievements (core, irori-steam-api; Steam API emulator unlock discovery and parsing)
+  |- irori-sync (core; folder/WebDAV/rclone sync transports and generic LWW register CRDTs)
   |- protocol crates: irori-epic-api, irori-gog-api, irori-amazon-api, irori-itch-api,
   |                   irori-steam-api, irori-retroachievements-api, irori-xbox-api,
   |                   irori-msstore-api, irori-msixvc, irori-recomp-api

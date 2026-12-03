@@ -5907,6 +5907,7 @@ dependencies = [
  "irori-secrets",
  "irori-steam-api",
  "irori-sunshine",
+ "irori-sync",
  "irori-web-downloads",
  "notify",
  "once_cell",
@@ -6059,6 +6060,21 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "which 8.0.6",
+]
+
+[[package]]
+name = "irori-sync"
+version = "1.4.1"
+dependencies = [
+ "anyhow",
+ "dirs 6.0.0",
+ "irori-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
  "which 8.0.6",
 ]
 

@@ -23,6 +23,7 @@ irori-ludusavi.workspace = true
 irori-sunshine.workspace = true
 irori-web-downloads.workspace = true
 irori-file-achievements.workspace = true
+irori-sync.workspace = true
 # Steam's public achievement schema, for achievements games keep in their own
 # files (`file_achievements`).
 irori-steam-api.workspace = true
