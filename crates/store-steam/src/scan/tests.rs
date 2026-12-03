@@ -1,0 +1,324 @@
+use super::*;
+
+fn manifest(id: &str, name: &str, dir: &str, flags: u32) -> String {
+    format!(
+        "\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"universe\"\t\t\"1\"\n\t\"name\"\t\t\"{name}\"\n\t\"StateFlags\"\t\t\"{flags}\"\n\t\"installdir\"\t\t\"{dir}\"\n\t\"LastUpdated\"\t\t\"1700000000\"\n\t\"SizeOnDisk\"\t\t\"123456\"\n\t\"buildid\"\t\t\"987\"\n\t\"UserConfig\"\n\t{{\n\t\t\"language\"\t\t\"english\"\n\t}}\n}}\n"
+    )
+}
+
+#[test]
+fn reads_an_installed_game() {
+    let app = parse_manifest(
+        &manifest("620", "Portal 2", "Portal 2", 4),
+        Path::new("/lib"),
+    )
+    .unwrap();
+    assert_eq!(app.app_id, "620");
+    assert_eq!(app.name, "Portal 2");
+    assert_eq!(
+        app.install_path,
+        Path::new("/lib/steamapps/common/Portal 2")
+    );
+    assert_eq!(app.size_on_disk, 123_456);
+    assert_eq!(app.build_id, "987");
+    assert_eq!(app.last_updated, Some(1_700_000_000));
+    assert!(!app.windows_build);
+    let proton = manifest("620", "Portal 2", "Portal 2", 4).replace(
+        "\"language\"\t\t\"english\"",
+        "\"platform_override_dest\"\t\t\"linux\"\n\t\t\"platform_override_source\"\t\t\"windows\"",
+    );
+    assert!(
+        parse_manifest(&proton, Path::new("/lib"))
+            .unwrap()
+            .windows_build
+    );
+    // Installed with an update waiting (4 | 2) still counts.
+    assert!(parse_manifest(&manifest("620", "Portal 2", "P", 6), Path::new("/l")).is_some());
+}
+
+#[test]
+fn skips_tools_partial_installs_and_garbage() {
+    let lib = Path::new("/lib");
+    assert!(parse_manifest(&manifest("1493710", "Proton Experimental", "P", 4), lib).is_none());
+    assert!(parse_manifest(&manifest("1628350", "Sniper", "S", 4), lib).is_none());
+    assert!(
+        parse_manifest(
+            &manifest("1", "Steam Linux Runtime 4.0", "SteamLinuxRuntime_4", 4),
+            lib
+        )
+        .is_none()
+    );
+    // Still downloading for the first time.
+    assert!(parse_manifest(&manifest("70", "Half-Life", "Half-Life", 1026), lib).is_none());
+    assert!(parse_manifest("", lib).is_none());
+    assert!(parse_manifest("\"AppState\" { \"appid\" \"x1\" }", lib).is_none());
+}
+
+#[test]
+fn scans_every_library_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    let second = dir.path().join("Second Drive");
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    std::fs::create_dir_all(second.join("steamapps")).unwrap();
+    let escaped = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+    std::fs::write(
+        steam.join("steamapps/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} \"2\" {{ \"path\" \"{}\" }} }}",
+            escaped(&steam),
+            escaped(&second),
+            escaped(&dir.path().join("unplugged"))
+        ),
+    )
+    .unwrap();
+    let write = |lib: &Path, id: &str, name: &str| {
+        std::fs::write(
+            lib.join(format!("steamapps/appmanifest_{id}.acf")),
+            manifest(id, name, name, 4),
+        )
+        .unwrap();
+    };
+    write(&steam, "620", "Portal 2");
+    write(&second, "400", "Portal");
+    write(&second, "620", "Portal 2");
+    write(&second, "228980", "Steamworks Common Redistributables");
+    std::fs::write(second.join("steamapps/notes.txt"), "x").unwrap();
+
+    let steam_only = [steam.clone()];
+    assert_eq!(libraries(&steam_only), vec![steam.clone(), second.clone()]);
+    let apps = installed_apps(&steam_only);
+    let ids: Vec<&str> = apps.iter().map(|a| a.app_id.as_str()).collect();
+    assert_eq!(ids, ["400", "620"]);
+    assert_eq!(apps[0].install_path, second.join("steamapps/common/Portal"));
+    assert!(installed_apps(&[dir.path().join("missing")]).is_empty());
+}
+
+/// The setting names a native Steam left behind; the Snap Steam that
+/// runs lists a second drive. Its games are installed too.
+#[test]
+fn reads_the_libraries_of_every_steam_install() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let stale = home.join(".steam/steam");
+    let snap = home.join("snap/steam/common/.local/share/Steam");
+    let drive = home.join("hdd/SteamLibrary");
+    for dir in [&stale, &snap, &drive] {
+        std::fs::create_dir_all(dir.join("steamapps")).unwrap();
+    }
+    let escaped = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+    std::fs::write(
+        snap.join("steamapps/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}",
+            escaped(&snap),
+            escaped(&drive)
+        ),
+    )
+    .unwrap();
+    let write = |lib: &Path, id: &str, name: &str| {
+        std::fs::create_dir_all(lib.join("steamapps/common").join(name)).unwrap();
+        std::fs::write(
+            lib.join(format!("steamapps/appmanifest_{id}.acf")),
+            manifest(id, name, name, 4),
+        )
+        .unwrap();
+    };
+    write(&snap, "620", "Portal 2");
+    write(&drive, "400", "Portal");
+    // A manifest the half-finished move of Portal left in the stale
+    // install, without the game's folder.
+    std::fs::write(
+        stale.join("steamapps/appmanifest_400.acf"),
+        manifest("400", "Portal", "Portal", 4),
+    )
+    .unwrap();
+
+    let installs = steam_installs(&stale, home);
+    if cfg!(target_os = "linux") {
+        assert_eq!(installs, [stale.clone(), snap.clone()]);
+        let apps = installed_apps(&installs);
+        let found: Vec<(&str, &Path)> = apps
+            .iter()
+            .map(|a| (a.app_id.as_str(), a.install_path.as_path()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("400", drive.join("steamapps/common/Portal").as_path()),
+                ("620", snap.join("steamapps/common/Portal 2").as_path()),
+            ]
+        );
+    } else {
+        // One Steam per computer elsewhere.
+        assert_eq!(installs, std::slice::from_ref(&stale));
+    }
+    // Every install's libraries, each read once.
+    let all = [stale.clone(), snap.clone(), snap.join("../Steam")];
+    assert_eq!(
+        libraries(&all),
+        [stale.clone(), snap.clone(), drive.clone()]
+    );
+    let apps = installed_apps(&all);
+    assert_eq!(
+        apps[0].install_path,
+        drive.join("steamapps/common/Portal"),
+        "the copy with its folder wins over a leftover manifest"
+    );
+}
+
+#[test]
+fn reads_playtime_of_the_latest_user() {
+    let text = r#"
+"UserLocalConfigStore"
+{
+	"Software"
+	{
+		"valve"
+		{
+			"Steam"
+			{
+				"Apps"
+				{
+					"620" { "LastPlayed" "1700000000" "Playtime" "95" "Playtime2wks" "3" }
+					"400" { "LastPlayed" "1" }
+					"70" { "Playtime" "0" }
+				}
+			}
+		}
+	}
+}"#;
+    let minutes = parse_playtime(text);
+    assert_eq!(minutes.len(), 1);
+    assert_eq!(minutes["620"], 95);
+    assert!(parse_playtime("garbage {").is_empty());
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("userdata/1234/config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("localconfig.vdf"), text).unwrap();
+    assert_eq!(playtime_minutes(dir.path(), None)["620"], 95);
+    assert!(playtime_minutes(&dir.path().join("none"), None).is_empty());
+    // The signed-in account's own file wins over the latest one.
+    let own = dir.path().join("userdata/7/config");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(
+        own.join("localconfig.vdf"),
+        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"620\" { \"Playtime\" \"5\" } } } } } }",
+    )
+    .unwrap();
+    let steamid = (STEAMID64_BASE + 7).to_string();
+    assert_eq!(playtime_minutes(dir.path(), Some(&steamid))["620"], 5);
+}
+
+#[test]
+fn finds_cached_art_in_both_layouts() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("appcache/librarycache");
+    // Older layout: files directly in the app's folder.
+    std::fs::create_dir_all(cache.join("10")).unwrap();
+    for name in [
+        "library_600x900.jpg",
+        "library_hero.jpg",
+        "logo.png",
+        "header.jpg",
+    ] {
+        std::fs::write(cache.join("10").join(name), "x").unwrap();
+    }
+    let old = local_art(dir.path(), "10");
+    assert!(old.cover.unwrap().ends_with("10/library_600x900.jpg"));
+    assert!(old.header.unwrap().ends_with("10/header.jpg"));
+    assert!(old.hero.is_some() && old.logo.is_some());
+
+    // Newer layout: one hashed folder per image.
+    let app = cache.join("3393110");
+    for (hash, name) in [
+        ("145d", "library_capsule.jpg"),
+        ("0f3e", "library_hero.jpg"),
+        ("7d14", "library_header.jpg"),
+        ("a2c3", "logo.png"),
+    ] {
+        std::fs::create_dir_all(app.join(hash)).unwrap();
+        std::fs::write(app.join(hash).join(name), "x").unwrap();
+    }
+    let new = local_art(dir.path(), "3393110");
+    assert!(new.cover.unwrap().ends_with("145d/library_capsule.jpg"));
+    assert!(new.header.unwrap().ends_with("7d14/library_header.jpg"));
+    assert!(new.hero.unwrap().ends_with("0f3e/library_hero.jpg"));
+    assert!(new.logo.unwrap().ends_with("a2c3/logo.png"));
+
+    assert_eq!(local_art(dir.path(), "1"), LocalArt::default());
+}
+
+#[test]
+fn reads_the_persona_name() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    std::fs::write(
+        dir.path().join("config/loginusers.vdf"),
+        "\"users\" { \"76561197960265729\" { \"AccountName\" \"player\" \"PersonaName\" \"Player One\" } }",
+    )
+    .unwrap();
+    assert_eq!(
+        persona_name(dir.path(), "76561197960265729").as_deref(),
+        Some("Player One")
+    );
+    assert!(persona_name(dir.path(), "1").is_none());
+}
+
+#[test]
+fn detects_proton_windows_builds_without_platform_override() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = dir.path();
+
+    // 1. SharedDepots referencing Steamworks Common Redistributables (228980).
+    let with_redist = manifest("934700", "Dead Island 2", "Dead Island 2", 4).replace(
+        "\"UserConfig\"",
+        "\"SharedDepots\"\n\t{\n\t\t\"228988\"\t\t\"228980\"\n\t}\n\t\"UserConfig\"",
+    );
+    assert!(parse_manifest(&with_redist, lib).unwrap().windows_build);
+
+    // 2. Initialized Proton prefix (compatdata/<id>/pfx), vs empty compatdata on Linux-native.
+    std::fs::create_dir_all(lib.join("steamapps/compatdata/1222140/pfx")).unwrap();
+    assert!(
+        parse_manifest(&manifest("1222140", "Detroit", "Detroit", 4), lib)
+            .unwrap()
+            .windows_build
+    );
+    std::fs::create_dir_all(lib.join("steamapps/compatdata/570")).unwrap();
+    assert!(
+        !parse_manifest(&manifest("570", "Dota 2", "dota 2 beta", 4), lib)
+            .unwrap()
+            .windows_build
+    );
+
+    // 3. Unlaunched Windows-only game (no pfx, no 228980) with .exe in install folder.
+    let win_dir = lib.join("steamapps/common/IndieWin");
+    std::fs::create_dir_all(&win_dir).unwrap();
+    std::fs::write(win_dir.join("Game.exe"), b"MZ").unwrap();
+    assert!(
+        parse_manifest(&manifest("999001", "IndieWin", "IndieWin", 4), lib)
+            .unwrap()
+            .windows_build
+    );
+
+    // 4. Native Linux game with .sh launcher or ELF binary is not classified as Windows.
+    let linux_sh_dir = lib.join("steamapps/common/NativeSh");
+    std::fs::create_dir_all(linux_sh_dir.join("game")).unwrap();
+    std::fs::write(linux_sh_dir.join("game/run.sh"), b"#!/bin/sh\n").unwrap();
+    assert!(
+        !parse_manifest(&manifest("999002", "NativeSh", "NativeSh", 4), lib)
+            .unwrap()
+            .windows_build
+    );
+
+    let linux_elf_dir = lib.join("steamapps/common/NativeElf");
+    std::fs::create_dir_all(&linux_elf_dir).unwrap();
+    std::fs::write(linux_elf_dir.join("game_bin"), b"\x7fELF\x02\x01\x01\x00").unwrap();
+    std::fs::write(linux_elf_dir.join("helper.exe"), b"MZ").unwrap();
+    assert!(
+        !parse_manifest(&manifest("999003", "NativeElf", "NativeElf", 4), lib)
+            .unwrap()
+            .windows_build
+    );
+}

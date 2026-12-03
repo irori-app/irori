@@ -1,0 +1,397 @@
+use super::*;
+
+#[test]
+fn sanitize_game_id_replaces_colons_slashes_and_spaces() {
+    assert_eq!(sanitize_game_id_for_filename("epic:123"), "epic_123");
+    assert_eq!(sanitize_game_id_for_filename("gog/456"), "gog_456");
+    assert_eq!(
+        sanitize_game_id_for_filename("sideload:foo/bar baz"),
+        "sideload_foo_bar_baz"
+    );
+    assert_eq!(sanitize_game_id_for_filename(""), "game");
+}
+
+#[test]
+fn sanitize_hud_label_strips_delimiters() {
+    assert_eq!(
+        sanitize_hud_label("RX 9070 XT #1=fast,ok;+yes\r\n"),
+        "RX 9070 XT 1fastokyes"
+    );
+}
+
+#[test]
+fn truncate_hud_label_caps_long_labels_with_ascii_ellipsis() {
+    assert_eq!(truncate_hud_label(""), "");
+    assert_eq!(truncate_hud_label("RX 9070 XT"), "RX 9070 XT");
+    assert_eq!(truncate_hud_label("RTX 4070 Ti"), "RTX 4070 Ti");
+    assert_eq!(truncate_hud_label("R7 7800X3D"), "R7 7800X3D");
+    assert_eq!(truncate_hud_label("RX 6600/6600 XT/6600M"), "RX 6600...");
+    assert_eq!(truncate_hud_label("RX 9070/9070 XT/9070 GRE"), "RX 9070...");
+    assert_eq!(truncate_hud_label("RX 6600 - TEST TEST TEST"), "RX 6600...");
+    assert_eq!(truncate_hud_label("RTX 4070 Super"), "RTX 4070...");
+    assert_eq!(truncate_hud_label("Placa Vídeo Dedicada"), "Placa Ví...");
+    assert_eq!(truncate_hud_label("////////////"), "////////...");
+    assert!(truncate_hud_label("RX 6600/6600 XT/6600M").chars().count() <= MAX_HUD_LABEL_CHARS);
+}
+
+#[test]
+fn sanitize_hex6_strips_hash_and_alpha() {
+    assert_eq!(sanitize_hex6("#2e9762ff", "FFFFFF"), "2E9762");
+    assert_eq!(sanitize_hex6("bad", "123456"), "123456");
+}
+
+#[test]
+fn empty_json_deserializes_with_defaults() {
+    let global: GlobalHudSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(global.mode, GlobalHudMode::Off);
+    assert_eq!(global.mangohud.toggle_hud, DEFAULT_TOGGLE_HUD);
+    assert_eq!(global.mangohud.toggle_preset, DEFAULT_TOGGLE_PRESET);
+    assert_eq!(global.metal.alignment, MetalHudAlignment::TopRight);
+
+    let game: GameHudSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(game.mode, GameHudMode::InheritGlobal);
+    assert!(game.custom_mangohud.is_none());
+    assert!(game.custom_metal.is_none());
+}
+
+#[test]
+fn preset_cycle_rotates_active_preset_first_and_tracks_custom() {
+    let mut profile = MangoHudProfile::from_preset(HudPreset::BalancedGaming);
+    profile.toggle_preset = "Shift_L+F9".into();
+    assert!(!profile.has_custom_preset());
+    assert_eq!(
+        profile.preset_cycle(),
+        vec![
+            HudPreset::BalancedGaming,
+            HudPreset::FullDiagnostics,
+            HudPreset::MinimalFps,
+            HudPreset::HorizontalCompact,
+        ]
+    );
+
+    profile.gpu_fan = true;
+    profile.mark_custom();
+    assert!(profile.has_custom_preset());
+    assert_eq!(
+        profile.preset_cycle(),
+        vec![
+            HudPreset::Custom,
+            HudPreset::MinimalFps,
+            HudPreset::HorizontalCompact,
+            HudPreset::BalancedGaming,
+            HudPreset::FullDiagnostics,
+        ]
+    );
+
+    // Switching back to a built-in preset keeps toggle_preset and saved_custom in the cycle.
+    profile.apply_preset(HudPreset::HorizontalCompact);
+    assert_eq!(profile.toggle_preset, "Shift_L+F9");
+    assert!(profile.has_custom_preset());
+    assert_eq!(
+        profile.preset_cycle(),
+        vec![
+            HudPreset::HorizontalCompact,
+            HudPreset::BalancedGaming,
+            HudPreset::FullDiagnostics,
+            HudPreset::Custom,
+            HudPreset::MinimalFps,
+        ]
+    );
+}
+
+#[test]
+fn custom_mode_clones_global_profile_when_none() {
+    let mut global = GlobalHudSettings {
+        mode: GlobalHudMode::IroriProfile,
+        ..Default::default()
+    };
+    global.mangohud.fps_limit = Some(120);
+    global.metal.alignment = MetalHudAlignment::BottomLeft;
+
+    let mut game = GameHudSettings {
+        mode: GameHudMode::Custom,
+        ..Default::default()
+    };
+    game.ensure_custom_from(&global);
+    assert_eq!(game.custom_mangohud.as_ref().unwrap().fps_limit, Some(120));
+    assert_eq!(
+        game.custom_metal.as_ref().unwrap().alignment,
+        MetalHudAlignment::BottomLeft
+    );
+}
+
+#[test]
+fn legacy_system_default_values_load_as_on_and_custom() {
+    let global: GlobalHudSettings = serde_json::from_str(r#"{"mode":"systemDefault"}"#).unwrap();
+    assert_eq!(global.mode, GlobalHudMode::IroriProfile);
+    let game: GameHudSettings = serde_json::from_str(r#"{"mode":"systemDefault"}"#).unwrap();
+    assert_eq!(game.mode, GameHudMode::Custom);
+}
+
+#[test]
+fn legacy_toggle_with_global_off_resolves_to_irori_profile() {
+    let global = GlobalHudSettings::default();
+    let game = GameHudSettings::default();
+    let resolved = resolve_effective_hud(&global, &game, true, false, HudBackend::MangoHud);
+    assert_eq!(
+        resolved,
+        ResolvedHud::MangoHudProfile(Box::new(global.mangohud.clone()))
+    );
+    let resolved = resolve_effective_hud(&global, &game, false, false, HudBackend::MangoHud);
+    assert_eq!(resolved, ResolvedHud::Off);
+    let resolved = resolve_effective_hud(&global, &game, false, true, HudBackend::MetalHud);
+    assert_eq!(resolved, ResolvedHud::MetalHud(global.metal.clone()));
+}
+
+#[test]
+fn custom_selection_survives_preset_switch_and_json_round_trip() {
+    let mut profile = MangoHudProfile::from_preset(HudPreset::BalancedGaming);
+    profile.gpu_fan = true;
+    profile.ram = false;
+    profile.hud_compact = true;
+    profile.mark_custom();
+    assert_eq!(profile.preset, HudPreset::Custom);
+    assert_eq!(profile.orientation, HudOrientation::Vertical);
+    let expected_vertical = profile.custom_snapshot();
+
+    // Editing from a horizontal preset targets CustomHorizontal independently.
+    profile.apply_preset(HudPreset::HorizontalCompact);
+    profile.gpu_power = true;
+    profile.mark_custom();
+    assert_eq!(profile.preset, HudPreset::CustomHorizontal);
+    assert_eq!(profile.orientation, HudOrientation::Horizontal);
+    let expected_horizontal = profile.custom_snapshot();
+
+    profile.apply_preset(HudPreset::BalancedGaming);
+    assert!(!profile.gpu_fan);
+    assert!(profile.ram);
+    assert_eq!(profile.orientation, HudOrientation::Vertical);
+
+    let json = serde_json::to_string(&profile).unwrap();
+    assert!(json.contains("savedCustom"));
+    assert!(json.contains("savedCustomHorizontal"));
+    let mut restored: MangoHudProfile = serde_json::from_str(&json).unwrap();
+    assert_eq!(restored, profile);
+
+    restored.apply_preset(HudPreset::Custom);
+    assert_eq!(restored.preset, HudPreset::Custom);
+    assert_eq!(restored.custom_snapshot(), expected_vertical);
+    assert!(restored.gpu_fan);
+    assert!(!restored.ram);
+    assert_eq!(restored.orientation, HudOrientation::Vertical);
+    assert!(restored.hud_compact);
+
+    restored.apply_preset(HudPreset::CustomHorizontal);
+    assert_eq!(restored.preset, HudPreset::CustomHorizontal);
+    assert_eq!(restored.custom_snapshot(), expected_horizontal);
+    assert!(restored.gpu_power);
+    assert_eq!(restored.orientation, HudOrientation::Horizontal);
+}
+
+#[test]
+fn set_orientation_switches_between_custom_slots_without_clobbering() {
+    let mut profile = MangoHudProfile::from_preset(HudPreset::BalancedGaming);
+    profile.gpu_fan = true;
+    profile.mark_custom();
+    assert_eq!(profile.preset, HudPreset::Custom);
+    assert!(profile.saved_custom_horizontal.is_none());
+
+    // Switching to Horizontal when CustomHorizontal is empty copies current metrics.
+    profile.set_orientation(HudOrientation::Horizontal);
+    assert_eq!(profile.preset, HudPreset::CustomHorizontal);
+    assert_eq!(profile.orientation, HudOrientation::Horizontal);
+    assert!(profile.gpu_fan);
+
+    // Customize horizontal metrics differently.
+    profile.gpu_fan = false;
+    profile.cpu_power = true;
+    profile.mark_custom();
+
+    // Switching back to Vertical restores Custom without losing CustomHorizontal.
+    profile.set_orientation(HudOrientation::Vertical);
+    assert_eq!(profile.preset, HudPreset::Custom);
+    assert_eq!(profile.orientation, HudOrientation::Vertical);
+    assert!(profile.gpu_fan);
+    assert!(!profile.cpu_power);
+
+    // Switching to Horizontal restores the saved CustomHorizontal snapshot intact.
+    profile.set_orientation(HudOrientation::Horizontal);
+    assert_eq!(profile.preset, HudPreset::CustomHorizontal);
+    assert_eq!(profile.orientation, HudOrientation::Horizontal);
+    assert!(!profile.gpu_fan);
+    assert!(profile.cpu_power);
+}
+
+#[test]
+fn preset_cycle_includes_both_custom_slots_and_rotates_active() {
+    let mut profile = MangoHudProfile::from_preset(HudPreset::HorizontalCompact);
+    profile.gpu_power = true;
+    profile.mark_custom();
+    assert!(!profile.has_custom_preset());
+    assert!(profile.has_custom_horizontal_preset());
+    assert_eq!(
+        profile.preset_cycle(),
+        vec![
+            HudPreset::CustomHorizontal,
+            HudPreset::MinimalFps,
+            HudPreset::HorizontalCompact,
+            HudPreset::BalancedGaming,
+            HudPreset::FullDiagnostics,
+        ]
+    );
+
+    // Also define vertical Custom so both 5 and 6 enter the cycle.
+    profile.apply_preset(HudPreset::BalancedGaming);
+    profile.gpu_fan = true;
+    profile.mark_custom();
+    assert!(profile.has_custom_preset());
+    assert!(profile.has_custom_horizontal_preset());
+    assert_eq!(
+        profile.preset_cycle(),
+        vec![
+            HudPreset::Custom,
+            HudPreset::CustomHorizontal,
+            HudPreset::MinimalFps,
+            HudPreset::HorizontalCompact,
+            HudPreset::BalancedGaming,
+            HudPreset::FullDiagnostics,
+        ]
+    );
+}
+
+#[test]
+fn global_custom_slots_propagate_to_per_game_custom_and_fallback_legacy_saved_custom() {
+    let mut global = GlobalHudSettings {
+        mode: GlobalHudMode::IroriProfile,
+        ..Default::default()
+    };
+    let mut vert = MangoHudProfile::from_preset(HudPreset::BalancedGaming);
+    vert.gpu_fan = true;
+    vert.mark_custom();
+    let mut horiz = MangoHudProfile::from_preset(HudPreset::HorizontalCompact);
+    horiz.cpu_power = true;
+    horiz.mark_custom();
+    global.custom_preset = vert.saved_custom.clone();
+    global.custom_horizontal_preset = horiz.saved_custom_horizontal.clone();
+
+    let mut game_profile = MangoHudProfile::from_preset(HudPreset::CustomHorizontal);
+    game_profile.fps_limit = Some(90);
+    game_profile.saved_custom = None;
+    game_profile.saved_custom_horizontal = None;
+    let game = GameHudSettings {
+        mode: GameHudMode::Custom,
+        custom_mangohud: Some(game_profile),
+        custom_metal: None,
+    };
+
+    let ResolvedHud::MangoHudProfile(resolved) =
+        resolve_effective_hud(&global, &game, false, false, HudBackend::MangoHud)
+    else {
+        panic!("expected MangoHudProfile");
+    };
+    assert_eq!(resolved.fps_limit, Some(90));
+    assert_eq!(resolved.preset, HudPreset::CustomHorizontal);
+    assert!(resolved.cpu_power);
+    assert!(resolved.has_custom_preset());
+    assert!(resolved.has_custom_horizontal_preset());
+    assert!(resolved.saved_custom.as_ref().unwrap().gpu_fan);
+
+    // Legacy profile without GlobalHudSettings.custom_preset falls back to mangohud.saved_custom.
+    let mut legacy_global = GlobalHudSettings {
+        mode: GlobalHudMode::IroriProfile,
+        ..Default::default()
+    };
+    legacy_global.mangohud.gpu_fan = true;
+    legacy_global.mangohud.mark_custom();
+    legacy_global
+        .mangohud
+        .apply_preset(HudPreset::BalancedGaming);
+    assert!(legacy_global.custom_preset.is_none());
+    assert!(legacy_global.effective_custom_preset().unwrap().gpu_fan);
+}
+
+#[test]
+fn profile_without_saved_custom_omits_the_field() {
+    let profile = MangoHudProfile::default();
+    let json = serde_json::to_string(&profile).unwrap();
+    assert!(!json.contains("savedCustom"));
+    assert!(!json.contains("savedCustomHorizontal"));
+    let mut profile = profile;
+    let before = profile.custom_snapshot();
+    profile.apply_preset(HudPreset::Custom);
+    assert_eq!(profile.custom_snapshot(), before);
+}
+
+#[test]
+fn legacy_opengl_wrapper_false_json_defaults_to_wrapper_enabled() {
+    let legacy: MangoHudProfile =
+        serde_json::from_str(r#"{"openglLegacyWrapper":false,"mangohudDlsym":true}"#).unwrap();
+    assert!(!legacy.disable_opengl_wrapper);
+    assert!(legacy.uses_opengl_wrapper());
+    assert!(legacy.mangohud_dlsym);
+
+    let opted_out: MangoHudProfile =
+        serde_json::from_str(r#"{"disableOpenglWrapper":true,"mangohudDlsym":false}"#).unwrap();
+    assert!(opted_out.disable_opengl_wrapper);
+    assert!(!opted_out.uses_opengl_wrapper());
+    assert!(!opted_out.mangohud_dlsym);
+}
+
+#[test]
+fn fps_color_thresholds_default_clamp_and_respect_per_game_scope() {
+    let legacy: MangoHudProfile = serde_json::from_str("{}").unwrap();
+    assert_eq!(
+        legacy.effective_fps_color_thresholds(),
+        (DEFAULT_FPS_COLOR_LOW, DEFAULT_FPS_COLOR_HIGH)
+    );
+
+    let mut global = GlobalHudSettings {
+        mode: GlobalHudMode::IroriProfile,
+        ..Default::default()
+    };
+    global.mangohud.fps_color_change = true;
+    global.mangohud.set_fps_color_thresholds(60, 120);
+    assert_eq!(global.mangohud.effective_fps_color_thresholds(), (60, 120));
+
+    // InheritGlobal picks up global custom thresholds.
+    let inherited = GameHudSettings::default();
+    let ResolvedHud::MangoHudProfile(resolved_inherited) =
+        resolve_effective_hud(&global, &inherited, false, false, HudBackend::MangoHud)
+    else {
+        panic!("expected MangoHudProfile");
+    };
+    assert_eq!(
+        resolved_inherited.effective_fps_color_thresholds(),
+        (60, 120)
+    );
+
+    // Per-game Custom starts from global and stays isolated on edits.
+    let mut per_game = GameHudSettings {
+        mode: GameHudMode::Custom,
+        ..Default::default()
+    };
+    per_game.ensure_custom_from(&global);
+    assert_eq!(
+        per_game
+            .custom_mangohud
+            .as_ref()
+            .unwrap()
+            .effective_fps_color_thresholds(),
+        (60, 120)
+    );
+    per_game
+        .custom_mangohud
+        .as_mut()
+        .unwrap()
+        .set_fps_color_thresholds(90, 90);
+    assert_eq!(
+        per_game
+            .custom_mangohud
+            .as_ref()
+            .unwrap()
+            .effective_fps_color_thresholds(),
+        (90, 91)
+    );
+    // Global remains untouched.
+    assert_eq!(global.mangohud.effective_fps_color_thresholds(), (60, 120));
+}

@@ -104,7 +104,10 @@ pub(crate) fn overlay_status_text(status: &EosOverlayStatus, latest: Option<&str
             "manage.epic.eos.status.update_available",
             &[("version", v), ("latest", l)],
         ),
-        (Some(v), None) => t_args("manage.epic.eos.status.installed_version", &[("version", v)]),
+        (Some(v), None) => t_args(
+            "manage.epic.eos.status.installed_version",
+            &[("version", v)],
+        ),
         _ => t("manage.epic.eos.status.installed"),
     }
 }
@@ -334,7 +337,8 @@ impl Render for EosOverlayPanel {
                 })
                 .into_any_element()
         } else if let Some(status) = &self.status {
-            let update = overlay_update_available(status.version.as_deref(), self.latest.as_deref());
+            let update =
+                overlay_update_available(status.version.as_deref(), self.latest.as_deref());
             let installed = status.installed;
             let pill = if !installed {
                 status_pill(
@@ -382,7 +386,9 @@ impl Render for EosOverlayPanel {
                             .label(t("manage.epic.eos.check_updates"))
                             .loading(self.checking)
                             .disabled(self.checking)
-                            .on_click(cx.listener(|this, _, window, cx| this.load(true, window, cx))),
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.load(true, window, cx)),
+                            ),
                     )
                     .child(
                         Button::new("eos-overlay-remove")
@@ -629,9 +635,17 @@ impl Render for EglSyncPanel {
         let muted = cx.theme().muted_foreground;
         let busy = self.busy;
         let pill = if is_linked {
-            status_pill(t("manage.epic.egl.status_linked"), StatusTone::Connected, cx)
+            status_pill(
+                t("manage.epic.egl.status_linked"),
+                StatusTone::Connected,
+                cx,
+            )
         } else {
-            status_pill(t("manage.epic.egl.status_not_linked"), StatusTone::Muted, cx)
+            status_pill(
+                t("manage.epic.egl.status_not_linked"),
+                StatusTone::Muted,
+                cx,
+            )
         };
 
         card(cx)
@@ -664,16 +678,11 @@ impl Render for EglSyncPanel {
                             )
                             .child(pill),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(if is_linked {
-                                t_args("manage.epic.egl.linked", &[("path", &linked)])
-                            } else {
-                                t("manage.epic.egl.help")
-                            }),
-                    ),
+                    .child(div().text_xs().text_color(muted).child(if is_linked {
+                        t_args("manage.epic.egl.linked", &[("path", &linked)])
+                    } else {
+                        t("manage.epic.egl.help")
+                    })),
             )
             .child(
                 h_flex()

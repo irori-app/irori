@@ -671,5 +671,7 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .help("settings.field.disable_playtime_sync.help")
     .tooltip("settings.field.disable_playtime_sync.tip")
     .tag(Verbatim("Steam · GOG · Epic"))
-    .keywords(&["playtime", "sync", "steam", "gog", "epic", "disable", "don't"]),
+    .keywords(&[
+        "playtime", "sync", "steam", "gog", "epic", "disable", "don't",
+    ]),
 ];

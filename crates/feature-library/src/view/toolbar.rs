@@ -202,9 +202,9 @@ impl LibraryView {
                             } else {
                                 display_name.clone()
                             };
-                            let checked = active_account.as_ref().is_some_and(|a| {
-                                a.runner == runner && a.account_id == *account_id
-                            });
+                            let checked = active_account
+                                .as_ref()
+                                .is_some_and(|a| a.runner == runner && a.account_id == *account_id);
                             let pick_entity = filters_entity.clone();
                             let picked_id = account_id.clone();
                             menu = menu.item(PopupMenuItem::new(label).checked(checked).on_click(

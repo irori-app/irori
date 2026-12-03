@@ -308,7 +308,11 @@ impl AccountsView {
                                 })
                         });
                     })
-                    .child(Icon::new(IconName::TriangleAlert).xsmall().text_color(warning))
+                    .child(
+                        Icon::new(IconName::TriangleAlert)
+                            .xsmall()
+                            .text_color(warning),
+                    )
                     .child(t("manage.accounts.steam_auto_switch_action"))
                     .into_any_element()
             }

@@ -1,0 +1,440 @@
+use super::*;
+
+#[tokio::test]
+async fn connects_with_api_key_and_reads_library_and_friends() {
+    use irori_depot::test_server::{Resp, TestServer};
+    let steamid = 76561197960265729u64;
+    let key = "0123456789ABCDEF0123456789ABCDEF";
+    let server = TestServer::start(move |req| {
+        let path = req.path.as_str();
+        if path.starts_with("/IPlayerService/GetOwnedGames/")
+            && path.contains(&format!("key={key}"))
+        {
+            Resp::json(serde_json::json!({"response": {"game_count": 1, "games": [
+                {"appid": 620, "name": "Portal 2", "playtime_forever": 120}
+            ]}}))
+        } else if path.starts_with("/ISteamUser/GetFriendList/v1/") {
+            Resp::json(serde_json::json!({"friendslist": {"friends": [
+                {"steamid": "76561197960265730", "relationship": "friend"}
+            ]}}))
+        } else if path.starts_with("/ISteamUser/GetPlayerSummaries/v2/") {
+            if path.contains("76561197960265730") {
+                Resp::json(serde_json::json!({"response": {"players": [{
+                    "steamid": "76561197960265730",
+                    "personaname": "Ada",
+                    "personastate": 1,
+                    "gameid": "620",
+                    "gameextrainfo": "Portal 2"
+                }]}}))
+            } else {
+                Resp::json(serde_json::json!({"response": {"players": [{
+                    "steamid": steamid.to_string(),
+                    "personaname": "KeyPlayer",
+                    "personastate": 1
+                }]}}))
+            }
+        } else {
+            Resp::status(404)
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    let endpoints = Endpoints {
+        api: server.base(),
+        store: server.base(),
+        login: server.base(),
+        assets: server.base(),
+    };
+    let s = store_at(&steam, AppSettings::default(), endpoints);
+    s.init().await.unwrap();
+
+    let input = account::api_key_login_input(steamid, key);
+    let user = s.login(&input).await.unwrap();
+    assert_eq!(user.display_name, "KeyPlayer");
+    assert_eq!(s.games().len(), 1);
+    assert_eq!(s.games()[0].title, "Portal 2");
+
+    let friends = s.friends(false).await.unwrap().unwrap();
+    assert_eq!(friends.list.len(), 1);
+    assert_eq!(friends.list[0].name, "Ada");
+    assert_eq!(friends.playing(620).count(), 1);
+}
+
+#[tokio::test]
+async fn legacy_session_expires_cleanly_on_refresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    let s = store(&steam, AppSettings::default());
+    std::fs::create_dir_all(s.files.session.parent().unwrap()).unwrap();
+    std::fs::write(
+        &s.files.session,
+        r#"{"accountName":"legacy","steamid":"76561197960265729","refreshToken":"old","accessToken":"old"}"#,
+    )
+    .unwrap();
+    s.init().await.unwrap();
+    assert!(s.has_account());
+    let err = s.refresh(true).await.unwrap_err();
+    assert!(err.downcast_ref::<irori_core::SessionExpired>().is_some());
+}
+
+#[tokio::test]
+async fn lists_and_launches_installed_games() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    let s = store(&steam, AppSettings::default());
+    s.init().await.unwrap();
+    assert!(s.user().is_none(), "no Steam folder, no local account");
+    assert!(s.games().is_empty());
+
+    write_manifest(&steam, "620", "Portal 2");
+    let mut events = s.bus.subscribe();
+    s.refresh(false).await.unwrap();
+    assert!(matches!(
+        events.try_recv(),
+        Ok(Event::AccountChanged(Runner::Steam))
+    ));
+    assert!(matches!(
+        events.try_recv(),
+        Ok(Event::LibraryChanged(Runner::Steam))
+    ));
+    assert!(s.is_logged_in());
+    let game = s.game("620").unwrap();
+    assert_eq!(game.title, "Portal 2");
+    assert!(game.is_installed && !game.installable);
+    assert_eq!(
+        game.installed_platform(),
+        Some(HostPlatform::current().native())
+    );
+    assert_eq!(
+        game.install_path().unwrap(),
+        steam.join("steamapps/common/Portal 2")
+    );
+    assert!(s.is_available("620").await);
+    assert!(
+        game.cover_art()
+            .unwrap()
+            .ends_with("/620/library_600x900_2x.jpg")
+    );
+
+    // A refresh that finds nothing new stays quiet.
+    s.refresh(false).await.unwrap();
+    assert!(events.try_recv().is_err());
+
+    let request = LaunchRequest {
+        settings: Default::default(),
+        environment: Default::default(),
+        option: None,
+        extra_args: vec!["-novid".into()],
+        offline: false,
+        skip_version_check: false,
+        log_file: dir.path().join("log"),
+    };
+    let plan = s
+        .launch("620", &request, OpContext::detached())
+        .await
+        .unwrap();
+    let opened = |s: &SteamStore| -> Vec<String> {
+        s.opener
+            .opened()
+            .last()
+            .unwrap()
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    };
+    let args = opened(&s);
+    // Steam was handed the game; the plan's own command only exits.
+    assert_eq!(plan.command.to_string(), client::handed_over().to_string());
+    // Arguments go through `-applaunch`, or Steam's `run` link when its
+    // program isn't found.
+    assert!(
+        args.ends_with(&["-applaunch".into(), "620".into(), "-novid".into()])
+            || args.last().unwrap() == "steam://run/620//-novid/",
+        "{args:?}"
+    );
+    assert!(plan.watch.is_some(), "the session follows the game");
+    let plain = LaunchRequest {
+        extra_args: Vec::new(),
+        ..request.clone()
+    };
+    let plan = s
+        .launch("620", &plain, OpContext::detached())
+        .await
+        .unwrap();
+    assert_eq!(opened(&s).last().unwrap(), "steam://rungameid/620");
+    assert_eq!(plan.command.to_string(), client::handed_over().to_string());
+    assert!(
+        s.launch("1", &request, OpContext::detached())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn leaves_installs_to_steam() {
+    let dir = tempfile::tempdir().unwrap();
+    write_manifest(dir.path(), "400", "Portal");
+    let s = store(dir.path(), AppSettings::default());
+    s.init().await.unwrap();
+    assert!(s.uninstall("400", RemoveArgs::default()).await.is_err());
+    assert!(s.forget_install("400").await.is_err());
+    assert!(
+        s.set_install_path("400", Path::new("/elsewhere"))
+            .await
+            .is_err()
+    );
+    assert!(matches!(
+        s.repair("400", OpContext::detached()).await.unwrap(),
+        Outcome::Error(_)
+    ));
+    assert!(s.updatable_games().await.unwrap().is_empty());
+    assert!(s.game("400").unwrap().is_installed);
+}
+
+/// Client links go through the opener, which starts them detached from
+/// Irori, never through a run that waits on Steam's output.
+#[tokio::test]
+async fn client_links_go_through_the_opener() {
+    let dir = tempfile::tempdir().unwrap();
+    write_manifest(dir.path(), "400", "Portal");
+    let s = store(dir.path(), AppSettings::default());
+    s.init().await.unwrap();
+    s.client_action("400", ClientAction::Verify).await.unwrap();
+    s.open_friend_link(FriendLink::FriendsList).await.unwrap();
+    let links: Vec<String> = s
+        .opener
+        .opened()
+        .iter()
+        .map(|c| c.args.last().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(links, ["steam://validate/400", "steam://open/friends"]);
+}
+
+#[tokio::test]
+async fn playtime_follows_the_sync_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("userdata/42/config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("localconfig.vdf"),
+        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"400\" { \"Playtime\" \"61\" } } } } } }",
+    )
+    .unwrap();
+    let s = store(dir.path(), AppSettings::default());
+    assert_eq!(s.remote_playtime().await.unwrap()["400"], 61);
+    let off = store(
+        dir.path(),
+        AppSettings {
+            disable_playtime_sync: true,
+            ..Default::default()
+        },
+    );
+    assert!(off.remote_playtime().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn steam_local_off_skips_scan_until_activated_and_disconnect_clears() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    write_manifest(&steam, "620", "Portal 2");
+    let app = Arc::new(RwLock::new(Arc::new(AppSettings {
+        steam_local: false,
+        ..Default::default()
+    })));
+    let app_reader = app.clone();
+    let s = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || app_reader.read().clone()),
+        steam.clone(),
+        &steam.join("irori"),
+        offline(),
+    );
+    s.init().await.unwrap();
+    assert!(s.user().is_none(), "no local user when steam_local is off");
+    assert!(
+        s.games().is_empty(),
+        "no local scan when steam_local is off"
+    );
+
+    *app.write() = Arc::new(AppSettings {
+        steam_local: true,
+        ..Default::default()
+    });
+    s.set_active(true).await.unwrap();
+    assert!(
+        s.user().is_some(),
+        "local Steam user appears once activated"
+    );
+    assert_eq!(s.games().len(), 1);
+
+    *app.write() = Arc::new(AppSettings {
+        steam_local: false,
+        ..Default::default()
+    });
+    s.disconnect().await.unwrap();
+    assert!(s.user().is_none(), "disconnect clears local Steam user");
+    assert!(s.games().is_empty(), "disconnect clears local Steam games");
+    assert!(
+        steam.join("steamapps/appmanifest_620.acf").is_file(),
+        "disconnect never deletes installed game files on disk"
+    );
+}
+
+#[tokio::test]
+async fn multi_account_login_dedup_persistence_and_resolution() {
+    use irori_depot::test_server::{Resp, TestServer};
+
+    let alice_id = 76_561_198_000_000_001u64;
+    let bob_id = 76_561_198_000_000_002u64;
+    let server = TestServer::start(move |req| {
+        let path = req.path.as_str();
+        if path.starts_with("/IPlayerService/GetOwnedGames/v1") {
+            if path.contains(&alice_id.to_string()) {
+                return Resp::json(serde_json::json!({
+                    "response": {
+                        "games": [
+                            { "appid": 620, "name": "Portal 2", "playtime_forever": 100 },
+                            { "appid": 400, "name": "Portal", "playtime_forever": 20 }
+                        ]
+                    }
+                }));
+            }
+            if path.contains(&bob_id.to_string()) {
+                return Resp::json(serde_json::json!({
+                    "response": {
+                        "games": [
+                            { "appid": 620, "name": "Portal 2", "playtime_forever": 50 },
+                            { "appid": 70, "name": "Half-Life", "playtime_forever": 80 }
+                        ]
+                    }
+                }));
+            }
+        }
+        if path.starts_with("/ISteamUser/GetPlayerSummaries/v2") {
+            let name = if path.contains(&alice_id.to_string()) {
+                "Alice"
+            } else {
+                "Bob"
+            };
+            let sid = if path.contains(&alice_id.to_string()) {
+                alice_id.to_string()
+            } else {
+                bob_id.to_string()
+            };
+            return Resp::json(serde_json::json!({
+                "response": {
+                    "players": [{ "steamid": sid, "personaname": name }]
+                }
+            }));
+        }
+        Resp::status(404)
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    std::fs::create_dir_all(steam.join("config")).unwrap();
+    std::fs::write(
+        steam.join("config/loginusers.vdf"),
+        format!(
+            "\"users\"\n{{\n\t\"{alice_id}\"\n\t{{\n\t\t\"PersonaName\"\t\t\"Alice\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}}\n\t\"{bob_id}\"\n\t{{\n\t\t\"PersonaName\"\t\t\"Bob\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"MostRecent\"\t\t\"0\"\n\t}}\n}}\n"
+        ),
+    )
+    .unwrap();
+    write_manifest(&steam, "620", "Portal 2");
+
+    let app_settings = Arc::new(RwLock::new(AppSettings::default()));
+    let settings_reader: SettingsFn = {
+        let app_settings = app_settings.clone();
+        Arc::new(move || Arc::new(app_settings.read().clone()))
+    };
+    let endpoints = Endpoints {
+        api: server.base(),
+        store: server.base(),
+        login: server.base(),
+        assets: server.base(),
+    };
+    let s = SteamStore::with_layout(
+        EventBus::new(),
+        settings_reader.clone(),
+        steam.clone(),
+        &steam.join("irori"),
+        endpoints.clone(),
+    );
+    s.init().await.unwrap();
+    assert!(s.can_add_account());
+    assert_eq!(s.local_remembered_steamids().len(), 2);
+
+    let alice_in = account::api_key_login_input(alice_id, "0123456789abcdef0123456789abcdef");
+    let bob_in = account::api_key_login_input(bob_id, "fedcba9876543210fedcba9876543210");
+    s.account_login(None, &alice_in).await.unwrap();
+    assert_eq!(s.accounts().len(), 1);
+    assert!(s.game_owners().is_empty());
+
+    // Duplicate SteamID is refused.
+    assert!(s.account_login(None, &alice_in).await.is_err());
+
+    // Second Steam account lands in slot "2" and merges libraries.
+    s.account_login(None, &bob_in).await.unwrap();
+    let accts = s.accounts();
+    assert_eq!(accts.len(), 2);
+    assert_eq!(accts[0].slot, MAIN_ACCOUNT);
+    assert_eq!(accts[1].slot, "2");
+    assert!(s.game("400").is_some());
+    assert!(s.game("70").is_some());
+
+    let owners = s.game_owners();
+    assert_eq!(
+        owners["620"],
+        vec![alice_id.to_string(), bob_id.to_string()]
+    );
+    assert_eq!(owners["400"], vec![alice_id.to_string()]);
+    assert_eq!(owners["70"], vec![bob_id.to_string()]);
+
+    // Sole owner wins regardless of store default.
+    assert_eq!(s.game_account("70").unwrap().account_id, bob_id.to_string());
+    assert_eq!(
+        s.game_account("400").unwrap().account_id,
+        alice_id.to_string()
+    );
+
+    // Store default breaks ties for shared game 620.
+    app_settings
+        .write()
+        .store_default_accounts
+        .insert(Runner::Steam.id().to_string(), bob_id.to_string());
+    assert_eq!(
+        s.game_account("620").unwrap().account_id,
+        bob_id.to_string()
+    );
+
+    // Per-game override beats store default.
+    app_settings.write().game_accounts.insert(
+        GameId::new(Runner::Steam, "620").key(),
+        alice_id.to_string(),
+    );
+    assert_eq!(
+        s.game_account("620").unwrap().account_id,
+        alice_id.to_string()
+    );
+
+    // Reloading from disk preserves both accounts (main at root, slot 2 under accounts/2).
+    let reloaded = SteamStore::with_layout(
+        EventBus::new(),
+        settings_reader,
+        steam.clone(),
+        &steam.join("irori"),
+        endpoints,
+    );
+    reloaded.init().await.unwrap();
+    assert_eq!(reloaded.accounts().len(), 2);
+    assert!(reloaded.game("70").is_some());
+    assert!(reloaded.game("400").is_some());
+
+    // Logging out slot 2 leaves Alice intact.
+    reloaded.account_logout("2").await.unwrap();
+    assert_eq!(reloaded.accounts().len(), 1);
+    assert_eq!(reloaded.accounts()[0].account_id, alice_id.to_string());
+}

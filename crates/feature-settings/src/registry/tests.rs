@@ -388,7 +388,12 @@ fn general_redesign_relocations_and_inverted_toggles() {
     let f = find("disablePlaytimeSync").expect("disablePlaytimeSync");
     assert!(f.inverted, "disablePlaytimeSync should be inverted");
     assert_eq!(f.section, FieldSection::General);
-    for moved in ["cometSupport", "disableGOGPresence", "panel.eos-overlay", "panel.egl-sync"] {
+    for moved in [
+        "cometSupport",
+        "disableGOGPresence",
+        "panel.eos-overlay",
+        "panel.egl-sync",
+    ] {
         assert!(
             find(moved).is_none(),
             "{moved} now lives inside the Stores Hub instead of Settings"

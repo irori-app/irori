@@ -7,8 +7,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, Task, Window};
 use irori_core::Paths;
 use irori_core::settings::AppSettings;
-use irori_ui::i18n::t;
 use irori_ui::backend;
+use irori_ui::i18n::t;
 
 use crate::registry::ActionKind;
 

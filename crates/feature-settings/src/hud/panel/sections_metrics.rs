@@ -623,6 +623,52 @@ impl HudPanel {
                     .child(self.display.metrics_total_active.clone()),
             );
 
+        let set_gpu = |p: &mut irori_core::MangoHudProfile, on: bool| {
+            p.gpu_stats = on;
+            p.gpu_temp = on;
+            p.gpu_junction_temp = on;
+            p.gpu_mem_temp = on;
+            p.gpu_core_clock = on;
+            p.gpu_mem_clock = on;
+            p.gpu_power = on;
+            p.gpu_fan = on;
+            p.vram = on;
+            p.mark_custom();
+        };
+        let set_cpu = |p: &mut irori_core::MangoHudProfile, on: bool| {
+            p.cpu_stats = on;
+            p.core_load = on;
+            p.cpu_temp = on;
+            p.cpu_mhz = on;
+            p.cpu_power = on;
+            p.ram = on;
+            p.mark_custom();
+        };
+        let set_fps = |p: &mut irori_core::MangoHudProfile, on: bool| {
+            p.fps = on;
+            p.fps_avg = on;
+            p.fps_1_low = on;
+            p.fps_0_1_low = on;
+            p.frametime = on;
+            p.frame_timing = on;
+            p.histogram = on;
+            p.present_mode = on;
+            p.mark_custom();
+        };
+        let set_runtime = |p: &mut irori_core::MangoHudProfile, on: bool| {
+            p.resolution = on;
+            p.refresh_rate = on;
+            p.wine = on;
+            p.winesync = on;
+            p.fsr = on;
+            p.hdr = on;
+            p.gamemode = on;
+            p.throttling_status = on;
+            p.device_battery = on;
+            p.gamepad_battery = on;
+            p.mark_custom();
+        };
+
         let gpu_band = band(
             self.labels.group_metrics_gpu.clone(),
             gpu_badge,
@@ -630,33 +676,11 @@ impl HudPanel {
             gpu_dot,
             "hud-band-gpu-all",
             "hud-band-gpu-clear",
-            Box::new(cx.listener(|this, _, window, cx| {
-                this.edit_mangohud(window, cx, |p| {
-                    p.gpu_stats = true;
-                    p.gpu_temp = true;
-                    p.gpu_junction_temp = true;
-                    p.gpu_mem_temp = true;
-                    p.gpu_core_clock = true;
-                    p.gpu_mem_clock = true;
-                    p.gpu_power = true;
-                    p.gpu_fan = true;
-                    p.vram = true;
-                    p.mark_custom();
-                });
+            Box::new(cx.listener(move |this, _, window, cx| {
+                this.edit_mangohud(window, cx, |p| set_gpu(p, true));
             })),
-            Box::new(cx.listener(|this, _, window, cx| {
-                this.edit_mangohud(window, cx, |p| {
-                    p.gpu_stats = false;
-                    p.gpu_temp = false;
-                    p.gpu_junction_temp = false;
-                    p.gpu_mem_temp = false;
-                    p.gpu_core_clock = false;
-                    p.gpu_mem_clock = false;
-                    p.gpu_power = false;
-                    p.gpu_fan = false;
-                    p.vram = false;
-                    p.mark_custom();
-                });
+            Box::new(cx.listener(move |this, _, window, cx| {
+                this.edit_mangohud(window, cx, |p| set_gpu(p, false));
             })),
             gpu_chips,
             None,
@@ -669,27 +693,11 @@ impl HudPanel {
             cpu_dot,
             "hud-band-cpu-all",
             "hud-band-cpu-clear",
-            Box::new(cx.listener(|this, _, window, cx| {
-                this.edit_mangohud(window, cx, |p| {
-                    p.cpu_stats = true;
-                    p.core_load = true;
-                    p.cpu_temp = true;
-                    p.cpu_mhz = true;
-                    p.cpu_power = true;
-                    p.ram = true;
-                    p.mark_custom();
-                });
+            Box::new(cx.listener(move |this, _, window, cx| {
+                this.edit_mangohud(window, cx, |p| set_cpu(p, true));
             })),
-            Box::new(cx.listener(|this, _, window, cx| {
-                this.edit_mangohud(window, cx, |p| {
-                    p.cpu_stats = false;
-                    p.core_load = false;
-                    p.cpu_temp = false;
-                    p.cpu_mhz = false;
-                    p.cpu_power = false;
-                    p.ram = false;
-                    p.mark_custom();
-                });
+            Box::new(cx.listener(move |this, _, window, cx| {
+                this.edit_mangohud(window, cx, |p| set_cpu(p, false));
             })),
             cpu_chips,
             None,
@@ -702,31 +710,11 @@ impl HudPanel {
             fps_dot,
             "hud-band-fps-all",
             "hud-band-fps-clear",
-            Box::new(cx.listener(|this, _, window, cx| {
-                this.edit_mangohud(window, cx, |p| {
-                    p.fps = true;
-                    p.fps_avg = true;
-                    p.fps_1_low = true;
-                    p.fps_0_1_low = true;
-                    p.frametime = true;
-                    p.frame_timing = true;
-                    p.histogram = true;
-                    p.present_mode = true;
-                    p.mark_custom();
-                });
+            Box::new(cx.listener(move |this, _, window, cx| {
+                this.edit_mangohud(window, cx, |p| set_fps(p, true));
             })),
-            Box::new(cx.listener(|this, _, window, cx| {
-                this.edit_mangohud(window, cx, |p| {
-                    p.fps = false;
-                    p.fps_avg = false;
-                    p.fps_1_low = false;
-                    p.fps_0_1_low = false;
-                    p.frametime = false;
-                    p.frame_timing = false;
-                    p.histogram = false;
-                    p.present_mode = false;
-                    p.mark_custom();
-                });
+            Box::new(cx.listener(move |this, _, window, cx| {
+                this.edit_mangohud(window, cx, |p| set_fps(p, false));
             })),
             fps_chips,
             Some(fps_label_row),
@@ -739,35 +727,11 @@ impl HudPanel {
             runtime_dot,
             "hud-band-runtime-all",
             "hud-band-runtime-clear",
-            Box::new(cx.listener(|this, _, window, cx| {
-                this.edit_mangohud(window, cx, |p| {
-                    p.resolution = true;
-                    p.refresh_rate = true;
-                    p.wine = true;
-                    p.winesync = true;
-                    p.fsr = true;
-                    p.hdr = true;
-                    p.gamemode = true;
-                    p.throttling_status = true;
-                    p.device_battery = true;
-                    p.gamepad_battery = true;
-                    p.mark_custom();
-                });
+            Box::new(cx.listener(move |this, _, window, cx| {
+                this.edit_mangohud(window, cx, |p| set_runtime(p, true));
             })),
-            Box::new(cx.listener(|this, _, window, cx| {
-                this.edit_mangohud(window, cx, |p| {
-                    p.resolution = false;
-                    p.refresh_rate = false;
-                    p.wine = false;
-                    p.winesync = false;
-                    p.fsr = false;
-                    p.hdr = false;
-                    p.gamemode = false;
-                    p.throttling_status = false;
-                    p.device_battery = false;
-                    p.gamepad_battery = false;
-                    p.mark_custom();
-                });
+            Box::new(cx.listener(move |this, _, window, cx| {
+                this.edit_mangohud(window, cx, |p| set_runtime(p, false));
             })),
             runtime_chips,
             None,
