@@ -397,9 +397,10 @@ impl Render for RecompDetailDialog {
                                                             )
                                                         },
                                                     )
-                                                    .when_some(compat_tag(&entry), |row, tag| {
-                                                        row.child(tag)
-                                                    })
+                                                    .when_some(
+                                                        compat_tag(&entry, cx),
+                                                        |row, tag| row.child(tag),
+                                                    )
                                                     .when(steam_deck, |row| {
                                                         row.child(Tag::info().xsmall().child(t(
                                                             "manage.recomps.badge.steam_deck",

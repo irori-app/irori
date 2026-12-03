@@ -4,11 +4,17 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::select::SelectItem;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::{App, Global, ParentElement as _, SharedString, Window};
+use gpui_kit::{
+    AnyElement, App, ElementId, Global, Hsla, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window, div,
+};
 use irori_core::settings::{RecompLayout, RecompSortPref};
 use irori_core::{GameId, HostPlatform, Runner};
 use irori_recomp::RecompStore;
@@ -19,6 +25,7 @@ use irori_ui::{Route, backend, models, navigate, web_url};
 use crate::common::{notify_error, notify_success};
 
 use super::detail::open_detail_dialog;
+use super::query::GroupState;
 
 struct RecompHandle(Arc<RecompStore>);
 impl Global for RecompHandle {}
@@ -229,38 +236,37 @@ pub(crate) fn host_playable(entry: &CatalogEntry) -> bool {
     }
 }
 
-/// Host-adaptive compatibility tag. Windows stays clean with no badge clutter.
-pub(crate) fn compat_tag(entry: &CatalogEntry) -> Option<Tag> {
+/// Host-adaptive compatibility tag with soft tinted contrast that stays legible
+/// on both dark and light themes. Windows stays clean with no badge clutter.
+pub(crate) fn compat_tag(entry: &CatalogEntry, cx: &App) -> Option<Tag> {
+    let (success, warning) = {
+        let theme = cx.theme();
+        (theme.success, theme.warning)
+    };
+    let native_tag = |label: SharedString| {
+        Tag::custom(success.opacity(0.14), success, success.opacity(0.32))
+            .xsmall()
+            .child(label)
+    };
+    let compat_layer_tag = |label: SharedString| {
+        Tag::custom(warning.opacity(0.14), warning, warning.opacity(0.32))
+            .xsmall()
+            .child(label)
+    };
     match HostPlatform::current() {
         HostPlatform::Windows => None,
         HostPlatform::Linux => {
             if entry.supports_system("linux") {
-                Some(
-                    Tag::success()
-                        .xsmall()
-                        .child(t("manage.recomps.badge.linux_native")),
-                )
+                Some(native_tag(t("manage.recomps.badge.linux_native")))
             } else {
-                Some(
-                    Tag::secondary()
-                        .xsmall()
-                        .child(t("manage.recomps.badge.windows_proton")),
-                )
+                Some(compat_layer_tag(t("manage.recomps.badge.windows_proton")))
             }
         }
         HostPlatform::Mac => {
             if entry.supports_system("macos") {
-                Some(
-                    Tag::success()
-                        .xsmall()
-                        .child(t("manage.recomps.badge.macos_native")),
-                )
+                Some(native_tag(t("manage.recomps.badge.macos_native")))
             } else {
-                Some(
-                    Tag::secondary()
-                        .xsmall()
-                        .child(t("manage.recomps.badge.windows_wine")),
-                )
+                Some(compat_layer_tag(t("manage.recomps.badge.windows_wine")))
             }
         }
     }
@@ -271,6 +277,116 @@ pub(crate) fn format_stars(stars: u64) -> String {
         format!("{:.1}k ★", stars as f64 / 1000.0)
     } else {
         format!("{stars} ★")
+    }
+}
+
+pub(crate) fn tinted_tag(color: Hsla, label: SharedString) -> Tag {
+    Tag::custom(color.opacity(0.14), color, color.opacity(0.32))
+        .xsmall()
+        .child(label)
+}
+
+pub(crate) fn runtime_dot_label(entry: &CatalogEntry) -> Option<(bool, SharedString)> {
+    match HostPlatform::current() {
+        HostPlatform::Windows => None,
+        HostPlatform::Linux => {
+            if is_native_on_host(entry) {
+                Some((true, t("manage.recomps.badge.linux_native")))
+            } else if entry.supports_system("windows") {
+                Some((false, t("manage.recomps.badge.windows_proton")))
+            } else {
+                None
+            }
+        }
+        HostPlatform::Mac => {
+            if is_native_on_host(entry) {
+                Some((true, t("manage.recomps.badge.macos_native")))
+            } else if entry.supports_system("windows") {
+                Some((false, t("manage.recomps.badge.windows_wine")))
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn entry_needs_copy(entry: &CatalogEntry) -> bool {
+    entry.requirement_text().is_some()
+        || !matches!(
+            entry.file_mode(),
+            irori_recomp_api::FileMode::None | irori_recomp_api::FileMode::Unknown
+        )
+}
+
+pub(crate) fn status_indicator(
+    entry: &CatalogEntry,
+    state: GroupState<'_>,
+    cx: &App,
+) -> AnyElement {
+    let (muted, success, warning) = {
+        let theme = cx.theme();
+        (theme.muted_foreground, theme.success, theme.warning)
+    };
+    if state.status == CardStatus::Installed && state.pending_setup {
+        return tinted_tag(warning, t("manage.recomps.badge.setup_needed")).into_any_element();
+    }
+    if !entry_needs_copy(entry) {
+        return tinted_tag(success, t("manage.recomps.badge.standalone")).into_any_element();
+    }
+    if state.rom_ready {
+        return tinted_tag(success, t("manage.recomps.badge.rom_ready")).into_any_element();
+    }
+    div()
+        .text_xs()
+        .text_color(muted)
+        .child(t("manage.recomps.badge.needs_copy"))
+        .into_any_element()
+}
+
+pub(crate) fn action_button(
+    state: GroupState<'_>,
+    id_prefix: &str,
+    primary_install: bool,
+) -> AnyElement {
+    let entry = state.active_entry;
+    let btn_id = ElementId::Name(format!("{id_prefix}-act-{}", entry.id).into());
+    match state.status {
+        CardStatus::Installed => {
+            let gid = GameId::new(Runner::Recomp, entry.id.clone());
+            Button::new(btn_id)
+                .primary()
+                .small()
+                .icon(IconName::Play)
+                .label(t("manage.recomps.action.play"))
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    irori_ui::hooks::play_game(gid.clone(), window, cx);
+                })
+                .into_any_element()
+        }
+        CardStatus::Busy => Button::new(btn_id)
+            .outline()
+            .small()
+            .disabled(true)
+            .label(t("manage.recomps.action.installing"))
+            .into_any_element(),
+        CardStatus::Available => {
+            let e = entry.clone();
+            let mut btn = Button::new(btn_id)
+                .small()
+                .icon(IconName::Download)
+                .label(t("manage.recomps.action.install"))
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    trigger_one_click_install(e.clone(), window, cx);
+                });
+            btn = if primary_install {
+                btn.primary()
+            } else {
+                btn.outline()
+            };
+            btn.into_any_element()
+        }
     }
 }
 

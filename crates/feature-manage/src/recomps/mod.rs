@@ -1,6 +1,7 @@
-//! Stores -> Recomp tab: lazy PC recompilation storefront with dynamic console
-//! filters, competing-port grouping, host-adaptive compatibility presentation,
-//! 1-click install with automatic Proton binding, and ROM folder management.
+//! Stores -> Recomp tab: lazy PC recompilation storefront with consolidated
+//! scope and searchable platform filters, competing-port grouping,
+//! host-adaptive compatibility presentation, 1-click install with automatic
+//! Proton binding, and multi-disk ROM folder auto-discovery.
 
 mod actions;
 mod cards;
@@ -12,7 +13,8 @@ mod tests;
 mod toolbar;
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,7 +36,6 @@ use gpui_kit::{
 use irori_core::settings::RecompStorePrefs;
 use irori_recomp_api::{Catalog, CatalogEntry};
 use irori_ui::art::{LruImageCache, art_store};
-use irori_ui::components::SectionTitle;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -52,11 +53,12 @@ use toolbar::render_catalog_header;
 
 const PAGE: usize = 40;
 const FEATURED_LIMIT: usize = 6;
-const QUICK_ORIGIN_LIMIT: usize = 7;
+const FEATURED_DEFAULT_VISIBLE: usize = 3;
+const QUICK_ORIGIN_LIMIT: usize = 6;
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
-const MIN_POSTER_CARD_REM: f32 = 11.;
+const MIN_POSTER_CARD_REM: f32 = 12.5;
 const MIN_WIDE_CARD_REM: f32 = 16.5;
-const MIN_FEAT_CARD_REM: f32 = 20.;
+const MIN_FEAT_CARD_REM: f32 = 22.;
 const ALL_ORIGINS_VALUE: &str = "__all__";
 
 enum LoadState {
@@ -77,12 +79,15 @@ pub(crate) struct RecompsSection {
     query: String,
     sort: RecompSort,
     native_only: bool,
-    hide_installed: bool,
     consoles_only: bool,
-    steam_deck_only: bool,
+    featured_expanded: bool,
     layout: ViewMode,
     hovered_card: Option<String>,
     visible: usize,
+    ready_roms: HashSet<String>,
+    discovered_rom_folders: Vec<PathBuf>,
+    banner_dismissed: bool,
+    last_rom_roots: (Vec<String>, Vec<String>),
     search_input: Entity<InputState>,
     origin_select: Entity<SelectState<Vec<SelectChoice>>>,
     sort_select: Entity<SelectState<Vec<SelectChoice>>>,
@@ -91,13 +96,19 @@ pub(crate) struct RecompsSection {
     grid_width: Rc<Cell<Pixels>>,
     language: irori_ui::i18n::LanguageStamp,
     _search_debounce: Option<Task<()>>,
+    _rom_scan: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
 impl RecompsSection {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::i18n::register();
-        let saved = backend(cx).settings.app().ui.recomps;
+        let app_settings = backend(cx).settings.app();
+        let saved = app_settings.ui.recomps;
+        let last_rom_roots = (
+            app_settings.rom_folders.clone(),
+            app_settings.recomp_sources.clone(),
+        );
         let initial_sort: RecompSort = saved.sort.into();
         let initial_layout: ViewMode = saved.layout.into();
 
@@ -108,12 +119,13 @@ impl RecompsSection {
             SelectState::new(
                 vec![SelectChoice {
                     value: ALL_ORIGINS_VALUE.into(),
-                    title: t("manage.recomps.origins.all"),
+                    title: t("manage.recomps.origins.all_platforms"),
                 }],
                 Some(IndexPath::default().row(0)),
                 window,
                 cx,
             )
+            .searchable(true)
         });
         let sort_choices: Vec<SelectChoice> = RecompSort::ALL
             .iter()
@@ -184,7 +196,17 @@ impl RecompsSection {
                 },
             ),
         ];
-        subs.push(cx.observe(&m.settings, |_, _, cx| cx.notify()));
+        subs.push(
+            cx.observe_in(&m.settings, window, |this, settings, window, cx| {
+                let app = &settings.read(cx).app;
+                let current = (app.rom_folders.clone(), app.recomp_sources.clone());
+                if current != this.last_rom_roots {
+                    this.last_rom_roots = current;
+                    this.schedule_rom_scan(window, cx);
+                }
+                cx.notify();
+            }),
+        );
 
         let initial_load = if recomp_store(cx).is_some() {
             LoadState::Loading
@@ -202,12 +224,15 @@ impl RecompsSection {
             query: String::new(),
             sort: initial_sort,
             native_only: saved.native_only,
-            hide_installed: saved.hide_installed,
             consoles_only: saved.consoles_only,
-            steam_deck_only: saved.steam_deck_only,
+            featured_expanded: false,
             layout: initial_layout,
             hovered_card: None,
             visible: PAGE,
+            ready_roms: HashSet::new(),
+            discovered_rom_folders: Vec::new(),
+            banner_dismissed: false,
+            last_rom_roots,
             search_input,
             origin_select,
             sort_select,
@@ -216,6 +241,7 @@ impl RecompsSection {
             grid_width: Rc::new(Cell::new(px(0.))),
             language: irori_ui::i18n::LanguageStamp::new(),
             _search_debounce: None,
+            _rom_scan: None,
             _subs: subs,
         };
         if let Some(store) = recomp_store(cx)
@@ -237,6 +263,43 @@ impl RecompsSection {
                     cx.notify();
                 }
             });
+        }));
+    }
+
+    fn schedule_rom_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(store) = recomp_store(cx) else {
+            return;
+        };
+        let queries: Vec<(String, Option<String>, String)> = self
+            .groups
+            .iter()
+            .flat_map(|g| {
+                std::iter::once(&g.primary)
+                    .chain(g.alternatives.iter())
+                    .filter(|e| {
+                        e.requirement_text().is_some()
+                            || !matches!(
+                                e.file_mode(),
+                                irori_recomp_api::FileMode::None
+                                    | irori_recomp_api::FileMode::Unknown
+                            )
+                    })
+                    .map(|e| (e.id.clone(), e.origin.clone(), g.title.clone()))
+            })
+            .collect();
+        let task = irori_ui::run(cx, async move {
+            let unlinked = store.discover_unlinked_rom_folders().await;
+            let ready = store.scan_ready_apps(queries).await;
+            Ok((unlinked, ready))
+        });
+        self._rom_scan = Some(cx.spawn_in(window, async move |this, cx| {
+            if let Ok((unlinked, ready)) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.discovered_rom_folders = unlinked;
+                    this.ready_roms = ready;
+                    cx.notify();
+                });
+            }
         }));
     }
 
@@ -317,8 +380,8 @@ impl RecompsSection {
         choices.push(SelectChoice {
             value: ALL_ORIGINS_VALUE.into(),
             title: t_args(
-                "manage.recomps.origins.all_count",
-                &[("count", &groups.len().to_string())],
+                "manage.recomps.origins.all_platforms_count",
+                &[("count", &origin_counts.len().to_string())],
             ),
         });
         for (id, label, count) in &origin_counts {
@@ -344,6 +407,7 @@ impl RecompsSection {
         self.origin_names = origin_names;
         self.origin_counts = origin_counts;
         self.load = LoadState::Ready;
+        self.schedule_rom_scan(window, cx);
     }
 
     fn set_hovered(&mut self, id: &str, hovered: bool, cx: &mut Context<Self>) {
@@ -359,14 +423,11 @@ impl RecompsSection {
     }
 
     fn persist_prefs(&self, cx: &App) {
-        let prefs = RecompStorePrefs {
-            layout: self.layout.into(),
-            sort: self.sort.into(),
-            native_only: self.native_only,
-            hide_installed: self.hide_installed,
-            consoles_only: self.consoles_only,
-            steam_deck_only: self.steam_deck_only,
-        };
+        let mut prefs: RecompStorePrefs = backend(cx).settings.app().ui.recomps;
+        prefs.layout = self.layout.into();
+        prefs.sort = self.sort.into();
+        prefs.native_only = self.native_only;
+        prefs.consoles_only = self.consoles_only;
         backend_op(cx, move |b| {
             b.settings.update_app(|s| s.ui.recomps = prefs);
         });
@@ -376,9 +437,7 @@ impl RecompsSection {
         !self.query.trim().is_empty()
             || self.selected_origin.is_some()
             || self.native_only
-            || self.hide_installed
             || self.consoles_only
-            || self.steam_deck_only
     }
 
     fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -388,9 +447,29 @@ impl RecompsSection {
         self.query.clear();
         self.selected_origin = None;
         self.native_only = false;
-        self.hide_installed = false;
         self.consoles_only = false;
-        self.steam_deck_only = false;
+        self.visible = PAGE;
+        self.origin_select.update(cx, |select, cx| {
+            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
+        });
+        self.persist_prefs(cx);
+        cx.notify();
+    }
+
+    fn select_scope_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.consoles_only = false;
+        self.selected_origin = None;
+        self.visible = PAGE;
+        self.origin_select.update(cx, |select, cx| {
+            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
+        });
+        self.persist_prefs(cx);
+        cx.notify();
+    }
+
+    fn select_scope_consoles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.consoles_only = true;
+        self.selected_origin = None;
         self.visible = PAGE;
         self.origin_select.update(cx, |select, cx| {
             select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
@@ -405,11 +484,10 @@ impl RecompsSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if origin
+        let is_pc = origin
             .as_deref()
-            .is_some_and(|o| o.eq_ignore_ascii_case("pc"))
-            && self.consoles_only
-        {
+            .is_some_and(|o| o.eq_ignore_ascii_case("pc"));
+        if is_pc && self.consoles_only {
             self.consoles_only = false;
             self.persist_prefs(cx);
         }
@@ -438,21 +516,24 @@ impl RecompsSection {
         )
     }
 
-    fn filtered_groups(&self, snap: &StoreSnapshot) -> Vec<&DisplayGroup> {
+    fn filtered_groups(&self) -> Vec<&DisplayGroup> {
         let filter = FilterState {
             selected_origin: self.selected_origin.as_deref(),
             query: &self.query,
             sort: self.sort,
             native_only: self.native_only,
-            hide_installed: self.hide_installed,
             consoles_only: self.consoles_only,
-            steam_deck_only: self.steam_deck_only,
         };
-        filter_and_sort(&self.groups, &self.origin_names, &filter, snap)
+        filter_and_sort(&self.groups, &self.origin_names, &filter)
     }
 
-    fn featured_groups(&self) -> Vec<&DisplayGroup> {
-        let mut ranked: Vec<&DisplayGroup> = self.groups.iter().collect();
+    /// Top featured console picks that are not already installed.
+    fn featured_groups(&self, snap: &StoreSnapshot) -> Vec<&DisplayGroup> {
+        let mut ranked: Vec<&DisplayGroup> = self
+            .groups
+            .iter()
+            .filter(|g| !snap.group_has_installed(g))
+            .collect();
         ranked.sort_by(|a, b| {
             is_console_entry(&b.primary)
                 .cmp(&is_console_entry(&a.primary))
@@ -512,27 +593,54 @@ impl Render for RecompsSection {
                 )
                 .into_any_element(),
             LoadState::Ready => {
-                let snap = StoreSnapshot::capture(cx);
+                let snap = StoreSnapshot::capture(cx, &self.ready_roms);
+                let ready_uninstalled = self
+                    .groups
+                    .iter()
+                    .filter(|g| !snap.group_has_installed(g) && snap.group_has_rom_ready(g))
+                    .count();
                 let active_filters = self.has_active_filters();
                 let show_featured = !active_filters && self.sort == RecompSort::Popular;
-                let featured_cards: Vec<AnyElement> = if show_featured {
-                    self.featured_groups()
-                        .into_iter()
-                        .map(|g| {
-                            render_featured_card(
-                                g,
-                                self.origin_label(&g.primary),
-                                &snap,
-                                window,
-                                cx,
-                            )
-                        })
-                        .collect()
+
+                let all_featured: Vec<&DisplayGroup> = if show_featured {
+                    self.featured_groups(&snap)
                 } else {
                     Vec::new()
                 };
+                let featured_total = all_featured.len();
+                let featured_limit = if self.featured_expanded {
+                    featured_total
+                } else {
+                    FEATURED_DEFAULT_VISIBLE.min(featured_total)
+                };
+                let visible_featured: Vec<&DisplayGroup> =
+                    all_featured.into_iter().take(featured_limit).collect();
+                let featured_ids: HashSet<&str> = visible_featured
+                    .iter()
+                    .map(|g| g.primary.id.as_str())
+                    .collect();
 
-                let filtered = self.filtered_groups(&snap);
+                let featured_cards: Vec<AnyElement> = visible_featured
+                    .into_iter()
+                    .map(|g| {
+                        render_featured_card(g, self.origin_label(&g.primary), &snap, window, cx)
+                    })
+                    .collect();
+
+                // Exclude titles already displayed in the Featured shelf above so the
+                // top row of Catalog never duplicates them (unless the whole catalog
+                // fits inside the Featured shelf).
+                let all_filtered = self.filtered_groups();
+                let dedupe_featured =
+                    !featured_ids.is_empty() && all_filtered.len() > featured_ids.len();
+                let filtered: Vec<&DisplayGroup> = if dedupe_featured {
+                    all_filtered
+                        .into_iter()
+                        .filter(|g| !featured_ids.contains(g.primary.id.as_str()))
+                        .collect()
+                } else {
+                    all_filtered
+                };
                 let total = filtered.len();
                 let remaining = total.saturating_sub(self.visible);
                 let shown: Vec<&DisplayGroup> = filtered.into_iter().take(self.visible).collect();
@@ -589,7 +697,7 @@ impl Render for RecompsSection {
                             card_grid_capped(
                                 &self.grid_width,
                                 MIN_POSTER_CARD_REM,
-                                8,
+                                6,
                                 cards,
                                 window,
                             )
@@ -620,16 +728,19 @@ impl Render for RecompsSection {
                     }
                 };
 
+                let discovered_banner = self.render_discovered_banner(cx);
+
                 v_flex()
                     .gap_4()
-                    .child(self.render_toolbar(cx))
+                    .children(discovered_banner)
+                    .child(self.render_toolbar(ready_uninstalled, cx))
                     .child(self.render_filter_strip(active_filters, cx))
-                    // Featured / Popular strip.
+                    // Featured / Popular strip (compact 1-row default, excludes installed games).
                     .when(!featured_cards.is_empty(), |col| {
                         col.child(
                             v_flex()
                                 .gap_3()
-                                .child(SectionTitle::new(t("manage.recomps.section.popular")))
+                                .child(self.render_featured_header(featured_total, cx))
                                 .child(card_grid_natural_rows(
                                     &self.featured_width,
                                     MIN_FEAT_CARD_REM,

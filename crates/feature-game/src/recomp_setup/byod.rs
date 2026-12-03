@@ -77,7 +77,7 @@ impl ByodSetupDialog {
             status,
             launch_after,
             candidates: None,
-            also_add_global: false,
+            also_add_global: true,
             linking: false,
         }
     }
