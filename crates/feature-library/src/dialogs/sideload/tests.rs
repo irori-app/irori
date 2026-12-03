@@ -1,0 +1,160 @@
+use std::path::{Path, PathBuf};
+
+use irori_core::{EnvVar, GameInfo, Runner};
+use irori_sideload::SideloadPlatform;
+
+use super::helpers::*;
+use super::openers::{dropped_app, rom_as_app};
+
+#[test]
+fn save_modes() {
+    assert_eq!(save_mode(None, None), SaveMode::Add);
+    assert_eq!(save_mode(None, Some("p")), SaveMode::Finish("p".into()));
+    assert_eq!(save_mode(Some("e"), Some("p")), SaveMode::Edit("e".into()));
+}
+
+#[test]
+fn a_dropped_file_fills_in_the_form() {
+    use irori_sideload::scan::{FoundGame, FoundKind};
+    let rom = dropped_app(Path::new("/roms/Super_Mario.sfc"), None);
+    assert_eq!(rom.title, "Super Mario");
+    assert_eq!(
+        rom.executable.as_deref(),
+        Some(Path::new("/roms/Super_Mario.sfc"))
+    );
+    let entry = dropped_app(
+        Path::new("/apps/tux.desktop"),
+        Some(FoundGame {
+            title: "SuperTux".into(),
+            executable: "/usr/games/supertux2".into(),
+            platform: SideloadPlatform::Linux,
+            args: "--fullscreen".into(),
+            install_folder: None,
+            icon: Some("/icons/tux.png".into()),
+            kind: FoundKind::DesktopEntry,
+            others: Vec::new(),
+        }),
+    );
+    assert_eq!(entry.title, "SuperTux");
+    assert_eq!(
+        entry.executable.as_deref(),
+        Some(Path::new("/usr/games/supertux2"))
+    );
+    assert_eq!(entry.platform, SideloadPlatform::Linux);
+    assert_eq!(entry.launcher_args, "--fullscreen");
+    assert_eq!(entry.cover_art.as_deref(), Some("/icons/tux.png"));
+}
+
+#[test]
+fn a_rom_entry_becomes_an_added_program() {
+    let rom = |file: &str| GameInfo {
+        runner: Some(Runner::Emulation),
+        app_name: "abc".into(),
+        title: "Doom".into(),
+        art_cover: Some("https://example.com/doom.png".into()),
+        is_installed: true,
+        install: Some(irori_core::InstalledInfo {
+            install_path: "/roms/dos".into(),
+            executable: file.into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let app = rom_as_app(&rom("/roms/dos/DOOM.EXE"));
+    assert_eq!(app.title, "Doom");
+    assert_eq!(app.executable, Some(PathBuf::from("/roms/dos/DOOM.EXE")));
+    assert_eq!(app.platform, SideloadPlatform::Windows);
+    assert_eq!(
+        app.cover_art.as_deref(),
+        Some("https://example.com/doom.png")
+    );
+    let native = rom_as_app(&rom("/roms/linux/game.x86_64"));
+    assert_eq!(
+        native.platform,
+        match irori_core::HostPlatform::current() {
+            irori_core::HostPlatform::Mac => SideloadPlatform::Mac,
+            irori_core::HostPlatform::Windows => SideloadPlatform::Windows,
+            irori_core::HostPlatform::Linux => SideloadPlatform::Linux,
+        }
+    );
+}
+
+#[test]
+fn suggests_titles() {
+    assert_eq!(
+        title_from_executable(Path::new("/games/Hollow_Knight.exe")).as_deref(),
+        Some("Hollow Knight")
+    );
+    assert_eq!(
+        title_from_executable(Path::new("/opt/celeste/Celeste.bin.x86_64")).as_deref(),
+        Some("Celeste bin")
+    );
+    assert_eq!(
+        title_from_executable(Path::new(
+            "/home/edward/Downloads/Void Reaver [FitGirl Repack]/setup.exe"
+        ))
+        .as_deref(),
+        Some("Void Reaver")
+    );
+    assert_eq!(title_from_executable(Path::new("/")), None);
+}
+
+#[test]
+fn env_vars_parse_and_format_round_trip() {
+    let parsed = parse_env_vars("PROTON_ENABLE_NVAPI=1 DXVK_HUD=\"fps,frametimes\" MANGOHUD=1")
+        .expect("valid env pairs");
+    assert_eq!(
+        parsed,
+        vec![
+            EnvVar {
+                key: "PROTON_ENABLE_NVAPI".into(),
+                value: "1".into(),
+            },
+            EnvVar {
+                key: "DXVK_HUD".into(),
+                value: "fps,frametimes".into(),
+            },
+            EnvVar {
+                key: "MANGOHUD".into(),
+                value: "1".into(),
+            },
+        ]
+    );
+    let formatted = format_env_vars(&[
+        EnvVar {
+            key: "A".into(),
+            value: "1".into(),
+        },
+        EnvVar {
+            key: "GAME_TITLE".into(),
+            value: "Hollow Knight".into(),
+        },
+    ]);
+    assert_eq!(formatted, "A=1 GAME_TITLE=\"Hollow Knight\"");
+    assert_eq!(
+        parse_env_vars(&formatted).expect("round-trip parses"),
+        vec![
+            EnvVar {
+                key: "A".into(),
+                value: "1".into(),
+            },
+            EnvVar {
+                key: "GAME_TITLE".into(),
+                value: "Hollow Knight".into(),
+            },
+        ]
+    );
+    assert!(parse_env_vars("   ").expect("empty parses").is_empty());
+    assert!(parse_env_vars("NOT_A_PAIR").is_err());
+    assert!(parse_env_vars("1BAD=value").is_err());
+    assert!(parse_env_vars("=value").is_err());
+}
+
+#[test]
+fn double_flash_curve_peaks_twice_and_settles_at_zero() {
+    assert!(double_flash_strength(0.0) < 0.01);
+    assert!((double_flash_strength(0.25) - 1.0).abs() < 1e-5);
+    assert!(double_flash_strength(0.5) < 0.01);
+    assert!((double_flash_strength(0.75) - 1.0).abs() < 1e-5);
+    assert!(double_flash_strength(1.0) < 0.01);
+}
