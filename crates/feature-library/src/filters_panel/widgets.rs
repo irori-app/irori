@@ -5,7 +5,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, transparent_black,
+    StatefulInteractiveElement as _, Styled as _, Window, div, rems, transparent_black,
 };
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 
@@ -15,6 +15,92 @@ pub(super) fn section(title: SharedString, cx: &App) -> impl IntoElement {
         .font_semibold()
         .text_color(cx.theme().muted_foreground)
         .child(title)
+}
+
+/// Compact collapsible header for long filter sections (Play status, Genre,
+/// Steam tags, System) with an item/active count badge and expand chevron.
+pub(super) fn collapsible_section_header(
+    id: &'static str,
+    title: SharedString,
+    total_count: usize,
+    active_count: usize,
+    expanded: bool,
+    on_toggle: impl Fn(&mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let active_fg = active_accent(cx);
+    let border = irori_ui::surface::hairline_color(cx);
+    let hover = irori_ui::surface::hover_wash(cx);
+    let theme = cx.theme();
+    let primary = theme.primary;
+    let fg = theme.foreground;
+    let muted = theme.muted_foreground;
+    let bg = theme.secondary.opacity(0.32);
+    let badge_muted_bg = theme.muted.opacity(0.75);
+    let mono = theme.mono_font_family.clone();
+    let has_active = active_count > 0;
+    let badge_text = if has_active {
+        format!("{active_count}")
+    } else {
+        format!("{total_count}")
+    };
+
+    h_flex()
+        .id(id)
+        .w_full()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_2p5()
+        .py_1p5()
+        .rounded(rems(0.65))
+        .border_1()
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .when(has_active, |el| {
+            el.bg(primary.opacity(0.10))
+                .border_color(primary.opacity(0.4))
+                .text_color(active_fg)
+        })
+        .when(!has_active, |el| {
+            el.bg(bg)
+                .border_color(border)
+                .text_color(muted)
+                .hover(move |s| s.bg(hover).text_color(fg))
+        })
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .min_w_0()
+                .child(div().text_xs().font_semibold().truncate().child(title))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded_full()
+                        .font_family(mono)
+                        .text_xs()
+                        .font_medium()
+                        .when(has_active, |el| {
+                            el.bg(primary.opacity(0.18)).text_color(active_fg)
+                        })
+                        .when(!has_active, |el| el.bg(badge_muted_bg).text_color(muted))
+                        .child(badge_text),
+                ),
+        )
+        .child(
+            Icon::new(if expanded {
+                IconName::ChevronUp
+            } else {
+                IconName::ChevronDown
+            })
+            .xsmall()
+            .flex_shrink_0(),
+        )
+        .on_click(move |_, _, cx| on_toggle(cx))
+        .into_any_element()
 }
 
 /// Readable primary accent colour on the Filters popover surface.
@@ -121,13 +207,12 @@ pub(super) fn segmented_filter_bar(
     let rail_bg = theme.secondary.opacity(0.45);
     let hover_bg = irori_ui::surface::hover_wash(cx);
     let border = irori_ui::surface::hairline_color(cx);
-    let radius = theme.radius;
 
     h_flex()
         .w_full()
         .p_0p5()
         .gap_1()
-        .rounded(radius)
+        .rounded(rems(0.75))
         .bg(rail_bg)
         .border_1()
         .border_color(border)
@@ -144,7 +229,7 @@ pub(super) fn segmented_filter_bar(
                 .gap_1()
                 .px_1p5()
                 .py_1()
-                .rounded_md()
+                .rounded(rems(0.55))
                 .border_1()
                 .cursor_pointer()
                 .keyboard_focusable(cx)

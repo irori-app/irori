@@ -15,9 +15,7 @@ use irori_services::LibrarySort;
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
 
-use super::look::{
-    Segment, active_accent, control_label, section_card, segmented_bar, toggle_pill,
-};
+use super::look::{active_accent, control_label, toggle_pill};
 use crate::filter::{Grouping, ViewFilter};
 use crate::filters_panel::FilterModel;
 
@@ -106,42 +104,75 @@ pub(crate) fn render_organize_section(
     let border = irori_ui::surface::hairline_color(cx);
     let secondary = theme.secondary;
     let hover = irori_ui::surface::hover_wash(cx);
-    let radius = theme.radius;
 
     let is_ascending = sort_is_ascending(sort, descending);
     let asc_model = model.clone();
     let desc_model = model.clone();
-    let direction = div().w(rems(8.5)).flex_none().child(segmented_bar(
-        [
-            Segment::new(
-                "sort-dir-asc",
-                t("library.sort.asc"),
-                is_ascending,
-                move |cx| {
-                    asc_model.update(cx, |m, cx| {
-                        m.update(
-                            |f| f.descending = descending_for_direction(f.sort, true),
-                            cx,
-                        )
-                    });
-                },
-            ),
-            Segment::new(
-                "sort-dir-desc",
-                t("library.sort.desc"),
-                !is_ascending,
-                move |cx| {
-                    desc_model.update(cx, |m, cx| {
-                        m.update(
-                            |f| f.descending = descending_for_direction(f.sort, false),
-                            cx,
-                        )
-                    });
-                },
-            ),
-        ],
-        cx,
-    ));
+    let dir_pill =
+        |id: &'static str, label: SharedString, selected: bool, on_click: Box<dyn Fn(&mut App)>| {
+            h_flex()
+                .id(id)
+                .debug_selector(move || id.into())
+                .flex_1()
+                .min_w_0()
+                .justify_center()
+                .items_center()
+                .px_2p5()
+                .py_0p5()
+                .rounded_full()
+                .border_1()
+                .cursor_pointer()
+                .keyboard_focusable(cx)
+                .text_xs()
+                .when(selected, |el| {
+                    el.bg(primary.opacity(0.16))
+                        .border_color(primary.opacity(0.65))
+                        .text_color(active_fg)
+                        .font_semibold()
+                })
+                .when(!selected, |el| {
+                    el.border_color(gpui_kit::transparent_black())
+                        .text_color(muted)
+                        .hover(move |s| s.bg(hover).text_color(fg))
+                })
+                .child(div().min_w_0().truncate().child(label))
+                .on_click(move |_, _, cx| on_click(cx))
+        };
+    let direction = h_flex()
+        .w(rems(8.75))
+        .flex_none()
+        .p_0p5()
+        .gap_0p5()
+        .rounded_full()
+        .bg(secondary.opacity(0.45))
+        .border_1()
+        .border_color(border)
+        .child(dir_pill(
+            "sort-dir-asc",
+            t("library.sort.asc"),
+            is_ascending,
+            Box::new(move |cx| {
+                asc_model.update(cx, |m, cx| {
+                    m.update(
+                        |f| f.descending = descending_for_direction(f.sort, true),
+                        cx,
+                    )
+                });
+            }),
+        ))
+        .child(dir_pill(
+            "sort-dir-desc",
+            t("library.sort.desc"),
+            !is_ascending,
+            Box::new(move |cx| {
+                desc_model.update(cx, |m, cx| {
+                    m.update(
+                        |f| f.descending = descending_for_direction(f.sort, false),
+                        cx,
+                    )
+                });
+            }),
+        ));
 
     let sort_pills = |items: &[LibrarySort]| -> AnyElement {
         h_flex()
@@ -199,7 +230,7 @@ pub(crate) fn render_organize_section(
             .w_full()
             .gap_2p5()
             .p_2p5()
-            .rounded(radius)
+            .rounded(rems(0.65))
             .bg(secondary.opacity(0.32))
             .border_1()
             .border_color(border)
@@ -221,7 +252,7 @@ pub(crate) fn render_organize_section(
         .id("library-sort-panel")
         .debug_selector(|| "library-sort-panel".into())
         .w_full()
-        .gap_2()
+        .gap_2p5()
         .child(
             h_flex()
                 .w_full()
@@ -239,16 +270,20 @@ pub(crate) fn render_organize_section(
                 )
                 .child(direction),
         )
-        .child(section_card(
-            t("library.sort.section.sort_by"),
-            [sort_pills(&PRIMARY_SORTS)],
-            cx,
-        ))
-        .child(section_card(
-            t("library.toolbar.group_by"),
-            [group_pills(&PRIMARY_GROUPS)],
-            cx,
-        ))
+        .child(
+            v_flex()
+                .w_full()
+                .gap_1p5()
+                .child(control_label(t("library.sort.section.sort_by"), cx))
+                .child(sort_pills(&PRIMARY_SORTS)),
+        )
+        .child(
+            v_flex()
+                .w_full()
+                .gap_1p5()
+                .child(control_label(t("library.toolbar.group_by"), cx))
+                .child(group_pills(&PRIMARY_GROUPS)),
+        )
         .child(
             v_flex()
                 .w_full()
@@ -262,7 +297,7 @@ pub(crate) fn render_organize_section(
                         .justify_between()
                         .px_2p5()
                         .py_1p5()
-                        .rounded(radius)
+                        .rounded(rems(0.65))
                         .border_1()
                         .cursor_pointer()
                         .keyboard_focusable(cx)

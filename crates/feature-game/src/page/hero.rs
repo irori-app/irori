@@ -81,9 +81,12 @@ impl GamePage {
             .page_rem(window)
             .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
         let compact = page_rem < HERO_COMPACT_REM;
-        let tight = compact || self.panel == Some(super::GamePanel::Focus);
-        let (cover_w, logo_h) = if tight {
+        let is_focus = self.panel == Some(super::GamePanel::Focus);
+        let tight = compact || is_focus;
+        let (cover_w, logo_h) = if compact {
             (6.0, 3.5)
+        } else if is_focus {
+            (6.0, 4.75)
         } else if page_rem >= super::ULTRAWIDE_REM {
             (9.25, 5.5)
         } else {
@@ -196,7 +199,12 @@ impl GamePage {
         } else {
             super::page_pad_x_rem(page_rem)
         };
-        let mut inner = v_flex().relative().w_full().gap_3().px(rems(pad_x));
+        let mut inner = v_flex()
+            .relative()
+            .w_full()
+            .min_w_0()
+            .gap_3()
+            .px(rems(pad_x));
         inner = if tight {
             inner.pt_2().pb_3()
         } else {

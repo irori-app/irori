@@ -72,31 +72,6 @@ pub(super) fn control_label(label: SharedString, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-pub(super) fn section_card(
-    title: SharedString,
-    children: impl IntoIterator<Item = AnyElement>,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    v_flex()
-        .w_full()
-        .p_2p5()
-        .gap_2()
-        .rounded(rems(0.65))
-        .bg(theme.secondary.opacity(0.36))
-        .border_1()
-        .border_color(irori_ui::surface::hairline_color(cx))
-        .child(
-            div()
-                .text_xs()
-                .font_semibold()
-                .text_color(theme.muted_foreground)
-                .child(title),
-        )
-        .children(children)
-        .into_any_element()
-}
-
 pub(super) fn separator(cx: &App) -> AnyElement {
     irori_ui::surface::hairline(cx).into_any_element()
 }

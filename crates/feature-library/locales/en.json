@@ -1051,7 +1051,7 @@
   "library.folder.add_one": "Add 1 game",
   "library.folder.add_other": "Add {count} games",
   "library.toolbar.group.genre": "Genre",
-  "library.toolbar.group.category": "Category",
+  "library.toolbar.group.category": "Collection",
   "library.filters.section.genre": "Genre",
   "library.filters.section.steam_tags": "Steam tags",
   "library.filters.no_values": "No filter matches “{query}”",

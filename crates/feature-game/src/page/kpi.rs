@@ -133,7 +133,8 @@ impl GamePage {
         let wide = page_rem >= super::ULTRAWIDE_REM;
         let right = |s: SharedString| {
             let d = div()
-                .flex_shrink_0()
+                .min_w_0()
+                .truncate()
                 .text_xs()
                 .font_family(mono.clone())
                 .text_color(pm);
@@ -152,10 +153,11 @@ impl GamePage {
         let cell = |id: &'static str, lbl: SharedString, r, v, divider: bool| {
             let mut l = div().min_w_0().truncate().text_xs().font_semibold();
             l = l.text_color(pm).child(lbl);
-            let mut h = h_flex().w_full().items_center().justify_between();
+            let mut h = h_flex().w_full().min_w_0().items_center().justify_between();
             h = h.gap_2().child(l).child(r);
             let mut c = v_flex()
                 .min_w_0()
+                .overflow_hidden()
                 .px_3p5()
                 .py_2p5()
                 .gap_1()
@@ -290,6 +292,7 @@ impl GamePage {
         g = g.debug_selector(|| "game-kpi-strip".into());
         g = g
             .w_full()
+            .min_w_0()
             .grid()
             .grid_cols(cols)
             .rounded(rems(0.75))

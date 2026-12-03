@@ -614,6 +614,12 @@ impl LibraryView {
             .id(ElementId::Name(format!("tile:{key}").into()))
             .w(width)
             .gap_2()
+            .when(focus_view, |el| {
+                let title: SharedString = game.title.clone().into();
+                el.tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(window, cx)
+                })
+            })
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 this.set_hovered(&hover_id, *hovered, cx)
             }))

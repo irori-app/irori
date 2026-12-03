@@ -24,7 +24,9 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{models, play_status};
 
 mod widgets;
-use widgets::{FilterSegment, filter_chip, section, segmented_filter_bar};
+use widgets::{
+    FilterSegment, collapsible_section_header, filter_chip, section, segmented_filter_bar,
+};
 
 use crate::filter::{self, AccountFilter, HiddenMode, InstallFilter, ViewFilter};
 use crate::value_search::{self, Section, ValueCache};
@@ -145,6 +147,12 @@ pub struct FiltersPanel {
     values: ValueCache,
     /// Whether the secondary Sort & Group drawer is expanded (`None` = auto).
     sort_more_open: Option<bool>,
+    /// User-toggled expansion for long filter sections (`None` = auto-open only
+    /// when a filter inside that section is active).
+    systems_open: Option<bool>,
+    statuses_open: Option<bool>,
+    genres_open: Option<bool>,
+    tags_open: Option<bool>,
     _observe: Vec<Subscription>,
 }
 
@@ -191,6 +199,10 @@ impl FiltersPanel {
             search: None,
             values: ValueCache::default(),
             sort_more_open: None,
+            systems_open: None,
+            statuses_open: None,
+            genres_open: None,
+            tags_open: None,
             _observe: vec![
                 cx.observe(&model, |_, _, cx| cx.notify()),
                 cx.observe(&m.library, |_, _, cx| cx.notify()),
@@ -540,31 +552,108 @@ impl FiltersPanel {
         if present.is_empty() {
             return None;
         }
+        let active_count = f.systems.len();
+        let expanded = self.systems_open.unwrap_or(active_count > 0);
+        let panel_weak = cx.entity().downgrade();
         let model = self.model.clone();
         Some(
             v_flex()
                 .w_full()
                 .min_w_0()
                 .gap_2()
-                .child(section(t("library.filters.section.system"), cx))
-                .child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                    present.into_iter().map(|id| {
+                .child(collapsible_section_header(
+                    "filter-section-system",
+                    t("library.filters.section.system"),
+                    present.len(),
+                    active_count,
+                    expanded,
+                    move |cx| {
+                        panel_weak
+                            .update(cx, |this, cx| {
+                                this.systems_open = Some(!expanded);
+                                cx.notify();
+                            })
+                            .ok();
+                    },
+                    cx,
+                ))
+                .when(expanded, |el| {
+                    el.child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
+                        present.into_iter().map(|id| {
+                            let model = model.clone();
+                            let label = irori_engines::systems::get(&id)
+                                .map_or(id.clone(), |s| s.short.clone());
+                            let selected = f.systems.contains(&id);
+                            filter_chip(
+                                SharedString::from(format!("system-{id}")),
+                                None,
+                                label,
+                                selected,
+                                move |_, cx| {
+                                    let id = id.clone();
+                                    model.update(cx, |m, cx| {
+                                        m.update(
+                                            move |f| {
+                                                if !f.systems.remove(&id) {
+                                                    f.systems.insert(id);
+                                                }
+                                            },
+                                            cx,
+                                        )
+                                    });
+                                },
+                                cx,
+                            )
+                        }),
+                    ))
+                })
+                .into_any_element(),
+        )
+    }
+}
+
+impl FiltersPanel {
+    /// One chip per play status; several may be picked.
+    fn render_statuses(&self, f: &ViewFilter, cx: &mut Context<Self>) -> AnyElement {
+        let active_count = f.statuses.len();
+        let expanded = self.statuses_open.unwrap_or(active_count > 0);
+        let panel_weak = cx.entity().downgrade();
+        let model = self.model.clone();
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_2()
+            .child(collapsible_section_header(
+                "filter-section-status",
+                t("library.filters.section.play_status"),
+                EffectiveStatus::ALL.len(),
+                active_count,
+                expanded,
+                move |cx| {
+                    panel_weak
+                        .update(cx, |this, cx| {
+                            this.statuses_open = Some(!expanded);
+                            cx.notify();
+                        })
+                        .ok();
+                },
+                cx,
+            ))
+            .when(expanded, |el| {
+                el.child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
+                    EffectiveStatus::ALL.into_iter().map(|status| {
                         let model = model.clone();
-                        let label = irori_engines::systems::get(&id)
-                            .map_or(id.clone(), |s| s.short.clone());
-                        let selected = f.systems.contains(&id);
                         filter_chip(
-                            SharedString::from(format!("system-{id}")),
-                            None,
-                            label,
-                            selected,
+                            SharedString::from(format!("play-status-{status:?}")),
+                            Some(play_status::icon(status)),
+                            play_status::label(status),
+                            f.statuses.contains(&status),
                             move |_, cx| {
-                                let id = id.clone();
                                 model.update(cx, |m, cx| {
                                     m.update(
                                         move |f| {
-                                            if !f.systems.remove(&id) {
-                                                f.systems.insert(id);
+                                            if !f.statuses.remove(&status) {
+                                                f.statuses.insert(status);
                                             }
                                         },
                                         cx,
@@ -575,44 +664,7 @@ impl FiltersPanel {
                         )
                     }),
                 ))
-                .into_any_element(),
-        )
-    }
-}
-
-impl FiltersPanel {
-    /// One chip per play status; several may be picked.
-    fn render_statuses(&self, f: &ViewFilter, cx: &mut Context<Self>) -> AnyElement {
-        let model = self.model.clone();
-        v_flex()
-            .w_full()
-            .min_w_0()
-            .gap_2()
-            .child(section(t("library.filters.section.play_status"), cx))
-            .child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                EffectiveStatus::ALL.into_iter().map(|status| {
-                    let model = model.clone();
-                    filter_chip(
-                        SharedString::from(format!("play-status-{status:?}")),
-                        Some(play_status::icon(status)),
-                        play_status::label(status),
-                        f.statuses.contains(&status),
-                        move |_, cx| {
-                            model.update(cx, |m, cx| {
-                                m.update(
-                                    move |f| {
-                                        if !f.statuses.remove(&status) {
-                                            f.statuses.insert(status);
-                                        }
-                                    },
-                                    cx,
-                                )
-                            });
-                        },
-                        cx,
-                    )
-                }),
-            ))
+            })
             .into_any_element()
     }
 }
@@ -631,41 +683,61 @@ impl FiltersPanel {
         }
         let picked: std::collections::HashSet<String> =
             f.genres.iter().map(|g| filter::genre_key(g)).collect();
+        let active_count = f.genres.len();
+        let expanded = self.genres_open.unwrap_or(active_count > 0);
+        let panel_weak = cx.entity().downgrade();
         let model = self.model.clone();
         Some(
             v_flex()
                 .w_full()
                 .min_w_0()
                 .gap_2()
-                .child(section(t("library.filters.section.genre"), cx))
-                .child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                    genres.into_iter().map(|(key, name)| {
-                        let model = model.clone();
-                        let selected = picked.contains(&key);
-                        filter_chip(
-                            SharedString::from(format!("genre-{key}")),
-                            None,
-                            name.clone(),
-                            selected,
-                            move |_, cx| {
-                                let (key, name) = (key.clone(), name.clone());
-                                model.update(cx, |m, cx| {
-                                    m.update(
-                                        move |f| {
-                                            let before = f.genres.len();
-                                            f.genres.retain(|g| filter::genre_key(g) != key);
-                                            if f.genres.len() == before {
-                                                f.genres.insert(name);
-                                            }
-                                        },
-                                        cx,
-                                    )
-                                });
-                            },
-                            cx,
-                        )
-                    }),
+                .child(collapsible_section_header(
+                    "filter-section-genre",
+                    t("library.filters.section.genre"),
+                    genres.len(),
+                    active_count,
+                    expanded,
+                    move |cx| {
+                        panel_weak
+                            .update(cx, |this, cx| {
+                                this.genres_open = Some(!expanded);
+                                cx.notify();
+                            })
+                            .ok();
+                    },
+                    cx,
                 ))
+                .when(expanded, |el| {
+                    el.child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
+                        genres.into_iter().map(|(key, name)| {
+                            let model = model.clone();
+                            let selected = picked.contains(&key);
+                            filter_chip(
+                                SharedString::from(format!("genre-{key}")),
+                                None,
+                                name.clone(),
+                                selected,
+                                move |_, cx| {
+                                    let (key, name) = (key.clone(), name.clone());
+                                    model.update(cx, |m, cx| {
+                                        m.update(
+                                            move |f| {
+                                                let before = f.genres.len();
+                                                f.genres.retain(|g| filter::genre_key(g) != key);
+                                                if f.genres.len() == before {
+                                                    f.genres.insert(name);
+                                                }
+                                            },
+                                            cx,
+                                        )
+                                    });
+                                },
+                                cx,
+                            )
+                        }),
+                    ))
+                })
                 .into_any_element(),
         )
     }
@@ -689,59 +761,82 @@ impl FiltersPanel {
             return None;
         }
         let picked: std::collections::HashSet<String> = f.tags.iter().map(|t| tag_key(t)).collect();
+        let active_count = f.tags.len();
+        let expanded = self.tags_open.unwrap_or(active_count > 0);
+        let panel_weak = cx.entity().downgrade();
         let model = self.model.clone();
         Some(
             v_flex()
                 .w_full()
                 .min_w_0()
                 .gap_2()
-                .child(section(t("library.filters.section.steam_tags"), cx))
-                .child(
-                    v_flex().w_full().min_w_0().max_h(rems(10.)).child(
-                        v_flex().flex_1().overflow_hidden().child(
-                            div().flex_1().overflow_hidden().child(
-                                v_flex()
-                                    .id("filter-tags-scroll")
-                                    .size_full()
-                                    .overflow_y_scrollbar()
-                                    .pr_2()
-                                    .child(
-                                        h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                                            tags.into_iter().map(|(key, name)| {
-                                                let model = model.clone();
-                                                let selected = picked.contains(&key);
-                                                filter_chip(
-                                                    SharedString::from(format!("tag-{key}")),
-                                                    None,
-                                                    name.clone(),
-                                                    selected,
-                                                    move |_, cx| {
-                                                        let (key, name) =
-                                                            (key.clone(), name.clone());
-                                                        model.update(cx, |m, cx| {
-                                                            m.update(
-                                                                move |f| {
-                                                                    let before = f.tags.len();
-                                                                    f.tags.retain(|t| {
-                                                                        tag_key(t) != key
-                                                                    });
-                                                                    if f.tags.len() == before {
-                                                                        f.tags.insert(name);
-                                                                    }
-                                                                },
-                                                                cx,
-                                                            )
-                                                        });
-                                                    },
-                                                    cx,
-                                                )
-                                            }),
+                .child(collapsible_section_header(
+                    "filter-section-tags",
+                    t("library.filters.section.steam_tags"),
+                    tags.len(),
+                    active_count,
+                    expanded,
+                    move |cx| {
+                        panel_weak
+                            .update(cx, |this, cx| {
+                                this.tags_open = Some(!expanded);
+                                cx.notify();
+                            })
+                            .ok();
+                    },
+                    cx,
+                ))
+                .when(expanded, |el| {
+                    el.child(
+                        v_flex().w_full().min_w_0().max_h(rems(10.)).child(
+                            v_flex().flex_1().overflow_hidden().child(
+                                div().flex_1().overflow_hidden().child(
+                                    v_flex()
+                                        .id("filter-tags-scroll")
+                                        .size_full()
+                                        .overflow_y_scrollbar()
+                                        .pr_2()
+                                        .child(
+                                            h_flex()
+                                                .w_full()
+                                                .min_w_0()
+                                                .flex_wrap()
+                                                .gap_1p5()
+                                                .children(tags.into_iter().map(|(key, name)| {
+                                                    let model = model.clone();
+                                                    let selected = picked.contains(&key);
+                                                    filter_chip(
+                                                        SharedString::from(format!("tag-{key}")),
+                                                        None,
+                                                        name.clone(),
+                                                        selected,
+                                                        move |_, cx| {
+                                                            let (key, name) =
+                                                                (key.clone(), name.clone());
+                                                            model.update(cx, |m, cx| {
+                                                                m.update(
+                                                                    move |f| {
+                                                                        let before = f.tags.len();
+                                                                        f.tags.retain(|t| {
+                                                                            tag_key(t) != key
+                                                                        });
+                                                                        if f.tags.len() == before {
+                                                                            f.tags.insert(name);
+                                                                        }
+                                                                    },
+                                                                    cx,
+                                                                )
+                                                            });
+                                                        },
+                                                        cx,
+                                                    )
+                                                })),
                                         ),
-                                    ),
+                                ),
                             ),
                         ),
-                    ),
-                )
+                    )
+                })
                 .into_any_element(),
         )
     }
@@ -1044,6 +1139,7 @@ impl Render for FiltersPanel {
                         Button::new("filter-reset")
                             .small()
                             .ghost()
+                            .rounded_full()
                             .label(t("library.filters.reset"))
                             .disabled(f.active_count() == 0)
                             .on_click(cx.listener(|this, _, _, cx| {

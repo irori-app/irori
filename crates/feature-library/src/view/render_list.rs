@@ -208,17 +208,73 @@ impl LibraryView {
     }
 
     fn render_list_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+        let theme = cx.theme();
+        let fg = theme.foreground;
+        let muted = theme.muted_foreground;
+        let active_fg = super::look::active_accent(cx);
         let border = irori_ui::surface::hairline_color(cx);
         let shown = self.frame.list_columns;
         let thumb_rem = grid::list_thumb_rem_at(self.list_row_size, self.density);
-        let column = |w: f32, key: &str, right: bool| {
+        let (current_sort, current_desc) = {
+            let f = self.filters.read(cx).filter();
+            (f.sort, f.descending)
+        };
+        let is_asc = super::sort::sort_is_ascending(current_sort, current_desc);
+        let filters = self.filters.clone();
+
+        let static_col = |w: f32, key: &str, right: bool| {
             div()
                 .w(rems(w))
                 .flex_shrink_0()
                 .truncate()
                 .when(right, |el| el.text_right())
                 .child(t(key))
+        };
+        let sort_col = |id: &'static str,
+                        w: Option<f32>,
+                        key: &str,
+                        target: irori_services::LibrarySort,
+                        right: bool,
+                        pad_left: bool| {
+            let selected = current_sort == target;
+            let filters = filters.clone();
+            let arrow = selected.then(|| {
+                Icon::new(if is_asc {
+                    IconName::ChevronUp
+                } else {
+                    IconName::ChevronDown
+                })
+                .xsmall()
+                .flex_shrink_0()
+            });
+            h_flex()
+                .id(id)
+                .items_center()
+                .gap_1()
+                .cursor_pointer()
+                .when_some(w, |el, width| el.w(rems(width)).flex_shrink_0())
+                .when(w.is_none(), |el| el.flex_1().min_w_0())
+                .when(right, |el| el.justify_end())
+                .when(pad_left, |el| el.pl_2())
+                .when(selected, |el| el.text_color(active_fg))
+                .when(!selected, |el| el.hover(move |s| s.text_color(fg)))
+                .child(div().min_w_0().truncate().child(t(key)))
+                .children(arrow)
+                .on_click(move |_, _, cx| {
+                    filters.update(cx, |m, cx| {
+                        m.update(
+                            |f| {
+                                if f.sort == target {
+                                    f.descending = !f.descending;
+                                } else {
+                                    f.sort = target;
+                                    f.descending = false;
+                                }
+                            },
+                            cx,
+                        );
+                    });
+                })
         };
         h_flex()
             .debug_selector(|| "library-list-header".into())
@@ -232,34 +288,64 @@ impl LibraryView {
             .border_b_1()
             .border_color(border)
             .child(div().w(rems(thumb_rem)).flex_shrink_0())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(t("library.list.title")),
-            )
+            .child(sort_col(
+                "list-sort-title",
+                None,
+                "library.list.title",
+                irori_services::LibrarySort::Title,
+                false,
+                false,
+            ))
             .when(shown[0], |el| {
-                el.child(column(grid::LIST_COLUMNS[0], "library.list.store", false))
-            })
-            .when(shown[1], |el| {
-                el.child(column(grid::LIST_COLUMNS[1], "library.list.size", true))
-            })
-            .when(shown[2], |el| {
-                el.child(column(grid::LIST_COLUMNS[2], "library.list.playtime", true))
-            })
-            .when(shown[3], |el| {
-                el.child(column(
-                    grid::LIST_COLUMNS[3],
-                    "library.list.last_played",
+                el.child(static_col(
+                    grid::LIST_COLUMNS[0],
+                    "library.list.store",
                     false,
                 ))
             })
+            .when(shown[1], |el| {
+                el.child(sort_col(
+                    "list-sort-size",
+                    Some(grid::LIST_COLUMNS[1]),
+                    "library.list.size",
+                    irori_services::LibrarySort::InstallSize,
+                    true,
+                    false,
+                ))
+            })
+            .when(shown[2], |el| {
+                el.child(sort_col(
+                    "list-sort-playtime",
+                    Some(grid::LIST_COLUMNS[2]),
+                    "library.list.playtime",
+                    irori_services::LibrarySort::Playtime,
+                    true,
+                    false,
+                ))
+            })
+            .when(shown[3], |el| {
+                el.child(sort_col(
+                    "list-sort-last-played",
+                    Some(grid::LIST_COLUMNS[3]),
+                    "library.list.last_played",
+                    irori_services::LibrarySort::LastPlayed,
+                    false,
+                    true,
+                ))
+            })
             .when(shown[4], |el| {
-                el.child(column(grid::LIST_COLUMNS[4], "library.list.status", false))
+                el.child(static_col(
+                    grid::LIST_COLUMNS[4],
+                    "library.list.status",
+                    false,
+                ))
             })
             .when(shown[5], |el| {
-                el.child(column(grid::LIST_COLUMNS[5], "library.list.compat", false))
+                el.child(static_col(
+                    grid::LIST_COLUMNS[5],
+                    "library.list.compat",
+                    false,
+                ))
             })
             .child(div().w(rems(grid::LIST_COLUMNS[6])).flex_shrink_0())
             .into_any_element()
@@ -432,11 +518,14 @@ impl LibraryView {
             .flatten();
         let row_inset = 0.5_f32;
         let inner_pad = (grid::EDGE_REM - row_inset).max(0.5);
+        let row_hairline = irori_ui::surface::hairline_color(cx);
         div()
             .w_full()
             .h(rems(self.frame.metrics.list_row_rem))
             .px(rems(row_inset))
             .py(px(1.))
+            .border_b_1()
+            .border_color(row_hairline)
             .child(
                 h_flex()
                     .id(ElementId::Name(format!("row:{key}").into()))
@@ -531,12 +620,16 @@ impl LibraryView {
                         ))
                     })
                     .when(shown[3], |el| {
-                        el.child(cell(
-                            grid::LIST_COLUMNS[3],
-                            false,
-                            false,
-                            crate::format::last_played(last.as_deref(), now).unwrap_or_else(dash),
-                        ))
+                        el.child(
+                            cell(
+                                grid::LIST_COLUMNS[3],
+                                false,
+                                false,
+                                crate::format::last_played(last.as_deref(), now)
+                                    .unwrap_or_else(dash),
+                            )
+                            .pl_2(),
+                        )
                     })
                     .when(shown[4], |el| {
                         el.child(
@@ -560,10 +653,12 @@ impl LibraryView {
                             .flex_shrink_0()
                             .justify_end()
                             .gap_1()
-                            .when(active, |el| {
-                                el.children(primary)
-                                    .child(self.more_button(&game, false, cx))
-                            }),
+                            .when(active, |el| el.children(primary))
+                            .child(
+                                div()
+                                    .opacity(if active { 1.0 } else { 0.4 })
+                                    .child(self.more_button(&game, false, cx)),
+                            ),
                     )
                     .context_menu(move |menu, window, cx| {
                         game_menu(menu, &view, &menu_game, false, window, cx)
