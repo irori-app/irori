@@ -5,30 +5,57 @@ description: Build and modify GPUI views, dialogs, themes, controller navigation
 
 # GPUI and GPUI Kit UI Engineering
 
-Use this skill whenever changing views, sheets, dialogs, themes, layouts, controller focus, or UI tests in `crates/ui`, `crates/feature-library`, `crates/feature-game`, `crates/feature-manage`, `crates/feature-settings`, `crates/feature-bigpicture`, or `crates/irori`.
+Use this skill whenever designing or modifying views, sheets, dialogs, themes, layouts, controller focus, or UI tests in `crates/ui`, `crates/feature-library`, `crates/feature-game`, `crates/feature-manage`, `crates/feature-settings`, `crates/feature-bigpicture`, or `crates/irori`.
 
-## Core rules
+## Visual language, surfaces, and capsule hierarchy
 
-- Apply the 1-Click UX Litmus Test (`AGENTS.md` and `docs/UI_CONVENTIONS.md`) to every screen, dialog, and empty/error state: keep the primary path to 1 click ("Play", "Install", "Fix"), auto-fill safe defaults instead of building multi-step wizards, tuck expert knobs under progressive disclosure, pair failures with plain-language copy plus a direct 1-click recovery button, require an explicit 1-click action for destructive tasks or heavy downloads, and keep surfaces clean and fast in dark, light, and Big Picture modes.
-- Verify every GPUI or GPUI Kit type, trait, icon, and builder method against the actual crate sources under `~/.cargo/registry/src/index.crates.io-*/{gpui-kit-0.8.0,gpui-component-0.8.0,gpui-base-0.8.0,gpui-pre-0.3.9}` before writing code. Never guess method names from other UI frameworks.
-- Never run filesystem, SQLite, network, keyring, or subprocess calls on the GPUI UI thread, and never await a backend future directly without `irori_ui::run` or `irori_ui::run_infallible` (backend futures require the `irori-io` Tokio runtime).
-- Never call `WindowHandle::update` directly inside a dialog or sheet callback targeting that same window; wrap re-entrant window updates in `cx.defer`. Always pass `cx` as the second argument to `window.push_notification(note, cx)`, and use `.ok_variant(ButtonVariant::Danger)` with a specific `.ok_text(...)` verb when confirming destructive actions.
-- Subscribe only to the models a view renders (`models(cx)` in `crates/ui/src/models.rs`), store subscriptions in `_subscriptions: Vec<Subscription>`, and wait for `Event::LibraryUpdated` rather than raw `Event::LibraryChanged`.
-- Keep `Render::render` pure and fast: never compile `Regex`, clone `LibrarySnapshot`, or re-sort game lists per frame, and virtualize any list or grid that can exceed roughly 50 items (`v_virtual_list`, `List`, `DataTable`).
-- Style exclusively with `cx.theme().*` tokens and `rem` helpers (`p_4()`, `gap_3()`). Never use raw colors, and never use `px(...)` except for 1 px hairlines and artwork dimensions.
-- On Linux CSD windows, read modal dimming from `theme::modal_dim` (`cx.theme().overlay` is transparent on Linux) and compute full-window overlays from `style::visible_bounds` / `style::visible_size` so nothing paints into the 20 px shadow margin. Use `glass::chrome(..)` and `glass::page(..)` for translucency.
-- Put `min_w_0()` and `truncate()` on every flex child carrying variable-length or translated text, and leave 30% to 40% horizontal room for longer locales.
-- Design every screen, sheet, dialog, Big Picture view, and overlay across all five target viewport profiles (`16:9` `1920x1080`/`2560x1440`/`3840x2160`, `21:9` `2560x1080`/`3440x1440`, `16:10` `1280x800` Steam Deck/`1440x900`, `32:9` `5120x1440`, and narrow/half-screen `960x600`/`960x1080`): let grids, shelves, and catalog split-panes expand fluidly across `21:9`/`32:9` with compact auxiliary panes, cap single-column forms and reading prose at `48–74 rem`, preserve image aspect ratios without stretching, and keep modals/popovers inside `style::visible_bounds` with internal scrolling on compact or high-scale screens.
-- Uphold visual craft guardrails (`docs/UI_CONVENTIONS.md`): (1) zero card-in-card cages (separate items with `gap_*`, `1px` hairlines, or subtle surface tint); (2) at most one primary CTA button per region, using semantic selection controls (segmented toggles, tabs, switches, selects) instead of button walls; (3) zero `ALL CAPS` eyebrow kickers, synthetic `01`/`02` prefixes, or static non-interactive chips/badges; (4) at most 3 body font-size steps per region (use weight and `muted_foreground` for hierarchy, never `< 0.8125rem` on primary controls); and (5) direct player-focused copy and brisk transitions (`motion::{QUICK, STANDARD}`, zero idle loops, and never `transition: all` in HTML mockups or `website/`).
-- Preserve full keyboard and controller reachability: never bind `F24` (used by `crates/feature-bigpicture/src/gamepad/pointer.rs`), and call `cx.propagate()` when arrow handlers reach the edge of a grid or list so gamepad focus never gets trapped.
-- For UI tests (`#[gpui_kit::test]`, see `crates/feature-library/src/ui_tests.rs`), never enable `gpui-kit/test-support`; add `gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }` under `[dev-dependencies]` and run headless Linux tests under `xvfb-run -a`.
-- Keep parallel UI tests isolated from shared state: any test in `crates/irori/src/shell.rs` that renders `title_bar::content` or `irori_ui::tour::mark` must acquire `lock_tour_test()`, and tests that mutate shared `Paths::init` files (such as `userdata.json` categories or favourites in `crates/feature-bigpicture/src/view/tests.rs`) must hold a write lock and restore state on `Drop`.
-- For visual changes, follow the HTML mockup and screenshot workflow below before and after compiling.
+- **Tonal elevation over heavy boxes**: Build hierarchy through subtle surface tint steps (`cx.theme().background`, `cx.theme().group_box`, `cx.theme().secondary`), whisper-quiet 1 px hairlines (`irori_ui::surface::hairline_color` / `surface::hairline`), soft elevation shadows (`surface::elevation_shadow`), and generous spacing (`gap_3`, `p_4`) instead of heavy solid borders or nested card-in-card cages. Use `surface::surface`, `surface::surface_box`, `surface::glass_panel`, and `surface::glass_menu_surface` for grouped panels and floating layers.
+- **Artwork, OLED comfort, and brand marks**: Keep chrome calm and low-glare (comfortable on OLED panels without harsh static white blocks) so game cover art, blurred backdrops (`ArtBackdrop`), and low-opacity brand watermarks lead visually. Render stores, Wine launchers, external importers, and supported emulators with `StoreLogo` (`crates/ui/src/components/store_logo.rs`, single-color `viewBox="0 0 24 24"` SVGs under `assets/brand/stores/` tinted by `text_color`, see `assets/brand/stores/NOTICE.md`) rather than generic icons.
+- **Strict 4-tier shape hierarchy (when to use capsules vs rounded cards)**:
+  1. **Full capsule (`rounded_full()` / `px(999.)`)**: `CapsuleTabs` / `CapsuleTab` (`crates/ui/src/components/capsule_tabs.rs`, calling `.translucent()` over artwork), action buttons (`.rounded(px(999.))`), interactive filter/preset chips, KPI counters, and semantic status pills. Never apply `rounded_full()` to multi-line containers, cards, or text areas.
+  2. **Rounded container (`theme.radius_lg` / `rems(0.75..1.0)`)**: Bento cards, Master-Detail panes, hero banners, folder path boxes, dialogs, and floating glass panels.
+  3. **Compact squircle (`rems(0.45..0.55)`)**: Rail icon tiles (`StoreLogo` badges) and window chrome buttons (`surface::squircle_button`).
+  4. **Form inputs and selects (`theme.radius`)**: Single-line `Input` and `Select` controls so form grids stay crisp and aligned.
+- **Anti-pill-soup visual weight**: Never line up multiple identical bordered capsules competing for attention. Within any capsule group, enforce clear weight hierarchy: at most **one `primary()`** filled CTA -> **`outline()`** for frequent secondary actions (`Sync all`, `Open`, `Change...`) -> **`ghost()`** for tertiary, cancel, overflow (`...`), or low-emphasis actions (`Disconnect`, `Reset`) -> **non-interactive tonal pills** (no hover wash or pointer cursor, reserved strictly for real semantic state or KPIs, never decorative filler).
+- **Capsule responsiveness**: Keep `CapsuleTab` labels concise (1 to 3 words) with `.flex_shrink_0()` icons; wrap multi-pill action/chip rows with `.flex_wrap().gap_1p5()`; and when a quick-filter pill bar can exceed narrow viewports, collapse overflow items using measured container widths via `canvas` (`crates/feature-library/src/chips.rs`). Never stack one `CapsuleTabs` bar inside another; promote rich sub-domains (such as `In-game stats`, `OptiScaler`, and `Replay` in `crates/feature-settings/src/game_view.rs`) to dedicated sidebar items.
+- **Strict vertical budget and zero title echo**: On subpages, settings screens, and studio views, use a compact single-row toolbar (`~44px`: left back pill, single-line truncated title, optional inline status note on wide viewports, right-aligned `.small()` pill actions) instead of a tall wrapping `PageHeader`. Never echo the same title across sidebar, page header, sub-tab bar, and card header; drop redundant sub-badges inside locked chips when an icon plus tooltip suffices.
+- **Card header symmetry, compact dialogs, and 1-click chrome**: In paired cards (`crates/feature-manage/src/accounts/detail.rs`), place secondary pill actions in the card header row with `.flex_wrap()` so side-by-side cards share equal height. In dialogs (`crates/feature-manage/src/login/mod.rs`), frame waiting/status copy inside a rounded surface and align secondary left actions with right-hand cancel/submit pills on one footer row (`justify_between`). Title-bar pills must trigger the directly useful action when idle (`DownloadsPill` in `crates/feature-manage/src/downloads/indicator.rs`) rather than opening empty popovers.
+- **Typography discipline**: Stick to at most 3 body font-size steps per region using weight and `cx.theme().muted_foreground` for hierarchy (never `< 0.8125rem` on primary controls; zero `ALL CAPS` kickers or synthetic `01`/`02` prefixes).
+
+## Layout archetypes
+
+Choose the archetype matching the screen's information density instead of forcing everything into a narrow vertical column:
+
+1. **Master-Detail Split Hub** (`crates/feature-manage/src/accounts.rs`, `crates/feature-manage/src/wine/mod.rs`): Bounded, independently scrollable left rail (`w(rems(17..26))`, active accent bar, `StoreLogo` tiles, collapsible footer drawer with separate subheadings for turned-off vs undetected items) + fluid `flex_1().min_w_0()` detail canvas.
+2. **Split Studio** (`crates/feature-settings/src/hud/panel.rs`): Bounded left column with live preview and quick presets beside a `CapsuleTabs` workbench on the right, stacking vertically below the `rem` width threshold.
+3. **Responsive Bento Grid** (`crates/feature-settings/src/optiscaler.rs`, Downloads telemetry, metric bands): Titled cards in `h_flex().flex_wrap().items_stretch().gap_3()` where each card sets `.flex_1().min_w(rems(20.5)).overflow_hidden()` to flow cleanly from 3 -> 2 -> 1 columns.
+4. **Linear forms and reading prose**: Cap single-column forms and long prose at `48` to `52 rem` (`74 rem` for wide storage tables) so `21:9` and `32:9` monitors never produce unreadable line lengths.
+
+## Multi-display, HiDPI scaling, and overflow contract
+
+- **Six real-world display classes**: Design and verify every view, sheet, dialog, Big Picture screen, and overlay across:
+  1. **Standard desktop & 4K TV (`16:9`)**: `1920x1080`, `2560x1440`, `3840x2160` (including 10-foot controller viewing at 150% to 200% scale).
+  2. **Ultrawide (`21:9`) & Super-ultrawide (`32:9`)**: `2560x1080`, `3440x1440`, `5120x1440` (grids, shelves, and Bento/Master-Detail canvases expand fluidly; prose stays capped).
+  3. **Handhelds & 16:10 laptops**: `1280x800` (Steam Deck / 7-inch to 8-inch handhelds up to 200% scale) and `1440x900`. Keep primary interactive targets comfortable for touch and gamepad focus (`>= 2.0 rem` height; reserve `.xsmall()` for secondary desktop overflow menus).
+  4. **Portrait secondary monitors (`9:16` / `10:16`, `1080x1920`) & narrow tiling panes (`960x600`, `960x1080`)**: When `width < height` or width drops below split thresholds, collapse horizontal splits into vertical stacks and give the main list/grid `flex_1().min_h_0()` so vertical space is used fully.
+  5. **Fractional HiDPI & custom font scale (`125%`, `150%`, `175%`, `200%`)**: Never compare raw `px(...)` against `window.viewport_size()`. Always compute usable `rem` dimensions from `irori_ui::style::visible_size(window)` (`crates/ui/src/style.rs`, which subtracts Linux CSD 20 px shadow margins): `let vis = irori_ui::style::visible_size(window); let width_rem = vis.width / window.rem_size(); let height_rem = vis.height / window.rem_size();`, subtracting active sidebars (`~21 rem` when app + section sidebars are open) or measuring exact container width via `canvas`.
+  6. **Short-viewport height guard (`height_rem < 42.0`)**: On `960x600`, `1366x768`, or `1280x800` at high scale, tighten vertical padding/preview height and provide internal `overflow_y_scrollbar()` scroll regions inside dialogs, onboarding steps, and studio panes so footers and primary CTAs never clip off-screen.
+- **Mandatory overflow & i18n guards**: Put `.overflow_hidden()` on Bento/studio cards; put `.min_w_0()` (and `.min_h_0()` vertically) plus `.truncate()` on every flex child carrying variable or translated text; put `.flex_shrink_0()` on pills, badges, and icons; add `.flex_wrap()` on card headers and control rows; leave 30% to 40% horizontal slack for German/Russian/Portuguese strings; stack descriptive text above action pills in narrow columns (`<= 30 rem`); and preserve image aspect ratios without stretching.
+
+## GPUI engineering and runtime rules
+
+- **1-Click UX Litmus Test**: Apply `AGENTS.md` and `docs/UI_CONVENTIONS.md` to every screen, dialog, and empty/error state: keep the primary path to 1 click ("Play", "Install", "Fix"), auto-fill safe defaults instead of multi-step wizards, tuck expert knobs under progressive disclosure, pair failures with plain-language copy plus a direct 1-click recovery button, and require an explicit 1-click confirmation for destructive tasks or heavy downloads.
+- **Verify real crate APIs**: Check every GPUI or GPUI Kit type, trait, icon, and builder method against `~/.cargo/registry/src/index.crates.io-*/{gpui-kit-0.8.0,gpui-component-0.8.0,gpui-base-0.8.0,gpui-pre-0.3.9}` before writing code. Never guess method names from other UI frameworks.
+- **Zero blocking on the UI thread & VRR/idle hygiene**: Never run filesystem, SQLite, network, keyring, or subprocess calls on the GPUI UI thread, and never await a backend future directly without `irori_ui::run` or `irori_ui::run_infallible`. Use `motion::{QUICK, STANDARD}` with zero idle animation loops (preserving 0% idle GPU/CPU on high-refresh 120 to 240 Hz VRR displays, honoring `style::reduce_motion(cx)`, and never writing `transition: all` in HTML mockups or `website/`).
+- **Safe dialog callbacks and notifications**: Never call `WindowHandle::update` directly inside a dialog or sheet callback targeting that same window; wrap re-entrant updates in `cx.defer`. Always pass `cx` as the second argument to `window.push_notification(note, cx)`, and use `.ok_variant(ButtonVariant::Danger)` with a specific `.ok_text(...)` verb when confirming destructive actions.
+- **Scoped reactive subscriptions & pure `Render::render`**: Subscribe only to rendered models (`models(cx)` in `crates/ui/src/models.rs`), keep handles in `_subscriptions: Vec<Subscription>`, wait for `Event::LibraryUpdated` rather than `Event::LibraryChanged`, never compile `Regex` or clone/re-sort `LibrarySnapshot` in `render`, and virtualize lists/grids past ~50 items (`v_virtual_list`, `List`, `DataTable`).
+- **Theme tokens & Linux CSD**: Style exclusively with `cx.theme().*` tokens and `rem` helpers (`px(...)` allowed only for `1px` hairlines, `px(999.)` pill radius, and explicit art dimensions). On Linux CSD windows, read modal dimming from `theme::modal_dim` and size full-window overlays from `style::visible_bounds` / `style::visible_size`. Use `glass::chrome(..)` and `glass::page(..)` for translucency.
+- **Keyboard, controller, and UI test rules**: Never bind `F24` (`crates/feature-bigpicture/src/gamepad/pointer.rs`), and call `cx.propagate()` when arrow handlers hit the edge of a grid or list so controller focus never traps. In `#[gpui_kit::test]` (`crates/feature-library/src/ui_tests.rs`), never enable `gpui-kit/test-support`; depend on `gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }` under `[dev-dependencies]`, run headless Linux tests under `xvfb-run -a`, acquire `lock_tour_test()` when rendering `title_bar::content` or `irori_ui::tour::mark` in `crates/irori/src/shell.rs`, and serialize/restore shared `Paths::init` mutations on `Drop` (`crates/feature-bigpicture/src/view/tests.rs`).
 
 ## Visual change workflow (HTML mockup and screenshots)
 
-1. **HTML mockup before editing or compiling Rust**: For any meaningful visual change (new screens, layouts, new components, dialogs, redesigns, or visual changes under `website/`), create a single self-contained HTML mockup outside the repository (for example `/tmp/irori-mockup-<slug>.html`) before editing or compiling Rust code. Use Irori's theme palette, include a working dark/light (`Irori Night` and `Irori Day`) theme toggle, a viewport/aspect-ratio switcher (`16:9`, `21:9`, `16:10`, `32:9`, and narrow/half-screen), and key states (empty, error, hover), audit it against the visual craft guardrails above, and pause for the contributor's approval before writing or compiling the implementation. Skip the mockup for trivial one-line fixes (such as a text typo or a 2 px spacing tweak). Never commit mockup HTML files to the repository.
-2. **Post-build visual verification**: After compiling, inspect both `Irori Night` (dark) and `Irori Day` (light) across affected aspect ratios using an isolated demo `IRORI_HOME` (on headless Linux, capture dark and light screens across aspect presets with `website/scripts/screenshots/pr_shot.sh --preset matrix target/quick/irori <route> /tmp/irori-pr-shots`, or pass a single preset such as `--preset 21:9` or `--preset narrow`; for `website/`, capture dark and light screens across desktop/ultrawide and `390x844` mobile in a browser). Inspect the rendered PNGs before opening the PR, attach them to `## Screenshots` (or open as a Draft PR when using CLI-only `gh` so the contributor can drag them in), and never commit PR screenshots to the branch. If a screen or aspect ratio could not be rendered, state that plainly in the PR.
+1. **HTML mockup before editing or compiling Rust**: For any meaningful visual change (new screens, layouts, new components, dialogs, redesigns, or visual changes under `website/`), create a single self-contained HTML mockup outside the repository (`/tmp/irori-mockup-<slug>.html`) before editing or compiling Rust code. Use Irori's theme palette, include a working `Irori Night` / `Irori Day` toggle, a display/viewport switcher (`16:9`, `21:9`, `16:10`, `32:9`, portrait/narrow `960x600`), and key states (empty, error, hover), audit it against the capsule, display, and overflow rules above, and pause for approval before writing Rust. Skip for trivial one-line fixes; never commit mockups.
+2. **Post-build visual verification**: After compiling, inspect both `Irori Night` and `Irori Day` across affected aspect ratios in an isolated `IRORI_HOME` (`website/scripts/screenshots/pr_shot.sh --preset matrix target/quick/irori <route> /tmp/irori-pr-shots` on headless Linux, or browser desktop/ultrawide + `390x844` mobile captures for `website/`). Inspect the PNGs before opening the PR, attach them under `## Screenshots` (or open as Draft via CLI `gh` with `/tmp/irori-pr-shots/` paths), and never commit screenshots to the branch.
 
 ## Few-shot examples
 
@@ -100,28 +127,65 @@ window.open_alert_dialog(cx, move |alert, _, _| {
 
 <example>
 <input>
-Task: Render a compact header row showing a translated status label on the left and an action button on the right without clipping or overflowing on narrow windows or German/Russian text.
+Task: Render a compact single-row subpage toolbar using CSD-aware `rem` width detection, a ghost back pill, truncated title, conditional inline status, and right-aligned secondary outline pill without wasting vertical budget or overflowing on narrow/scaled displays.
 </input>
 <output>
 ```rust
+const PILL: Pixels = px(999.);
+let vis = irori_ui::style::visible_size(window);
+let width_rem = vis.width / window.rem_size();
+let show_inline_note = width_rem >= 68.0;
+
 h_flex()
     .w_full()
     .items_center()
     .justify_between()
     .gap_3()
+    .px_4()
+    .py_2()
+    .border_b_1()
+    .border_color(irori_ui::surface::hairline_color(cx))
     .child(
-        div()
+        h_flex()
             .flex_1()
             .min_w_0()
-            .truncate()
-            .text_color(cx.theme().muted_foreground)
-            .child(t_args("manage.wine.prefix_owner", &[("title", &owner_title)])),
+            .items_center()
+            .gap_2()
+            .child(
+                Button::new("back-to-game")
+                    .small()
+                    .ghost()
+                    .rounded(PILL)
+                    .icon(IconName::ArrowLeft)
+                    .tooltip(t("settings.game.back"))
+                    .on_click(cx.listener(Self::on_back)),
+            )
+            .child(div().min_w_0().truncate().text_base().font_semibold().child(title))
+            .when(show_inline_note, |row| {
+                row.child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(status_note),
+                )
+            }),
     )
     .child(
-        Button::new("open-prefix")
-            .small()
-            .label(t("manage.wine.open_folder"))
-            .on_click(cx.listener(Self::on_open_folder)),
+        h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1p5()
+            .child(
+                Button::new("reset-all")
+                    .small()
+                    .outline()
+                    .rounded(PILL)
+                    .icon(IconName::RotateCcw)
+                    .label(t("settings.game.reset_all"))
+                    .on_click(cx.listener(Self::on_reset_all)),
+            ),
     )
 ```
 </output>
@@ -129,11 +193,11 @@ h_flex()
 
 <example>
 <input>
-Task: Lay out a two-pane runtime manager view that adapts cleanly from narrow (`960x600`) to `21:9` (`2560x1080`) and `32:9` (`5120x1440`) ultrawide without card-in-card clutter or trapped catalog width.
+Task: Build a responsive Bento grid and Split Studio view using `CapsuleTabs` that adapts across Steam Deck (`1280x800` at 150% scale), narrow/portrait (`960x600`, `1080x1920`), `16:9`, and `21:9` / `32:9` ultrawide without overflow or nested tab bars.
 </input>
 <output>
-1. Keep the left installed-items pane bounded (`w(rems(26.)).max_w(rems(32.)).flex_shrink_0()`) on wide viewports and stack vertically when measured container width drops below the split threshold, while letting the right catalog grid take `flex_1().min_w_0()` so additional columns flow across `21:9` and `32:9` (`crates/feature-manage/src/wine/mod.rs`).
-2. Separate rows inside each pane with `gap_2()` and `1px` `cx.theme().border` dividers rather than nested bordered cards, expose one primary install CTA per row, and use a segmented toggle or tabs for channel filters instead of a row of bordered buttons.
-3. Verify geometry in `ui_tests.rs` at narrow (`960x600`), `16:9` (`1920x1080`), and `21:9` (`2560x1080`) window bounds, and capture dark/light previews with `website/scripts/screenshots/pr_shot.sh --preset matrix target/quick/irori irori://wine /tmp/irori-pr-shots`.
+1. Measure CSD-safe `rem` bounds (`let vis = irori_ui::style::visible_size(window); let width_rem = vis.width / window.rem_size(); let height_rem = vis.height / window.rem_size();`): switch to Split Studio at `width_rem >= 84.0` (or `>= 104.0` for a 2-column Bento beside a sticky preview), compact preview padding when `height_rem < 42.0`, and stack vertically on narrow or portrait monitors (`crates/feature-settings/src/hud/panel.rs`).
+2. Render top-level workbench switching with a single `CapsuleTabs` bar (`crates/ui/src/components/capsule_tabs.rs`), never nested inside another tab strip, and lay out grouped settings in `h_flex().flex_wrap().items_stretch().gap_3()` where each Bento card carries `.flex_1().min_w(rems(20.5)).overflow_hidden()` and `surface::hairline_color(cx)` borders (`crates/feature-settings/src/optiscaler.rs`).
+3. Verify geometry in `ui_tests.rs` at narrow (`960x600`), `16:9` (`1920x1080`), and `21:9` (`2560x1080`) window bounds, and capture dark/light previews with `website/scripts/screenshots/pr_shot.sh --preset matrix target/quick/irori irori://settings /tmp/irori-pr-shots`.
 </output>
 </example>
