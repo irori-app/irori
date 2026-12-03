@@ -249,8 +249,6 @@
   "ui.category.colour.pink": "Розовый",
   "ui.color_wheel.brightness": "Яркость",
   "ui.color_wheel.quick_swatches": "Быстрые образцы",
-  "ui.color_wheel.copy_hex": "Копировать HEX",
-  "ui.color_wheel.copied_hex": "Скопировано",
   "ui.color_wheel.low_contrast_short": "Низкий контраст ({ratio}:1)",
   "ui.play_status.plan_to_play": "В планах",
   "ui.play_status.playing": "Играю",

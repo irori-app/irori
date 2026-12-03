@@ -1,18 +1,18 @@
 //! Shared circular Hue/Saturation color wheel popover component.
 //!
 //! Renders a cached `256x256` BGRA wheel texture with GPU rounded-corner
-//! clipping, a Brightness (Value) gradient slider, a copyable `#RRGGBB` hex
-//! readout, an optional reset/clear button, optional WCAG contrast warning, and
+//! clipping, a Brightness (Value) gradient slider, an editable `#RRGGBB` hex
+//! field (type or paste a value, select and Ctrl+C to copy), an optional reset/clear button, optional WCAG contrast warning, and
 //! configurable quick swatches. All displayed strings are cached in component
 //! state so `Render::render` allocates zero `String`s.
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
@@ -20,11 +20,11 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Bounds, ClipboardItem, Context, Corners, Entity, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, Point, Render, RenderImage, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas, div,
-    linear_color_stop, linear_gradient, px, rgb, transparent_black,
+    App, AppContext as _, Bounds, Context, Corners, Entity, Hsla, InteractiveElement as _,
+    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _,
+    Pixels, Point, Render, RenderImage, RenderOnce, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, canvas, div, linear_color_stop, linear_gradient, px, rgb,
+    transparent_black,
 };
 use irori_core::hud::sanitize_hex6;
 
@@ -100,8 +100,8 @@ pub struct ColorWheelLabels {
     pub brightness: SharedString,
     pub quick_swatches: SharedString,
     pub reset: SharedString,
-    pub copy_hex: SharedString,
-    pub copied_hex: SharedString,
+    /// Accessibility label of the editable hex field.
+    pub hex_input: SharedString,
     /// i18n key expecting a `{ratio}` placeholder when low contrast is reported.
     pub low_contrast_key: &'static str,
 }
@@ -114,8 +114,7 @@ impl ColorWheelLabels {
             brightness: t("ui.color_wheel.brightness"),
             quick_swatches: t("ui.color_wheel.quick_swatches"),
             reset,
-            copy_hex: t("ui.color_wheel.copy_hex"),
-            copied_hex: t("ui.color_wheel.copied_hex"),
+            hex_input: t("ui.color_wheel.hex_input"),
             low_contrast_key: "ui.color_wheel.low_contrast_short",
         }
     }
@@ -280,6 +279,37 @@ fn build_wheel_image() -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]))
 }
 
+/// True when `text` is an optional `#` followed by at most six hex digits.
+///
+/// Used as the hex field validator so invalid keystrokes never reach the field.
+pub(crate) fn is_partial_hex(text: &str) -> bool {
+    let digits = text.strip_prefix('#').unwrap_or(text);
+    digits.len() <= 6 && digits.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Exactly six hex digits (`#` optional) as uppercase `RRGGBB`.
+pub(crate) fn parse_hex6(text: &str) -> Option<String> {
+    let digits = text.trim().strip_prefix('#').unwrap_or_else(|| text.trim());
+    (digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| digits.to_ascii_uppercase())
+}
+
+/// Six digits, or three-digit shorthand expanded (`abc` becomes `AABBCC`).
+pub(crate) fn parse_hex_commit(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    let digits = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    if digits.len() == 3 && digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Some(
+            digits
+                .chars()
+                .flat_map(|c| [c, c])
+                .collect::<String>()
+                .to_ascii_uppercase(),
+        );
+    }
+    parse_hex6(trimmed)
+}
+
 /// Clickable `22x22` color square used as a `Popover` trigger.
 #[derive(IntoElement)]
 pub struct ColorSwatchTrigger {
@@ -355,8 +385,7 @@ pub struct ColorWheel {
     reset: ColorWheelReset,
     pair_hex: Option<String>,
     contrast_note: Option<SharedString>,
-    copied: bool,
-    copied_task: Option<Task<()>>,
+    hex_input: Entity<InputState>,
     labels: ColorWheelLabels,
     quick_swatches: Vec<ColorWheelSwatch>,
     _subscriptions: Vec<Subscription>,
@@ -397,8 +426,28 @@ impl ColorWheel {
                 this.value = v.clamp(0.0, 1.0);
                 this.mark_has_value();
                 this.refresh_cached_labels();
+                this.sync_hex_input(false, window, cx);
                 this.emit_hex(released, window, cx);
                 cx.notify();
+            },
+        );
+        let hex_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("#RRGGBB")
+                .validate(|text, _| is_partial_hex(text))
+        });
+        let hex_sub = cx.subscribe_in(
+            &hex_input,
+            window,
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => this.on_hex_typed(window, cx),
+                InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                    this.commit_hex_input(window, cx);
+                }
+                InputEvent::Focus => {
+                    this.hex_input
+                        .update(cx, |state, cx| state.select_all(window, cx));
+                }
             },
         );
         let mut this = Self {
@@ -417,13 +466,13 @@ impl ColorWheel {
             reset,
             pair_hex: pair_hex.map(str::to_string),
             contrast_note: None,
-            copied: false,
-            copied_task: None,
+            hex_input,
             labels,
             quick_swatches,
-            _subscriptions: vec![sub],
+            _subscriptions: vec![sub, hex_sub],
         };
         this.refresh_cached_labels();
+        this.sync_hex_input(true, window, cx);
         this
     }
 
@@ -474,8 +523,6 @@ impl ColorWheel {
         self.reset = reset;
         self.pair_hex = pair_hex.map(str::to_string);
         self.dragging = false;
-        self.copied = false;
-        self.copied_task = None;
         self.apply_external_hex(hex, window, cx);
     }
 
@@ -505,6 +552,7 @@ impl ColorWheel {
         self.value = v;
         self.sync_value_slider(window, cx);
         self.refresh_cached_labels();
+        self.sync_hex_input(false, window, cx);
         cx.notify();
     }
 
@@ -540,20 +588,52 @@ impl ColorWheel {
         self.value_pct_label = SharedString::from(format!("{pct}%"));
     }
 
-    fn copy_hex(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(self.hex_label.to_string()));
-        self.copied = true;
+    /// Show the current hex in the field. Skipped while the field already holds the
+    /// same colour (so echoes of a typed value never move the caret) unless `force`.
+    fn sync_hex_input(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.hex_input.read(cx).value();
+        if !force && parse_hex6(&typed).as_deref() == Some(self.hex_raw.as_str()) {
+            return;
+        }
+        if typed.as_ref() == self.hex_label.as_ref() {
+            return;
+        }
+        let label = self.hex_label.clone();
+        self.hex_input
+            .update(cx, |state, cx| state.set_value(label, window, cx));
+    }
+
+    /// Apply the field as soon as it holds six valid digits.
+    fn on_hex_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.hex_input.read(cx).value();
+        if let Some(hex) = parse_hex6(&typed)
+            && hex != self.hex_raw
+        {
+            self.apply_typed_hex(&hex, window, cx);
+        }
+    }
+
+    /// Enter or blur: accept `abc` shorthand, or restore the current colour when the
+    /// text is incomplete.
+    fn commit_hex_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.hex_input.read(cx).value();
+        match parse_hex_commit(&typed) {
+            Some(hex) if hex != self.hex_raw => self.apply_typed_hex(&hex, window, cx),
+            _ => {}
+        }
+        self.sync_hex_input(true, window, cx);
+    }
+
+    fn apply_typed_hex(&mut self, hex: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (h, s, v) = hex6_to_hsv(hex, &self.fallback_hex);
+        self.hue = h;
+        self.sat = s;
+        self.value = v;
+        self.mark_has_value();
+        self.sync_value_slider(window, cx);
+        self.refresh_cached_labels();
+        self.emit_hex(true, window, cx);
         cx.notify();
-        self.copied_task = Some(cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(900))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.copied = false;
-                this.copied_task = None;
-                cx.notify();
-            });
-        }));
     }
 
     fn pick_from_point(
@@ -579,6 +659,7 @@ impl ColorWheel {
         self.sat = sat;
         self.mark_has_value();
         self.refresh_cached_labels();
+        self.sync_hex_input(false, window, cx);
         self.emit_hex(released, window, cx);
         cx.notify();
     }
@@ -597,6 +678,7 @@ impl ColorWheel {
         self.mark_has_value();
         self.sync_value_slider(window, cx);
         self.refresh_cached_labels();
+        self.sync_hex_input(false, window, cx);
         let pick = match named {
             Some(name) => ColorWheelPick::Named(name),
             None => ColorWheelPick::Hex(self.hex_raw.clone()),
@@ -805,11 +887,6 @@ impl Render for ColorWheel {
             ),
             ColorWheelReset::Clear { has_value } => (!*has_value, IconName::X),
         };
-        let hex_chip_label = if self.copied {
-            self.labels.copied_hex.clone()
-        } else {
-            self.hex_label.clone()
-        };
         let preview_row = h_flex()
             .w_full()
             .items_center()
@@ -844,14 +921,11 @@ impl Render for ColorWheel {
                     .gap_1()
                     .flex_shrink_0()
                     .child(
-                        Button::new("color-wheel-copy-hex")
-                            .outline()
-                            .xsmall()
-                            .tooltip(self.labels.copy_hex.clone())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.copy_hex(window, cx);
-                            }))
-                            .child(div().font_family(mono_font).text_xs().child(hex_chip_label)),
+                        div().w_24().font_family(mono_font).text_xs().child(
+                            Input::new(&self.hex_input)
+                                .xsmall()
+                                .aria_label(self.labels.hex_input.clone()),
+                        ),
                     )
                     .child(
                         Button::new("color-wheel-reset")
@@ -979,6 +1053,47 @@ mod tests {
             assert!((h2 - hue).abs() < 0.1, "{hue} -> {h2}");
             assert!((s2 - sat).abs() < 0.01, "{sat} -> {s2}");
         }
+    }
+
+    #[test]
+    fn partial_hex_accepts_prefix_and_up_to_six_digits() {
+        for ok in ["", "#", "#012", "012169", "#012169", "abcdef", "#ABCDEF"] {
+            assert!(is_partial_hex(ok), "{ok:?} should be accepted");
+        }
+        for bad in ["#0121699", "#GG", "##1", "12 3", "#12 ", "0x1234"] {
+            assert!(!is_partial_hex(bad), "{bad:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn parse_hex6_needs_exactly_six_digits() {
+        assert_eq!(parse_hex6("#012169").as_deref(), Some("012169"));
+        assert_eq!(parse_hex6("012169").as_deref(), Some("012169"));
+        assert_eq!(parse_hex6(" #2e9762\n").as_deref(), Some("2E9762"));
+        assert_eq!(parse_hex6("#abc"), None);
+        assert_eq!(parse_hex6("#01216"), None);
+        assert_eq!(parse_hex6(""), None);
+    }
+
+    #[test]
+    fn parse_hex_commit_expands_shorthand() {
+        assert_eq!(parse_hex_commit("abc").as_deref(), Some("AABBCC"));
+        assert_eq!(parse_hex_commit("#f08").as_deref(), Some("FF0088"));
+        assert_eq!(parse_hex_commit("#012169").as_deref(), Some("012169"));
+        assert_eq!(parse_hex_commit("#12"), None);
+        assert_eq!(parse_hex_commit("#01216"), None);
+    }
+
+    #[test]
+    fn typed_hex_survives_hsv_round_trip_exactly() {
+        // The wheel stores HSV, so a typed colour must come back unchanged.
+        for v in (0..=0xFF_FFFFu32).step_by(251) {
+            let hex = format!("{v:06X}");
+            let (h, s, val) = hex6_to_hsv(&hex, "FFFFFF");
+            assert_eq!(hsv_to_hex6(h, s, val), hex);
+        }
+        let (h, s, val) = hex6_to_hsv("012169", "FFFFFF");
+        assert_eq!(hsv_to_hex6(h, s, val), "012169");
     }
 
     #[test]

@@ -249,8 +249,6 @@
   "ui.category.colour.pink": "Rosa",
   "ui.color_wheel.brightness": "Luminosità",
   "ui.color_wheel.quick_swatches": "Campioni rapidi",
-  "ui.color_wheel.copy_hex": "Copia hex",
-  "ui.color_wheel.copied_hex": "Copiato",
   "ui.color_wheel.low_contrast_short": "Contrasto basso ({ratio}:1)",
   "ui.play_status.plan_to_play": "Da giocare",
   "ui.play_status.playing": "In corso",

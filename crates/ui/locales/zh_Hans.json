@@ -249,8 +249,6 @@
   "ui.category.colour.pink": "粉色",
   "ui.color_wheel.brightness": "亮度",
   "ui.color_wheel.quick_swatches": "快捷色板",
-  "ui.color_wheel.copy_hex": "复制 Hex",
-  "ui.color_wheel.copied_hex": "已复制",
   "ui.color_wheel.low_contrast_short": "低对比度（{ratio}:1）",
   "ui.play_status.plan_to_play": "想玩",
   "ui.play_status.playing": "正在玩",
