@@ -11,7 +11,12 @@ publish.workspace = true
 name = "irori"
 path = "src/main.rs"
 
+[features]
+default = ["mimalloc"]
+mimalloc = ["dep:mimalloc"]
+
 [dependencies]
+mimalloc = { workspace = true, optional = true }
 dirs.workspace = true
 irori-core.workspace = true
 irori-secrets.workspace = true
@@ -49,7 +54,7 @@ tracing-subscriber.workspace = true
 url.workspace = true
 uuid.workspace = true
 libc = "0.2"
-resvg = "0.45"
+resvg = "0.46"
 
 [dev-dependencies]
 tempfile = "3"

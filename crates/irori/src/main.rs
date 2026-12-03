@@ -2,6 +2,8 @@
 //! Irori: a fast, native game launcher for Linux.
 
 mod actions;
+#[cfg(feature = "mimalloc")]
+mod allocator;
 mod app_update;
 mod autostart;
 mod cli;
@@ -46,8 +48,8 @@ use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Root, TitleBar};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Focusable as _, QuitMode, WindowDecorations,
-    WindowHandle, WindowOptions, px, size,
+    App, AppContext as _, Focusable as _, QuitMode, WindowDecorations, WindowHandle, WindowOptions,
+    px, size,
 };
 use irori_core::{GameId, Paths};
 use irori_services::Backend;
@@ -315,7 +317,7 @@ fn main() -> Result<()> {
         }
         handle_cli(&cli, &app, cx);
         listen(rx, tx.clone(), app.clone(), cx);
-        install_quit_on_close(app, cx);
+        tray_hide::install_quit_on_close(app, cx);
     });
     instance::release();
     Ok(())
@@ -988,31 +990,4 @@ fn watch_recent_for_tray(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
     };
     push(cx);
     cx.observe(&library, move |_, cx| push(cx)).detach();
-}
-
-/// Quit when the main window closes, unless the user keeps Irori in the tray.
-/// Other windows (the in-game overlay) come and go without either.
-fn install_quit_on_close(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
-    cx.on_window_closed(move |cx, closed| {
-        // The quick launcher comes and goes; Irori stays for its games.
-        if quick_launch::is_launcher(closed, cx) {
-            return;
-        }
-        let main = app
-            .lock()
-            .window
-            .map(|w| AnyWindowHandle::from(w).window_id());
-        if main.is_some_and(|id| id != closed) {
-            return;
-        }
-        let keep = {
-            let handles = app.lock();
-            handles.tray.is_some() && irori_ui::backend(cx).settings.app().exit_to_tray
-        };
-        app.lock().window = None;
-        if !keep && cx.windows().is_empty() {
-            cx.quit();
-        }
-    })
-    .detach();
 }

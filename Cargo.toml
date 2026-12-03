@@ -127,6 +127,7 @@ fuzzy-matcher = "0.3"
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 sysinfo = { version = "0.39", default-features = false, features = ["system", "disk"] }
+mimalloc = { version = "0.1", default-features = false }
 
 # GPUI's Windows/Linux backends with Irori's fixes; each crate's PATCHES.md
 # lists them. Keep their versions equal to gpui-pre's.
