@@ -22,8 +22,9 @@ const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 const IMAGE_FILE_MACHINE_ARM64: u16 = 0xaa64;
 const PE32: u16 = 0x10b;
 const PE32_PLUS: u16 = 0x20b;
-/// Data directories: imports and the .NET (CLR) header.
+/// Data directories: imports, delay-load imports, and the .NET (CLR) header.
 const DIR_IMPORT: usize = 1;
+const DIR_DELAY_IMPORT: usize = 13;
 const DIR_CLR: usize = 14;
 
 /// The processor a program is built for.
@@ -126,6 +127,40 @@ pub fn parse<R: Read + Seek>(r: &mut R) -> Option<PeInfo> {
                 break;
             }
             let name_rva = u32_at(&desc, 12)?;
+            let Some(name) = offset(name_rva).and_then(|at| read_name(r, at)) else {
+                continue;
+            };
+            let name = name.to_ascii_lowercase();
+            if !imports.contains(&name) {
+                imports.push(name);
+            }
+        }
+    }
+    if let Some((rva, size)) = dir(DIR_DELAY_IMPORT).filter(|(rva, _)| *rva != 0)
+        && let Some(start) = offset(rva)
+    {
+        // Delay-load descriptors are 32 bytes each; bit 0 of `grAttrs` (offset 0)
+        // indicates that `szName` (offset 4) is an RVA rather than a legacy VA.
+        let limit = if size == 0 {
+            MAX_IMPORTS
+        } else {
+            (size as usize / 32).min(MAX_IMPORTS)
+        };
+        for ix in 0..limit {
+            if imports.len() >= MAX_IMPORTS {
+                break;
+            }
+            let Some(desc) = read_at(r, start + ix as u64 * 32, 32) else {
+                break;
+            };
+            if desc.iter().all(|b| *b == 0) {
+                break;
+            }
+            let attrs = u32_at(&desc, 0)?;
+            let name_rva = u32_at(&desc, 4)?;
+            if name_rva == 0 || (attrs & 1) == 0 {
+                continue;
+            }
             let Some(name) = offset(name_rva).and_then(|at| read_name(r, at)) else {
                 continue;
             };
@@ -312,5 +347,29 @@ mod tests {
         .unwrap();
         assert_eq!(read_file(&path).unwrap().imports, ["vcruntime140.dll"]);
         assert!(read_file(&dir.path().join("missing.exe")).is_none());
+    }
+
+    #[test]
+    fn reads_delay_load_imports_with_rva_flag() {
+        let mut file = build_test_pe(IMAGE_FILE_MACHINE_AMD64, true, &["KERNEL32.dll"], false);
+        // Place one 32-byte ImgDelayDescr + zero terminator at section offset 0x180
+        // (RVA 0x1180) and its DLL name at offset 0x200 (RVA 0x1200).
+        let pe = 0x40usize;
+        let opt = pe + 24;
+        let dirs_at = 112usize;
+        let raw = 0x200usize;
+        let va = 0x1000u32;
+        file[opt + dirs_at + DIR_DELAY_IMPORT * 8..opt + dirs_at + DIR_DELAY_IMPORT * 8 + 4]
+            .copy_from_slice(&(va + 0x180).to_le_bytes());
+        file[opt + dirs_at + DIR_DELAY_IMPORT * 8 + 4..opt + dirs_at + DIR_DELAY_IMPORT * 8 + 8]
+            .copy_from_slice(&64u32.to_le_bytes());
+        // grAttrs = 1 (dlattrRva), szName = va + 0x200.
+        file[raw + 0x180..raw + 0x184].copy_from_slice(&1u32.to_le_bytes());
+        file[raw + 0x184..raw + 0x188].copy_from_slice(&(va + 0x200).to_le_bytes());
+        let dll = b"D3DX9_43.dll\0";
+        file[raw + 0x200..raw + 0x200 + dll.len()].copy_from_slice(dll);
+
+        let info = parse(&mut Cursor::new(file)).unwrap();
+        assert_eq!(info.imports, ["kernel32.dll", "d3dx9_43.dll"]);
     }
 }

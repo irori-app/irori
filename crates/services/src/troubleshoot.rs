@@ -7,7 +7,7 @@
 //! this session, and applies the fixes that need the backend: winetricks
 //! components, and stopping a wineserver of another Wine version.
 
-pub use irori_troubleshoot::{analysis, deps, pe};
+pub use irori_troubleshoot::{analysis, bundled_redist, deps, pe};
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
@@ -23,6 +23,9 @@ pub use analysis::{
     MAP_COUNT_RECOMMENDED, MAP_COUNT_WANTED, OfferedFix, diagnose, distro_ids, game_output_start,
     launch_hints, map_count_commands, missing_dlls, ptrace_scope_commands, runtime_verbs,
     vulkan_driver_command,
+};
+pub use bundled_redist::{
+    BUNDLED_REDIST_MARKER, BundledRedist, BundledRedistRecord, RedistFamily, RedistMatch,
 };
 pub use deps::{MissingDep, missing_native_libs, verb_display_name, windows_redist_for_dll};
 pub use pe::PeInfo;
