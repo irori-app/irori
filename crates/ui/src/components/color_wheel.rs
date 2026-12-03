@@ -873,6 +873,7 @@ impl Render for ColorWheel {
                     )
                     .child(
                         div()
+                            .font_family(mono_font.clone())
                             .text_xs()
                             .text_color(muted_fg)
                             .child(self.value_pct_label.clone()),
@@ -887,57 +888,55 @@ impl Render for ColorWheel {
             ),
             ColorWheelReset::Clear { has_value } => (!*has_value, IconName::X),
         };
-        let preview_row = h_flex()
+        let header_row = h_flex()
             .w_full()
             .items_center()
             .justify_between()
             .gap_2()
             .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
+                div()
+                    .flex_1()
                     .min_w_0()
-                    .child(
-                        div()
-                            .w(px(20.))
-                            .h(px(20.))
-                            .flex_shrink_0()
-                            .rounded(px(4.))
-                            .bg(current_color)
-                            .border_1()
-                            .border_color(border),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .truncate()
-                            .child(self.labels.title.clone()),
-                    ),
+                    .text_sm()
+                    .font_semibold()
+                    .child(self.labels.title.clone()),
             )
             .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
+                Button::new("color-wheel-reset")
+                    .ghost()
+                    .xsmall()
+                    .icon(reset_icon)
+                    .disabled(reset_disabled)
+                    .accessibility_label(self.labels.reset.clone())
+                    .tooltip(self.labels.reset.clone())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.trigger_reset(window, cx);
+                    })),
+            );
+        let hex_row = h_flex()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .w(px(28.))
+                    .h(px(24.))
                     .flex_shrink_0()
+                    .rounded(px(6.))
+                    .bg(current_color)
+                    .border_1()
+                    .border_color(crate::surface::hairline_strong(cx)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .font_family(mono_font)
+                    .text_xs()
                     .child(
-                        div().w_24().font_family(mono_font).text_xs().child(
-                            Input::new(&self.hex_input)
-                                .xsmall()
-                                .aria_label(self.labels.hex_input.clone()),
-                        ),
-                    )
-                    .child(
-                        Button::new("color-wheel-reset")
-                            .ghost()
+                        Input::new(&self.hex_input)
                             .xsmall()
-                            .icon(reset_icon)
-                            .disabled(reset_disabled)
-                            .accessibility_label(self.labels.reset.clone())
-                            .tooltip(self.labels.reset.clone())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.trigger_reset(window, cx);
-                            })),
+                            .aria_label(self.labels.hex_input.clone()),
                     ),
             );
 
@@ -949,9 +948,9 @@ impl Render for ColorWheel {
             quick_row = quick_row.child(
                 div()
                     .id(swatch.id.clone())
-                    .w(px(18.))
-                    .h(px(18.))
-                    .rounded(px(4.))
+                    .w(px(19.))
+                    .h(px(19.))
+                    .rounded_full()
                     .bg(swatch.color)
                     .border_1()
                     .border_color(border)
@@ -983,11 +982,12 @@ impl Render for ColorWheel {
             .child(quick_row);
 
         v_flex()
-            .w(px(236.))
-            .gap_3()
+            .w(px(248.))
+            .gap_2p5()
             .items_center()
-            .child(preview_row)
+            .child(header_row)
             .child(wheel)
+            .child(hex_row)
             .child(brightness_section)
             .when_some(self.contrast_note.clone(), |v, note| {
                 v.child(div().w_full().text_xs().text_color(warning).child(note))

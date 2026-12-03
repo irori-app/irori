@@ -1263,22 +1263,32 @@ impl Render for CollectionDialog {
             )
             .child(count_label);
 
+        let preview_glyph =
+            irori_ui::categories::icon_by_name(self.icon.as_deref(), IconName::Sparkles);
+        let preview_tint =
+            irori_ui::categories::colour(self.colour.as_deref(), cx).unwrap_or(active_fg);
+
         v_flex()
             .id("collection-dialog")
             .debug_selector(|| "collection-dialog".into())
             .w_full()
             .gap_3()
-            .child(v_flex().gap_1().child(Input::new(&self.name)).when(
-                name == Err(NameError::Exists),
-                |el| {
-                    el.child(
-                        div()
-                            .text_xs()
-                            .text_color(danger)
-                            .child(NameError::Exists.message()),
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(
+                        Input::new(&self.name)
+                            .prefix(Icon::new(preview_glyph).small().text_color(preview_tint)),
                     )
-                },
-            ))
+                    .when(name == Err(NameError::Exists), |el| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .text_color(danger)
+                                .child(NameError::Exists.message()),
+                        )
+                    }),
+            )
             .child(
                 v_flex()
                     .w_full()
