@@ -49,6 +49,8 @@ const CHANNEL_STABLE: &str = "stable";
 const CHANNEL_NIGHTLY: &str = "nightly";
 const DRIVER_MESA_AUTO: &str = "mesa_auto";
 const DRIVER_NVIDIA: &str = "nvidia";
+const OPTIPATCHER_SUPPORTED_GAMES_URL: &str =
+    "https://github.com/optiscaler/OptiPatcher/blob/main/GameSupport.md";
 
 enum Load {
     Idle,
@@ -90,6 +92,7 @@ struct Labels {
     proxy_help: SharedString,
     optipatcher_label: SharedString,
     optipatcher_help: SharedString,
+    optipatcher_supported_games: SharedString,
     target_label: SharedString,
     target_auto: SharedString,
     choose_program: SharedString,
@@ -163,6 +166,7 @@ impl Labels {
             proxy_help: t("settings.optiscaler.proxy_dll.help"),
             optipatcher_label: t("settings.optiscaler.optipatcher.label"),
             optipatcher_help: t("settings.optiscaler.optipatcher.help"),
+            optipatcher_supported_games: t("settings.optiscaler.optipatcher.supported_games"),
             target_label: t("settings.optiscaler.target.label"),
             target_auto: t("settings.optiscaler.target.auto"),
             choose_program: t("settings.optiscaler.choose_program"),
@@ -1762,29 +1766,80 @@ impl OptiscalerPanel {
                     .w_full()
                     .into_any_element(),
             ))
-            .child(switch_field(
-                self.labels.optipatcher_label.clone(),
-                self.labels.optipatcher_help.clone(),
-                reset_btn(
-                    "optiscaler-reset-optipatcher",
-                    self.config.enable_optipatcher != self.global_config.enable_optipatcher,
-                    |this, _, cx| {
-                        this.config.enable_optipatcher = this.global_config.enable_optipatcher;
-                        cx.notify();
-                    },
-                    cx,
-                ),
-                Switch::new("optiscaler-optipatcher")
-                    .checked(self.config.enable_optipatcher)
-                    .disabled(busy)
-                    .accessibility_label(self.labels.optipatcher_label.clone())
-                    .on_change(cx.listener(|this, on: &bool, _, cx| {
-                        this.config.enable_optipatcher = *on;
-                        this.config_initialized = true;
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-            ))
+            .child(
+                v_flex()
+                    .w_full()
+                    .pt_2p5()
+                    .border_t_1()
+                    .border_color(border.opacity(0.65))
+                    .gap_1()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_x_2()
+                            .gap_y_1p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .child(self.labels.optipatcher_label.clone()),
+                                    )
+                                    .child(
+                                        Button::new("optiscaler-optipatcher-games")
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(IconName::ExternalLink)
+                                            .accessibility_label(
+                                                self.labels.optipatcher_supported_games.clone(),
+                                            )
+                                            .tooltip(
+                                                self.labels.optipatcher_supported_games.clone(),
+                                            )
+                                            .on_click(|_, _, cx| {
+                                                cx.open_url(OPTIPATCHER_SUPPORTED_GAMES_URL);
+                                            }),
+                                    )
+                                    .children(reset_btn(
+                                        "optiscaler-reset-optipatcher",
+                                        self.config.enable_optipatcher
+                                            != self.global_config.enable_optipatcher,
+                                        |this, _, cx| {
+                                            this.config.enable_optipatcher =
+                                                this.global_config.enable_optipatcher;
+                                            cx.notify();
+                                        },
+                                        cx,
+                                    )),
+                            )
+                            .child(
+                                div().flex_shrink_0().child(
+                                    Switch::new("optiscaler-optipatcher")
+                                        .checked(self.config.enable_optipatcher)
+                                        .disabled(busy)
+                                        .accessibility_label(self.labels.optipatcher_label.clone())
+                                        .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                            this.config.enable_optipatcher = *on;
+                                            this.config_initialized = true;
+                                            cx.notify();
+                                        })),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted_fg)
+                            .child(self.labels.optipatcher_help.clone()),
+                    ),
+            )
             .child(
                 v_flex()
                     .w_full()

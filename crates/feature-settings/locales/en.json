@@ -1700,6 +1700,7 @@
   "settings.optiscaler.proxy_dll.help": "File name OptiScaler uses to load with the game. Pick another if dxgi.dll is already used by ReShade or another mod.",
   "settings.optiscaler.optipatcher.label": "OptiPatcher",
   "settings.optiscaler.optipatcher.help": "Adds extra compatibility fixes for games that need patching to use OptiScaler.",
+  "settings.optiscaler.optipatcher.supported_games": "View supported games",
   "settings.optiscaler.target.label": "Game program",
   "settings.optiscaler.target.detected": "{program} in {folder}",
   "settings.optiscaler.target.auto": "Detected automatically on install",
