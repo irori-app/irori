@@ -455,6 +455,7 @@ impl LibraryView {
                             });
                         })
                 });
+                let has_show_all = show_all_btn.is_some();
                 let new_col_view = view.clone();
                 let is_dark = theme.mode.is_dark();
                 let glass_bg = theme.popover.opacity(if is_dark { 0.94 } else { 0.97 });
@@ -464,6 +465,33 @@ impl LibraryView {
                 } else {
                     gpui_kit::white().opacity(0.6)
                 };
+                let accent_fg = irori_ui::style::legible(
+                    theme.primary,
+                    &[theme.popover],
+                    irori_ui::style::TEXT_CONTRAST,
+                    cx,
+                );
+                let new_collection_btn = Button::new("edit-tabs-new-collection")
+                    .small()
+                    .ghost()
+                    .rounded_full()
+                    .when(!has_show_all, |b| b.w_full())
+                    .bg(theme.primary.opacity(0.16))
+                    .border_1()
+                    .border_color(theme.primary.opacity(0.38))
+                    .text_color(accent_fg)
+                    .font_semibold()
+                    .icon(IconName::Plus)
+                    .label(t("library.collection.new_button"))
+                    .on_click(move |_, window, cx| {
+                        new_col_view
+                            .update(cx, |this, cx| {
+                                this.tabs_manager_open = false;
+                                cx.notify();
+                            })
+                            .ok();
+                        open_collection_dialog(None, window, cx);
+                    });
                 v_flex()
                     .id("library-edit-tabs-panel")
                     .debug_selector(|| "library-edit-tabs-panel".into())
@@ -519,23 +547,11 @@ impl LibraryView {
                             .items_center()
                             .justify_between()
                             .gap_2()
-                            .child(div().children(show_all_btn))
+                            .children(show_all_btn)
                             .child(
-                                Button::new("edit-tabs-new-collection")
-                                    .xsmall()
-                                    .outline()
-                                    .rounded_full()
-                                    .icon(IconName::Sparkles)
-                                    .label(t("library.collection.new_button"))
-                                    .on_click(move |_, window, cx| {
-                                        new_col_view
-                                            .update(cx, |this, cx| {
-                                                this.tabs_manager_open = false;
-                                                cx.notify();
-                                            })
-                                            .ok();
-                                        open_collection_dialog(None, window, cx);
-                                    }),
+                                div()
+                                    .when(!has_show_all, |d| d.w_full())
+                                    .child(new_collection_btn),
                             ),
                     )
             })
