@@ -1144,10 +1144,9 @@ impl Render for SettingsView {
                 .min_h_0()
                 .w_full()
                 .max_w(rems(108.))
-                .p_5()
+                .px_5()
+                .pt_4()
                 .pb_4()
-                .gap_2()
-                .child(PageHeader::new(section.label()).description(section.description()))
                 .child(div().flex_1().min_h_0().child(self.hud.clone()))
                 .into_any_element()
         } else if !searching && section == SettingsSection::Appearance {
