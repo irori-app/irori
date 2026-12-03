@@ -1,0 +1,94 @@
+use super::*;
+
+#[test]
+fn settings_routes_share_a_transition_key() {
+    let key = page_transition_key(&Route::Settings("general".into()));
+    assert_eq!(key, "page:settings");
+    assert_eq!(page_transition_key(&Route::Settings("storage".into())), key);
+    assert_eq!(page_transition_key(&Route::WineManager), key);
+    assert_eq!(page_transition_key(&Route::Emulators), key);
+    assert_ne!(page_transition_key(&Route::Library), key);
+    assert_ne!(page_transition_key(&Route::Stores), key);
+}
+
+#[test]
+fn onboarding_is_left_only_when_it_turns_out_not_to_be_needed() {
+    assert_eq!(
+        route_once_loaded(&Route::Onboarding, false),
+        Some(Route::Library)
+    );
+    assert_eq!(route_once_loaded(&Route::Onboarding, true), None);
+    assert_eq!(route_once_loaded(&Route::Library, false), None);
+    assert_eq!(route_once_loaded(&Route::BigPicture, false), None);
+}
+
+#[test]
+fn only_the_countdown_notice_offers_to_keep_the_computer_on() {
+    let notice = |message| {
+        irori_core::Notice::new(NoticeLevel::Info, "Downloads finished").keys(
+            irori_services::DOWNLOADS_FINISHED_NOTICE,
+            Some(message),
+            &[],
+        )
+    };
+    assert!(is_power_countdown(&notice("shell.notice.sleep_soon")));
+    assert!(is_power_countdown(&notice("shell.notice.power_off_soon")));
+    assert!(!is_power_countdown(&notice(
+        "shell.notice.power_off_skipped"
+    )));
+    assert!(!is_power_countdown(
+        &irori_core::Notice::new(NoticeLevel::Info, "x").keys(
+            "shell.notice.installed",
+            Some("shell.notice.sleep_soon"),
+            &[]
+        )
+    ));
+}
+
+#[test]
+fn only_in_place_wine_updates_with_rollback_offer_the_shortcut() {
+    let with_rollback = irori_core::Notice::new(NoticeLevel::Success, "GE-Proton updated").keys(
+        "shell.notice.component_updated",
+        None,
+        &[
+            ("name", "GE-Proton"),
+            ("version", "2026-11-24"),
+            (irori_services::COMPONENT_ROLLBACK_ARG, "GE-Proton-latest"),
+        ],
+    );
+    assert!(has_wine_rollback_shortcut(&with_rollback));
+
+    let side_by_side = irori_core::Notice::new(NoticeLevel::Success, "GE-Proton updated").keys(
+        "shell.notice.component_updated",
+        None,
+        &[("name", "GE-Proton"), ("version", "GE-Proton10-25")],
+    );
+    assert!(!has_wine_rollback_shortcut(&side_by_side));
+
+    let other_notice = irori_core::Notice::new(NoticeLevel::Success, "Other").keys(
+        "shell.notice.updated",
+        None,
+        &[(irori_services::COMPONENT_ROLLBACK_ARG, "GE-Proton-latest")],
+    );
+    assert!(!has_wine_rollback_shortcut(&other_notice));
+}
+
+#[test]
+fn big_picture_activates_on_exit() {
+    let game = GameId::new(Runner::Gog, "123");
+    let other = GameId::new(Runner::Legendary, "other");
+
+    assert!(should_activate_on_exit(Some(&game), &game, &Route::Library));
+    assert!(!should_activate_on_exit(
+        Some(&game),
+        &other,
+        &Route::Library
+    ));
+    assert!(!should_activate_on_exit(None, &game, &Route::Library));
+    assert!(should_activate_on_exit(None, &game, &Route::BigPicture));
+    assert!(should_activate_on_exit(
+        Some(&other),
+        &game,
+        &Route::BigPicture
+    ));
+}

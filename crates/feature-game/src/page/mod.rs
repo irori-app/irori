@@ -27,6 +27,7 @@ mod menu;
 mod news;
 mod overlay;
 mod pc_check;
+mod prepare_strip;
 mod reception;
 mod related;
 mod sandbox;
@@ -517,80 +518,7 @@ impl GamePage {
         self.load_timeline(window, cx);
     }
 
-    /// Data that depends on the game being installed.
-    fn load_install_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(game) = self.game.clone() else {
-            return;
-        };
-        self.overlay = overlay::applies(&game, cx).then(|| {
-            let game = game.clone();
-            cx.new(|cx| EosOverlayPanel::new(game, window, cx))
-        });
-        if game.is_installed && self.setup.is_none() {
-            self.setup = irori_ui::hooks::game_setup(self.id.clone(), window, cx);
-        }
-        if !game.is_installed {
-            self.launch_options.clear();
-            self.selected_option = None;
-            self.files_available = true;
-            self.shortcuts_exist = None;
-            self.measured_size = None;
-            self.needs_prepare = false;
-            self.bundled_redists.clear();
-            return;
-        }
-        let b = backend(cx);
-        let id = self.id.clone();
-        let browser = game.browser_url.is_some();
-        let measure = game
-            .install
-            .as_ref()
-            .is_some_and(|i| i.install_size_bytes == 0 && i.install_size.trim().is_empty());
-        let task = irori_ui::run(cx, {
-            let game = game.clone();
-            async move {
-                let store = b
-                    .store(id.runner)
-                    .ok_or_else(|| crate::i18n::store_unavailable(id.runner))?;
-                let options = store.launch_options(&id.app_name).await.unwrap_or_default();
-                let available = browser || store.is_available(&id.app_name).await;
-                let shortcuts = irori_extras::shortcuts::exists(&game).await;
-                let size = match measure {
-                    true => b.install_folder_size(&id).await,
-                    false => None,
-                };
-                let needs_prepare = b.needs_prepare(&id).await;
-                let bundled_redists = b.bundled_redists(&id).await;
-                Ok((
-                    options,
-                    available,
-                    shortcuts,
-                    size,
-                    needs_prepare,
-                    bundled_redists,
-                ))
-            }
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok((options, available, shortcuts, size, needs_prepare, bundled_redists)) =
-                task.await
-            else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.files_available = available;
-                this.shortcuts_exist = Some(shortcuts);
-                this.measured_size = size;
-                this.needs_prepare = needs_prepare;
-                this.bundled_redists = bundled_redists;
-                this.set_launch_options(options, window, cx);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn set_launch_options(
+    pub(super) fn set_launch_options(
         &mut self,
         options: Vec<LaunchOption>,
         window: &mut Window,
