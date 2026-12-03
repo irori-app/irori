@@ -901,6 +901,7 @@ impl ButtonMapPanel {
                 Button::new("cal-reset-test")
                     .outline()
                     .xsmall()
+                    .rounded_full()
                     .icon(IconName::RotateCcw)
                     .label(t("settings.controller_map.cal.reset_test"))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1007,7 +1008,7 @@ impl ButtonMapPanel {
             h_flex()
                 .gap_0p5()
                 .p_0p5()
-                .rounded(radius)
+                .rounded_full()
                 .bg(bg.opacity(0.65))
                 .border_1()
                 .border_color(border),
@@ -1015,6 +1016,7 @@ impl ButtonMapPanel {
                 let selected = cur_intensity == pct;
                 let mut btn = Button::new(("cal-rumble-intensity", usize::from(pct)))
                     .xsmall()
+                    .rounded_full()
                     .disabled(!can_rumble)
                     .label(format!("{pct}%"))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -1030,6 +1032,7 @@ impl ButtonMapPanel {
             Button::new("cal-rumble-stop")
                 .outline()
                 .xsmall()
+                .rounded_full()
                 .icon(IconName::Square)
                 .label(t("settings.controller_map.cal.rumble_stop"))
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -1231,6 +1234,7 @@ impl ButtonMapPanel {
             let active = active_preset == Some(spec.preset);
             let mut btn = Button::new(id)
                 .small()
+                .rounded_full()
                 .icon(icon)
                 .label(label)
                 .disabled(!can_rumble)

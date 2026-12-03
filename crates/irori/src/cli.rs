@@ -182,7 +182,13 @@ impl Cli {
             "settings" => {
                 let section = url
                     .path_segments()
-                    .and_then(|mut s| s.find(|p| !p.is_empty()).map(decode))
+                    .map(|s| {
+                        s.filter(|p| !p.is_empty())
+                            .map(decode)
+                            .collect::<Vec<_>>()
+                            .join("/")
+                    })
+                    .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| "general".to_string());
                 if matches!(section.as_str(), "accounts" | "account" | "login") {
                     self.route = Some(Route::Stores);

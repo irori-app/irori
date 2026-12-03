@@ -111,7 +111,7 @@ pub(crate) fn render_connection_badge(
             .flex_shrink_0()
             .items_center()
             .justify_center()
-            .rounded(theme.radius)
+            .rounded_full()
             .bg(bg_tint)
             .border_1()
             .border_color(border_tint)
@@ -164,6 +164,7 @@ impl Render for ControllersPanel {
         let refresh = Button::new("controllers-refresh")
             .ghost()
             .xsmall()
+            .rounded_full()
             .icon(IconName::RefreshCw)
             .label(t("settings.common.refresh"))
             .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
@@ -297,6 +298,7 @@ impl Render for ControllersPanel {
                                 Button::new(("controller-remap", ix))
                                     .outline()
                                     .xsmall()
+                                    .rounded_full()
                                     .label(t("settings.controllers.remap"))
                                     .on_click(move |_, window, cx| {
                                         open_calibration_wizard(pad.clone(), window, cx);

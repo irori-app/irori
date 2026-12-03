@@ -204,6 +204,9 @@ pub struct SettingsForm {
     launchbox_visible: bool,
     /// Per-game OptiScaler panel when built for `FormTarget::Game`.
     optiscaler_panel: Option<Entity<OptiscalerPanel>>,
+    /// Dedicated live controller tester panel on `Controller -> Test`, so 60Hz
+    /// telemetry and raw button capture run only while that sub-tab is visible.
+    controller_test_panel: Option<Entity<crate::controller_map::ButtonMapPanel>>,
     /// Game target: the game is installed as this system's own build.
     native: bool,
     /// Game target: Irori can install Windows graphics mods (OptiScaler) for this game.
@@ -279,6 +282,7 @@ impl SettingsForm {
             panels: HashMap::new(),
             launchbox_visible: false,
             optiscaler_panel: None,
+            controller_test_panel: None,
             native: false,
             supports_optiscaler: false,
             epic_available: crate::stores::epic(cx).is_some(),
@@ -337,9 +341,23 @@ impl SettingsForm {
         &self.target
     }
 
+    /// Sync the Controller -> Test panel's telemetry & button capture guards so
+    /// 60Hz polling runs only while that tab is actually visible.
+    fn sync_controller_test_telemetry(&self, cx: &mut Context<Self>) {
+        let Some(panel) = &self.controller_test_panel else {
+            return;
+        };
+        let visible = matches!(
+            &self.filter,
+            FormFilter::Sections(sections) if sections.contains(&FieldSection::Controller)
+        ) && self.subtab == Some("test");
+        panel.update(cx, |p, cx| p.set_telemetry_active(visible, cx));
+    }
+
     /// Show only these sections (in this order).
     pub fn set_sections(&mut self, sections: Vec<FieldSection>, cx: &mut Context<Self>) {
         self.filter = FormFilter::Sections(sections);
+        self.sync_controller_test_telemetry(cx);
         cx.notify();
     }
 
@@ -347,6 +365,7 @@ impl SettingsForm {
     /// target), grouped by section, each with its reset.
     pub fn set_changed_only(&mut self, cx: &mut Context<Self>) {
         self.filter = FormFilter::Changed;
+        self.sync_controller_test_telemetry(cx);
         cx.notify();
     }
 
@@ -362,6 +381,7 @@ impl SettingsForm {
     pub(crate) fn set_subtab(&mut self, subtab: Option<&'static str>, cx: &mut Context<Self>) {
         if self.subtab != subtab {
             self.subtab = subtab;
+            self.sync_controller_test_telemetry(cx);
             cx.notify();
         }
     }
@@ -379,6 +399,7 @@ impl SettingsForm {
     /// Show the fields matching a search query, grouped by section.
     pub fn set_query(&mut self, query: &str, cx: &mut Context<Self>) {
         self.filter = FormFilter::Query(query.to_string());
+        self.sync_controller_test_telemetry(cx);
         cx.notify();
     }
 

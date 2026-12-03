@@ -47,9 +47,8 @@ pub(crate) struct SharedConfig {
     pub disabled: AtomicBool,
     pub initial_ms: AtomicU32,
     pub repeat_ms: AtomicU32,
-    /// The in-game overlay's chords that are on (Guide + RB / Up / Down),
-    /// as [`Self::set_chords`] packs them.
-    chords: AtomicU8,
+    /// The active Guide + button chords, lock-free packed by [`pack_chords`].
+    chords: AtomicU64,
     /// The event devices of the controllers read (Linux), which the overlay
     /// holds from the game while it is open.
     pub devices: Mutex<Vec<(PathBuf, ControllerKind)>>,
@@ -82,7 +81,7 @@ impl SharedConfig {
             disabled: AtomicBool::new(disabled),
             initial_ms: AtomicU32::new(initial_ms),
             repeat_ms: AtomicU32::new(repeat_ms),
-            chords: AtomicU8::new(pack(chords)),
+            chords: AtomicU64::new(pack_chords(chords)),
             devices: Mutex::new(Vec::new()),
             telemetry: Arc::new(TelemetryBridge::default()),
             hold_button: AtomicU8::new(0),
@@ -95,16 +94,11 @@ impl SharedConfig {
 
     /// Follow the overlay's chord settings.
     pub(crate) fn set_chords(&self, chords: Chords) {
-        self.chords.store(pack(chords), Ordering::Relaxed);
+        self.chords.store(pack_chords(chords), Ordering::Relaxed);
     }
 
     fn chords(&self) -> Chords {
-        let bits = self.chords.load(Ordering::Relaxed);
-        Chords {
-            screenshot: bits & 1 != 0,
-            volume: bits & 2 != 0,
-            moment: bits & 4 != 0,
-        }
+        unpack_chords(self.chords.load(Ordering::Relaxed))
     }
 
     /// Follow `iroriUi.bigPictureHoldButton` and `bigPictureHoldMs`.
@@ -141,9 +135,45 @@ impl SharedConfig {
     }
 }
 
-/// [`Chords`] as the bits [`SharedConfig`] keeps.
-fn pack(chords: Chords) -> u8 {
-    u8::from(chords.screenshot) | (u8::from(chords.volume) << 1) | (u8::from(chords.moment) << 2)
+/// Pack a [`PadButton`] into one byte (`0` = none, `1..=17` = index in `CALIBRATION_ORDER`).
+fn encode_pad_button(btn: Option<PadButton>) -> u64 {
+    let Some(btn) = btn else {
+        return 0;
+    };
+    super::bindings::CALIBRATION_ORDER
+        .iter()
+        .position(|&b| b == btn)
+        .map_or(0, |ix| (ix + 1) as u64)
+}
+
+fn decode_pad_button(code: u64) -> Option<PadButton> {
+    let ix = usize::try_from(code.checked_sub(1)?).ok()?;
+    super::bindings::CALIBRATION_ORDER.get(ix).copied()
+}
+
+/// [`Chords`] packed lock-free into a single `u64` for [`SharedConfig`].
+fn pack_chords(chords: Chords) -> u64 {
+    let (vol_up, vol_down) = chords
+        .volume
+        .map_or((None, None), |(u, d)| (Some(u), Some(d)));
+    encode_pad_button(chords.clip)
+        | (encode_pad_button(chords.screenshot) << 8)
+        | (encode_pad_button(chords.moment) << 16)
+        | (encode_pad_button(vol_up) << 24)
+        | (encode_pad_button(vol_down) << 32)
+}
+
+fn unpack_chords(bits: u64) -> Chords {
+    let clip = decode_pad_button(bits & 0xFF);
+    let screenshot = decode_pad_button((bits >> 8) & 0xFF);
+    let moment = decode_pad_button((bits >> 16) & 0xFF);
+    let volume = decode_pad_button((bits >> 24) & 0xFF).zip(decode_pad_button((bits >> 32) & 0xFF));
+    Chords {
+        clip,
+        screenshot,
+        moment,
+        volume,
+    }
 }
 
 /// What the reader reports to the GPUI side.
@@ -1416,14 +1446,10 @@ impl Reader {
             self.send_hold(HoldEvent::Started(duration));
             return;
         }
-        // A chord with Guide held (X: a clip; with the overlay's
-        // shortcuts RB: a screenshot, Up/Down: the volume), even
-        // while a game has the window.
-        let Some(input) = input else {
-            return;
-        };
+        // A chord with Guide held (clip, screenshot, moment, volume), even
+        // while a game has focus or if the button has no UI navigation job.
         let chords = self.shared.chords();
-        if let Some(chord) = Chord::of(input, chords)
+        if let Some(chord) = Chord::of(button, chords)
             && self.guide.chord(usize::from(id), Instant::now())
         {
             if self.enabled() {
@@ -1431,6 +1457,9 @@ impl Reader {
             }
             return;
         }
+        let Some(input) = input else {
+            return;
+        };
         self.press(id, Source::DPad, input);
     }
 

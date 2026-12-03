@@ -1217,7 +1217,7 @@ impl SettingsForm {
         for &spec in fields {
             match spec.group {
                 "settings.group.controller" => controller_group.push(spec),
-                "settings.group.buttons" => buttons_group.push(spec),
+                "settings.group.controller_test" => buttons_group.push(spec),
                 _ => other_group.push(spec),
             }
         }
@@ -1298,7 +1298,7 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         if !multi_section
-            && fields.iter().any(|f| f.path == "panel.button-map")
+            && fields.iter().any(|f| f.path == "panel.controller-test")
             && let Some(layout) =
                 self.render_controller_responsive(fields, compact_rows, first_tight, window, cx)
         {
@@ -1321,6 +1321,27 @@ impl SettingsForm {
                 }
                 section = Some(spec.section);
                 group = "";
+            }
+            if !multi_section
+                && matches!(
+                    spec.kind,
+                    FieldKind::Panel(PanelKind::ButtonMap | PanelKind::GameRemaps)
+                )
+            {
+                body = body.children(rows.take());
+                if let Some(view) = self.panels.get(spec.path) {
+                    body = body.child(
+                        div()
+                            .id(ElementId::Name(format!("row-{}", spec.path).into()))
+                            .debug_selector(move || format!("row-{}", spec.path))
+                            .w_full()
+                            .child(view.clone()),
+                    );
+                }
+                group = spec.group;
+                first_group = false;
+                i += 1;
+                continue;
             }
             if matches!(
                 spec.kind,

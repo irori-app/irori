@@ -191,6 +191,25 @@ fn every_text_is_translated() {
         "settings.field.controller_profile.help",
         "settings.field.controller_profile.follow_global",
         "settings.field.controller_profile.off",
+        "settings.subtab.controller.overview",
+        "settings.subtab.controller.in_game_remaps",
+        "settings.subtab.controller.test",
+        "settings.controller_map.ctx.in_game",
+        "settings.controller_map.ctx.outside_games",
+        "settings.controller_map.ctx.overlay_open",
+        "settings.controller_map.ctx.big_picture",
+        "settings.controller_map.overview.no_controller_title",
+        "settings.controller_map.overview.buttons_drawn_as",
+        "settings.controller_map.overview.confirm_button",
+        "settings.controller_map.overview.overlay_off_banner",
+        "settings.controller_map.overview.turn_on_overlay",
+        "settings.controller_map.overview.action_open_overlay",
+        "settings.controller_map.overview.action_screenshot",
+        "settings.controller_map.overview.action_replay",
+        "settings.controller_map.overview.action_moment",
+        "settings.controller_map.overview.action_volume",
+        "settings.controller_map.overview.in_steps_of",
+        "settings.controller_map.overview.steam_guide_note",
     ] {
         assert_ne!(t(key).as_ref(), key, "{key}");
     }
@@ -594,7 +613,8 @@ fn stage_idle_hint_wraps_without_truncating_or_overflowing(cx: &mut TestAppConte
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.update(|window, cx| {
         panel.update(cx, |this, cx| {
-            this.set_place(Place::Irori, cx);
+            this.mode = PanelMode::Games;
+            this.set_place(Place::Games, cx);
         });
         window.refresh();
         let _ = window.draw(cx);
@@ -620,7 +640,7 @@ fn stage_idle_hint_wraps_without_truncating_or_overflowing(cx: &mut TestAppConte
     // Remapping prompt also stays inside the readout box cleanly.
     vcx.update(|window, cx| {
         panel.update(cx, |this, cx| {
-            this.start_editing(GamepadInput::Alt, window, cx);
+            this.start_editing_game(PadButton::South, window, cx);
         });
         window.refresh();
         let _ = window.draw(cx);
@@ -889,5 +909,85 @@ fn test_tab_caches_base_svgs_and_tracks_live_measurements(cx: &mut TestAppContex
     cx.read(|cx| {
         assert!(!gamepad::is_capturing(cx));
         assert_eq!(panel.read(cx).calibrate.tested_count(), 0);
+    });
+}
+
+#[gpui_kit::test]
+fn overview_renders_all_contexts_and_updates_overlay_and_chords(cx: &mut TestAppContext) {
+    use irori_core::settings::{OverlayChordAction, VolumeChordMode};
+
+    let (handle, host) = open_host(cx);
+    let panel = cx.read(|cx| host.read(cx).panel.clone());
+
+    // Starts in Overview -> InGame without hijacking button capture.
+    cx.read(|cx| {
+        let p = panel.read(cx);
+        assert_eq!(p.mode, PanelMode::Overview);
+        assert_eq!(p.overview_ctx, OverviewContext::InGame);
+        assert!(!gamepad::is_capturing(cx));
+    });
+
+    // Verify top card status text lays out horizontally without vertical 1-char collapse.
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    let status_bounds = vcx
+        .debug_bounds("overview-status-text")
+        .expect("overview status text bounds");
+    assert!(
+        status_bounds.size.width >= px(200.0),
+        "overview status text collapsed horizontally: {status_bounds:?}"
+    );
+    assert!(
+        status_bounds.size.height <= px(72.0),
+        "overview status text wrapped vertically: {status_bounds:?}"
+    );
+    let enable_btn_bounds = vcx
+        .debug_bounds("overview-turn-on-overlay")
+        .expect("turn on overlay button bounds");
+    assert!(enable_btn_bounds.size.width > px(40.0));
+
+    // Cycle through all 4 contexts cleanly and verify drawing succeeds.
+    for ctx in OverviewContext::ALL {
+        vcx.update(|window, cx| {
+            panel.update(cx, |this, cx| this.set_overview_ctx(ctx, cx));
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+
+    // Mutate overlay enabled, volume step, and custom chords, then redraw InGame.
+    vcx.update(|_, cx| {
+        backend(cx).settings.update_app(|s| {
+            s.overlay.enabled = true;
+            s.overlay.volume_step = 10;
+            s.overlay
+                .set_chord_button(OverlayChordAction::Screenshot, Some("left_shoulder"));
+            s.overlay
+                .set_volume_chord_mode(Some(VolumeChordMode::DPadHorizontal));
+        });
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        panel.update(cx, |this, cx| {
+            this.set_overview_ctx(OverviewContext::InGame, cx)
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.read(|cx| {
+        let overlay = &models(cx).settings.read(cx).app.overlay;
+        assert!(overlay.enabled);
+        assert_eq!(overlay.volume_step, 10);
+        assert_eq!(
+            overlay.chord_button(OverlayChordAction::Screenshot),
+            Some("left_shoulder")
+        );
+        assert_eq!(
+            overlay.volume_chord_mode(),
+            Some(VolumeChordMode::DPadHorizontal)
+        );
     });
 }

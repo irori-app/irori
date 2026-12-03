@@ -200,10 +200,22 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "integrations discord sunshine moonlight gog comet playtime presence",
     );
     push(
-        "controller/controller",
+        "controller/overview",
         SettingsSection::Controller,
-        "settings.subtab.controller.controller",
-        "controller gamepad buttons remap calibration pointer repeat timing",
+        "settings.subtab.controller.overview",
+        "controller gamepad overview buttons shortcuts guide overlay glyphs confirm",
+    );
+    push(
+        "controller/in-game-remaps",
+        SettingsSection::Controller,
+        "settings.subtab.controller.in_game_remaps",
+        "controller gamepad in-game remap profiles sdl steam launch options",
+    );
+    push(
+        "controller/test",
+        SettingsSection::Controller,
+        "settings.subtab.controller.test",
+        "controller gamepad test calibrate deadzone drift circularity polling vibration rumble triggers",
     );
     push(
         "controller/big-picture",

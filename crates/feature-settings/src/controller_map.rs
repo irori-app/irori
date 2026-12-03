@@ -11,6 +11,7 @@
 
 mod calibrate;
 mod games;
+mod overview;
 mod stage;
 #[cfg(test)]
 mod tests;
@@ -19,14 +20,13 @@ pub(crate) mod wizard;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -47,6 +47,19 @@ use irori_ui::{backend, models};
 use crate::controllers::kind_label;
 
 use self::calibrate::CalibrateState;
+use self::overview::{HoveredShortcut, OverviewContext};
+
+/// Which top-level `Settings -> Controller` sub-tab hosts this panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PanelMode {
+    /// Unified Overview: status & prefs card, context pills, dotted diagram,
+    /// and `Action | Controller | Keyboard` table.
+    Overview,
+    /// Dedicated `In-game remaps` sub-tab (`SDL_GAMECONTROLLERCONFIG` profiles).
+    Games,
+    /// Dedicated `Test` sub-tab (60Hz stick circularity, triggers, polling, rumble).
+    Test,
+}
 
 /// The three controller modes in priority order: Test, In games, and Big Picture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +69,7 @@ pub(crate) enum Place {
     Irori,
 }
 
+#[cfg(test)]
 impl Place {
     pub(crate) const ALL: [Place; 3] = [Place::Calibrate, Place::Games, Place::Irori];
 
@@ -197,7 +211,7 @@ pub(super) fn job_label(input: GamepadInput) -> SharedString {
     })
 }
 
-fn glyph_style_label(style: GlyphStyle) -> SharedString {
+pub(super) fn glyph_style_label(style: GlyphStyle) -> SharedString {
     match style {
         GlyphStyle::Auto => t("settings.controller_map.automatic"),
         GlyphStyle::Xbox => "Xbox".into(),
@@ -206,7 +220,7 @@ fn glyph_style_label(style: GlyphStyle) -> SharedString {
     }
 }
 
-fn confirm_label(choice: ConfirmButton) -> SharedString {
+pub(super) fn confirm_label(choice: ConfirmButton) -> SharedString {
     t(match choice {
         ConfirmButton::Auto => "settings.controller_map.confirm.auto",
         ConfirmButton::South => "settings.controller_map.confirm.south",
@@ -283,6 +297,9 @@ pub(super) enum ProfileNameMode {
 
 /// The controller page's Hero interactive button map and live calibration panel.
 pub(crate) struct ButtonMapPanel {
+    pub(super) mode: PanelMode,
+    pub(super) overview_ctx: OverviewContext,
+    hovered_shortcut: Option<HoveredShortcut>,
     pub(super) place: Place,
     pub(super) hovered_job: Option<Job>,
     pub(super) hovered_game_btn: Option<PadButton>,
@@ -294,6 +311,7 @@ pub(crate) struct ButtonMapPanel {
     pub(super) has_mangohud_bin: bool,
     pub(super) base_svgs: HashMap<(Shape, Colours), Arc<Image>>,
     calibrate: CalibrateState,
+    telemetry_active: bool,
     telemetry_guard: Option<gamepad::TelemetryGuard>,
     cal_capture: Option<gamepad::ButtonCapture>,
     focus: FocusHandle,
@@ -309,7 +327,24 @@ impl Focusable for ButtonMapPanel {
 }
 
 impl ButtonMapPanel {
+    #[cfg(test)]
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_with_mode(PanelMode::Overview, window, cx)
+    }
+
+    pub(crate) fn new_overview(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_with_mode(PanelMode::Overview, window, cx)
+    }
+
+    pub(crate) fn new_games(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_with_mode(PanelMode::Games, window, cx)
+    }
+
+    pub(crate) fn new_test(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_with_mode(PanelMode::Test, window, cx)
+    }
+
+    fn new_with_mode(mode: PanelMode, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = models(cx).settings.clone();
         let focus = cx.focus_handle();
         let profile_name_input = cx.new(|cx| {
@@ -327,7 +362,7 @@ impl ButtonMapPanel {
                 if !window.is_window_active() {
                     this.stop_editing(cx);
                     this.release_calibration_guards();
-                } else if this.place == Place::Calibrate {
+                } else if this.place == Place::Calibrate && this.telemetry_active {
                     this.acquire_calibration_guards(cx);
                 }
             }),
@@ -343,7 +378,7 @@ impl ButtonMapPanel {
         ];
         if let Some(model) = gamepad::model(cx) {
             subscriptions.push(cx.observe(&model, |this, model, cx| {
-                if this.place == Place::Calibrate {
+                if this.place == Place::Calibrate && this.telemetry_active {
                     let snap = model.read(cx).telemetry().clone();
                     this.calibrate.absorb(&snap);
                 }
@@ -383,8 +418,16 @@ impl ButtonMapPanel {
             })
             .detach();
         }
-        let mut this = Self {
-            place: Place::Calibrate,
+        let place = match mode {
+            PanelMode::Overview => Place::Irori,
+            PanelMode::Games => Place::Games,
+            PanelMode::Test => Place::Calibrate,
+        };
+        Self {
+            mode,
+            overview_ctx: OverviewContext::InGame,
+            hovered_shortcut: None,
+            place,
             hovered_job: None,
             hovered_game_btn: None,
             hovered_part: None,
@@ -395,15 +438,29 @@ impl ButtonMapPanel {
             has_mangohud_bin,
             base_svgs: HashMap::with_capacity(6),
             calibrate: CalibrateState::default(),
+            telemetry_active: false,
             telemetry_guard: None,
             cal_capture: None,
             focus,
             capture: None,
             images: LruImageCache::new(16, cx),
             _subscriptions: subscriptions,
-        };
-        this.acquire_calibration_guards(cx);
-        this
+        }
+    }
+
+    /// Enable or pause 60Hz telemetry & raw button capture as the `Test` tab
+    /// becomes visible or hidden.
+    pub(crate) fn set_telemetry_active(&mut self, active: bool, cx: &mut Context<Self>) {
+        if self.telemetry_active == active {
+            return;
+        }
+        self.telemetry_active = active;
+        if active && self.place == Place::Calibrate {
+            self.acquire_calibration_guards(cx);
+        } else {
+            self.release_calibration_guards();
+        }
+        cx.notify();
     }
 
     fn acquire_calibration_guards(&mut self, cx: &mut Context<Self>) {
@@ -421,6 +478,7 @@ impl ButtonMapPanel {
         self.cal_capture = None;
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn set_place(&mut self, place: Place, cx: &mut Context<Self>) {
         if self.place == place {
             return;
@@ -431,8 +489,10 @@ impl ButtonMapPanel {
         self.hovered_part = None;
         self.stop_editing(cx);
         if place == Place::Calibrate {
+            self.telemetry_active = true;
             self.acquire_calibration_guards(cx);
         } else {
+            self.telemetry_active = false;
             self.release_calibration_guards();
         }
         cx.notify();
@@ -752,16 +812,11 @@ impl ButtonMapPanel {
 }
 
 impl Render for ButtonMapPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (border, muted_fg, bg, radius) = {
-            let theme = cx.theme();
-            (
-                theme.border,
-                theme.muted_foreground,
-                theme.background,
-                theme.radius,
-            )
-        };
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.mode == PanelMode::Overview && self.place == Place::Irori {
+            return self.render_overview(window, cx);
+        }
+        let muted_fg = cx.theme().muted_foreground;
         let prefs = Self::prefs(cx);
         let map = ButtonMap::from_prefs(&prefs);
         let actual = Self::actual_kind(cx);
@@ -773,6 +828,7 @@ impl Render for ButtonMapPanel {
         let glyphs = Button::new("controller-glyphs")
             .outline()
             .small()
+            .rounded_full()
             .dropdown_caret(true)
             .label(glyph_style_label(prefs.glyphs))
             .dropdown_menu({
@@ -798,183 +854,39 @@ impl Render for ButtonMapPanel {
                 }
             });
 
-        let confirm = Button::new("controller-confirm")
-            .outline()
-            .small()
-            .dropdown_caret(true)
-            .label(confirm_label(prefs.confirm_button))
-            .dropdown_menu({
-                let current = prefs.confirm_button;
-                move |mut menu, _, _| {
-                    for choice in [
-                        ConfirmButton::Auto,
-                        ConfirmButton::South,
-                        ConfirmButton::East,
-                    ] {
-                        menu = menu.item(
-                            PopupMenuItem::new(confirm_label(choice))
-                                .checked(choice == current)
-                                .on_click(move |_, _, cx| {
-                                    let mut next = ButtonMapPanel::prefs(cx);
-                                    next.confirm_button = choice;
-                                    ButtonMapPanel::save(next, cx);
-                                }),
-                        );
-                    }
-                    menu
-                }
-            });
-
         let glyph_auto = (prefs.glyphs == GlyphStyle::Auto).then(|| {
             t_args(
                 "settings.controller_map.resolved_using",
                 &[("value", layout_family_name(shown))],
             )
         });
-        let confirm_auto = (prefs.confirm_button == ConfirmButton::Auto).then(|| {
-            let btn = map
-                .button_for(GamepadInput::Confirm, actual)
-                .map_or("?", |b| shown.button_label(b));
-            t_args("settings.controller_map.resolved_using", &[("value", btn)])
-        });
-
-        let labeled_choice =
-            |label: SharedString, resolved: Option<SharedString>, control: AnyElement| {
-                v_flex()
-                    .gap_1()
-                    .min_w_0()
-                    .child(
-                        h_flex()
-                            .gap_1p5()
-                            .items_center()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(muted_fg)
-                                    .child(label),
-                            )
-                            .when_some(resolved, |row, text| {
-                                row.child(Tag::secondary().xsmall().outline().child(text))
-                            }),
-                    )
-                    .child(control)
-            };
 
         let primary_pad = gamepad::model(cx)
             .and_then(|m| m.read(cx).primary().cloned())
             .or_else(|| gamepad::controllers().into_iter().next());
         let game_pad = Self::active_game_pad(shown, cx);
-        let is_calibrated = map.has_calibration(&game_pad.identity());
-        let clear_calibration = (self.place == Place::Irori && is_calibrated).then(|| {
-            let pad = game_pad.clone();
-            h_flex()
-                .gap_2()
-                .items_center()
-                .child(
-                    Tag::primary()
-                        .xsmall()
-                        .outline()
-                        .child(t("settings.controller_map.calibrated")),
-                )
-                .child(
-                    Button::new("controller-clear-calibration")
-                        .outline()
-                        .small()
-                        .icon(IconName::RotateCcw)
-                        .label(t("settings.controller_map.clear_calibration"))
-                        .on_click(move |_, window, cx| {
-                            let next = ButtonMap::clearing_calibration(
-                                &ButtonMapPanel::prefs(cx),
-                                &pad.identity(),
-                            );
-                            ButtonMapPanel::save(next, cx);
-                            window.push_notification(
-                                Notification::info(t_args(
-                                    "settings.controller_map.wizard.cleared_toast",
-                                    &[("controller", pad.name.as_str())],
-                                )),
-                                cx,
-                            );
-                        }),
-                )
-        });
 
-        let tabs = Place::ALL.into_iter().enumerate().fold(
-            h_flex()
-                .gap_1()
-                .flex_wrap()
-                .p_1()
-                .rounded(radius)
-                .bg(bg.opacity(0.5))
-                .border_1()
-                .border_color(border),
-            |row, (ix, place)| {
-                row.child(
-                    Button::new(("controller-place", ix))
-                        .xsmall()
-                        .ghost()
-                        .selected(self.place == place)
-                        .label(place.label())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set_place(place, cx);
-                        })),
-                )
-            },
-        );
-
-        let rebound = !prefs.buttons.is_empty();
         let top_bar = h_flex()
             .w_full()
             .min_w_0()
             .gap_3()
             .flex_wrap()
-            .items_end()
+            .items_center()
             .justify_between()
             .child(
                 h_flex()
-                    .gap_3()
-                    .flex_wrap()
-                    .items_end()
-                    .child(tabs)
-                    .child(labeled_choice(
-                        t("settings.controller_map.shown_as"),
-                        glyph_auto,
-                        glyphs.into_any_element(),
-                    ))
-                    .when(self.place == Place::Irori, |row| {
-                        row.child(labeled_choice(
-                            t("settings.controller_map.confirm_with"),
-                            confirm_auto,
-                            confirm.into_any_element(),
-                        ))
-                    }),
-            )
-            .child(
-                h_flex()
                     .gap_2()
-                    .flex_wrap()
                     .items_center()
-                    .children(clear_calibration)
-                    .when(self.place == Place::Irori && rebound, |row| {
-                        row.child(
-                            Tag::primary()
-                                .xsmall()
-                                .outline()
-                                .child(t("settings.controller_map.custom")),
-                        )
-                        .child(
-                            Button::new("controller-reset")
-                                .outline()
-                                .small()
-                                .icon(IconName::RotateCcw)
-                                .label(t("settings.controller_map.reset"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let next = ButtonMap::reset(&ButtonMapPanel::prefs(cx));
-                                    ButtonMapPanel::save(next, cx);
-                                    this.stop_editing(cx);
-                                })),
-                        )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_medium()
+                            .text_color(muted_fg)
+                            .child(t("settings.controller_map.shown_as")),
+                    )
+                    .child(glyphs)
+                    .when_some(glyph_auto, |row, text| {
+                        row.child(Tag::secondary().xsmall().outline().child(text))
                     }),
             );
 
@@ -1000,26 +912,6 @@ impl Render for ButtonMapPanel {
             .min_w_0()
             .gap_3()
             .track_focus(&self.focus)
-            .on_action(
-                cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, _, cx| {
-                    let idx = Place::ALL
-                        .iter()
-                        .position(|&p| p == this.place)
-                        .unwrap_or(0);
-                    let prev = (idx + Place::ALL.len() - 1) % Place::ALL.len();
-                    this.set_place(Place::ALL[prev], cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &irori_ui::focus_zones::NextTab, _, cx| {
-                    let idx = Place::ALL
-                        .iter()
-                        .position(|&p| p == this.place)
-                        .unwrap_or(0);
-                    let next = (idx + 1) % Place::ALL.len();
-                    this.set_place(Place::ALL[next], cx);
-                }),
-            )
             .when(
                 self.editing_job.is_some() || self.editing_game_btn.is_some(),
                 |el| el.capture_key_down(cx.listener(Self::on_key_down)),
@@ -1028,5 +920,6 @@ impl Render for ButtonMapPanel {
             .children(steam_card)
             .children(games_toolbar)
             .child(hero_stage)
+            .into_any_element()
     }
 }

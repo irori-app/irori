@@ -356,7 +356,7 @@ impl SettingsView {
         let mut this = Self {
             section: SettingsSection::General,
             general_tab: "basics",
-            controller_tab: "controller",
+            controller_tab: "overview",
             defaults_tab: default_defaults_tab,
             advanced_tab: "artwork",
             search,
@@ -472,6 +472,9 @@ impl SettingsView {
             }
             SettingsSection::Controller => {
                 let normalized = match tab {
+                    "controller" => "overview",
+                    "games" | "remaps" | "in_game_remaps" => "in-game-remaps",
+                    "calibrate" => "test",
                     "big_picture" | "bigpicture" => "big-picture",
                     other => other,
                 };
@@ -1275,11 +1278,13 @@ impl Render for SettingsView {
             };
             let max_width = if !searching && section == SettingsSection::Storage {
                 rems(STORAGE_MAX_WIDTH_REM)
-            } else if !searching
-                && section == SettingsSection::Controller
-                && self.controller_tab == "controller"
-            {
-                rems(118.)
+            } else if !searching && section == SettingsSection::Controller {
+                match self.controller_tab {
+                    "overview" => rems(68.),
+                    "in-game-remaps" => rems(84.),
+                    "test" => rems(118.),
+                    _ => rems(52.),
+                }
             } else {
                 rems(52.)
             };

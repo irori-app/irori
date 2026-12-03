@@ -29,25 +29,26 @@ use crate::appearance::hex;
 use crate::controllers::render_connection_badge;
 
 use super::calibrate::RumbleSide;
+use super::overview::OverviewContext;
 use super::wizard::{calibration_button_name, calibration_cap_label};
 use super::{
-    ButtonMapPanel, Job, Place, entries, entry_for_part, guide_label, is_rebindable,
+    ButtonMapPanel, Job, PanelMode, Place, entries, entry_for_part, guide_label, is_rebindable,
     is_round_button, job_label, job_title, layout_family_name, lit_parts, render_keycap, wizard,
 };
 
 const HERO_WIDTH_FLANKED_REM: f32 = 20.5;
 const HERO_WIDTH_SOLO_REM: f32 = 25.0;
 
-struct OverlaySpec<'a> {
-    shape: Shape,
-    shown: ControllerKind,
-    size: (f32, f32),
-    lit: &'a [Part],
-    active: &'a [Part],
-    remapped_mask: u32,
-    chord_guide: bool,
-    live: &'a LivePadSnapshot,
-    rumble: Option<RumbleSide>,
+pub(super) struct OverlaySpec<'a> {
+    pub(super) shape: Shape,
+    pub(super) shown: ControllerKind,
+    pub(super) size: (f32, f32),
+    pub(super) lit: &'a [Part],
+    pub(super) active: &'a [Part],
+    pub(super) remapped_mask: u32,
+    pub(super) chord_guide: bool,
+    pub(super) live: &'a LivePadSnapshot,
+    pub(super) rumble: Option<RumbleSide>,
 }
 
 fn readout_line(text: SharedString, color: Hsla, bold: bool) -> AnyElement {
@@ -74,7 +75,7 @@ pub(super) struct HeroStageCtx<'a> {
 
 impl ButtonMapPanel {
     /// Cached static base SVG rasterized at most once per `(Shape, Colours)`.
-    fn base_svg_image(&mut self, shape: Shape, colours: &Colours) -> Arc<Image> {
+    pub(super) fn base_svg_image(&mut self, shape: Shape, colours: &Colours) -> Arc<Image> {
         let key = (shape, colours.clone());
         if let Some(existing) = self.base_svgs.get(&key) {
             return Arc::clone(existing);
@@ -120,7 +121,7 @@ impl ButtonMapPanel {
             }))
     }
 
-    fn build_front_overlays(
+    pub(super) fn build_front_overlays(
         &self,
         spec: &OverlaySpec<'_>,
         cx: &mut Context<Self>,
@@ -151,6 +152,12 @@ impl ButtonMapPanel {
         };
         let is_cal = self.place == Place::Calibrate;
         let is_games = self.place == Place::Games;
+        let is_overview = self.mode == PanelMode::Overview;
+        let unlit_fg = if is_overview {
+            fg_muted.opacity(0.32)
+        } else {
+            fg_muted
+        };
 
         let button_is_active = |btn: PadButton| {
             let part = Part::Button(btn);
@@ -172,7 +179,7 @@ impl ButtonMapPanel {
                 .items_center()
                 .justify_center()
                 .text_xs()
-                .text_color(if lit_on { fg_main } else { fg_muted })
+                .text_color(if lit_on { fg_main } else { unlit_fg })
                 .child(label)
                 .into_any_element()
         };
@@ -262,7 +269,7 @@ impl ButtonMapPanel {
                 } else if is_rem {
                     fg_main
                 } else {
-                    fg_muted
+                    unlit_fg
                 };
                 hit = hit
                     .when(is_act, |el| el.bg(primary).border_2().border_color(ring))
@@ -312,7 +319,7 @@ impl ButtonMapPanel {
             } else if is_rem || is_lit {
                 fg_main
             } else {
-                fg_muted
+                unlit_fg
             };
 
             let mut hit = self
@@ -338,7 +345,12 @@ impl ButtonMapPanel {
                     },
                 );
 
-            if !is_cal {
+            let overview_chord_view = self.mode == PanelMode::Overview
+                && matches!(
+                    self.overview_ctx,
+                    OverviewContext::InGame | OverviewContext::OutsideGames
+                );
+            if !is_cal && !overview_chord_view {
                 hit = hit.on_click(cx.listener(move |this, _, window, cx| {
                     if this.place == Place::Games {
                         if let Some(logical) = this.editing_game_btn {
@@ -494,7 +506,7 @@ impl ButtonMapPanel {
                     } else if is_rem || lit.contains(&click_part) {
                         fg_main
                     } else {
-                        fg_muted
+                        unlit_fg
                     })
                     .child(if is_games {
                         calibration_cap_label(click_btn, shown)
@@ -556,7 +568,10 @@ impl ButtonMapPanel {
             let (ux, uy) = drawing::spot(shape, Part::Button(PadButton::DPadUp));
             let (_, dy) = drawing::spot(shape, Part::Button(PadButton::DPadDown));
             let d = w * 0.14;
-            let dpad_act = active.contains(&Part::Button(PadButton::DPadUp));
+            let dpad_act = active.contains(&Part::Button(PadButton::DPadUp))
+                || active.contains(&Part::Button(PadButton::DPadLeft));
+            let dpad_lit = lit.contains(&Part::Button(PadButton::DPadUp))
+                || lit.contains(&Part::Button(PadButton::DPadLeft));
             let dpad_hit = self
                 .part_hover_target(
                     "ctrl-hit-dpad",
@@ -566,6 +581,11 @@ impl ButtonMapPanel {
                 )
                 .rounded_full()
                 .when(dpad_act, |el| el.border_2().border_color(ring))
+                .when(!dpad_act && dpad_lit, |el| {
+                    el.bg(primary.opacity(0.08))
+                        .border_1()
+                        .border_color(primary.opacity(0.32))
+                })
                 .into_any_element();
             overlays.push(dpad_hit);
         }
@@ -813,8 +833,9 @@ impl ButtonMapPanel {
                     Button::new("controller-remap-wizard")
                         .primary()
                         .small()
+                        .rounded_full()
                         .h_8()
-                        .px_3()
+                        .px_3p5()
                         .accessibility_label(label_text.clone())
                         .disabled(disabled)
                         .when(disabled, |btn| {
@@ -1095,6 +1116,7 @@ impl ButtonMapPanel {
                     .when(selected, |btn| btn.primary())
                     .when(!selected, |btn| btn.outline())
                     .xsmall()
+                    .rounded_full()
                     .label(shown.button_label(b))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.assign(job, b, window, cx);
@@ -1119,6 +1141,7 @@ impl ButtonMapPanel {
                             Button::new("dock-cancel-edit")
                                 .ghost()
                                 .xsmall()
+                                .rounded_full()
                                 .label(t("settings.common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| this.stop_editing(cx))),
                         ),
@@ -1155,6 +1178,7 @@ impl ButtonMapPanel {
                     .when(selected, |btn| btn.primary())
                     .when(!selected, |btn| btn.outline())
                     .xsmall()
+                    .rounded_full()
                     .label(calibration_cap_label(b, shown))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.assign_game_button(logical, b, cx);
@@ -1179,6 +1203,7 @@ impl ButtonMapPanel {
                             Button::new("dock-cancel-game-edit")
                                 .ghost()
                                 .xsmall()
+                                .rounded_full()
                                 .label(t("settings.common.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| this.stop_editing(cx))),
                         ),
@@ -1272,6 +1297,7 @@ impl ButtonMapPanel {
                 Button::new(("dock-remap-chip", ix))
                     .outline()
                     .xsmall()
+                    .rounded_full()
                     .icon(IconName::X)
                     .label(label)
                     .on_click(cx.listener(move |this, _, _, cx| {

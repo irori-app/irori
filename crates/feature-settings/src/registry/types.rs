@@ -271,6 +271,10 @@ pub enum PanelKind {
     /// What each controller button does, drawn on the controller, with the
     /// buttons' jobs changeable.
     ButtonMap,
+    /// Per-controller in-game remap profiles exported via `SDL_GAMECONTROLLERCONFIG`.
+    GameRemaps,
+    /// Live 60Hz controller tester (sticks, circularity, triggers, polling, rumble).
+    ControllerTest,
     /// The quick launcher's shortcut: its keys, or the lines to bind.
     QuickLaunch,
     /// Named folders games install into, and moving their games.

@@ -102,6 +102,7 @@ impl ButtonMapPanel {
             .debug_selector(|| "controller-game-profile-select".into())
             .outline()
             .small()
+            .rounded_full()
             .dropdown_caret(true)
             .label(active_name.clone())
             .dropdown_menu(move |mut menu, _, _| {
@@ -144,6 +145,7 @@ impl ButtonMapPanel {
                     .debug_selector(|| "controller-profile-new".into())
                     .outline()
                     .small()
+                    .rounded_full()
                     .icon(IconName::Plus)
                     .label(t("settings.controller_map.games.profile_new"))
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -154,6 +156,7 @@ impl ButtonMapPanel {
                 Button::new("controller-profile-duplicate")
                     .outline()
                     .small()
+                    .rounded_full()
                     .icon(IconName::Copy)
                     .tooltip(t("settings.controller_map.games.profile_duplicate"))
                     .accessibility_label(t("settings.controller_map.games.profile_duplicate"))
@@ -166,6 +169,7 @@ impl ButtonMapPanel {
                     Button::new("controller-profile-rename")
                         .outline()
                         .small()
+                        .rounded_full()
                         .icon(IconName::Pencil)
                         .tooltip(t("settings.controller_map.games.profile_rename"))
                         .accessibility_label(t("settings.controller_map.games.profile_rename"))
@@ -182,6 +186,7 @@ impl ButtonMapPanel {
                     Button::new("controller-profile-delete")
                         .outline()
                         .small()
+                        .rounded_full()
                         .icon(IconName::Trash)
                         .tooltip(t("settings.controller_map.games.profile_delete"))
                         .accessibility_label(t("settings.controller_map.games.profile_delete"))
@@ -195,6 +200,7 @@ impl ButtonMapPanel {
                     Button::new("controller-profile-reset")
                         .outline()
                         .small()
+                        .rounded_full()
                         .icon(IconName::RotateCcw)
                         .label(t("settings.controller_map.games.reset"))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -238,6 +244,7 @@ impl ButtonMapPanel {
                     Button::new("controller-profile-name-save")
                         .primary()
                         .small()
+                        .rounded_full()
                         .icon(IconName::Check)
                         .label(confirm_label)
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -248,6 +255,7 @@ impl ButtonMapPanel {
                     Button::new("controller-profile-name-cancel")
                         .ghost()
                         .small()
+                        .rounded_full()
                         .icon(IconName::X)
                         .label(t("settings.common.cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -408,6 +416,7 @@ impl ButtonMapPanel {
                             .debug_selector(|| "controller-steam-copy".into())
                             .primary()
                             .xsmall()
+                            .rounded_full()
                             .icon(IconName::Copy)
                             .label(copy_label)
                             .on_click(move |_, window, cx| {
@@ -426,6 +435,7 @@ impl ButtonMapPanel {
                         Button::new("controller-steam-how-to")
                             .outline()
                             .xsmall()
+                            .rounded_full()
                             .icon(IconName::CircleQuestionMark)
                             .label(how_to_label)
                             .on_click(move |_, window, cx| {

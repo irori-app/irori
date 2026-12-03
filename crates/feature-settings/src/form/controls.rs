@@ -292,7 +292,17 @@ impl SettingsForm {
     ) {
         let view: Option<AnyView> = match kind {
             PanelKind::Controllers => Some(cx.new(ControllersPanel::new).into()),
-            PanelKind::ButtonMap => Some(cx.new(|cx| ButtonMapPanel::new(window, cx)).into()),
+            PanelKind::ButtonMap => {
+                Some(cx.new(|cx| ButtonMapPanel::new_overview(window, cx)).into())
+            }
+            PanelKind::GameRemaps => {
+                Some(cx.new(|cx| ButtonMapPanel::new_games(window, cx)).into())
+            }
+            PanelKind::ControllerTest => {
+                let entity = cx.new(|cx| ButtonMapPanel::new_test(window, cx));
+                self.controller_test_panel = Some(entity.clone());
+                Some(entity.into())
+            }
             PanelKind::Overlay => Some(cx.new(OverlayPanel::new).into()),
             PanelKind::EosOverlay => crate::stores::epic(cx)
                 .map(|epic| cx.new(|cx| EosOverlayPanel::new(epic, window, cx)).into()),

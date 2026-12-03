@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// How often Irori backs up on its own.
@@ -155,6 +157,70 @@ impl Default for AchievementToastPrefs {
     }
 }
 
+/// Single-button action triggered by holding Guide and pressing a button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OverlayChordAction {
+    Screenshot,
+    Clip,
+    Moment,
+}
+
+impl OverlayChordAction {
+    pub const ALL: [Self; 3] = [Self::Screenshot, Self::Clip, Self::Moment];
+
+    /// Stable key in [`OverlayPrefs::chords`].
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Screenshot => "screenshot",
+            Self::Clip => "clip",
+            Self::Moment => "moment",
+        }
+    }
+
+    /// Default button id (`PadButton::id`) for this action.
+    pub const fn default_button(self) -> &'static str {
+        match self {
+            Self::Screenshot => "right_shoulder",
+            Self::Clip => "west",
+            Self::Moment => "north",
+        }
+    }
+}
+
+/// Pair of buttons used with Guide held to adjust system volume.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VolumeChordMode {
+    DPadVertical,
+    DPadHorizontal,
+    Shoulders,
+}
+
+impl VolumeChordMode {
+    pub const ALL: [Self; 3] = [Self::DPadVertical, Self::DPadHorizontal, Self::Shoulders];
+
+    /// Stable id stored under `chords["volume"]`.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::DPadVertical => "dpad_vertical",
+            Self::DPadHorizontal => "dpad_horizontal",
+            Self::Shoulders => "shoulders",
+        }
+    }
+
+    /// Parse a stored volume chord mode id.
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "dpad_vertical" => Some(Self::DPadVertical),
+            "dpad_horizontal" => Some(Self::DPadHorizontal),
+            "shoulders" => Some(Self::Shoulders),
+            _ => None,
+        }
+    }
+}
+
+/// Sentinel stored in [`OverlayPrefs::chords`] when a chord is turned off.
+pub const CHORD_NONE: &str = "none";
+
 /// The in-game overlay (`iroriOverlay`): Guide over a game Irori started
 /// opens it instead of Big Picture. Off by default while it is in beta.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,15 +229,15 @@ pub struct OverlayPrefs {
     pub enabled: bool,
     /// Where the panel sits on the screen.
     pub side: OverlaySide,
-    /// Guide + RB (R1) takes a screenshot.
+    /// Guide + RB (R1) takes a screenshot (or custom button in `chords`).
     pub screenshot_chord: bool,
     /// Windows and macOS: Ctrl+Shift+S (⌃⇧S) takes a screenshot while a game
     /// Irori started runs, with or without the overlay.
     pub screenshot_key: bool,
-    /// Guide + Up/Down change the system's volume.
+    /// Guide + Up/Down change the system's volume (or custom pair in `chords`).
     pub volume_chords: bool,
     /// Guide + Y (Triangle) marks the moment: a screenshot and a journal
-    /// note to write later (`momentChord`).
+    /// note to write later (`momentChord`, or custom button in `chords`).
     pub moment_chord: bool,
     /// How far one press of a volume control moves a volume, in percent
     /// (see [`Self::volume_step`]).
@@ -181,6 +247,12 @@ pub struct OverlayPrefs {
     /// Back + Start (View + Menu) together open and close the overlay where
     /// Guide can't be read while a game has the focus (Windows' XInput).
     pub back_start: bool,
+    /// Custom Guide + button bindings (`chords`): maps `"screenshot"`, `"clip"`,
+    /// `"moment"` to a button id (`"right_shoulder"`, `"west"`, `"north"`, etc.)
+    /// or `"none"`, and `"volume"` to `"dpad_vertical"`, `"dpad_horizontal"`,
+    /// or `"shoulders"`. Missing keys use the defaults above.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub chords: BTreeMap<String, String>,
 }
 
 impl Default for OverlayPrefs {
@@ -195,6 +267,7 @@ impl Default for OverlayPrefs {
             volume_step: 5,
             level_notice: true,
             back_start: true,
+            chords: BTreeMap::new(),
         }
     }
 }
@@ -203,6 +276,108 @@ impl OverlayPrefs {
     /// [`Self::volume_step`] within the offered range, 1 to 25 percent.
     pub fn volume_step(&self) -> i32 {
         self.volume_step.clamp(1, 25) as i32
+    }
+
+    /// Effective button id for a single-button Guide chord, or `None` if off.
+    pub fn chord_button(&self, action: OverlayChordAction) -> Option<&str> {
+        let enabled = match action {
+            OverlayChordAction::Screenshot => self.screenshot_chord,
+            OverlayChordAction::Moment => self.moment_chord,
+            OverlayChordAction::Clip => true,
+        };
+        if !enabled {
+            return None;
+        }
+        match self.chords.get(action.key()).map(String::as_str) {
+            Some(CHORD_NONE) => None,
+            Some(id) if !id.is_empty() => Some(id),
+            _ => Some(action.default_button()),
+        }
+    }
+
+    /// Assign a button id to a single-button Guide chord, or turn it off (`None`).
+    /// Swaps cleanly if another single-button chord already uses `button`, and
+    /// avoids shoulder conflicts with volume chords.
+    pub fn set_chord_button(&mut self, action: OverlayChordAction, button: Option<&str>) {
+        let previous = self.chord_button(action).map(str::to_owned);
+        match button {
+            None => match action {
+                OverlayChordAction::Screenshot => self.screenshot_chord = false,
+                OverlayChordAction::Moment => self.moment_chord = false,
+                OverlayChordAction::Clip => {
+                    self.chords
+                        .insert(action.key().to_owned(), CHORD_NONE.to_owned());
+                }
+            },
+            Some(btn) => {
+                if let Some(other) = OverlayChordAction::ALL
+                    .into_iter()
+                    .find(|&other| other != action && self.chord_button(other) == Some(btn))
+                {
+                    if let Some(prev) = previous.as_deref() {
+                        self.store_chord_button(other, prev);
+                    } else {
+                        self.set_chord_button(other, None);
+                    }
+                }
+                if matches!(btn, "left_shoulder" | "right_shoulder")
+                    && self.volume_chord_mode() == Some(VolumeChordMode::Shoulders)
+                {
+                    self.chords.remove("volume");
+                }
+                self.store_chord_button(action, btn);
+            }
+        }
+    }
+
+    fn store_chord_button(&mut self, action: OverlayChordAction, btn: &str) {
+        match action {
+            OverlayChordAction::Screenshot => self.screenshot_chord = true,
+            OverlayChordAction::Moment => self.moment_chord = true,
+            OverlayChordAction::Clip => {}
+        }
+        if btn == action.default_button() {
+            self.chords.remove(action.key());
+        } else {
+            self.chords.insert(action.key().to_owned(), btn.to_owned());
+        }
+    }
+
+    /// Effective volume chord pair, or `None` if volume chords are off.
+    pub fn volume_chord_mode(&self) -> Option<VolumeChordMode> {
+        if !self.volume_chords {
+            return None;
+        }
+        match self.chords.get("volume").map(String::as_str) {
+            Some(CHORD_NONE) => None,
+            Some(id) => Some(VolumeChordMode::from_id(id).unwrap_or(VolumeChordMode::DPadVertical)),
+            None => Some(VolumeChordMode::DPadVertical),
+        }
+    }
+
+    /// Set the volume chord pair, or turn volume chords off (`None`).
+    pub fn set_volume_chord_mode(&mut self, mode: Option<VolumeChordMode>) {
+        let Some(mode) = mode else {
+            self.volume_chords = false;
+            return;
+        };
+        self.volume_chords = true;
+        if mode == VolumeChordMode::Shoulders {
+            for action in OverlayChordAction::ALL {
+                if matches!(
+                    self.chord_button(action),
+                    Some("left_shoulder" | "right_shoulder")
+                ) {
+                    self.set_chord_button(action, None);
+                }
+            }
+        }
+        if mode == VolumeChordMode::DPadVertical {
+            self.chords.remove("volume");
+        } else {
+            self.chords
+                .insert("volume".to_owned(), mode.id().to_owned());
+        }
     }
 }
 

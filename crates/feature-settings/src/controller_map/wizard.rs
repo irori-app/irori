@@ -467,6 +467,7 @@ impl CalibrationWizard {
                         Button::new("wizard-back")
                             .outline()
                             .small()
+                            .rounded_full()
                             .disabled(self.step == 0)
                             .label(t("settings.controller_map.wizard.back"))
                             .on_click(cx.listener(|this, _, _, cx| this.go_back(cx))),
@@ -475,6 +476,7 @@ impl CalibrationWizard {
                         Button::new("wizard-skip")
                             .ghost()
                             .small()
+                            .rounded_full()
                             .label(t("settings.controller_map.wizard.skip"))
                             .on_click(cx.listener(|this, _, _, cx| this.skip_step(cx))),
                     ),
@@ -483,6 +485,7 @@ impl CalibrationWizard {
                 Button::new("wizard-cancel")
                     .ghost()
                     .small()
+                    .rounded_full()
                     .label(t("settings.controller_map.wizard.cancel"))
                     .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
             );
@@ -606,6 +609,7 @@ impl CalibrationWizard {
                 Button::new("wizard-start-over")
                     .outline()
                     .small()
+                    .rounded_full()
                     .icon(IconName::RotateCcw)
                     .label(t("settings.controller_map.wizard.start_over"))
                     .on_click(cx.listener(|this, _, _, cx| this.start_over(cx))),
@@ -617,6 +621,7 @@ impl CalibrationWizard {
                         Button::new("wizard-review-cancel")
                             .ghost()
                             .small()
+                            .rounded_full()
                             .label(t("settings.controller_map.wizard.cancel"))
                             .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
                     )
@@ -624,6 +629,7 @@ impl CalibrationWizard {
                         Button::new("wizard-save")
                             .primary()
                             .small()
+                            .rounded_full()
                             .label(t("settings.controller_map.wizard.save"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.save_and_close(window, cx)),

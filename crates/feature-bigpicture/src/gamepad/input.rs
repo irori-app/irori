@@ -702,42 +702,83 @@ pub enum Chord {
     MarkMoment,
 }
 
-/// Which of the in-game overlay's chords are on (`iroriOverlay`'s
-/// `screenshotChord`, `volumeChords` and `momentChord`, while the overlay
-/// is).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Which Guide + button chords are active (`iroriOverlay`'s custom chord
+/// bindings and overlay toggles).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Chords {
-    pub screenshot: bool,
-    pub volume: bool,
-    pub moment: bool,
+    /// Save a clip of the replay buffer (active even when the overlay is off,
+    /// unless explicitly turned off by the user).
+    pub clip: Option<PadButton>,
+    /// Take a screenshot (requires the overlay to be on and available).
+    pub screenshot: Option<PadButton>,
+    /// Mark a moment in the journal (requires the overlay to be on and available).
+    pub moment: Option<PadButton>,
+    /// `(volume_up, volume_down)` button pair (requires the overlay to be on and available).
+    pub volume: Option<(PadButton, PadButton)>,
+}
+
+impl Default for Chords {
+    fn default() -> Self {
+        Self {
+            clip: Some(PadButton::West),
+            screenshot: None,
+            moment: None,
+            volume: None,
+        }
+    }
 }
 
 impl Chords {
-    /// The chords the overlay's settings turn on; none while it is off or
-    /// the system has no overlay (`available`).
+    /// Resolve the active Guide chords from `prefs`. Overlay-only chords
+    /// (screenshot, moment, volume) are active only while the overlay is
+    /// enabled and supported on this system (`available`).
     pub fn from_prefs(prefs: &irori_core::settings::OverlayPrefs, available: bool) -> Self {
+        use irori_core::settings::{OverlayChordAction, VolumeChordMode};
         let on = available && prefs.enabled;
-        Chords {
-            screenshot: on && prefs.screenshot_chord,
-            volume: on && prefs.volume_chords,
-            moment: on && prefs.moment_chord,
+        let button_for = |action: OverlayChordAction| -> Option<PadButton> {
+            prefs.chord_button(action).and_then(PadButton::from_any_id)
+        };
+        let volume = if on {
+            prefs.volume_chord_mode().map(|mode| match mode {
+                VolumeChordMode::DPadVertical => (PadButton::DPadUp, PadButton::DPadDown),
+                VolumeChordMode::DPadHorizontal => (PadButton::DPadRight, PadButton::DPadLeft),
+                VolumeChordMode::Shoulders => (PadButton::RightShoulder, PadButton::LeftShoulder),
+            })
+        } else {
+            None
+        };
+        Self {
+            clip: button_for(OverlayChordAction::Clip),
+            screenshot: on
+                .then(|| button_for(OverlayChordAction::Screenshot))
+                .flatten(),
+            moment: on.then(|| button_for(OverlayChordAction::Moment)).flatten(),
+            volume,
         }
     }
 }
 
 impl Chord {
-    /// The chord `input` makes with Guide. Only the clip is there without
-    /// the in-game overlay's shortcuts (`chords`), which come with its
-    /// settings.
-    pub fn of(input: GamepadInput, chords: Chords) -> Option<Self> {
-        match input {
-            GamepadInput::Alt => Some(Chord::Clip),
-            GamepadInput::NextPage if chords.screenshot => Some(Chord::Screenshot),
-            GamepadInput::Up if chords.volume => Some(Chord::VolumeUp),
-            GamepadInput::Down if chords.volume => Some(Chord::VolumeDown),
-            GamepadInput::Menu | GamepadInput::Search if chords.moment => Some(Chord::MarkMoment),
-            _ => None,
+    /// The chord `button` makes with Guide held.
+    pub fn of(button: PadButton, chords: Chords) -> Option<Self> {
+        if chords.screenshot == Some(button) {
+            return Some(Chord::Screenshot);
         }
+        if chords.clip == Some(button) {
+            return Some(Chord::Clip);
+        }
+        if chords.moment == Some(button) {
+            return Some(Chord::MarkMoment);
+        }
+        if let Some((up, down)) = chords.volume {
+            if button == up {
+                return Some(Chord::VolumeUp);
+            }
+            if button == down {
+                return Some(Chord::VolumeDown);
+            }
+        }
+        None
     }
 }
 
@@ -1091,49 +1132,69 @@ mod tests {
 
     #[test]
     fn chords_follow_the_overlay_settings() {
-        use GamepadInput::*;
+        use irori_core::settings::{OverlayChordAction, OverlayPrefs, VolumeChordMode};
+
         let off = Chords::default();
         let on = Chords {
-            screenshot: true,
-            volume: true,
-            moment: true,
+            clip: Some(PadButton::West),
+            screenshot: Some(PadButton::RightShoulder),
+            moment: Some(PadButton::North),
+            volume: Some((PadButton::DPadUp, PadButton::DPadDown)),
         };
-        assert_eq!(Chord::of(Alt, off), Some(Chord::Clip));
-        assert_eq!(Chord::of(Alt, on), Some(Chord::Clip));
-        assert_eq!(Chord::of(NextPage, off), None);
-        assert_eq!(Chord::of(NextPage, on), Some(Chord::Screenshot));
-        assert_eq!(Chord::of(Up, on), Some(Chord::VolumeUp));
-        assert_eq!(Chord::of(Down, on), Some(Chord::VolumeDown));
-        assert_eq!(Chord::of(Up, off), None);
-        assert_eq!(Chord::of(Confirm, on), None);
-        assert_eq!(Chord::of(PrevPage, on), None);
-        assert_eq!(Chord::of(Menu, on), Some(Chord::MarkMoment));
-        assert_eq!(Chord::of(Menu, off), None);
-        // Each can be turned off on its own.
-        let shots = Chords {
-            screenshot: true,
-            volume: false,
-            moment: true,
-        };
-        assert_eq!(Chord::of(NextPage, shots), Some(Chord::Screenshot));
-        assert_eq!(Chord::of(Up, shots), None);
-        let volume = Chords {
-            screenshot: false,
-            volume: true,
-            moment: false,
-        };
-        assert_eq!(Chord::of(NextPage, volume), None);
-        assert_eq!(Chord::of(Down, volume), Some(Chord::VolumeDown));
-        assert_eq!(Chord::of(Menu, volume), None, "moment chord off");
-        let prefs = irori_core::settings::OverlayPrefs {
+        assert_eq!(Chord::of(PadButton::West, off), Some(Chord::Clip));
+        assert_eq!(Chord::of(PadButton::West, on), Some(Chord::Clip));
+        assert_eq!(Chord::of(PadButton::RightShoulder, off), None);
+        assert_eq!(
+            Chord::of(PadButton::RightShoulder, on),
+            Some(Chord::Screenshot)
+        );
+        assert_eq!(Chord::of(PadButton::DPadUp, on), Some(Chord::VolumeUp));
+        assert_eq!(Chord::of(PadButton::DPadDown, on), Some(Chord::VolumeDown));
+        assert_eq!(Chord::of(PadButton::DPadUp, off), None);
+        assert_eq!(Chord::of(PadButton::South, on), None);
+        assert_eq!(Chord::of(PadButton::LeftShoulder, on), None);
+        assert_eq!(Chord::of(PadButton::North, on), Some(Chord::MarkMoment));
+        assert_eq!(Chord::of(PadButton::North, off), None);
+
+        // Each can be turned off or remapped on its own.
+        let mut prefs = OverlayPrefs {
             enabled: true,
             volume_chords: false,
             ..Default::default()
         };
+        let shots = Chords {
+            clip: Some(PadButton::West),
+            screenshot: Some(PadButton::RightShoulder),
+            moment: Some(PadButton::North),
+            volume: None,
+        };
         assert_eq!(Chords::from_prefs(&prefs, true), shots);
         assert_eq!(Chords::from_prefs(&prefs, false), off, "not on this system");
-        let disabled = irori_core::settings::OverlayPrefs::default();
+
+        // Custom button remapping & swap avoidance.
+        prefs.set_chord_button(OverlayChordAction::Screenshot, Some("left_shoulder"));
+        prefs.set_chord_button(OverlayChordAction::Clip, Some("south"));
+        prefs.set_volume_chord_mode(Some(VolumeChordMode::DPadHorizontal));
+        let custom = Chords::from_prefs(&prefs, true);
+        assert_eq!(
+            Chord::of(PadButton::LeftShoulder, custom),
+            Some(Chord::Screenshot)
+        );
+        assert_eq!(Chord::of(PadButton::South, custom), Some(Chord::Clip));
+        assert_eq!(
+            Chord::of(PadButton::DPadRight, custom),
+            Some(Chord::VolumeUp)
+        );
+        assert_eq!(
+            Chord::of(PadButton::DPadLeft, custom),
+            Some(Chord::VolumeDown)
+        );
+
+        // Disabling Clip works even with the overlay off.
+        let mut disabled = OverlayPrefs::default();
         assert_eq!(Chords::from_prefs(&disabled, true), off, "overlay off");
+        disabled.set_chord_button(OverlayChordAction::Clip, None);
+        assert_eq!(Chords::from_prefs(&disabled, true).clip, None);
     }
 
     #[test]
