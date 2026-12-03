@@ -45,6 +45,7 @@ Store protocol parsers, cryptography wrappers, archive handlers, script interpre
 - `crates/app-update` (`crates/app-update/src/lib.rs`)
 - `crates/depot` (`crates/depot/src/lib.rs`)
 - `crates/epic` (`crates/epic/src/lib.rs`)
+- `crates/file-achievements` (`crates/file-achievements/src/lib.rs`)
 - `crates/gog` (`crates/gog/src/lib.rs`)
 - `crates/gog-galaxy` (`crates/gog-galaxy/src/lib.rs`)
 - `crates/itch` (`crates/itch/src/lib.rs`)

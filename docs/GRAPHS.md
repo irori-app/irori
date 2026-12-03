@@ -45,6 +45,7 @@ flowchart TD
         Ludusavi["irori-ludusavi (crates/ludusavi)"]
         Sunshine["irori-sunshine (crates/sunshine)"]
         WebDownloads["irori-web-downloads (crates/web-downloads)"]
+        FileAchievements["irori-file-achievements (crates/file-achievements)"]
         Extras["irori-extras (crates/extras)"]
     end
 
