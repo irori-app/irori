@@ -1330,21 +1330,21 @@ pub fn umu_data_dir() -> Option<PathBuf> {
     dirs::data_dir().map(|d| d.join("umu"))
 }
 
-/// Run a Windows command inside the game's prefix (winecfg, regedit, an exe).
-/// When `wait` is false, returns as soon as the process started.
-pub async fn run_in_prefix(
-    app: &AppSettings,
-    settings: &GameSettings,
+/// A Windows command or URI prepared to run inside a game's Wine prefix,
+/// ready for the caller to spawn and track.
+#[derive(Debug, Clone)]
+pub struct PreparedPrefixCommand {
+    pub command: irori_core::process::CommandSpec,
+    pub wine: WineInstallation,
+    pub prefix: PathBuf,
+}
+
+fn build_prefix_command(
     target: Target<'_>,
     argv: Vec<String>,
     wait: bool,
-    ctx: OpContext,
-) -> Result<ExecResult> {
-    if argv.is_empty() {
-        bail!("nothing to run");
-    }
-    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
-    let effective = with_wine(settings, &wc.wine);
+    wc: &WineContext,
+) -> WineCommand {
     let mut cmd = WineCommand::new(argv);
     cmd.env = env::wrapper_env(target.id);
     cmd.install_path = target.game.install_path();
@@ -1369,6 +1369,84 @@ pub async fn run_in_prefix(
     } else {
         cmd.detach = true;
     }
+    cmd
+}
+
+/// Prepare a Windows command (an `.exe`, `.msi`, `.bat`, `winecfg`, `regedit`…)
+/// to run inside the game's prefix without spawning it yet, so the caller can
+/// spawn, log, and track it like a running session.
+pub async fn prepare_in_prefix(
+    app: &AppSettings,
+    settings: &GameSettings,
+    target: Target<'_>,
+    argv: Vec<String>,
+    ctx: OpContext,
+) -> Result<PreparedPrefixCommand> {
+    if argv.is_empty() {
+        bail!("nothing to run");
+    }
+    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let effective = with_wine(settings, &wc.wine);
+    let cmd = build_prefix_command(target, argv, false, &wc);
+    ACTIVE
+        .lock()
+        .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
+    let command = prefix::prepare_wine_spec(app, &effective, &wc, &cmd, &ctx).await?;
+    Ok(PreparedPrefixCommand {
+        command,
+        wine: wc.wine,
+        prefix: wc.prefix,
+    })
+}
+
+/// Prepare a forwarded URI (`ddnet:…`) to open inside the game's prefix without
+/// spawning it yet, so the caller can spawn, log, and track it.
+pub async fn prepare_uri_in_prefix(
+    app: &AppSettings,
+    settings: &GameSettings,
+    target: Target<'_>,
+    uri: &str,
+    ctx: OpContext,
+) -> Result<PreparedPrefixCommand> {
+    if !windows_uri::is_forwarded_uri(uri) {
+        bail!("Irori doesn't open this kind of link in a Wine prefix");
+    }
+    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let effective = with_wine(settings, &wc.wine);
+    let mut cmd = windows_uri::wine_command(&wc, uri);
+    let mut env = env::wrapper_env(target.id);
+    env.append(&mut cmd.env);
+    cmd.env = env;
+    cmd.install_path = target.game.install_path();
+    cmd.game_id = target.folder_id();
+    cmd.detach = true;
+    ACTIVE
+        .lock()
+        .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
+    let command = prefix::prepare_wine_spec(app, &effective, &wc, &cmd, &ctx).await?;
+    Ok(PreparedPrefixCommand {
+        command,
+        wine: wc.wine,
+        prefix: wc.prefix,
+    })
+}
+
+/// Run a Windows command inside the game's prefix (winecfg, regedit, an exe).
+/// When `wait` is false, returns as soon as the process started.
+pub async fn run_in_prefix(
+    app: &AppSettings,
+    settings: &GameSettings,
+    target: Target<'_>,
+    argv: Vec<String>,
+    wait: bool,
+    ctx: OpContext,
+) -> Result<ExecResult> {
+    if argv.is_empty() {
+        bail!("nothing to run");
+    }
+    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let effective = with_wine(settings, &wc.wine);
+    let cmd = build_prefix_command(target, argv, wait, &wc);
     prefix::run_wine(app, &effective, &wc, cmd, &ctx).await
 }
 
@@ -1426,6 +1504,11 @@ pub async fn kill_prefix(settings: &GameSettings) -> Result<()> {
     }
 }
 
+/// Kill every process in a specific Wine build and prefix (`wineserver -k`).
+pub async fn kill_wine_prefix(wine: &WineInstallation, prefix: &Path) -> Result<()> {
+    prefix::kill(wine, prefix).await
+}
+
 /// Kill every process in a game's prefix, resolving the default prefix from
 /// the game (preferred over [`kill_prefix`]).
 pub async fn kill_game_prefix(
@@ -1436,6 +1519,15 @@ pub async fn kill_game_prefix(
     let prefix = prefix_path(app, settings, game);
     let wine = if discovery::is_usable(&settings.wine_version) {
         settings.wine_version.clone()
+    } else if discovery::is_usable(&app.game.wine_version) {
+        app.game.wine_version.clone()
+    } else if let Some((recorded, _)) = ACTIVE
+        .lock()
+        .get(&fingerprint(settings))
+        .cloned()
+        .filter(|(w, _)| discovery::is_usable(w))
+    {
+        recorded
     } else {
         app.game.wine_version.clone()
     };
@@ -1532,6 +1624,12 @@ pub fn enclosing_wine_prefix(path: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Wait until every process in a specific Wine build and prefix has exited
+/// (`wineserver -w`).
+pub async fn wait_wine_prefix(wine: &WineInstallation, prefix: &Path) -> Result<()> {
+    prefix::wait(wine, prefix).await
 }
 
 /// Wait until every process in the game's prefix has exited (`wineserver -w`).

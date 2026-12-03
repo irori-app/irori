@@ -2460,3 +2460,219 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     assert!(b.settings.app().steam_local);
     assert!(steam_active.load(Ordering::Relaxed) >= 1);
 }
+
+#[cfg(unix)]
+fn setup_windows_file_backend(
+    app_name: &str,
+    wine_script: &str,
+) -> (tempfile::TempDir, Backend, irori_core::GameId) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    isolate_paths();
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("prefix");
+    std::fs::create_dir_all(prefix.join("dosdevices")).unwrap();
+    std::fs::create_dir_all(prefix.join("drive_c")).unwrap();
+    for reg in ["system.reg", "user.reg", "userdef.reg"] {
+        std::fs::write(prefix.join(reg), "").unwrap();
+    }
+    let fake_wine = dir.path().join("fake-wine");
+    std::fs::write(&fake_wine, wine_script).unwrap();
+    std::fs::set_permissions(&fake_wine, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let fake_wineserver = dir.path().join("fake-wineserver");
+    let ws_log = dir.path().join("wineserver.log");
+    std::fs::write(
+        &fake_wineserver,
+        format!(
+            "#!/bin/sh\necho \"$*\" >> \"{}\"\nexit 0\n",
+            ws_log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_wineserver, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: app_name.into(),
+            title: "ExampleGame1".into(),
+            is_installed: true,
+            install: Some(irori_core::InstalledInfo {
+                install_path: dir.path().display().to_string(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let id = game.id();
+    let store: irori_core::DynStore = Arc::new(PlayStore {
+        game,
+        command: irori_core::process::CommandSpec::new("true"),
+        saves_fail: false,
+    });
+    let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
+    b.settings
+        .set_game_value(&id, "disableUMU", Some(serde_json::Value::Bool(true)));
+    b.settings.set_game_value(
+        &id,
+        "winePrefix",
+        Some(serde_json::Value::String(prefix.display().to_string())),
+    );
+    b.settings.set_game_value(
+        &id,
+        "wineVersion",
+        Some(serde_json::json!({
+            "bin": fake_wine.display().to_string(),
+            "wineserver": fake_wineserver.display().to_string(),
+            "name": "Fake Wine",
+            "type": "wine",
+        })),
+    );
+    (dir, b, id)
+}
+
+/// Issue #494: double-clicking a Windows file and opening it in a game's prefix
+/// marks that game as running so the user can view live logs and stop it.
+#[cfg(unix)]
+#[test]
+fn opening_a_windows_file_tracks_running_logs_and_stop() {
+    let (dir, b, id) = setup_windows_file_backend(
+        "winfile-track",
+        "#!/bin/sh\necho \"opened $*\"\nexec sleep 60\n",
+    );
+    let exe = dir.path().join("ExampleTool.exe");
+    std::fs::write(&exe, b"MZ").unwrap();
+
+    let rt = b.runtime();
+    rt.block_on(b.open_windows_file(&id, &exe)).unwrap();
+
+    assert!(b.is_running(&id), "game appears as running");
+    assert_eq!(
+        b.statuses.get(&id).map(|s| s.kind),
+        Some(irori_core::StatusKind::Playing)
+    );
+    assert!(b.running_pid(&id).is_some());
+
+    let log_path = b.game_log(&id);
+    let saw_output = rt.block_on(async {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if let Ok(text) = std::fs::read_to_string(&log_path)
+                && text.contains("opened ")
+                && text.contains("ExampleTool.exe")
+            {
+                return Some(text);
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return std::fs::read_to_string(&log_path).ok();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    });
+    let log = saw_output.expect("game log exists");
+    assert!(log.contains("Launch command:"), "{log}");
+    assert!(
+        log.contains("opened ") && log.contains("ExampleTool.exe"),
+        "{log}"
+    );
+
+    rt.block_on(b.stop(&id)).unwrap();
+    let cleared = rt.block_on(async {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if !b.is_running(&id) && b.statuses.get(&id).is_none() {
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    });
+    assert!(
+        cleared,
+        "stop terminates the prefix process and clears status"
+    );
+    assert!(
+        std::fs::read_to_string(dir.path().join("wineserver.log"))
+            .unwrap_or_default()
+            .contains("-k"),
+        "stop kills the prefix wineserver"
+    );
+    assert!(
+        !b.sessions().iter().any(|s| s.game == id.key()),
+        "opening a Windows file does not pollute play session history"
+    );
+}
+
+/// Opening a second Windows file while the game is already running appends to
+/// the active game log without replacing or clearing the running session.
+#[cfg(unix)]
+#[test]
+fn opening_a_second_windows_file_while_running_keeps_active_session() {
+    let (dir, b, id) = setup_windows_file_backend(
+        "winfile-second",
+        "#!/bin/sh\ncase \"$*\" in\n  *Helper.exe*) echo \"helper ran\"; exit 0 ;;\n  *) echo \"main running\"; exec sleep 60 ;;\nesac\n",
+    );
+    let main_exe = dir.path().join("Main.exe");
+    let helper_exe = dir.path().join("Helper.exe");
+    std::fs::write(&main_exe, b"MZ").unwrap();
+    std::fs::write(&helper_exe, b"MZ").unwrap();
+
+    let rt = b.runtime();
+    rt.block_on(b.open_windows_file(&id, &main_exe)).unwrap();
+    let main_pid = b.running_pid(&id).expect("main process tracked");
+
+    let log_path = b.game_log(&id);
+    rt.block_on(async {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        while tokio::time::Instant::now() < deadline {
+            if std::fs::read_to_string(&log_path).is_ok_and(|t| t.contains("main running")) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    });
+
+    rt.block_on(b.open_windows_file(&id, &helper_exe)).unwrap();
+    let saw_helper = rt.block_on(async {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if let Ok(text) = std::fs::read_to_string(&log_path)
+                && text.contains("helper ran")
+            {
+                return text;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return std::fs::read_to_string(&log_path).unwrap_or_default();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    });
+
+    assert!(saw_helper.contains("main running"), "{saw_helper}");
+    assert!(saw_helper.contains("Running in prefix:"), "{saw_helper}");
+    assert!(saw_helper.contains("helper ran"), "{saw_helper}");
+    assert_eq!(b.running_pid(&id), Some(main_pid));
+    assert_eq!(
+        b.statuses.get(&id).map(|s| s.kind),
+        Some(irori_core::StatusKind::Playing)
+    );
+
+    rt.block_on(b.stop(&id)).unwrap();
+    let cleared = rt.block_on(async {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if !b.is_running(&id) && b.statuses.get(&id).is_none() {
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    });
+    assert!(cleared, "stop terminates the main process cleanly");
+}

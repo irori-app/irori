@@ -6,7 +6,7 @@ use anyhow::Result;
 use irori_core::process::{self, CancellationToken, RunOptions};
 use irori_core::{GameInfo, util};
 
-pub(super) fn write_log_header(
+pub(crate) fn write_log_header(
     path: &Path,
     game: &GameInfo,
     settings: &irori_core::GameSettings,
@@ -79,7 +79,6 @@ pub(crate) fn append_log(path: &Path, text: &str) {
         let _ = f.write_all(text.as_bytes());
     }
 }
-
 /// Run a before- or after-launch script and wait for it; `cancel` ends it
 /// (with everything in its process group).
 pub(super) async fn run_script(

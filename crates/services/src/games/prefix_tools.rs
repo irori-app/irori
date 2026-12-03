@@ -1,12 +1,15 @@
 //! Running tools, installers, winetricks, and protontricks inside a game's prefix.
 
 use std::path::Path;
+use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::process::{CancellationToken, ExecResult};
-use irori_core::{GameId, InstallPlatform, Paths, StatusKind};
-use irori_runtime::Target;
+use irori_core::log_cap;
+use irori_core::process::{self, CancellationToken, ExecResult};
+use irori_core::{GameId, GameInfo, GameSettings, InstallPlatform, Paths, StatusKind};
+use irori_runtime::{PreparedPrefixCommand, Target};
 
+use super::RunningGame;
 use crate::Backend;
 
 #[cfg(windows)]
@@ -14,6 +17,9 @@ use super::windows_elevate::run_windows_installer;
 
 impl Backend {
     /// Run a Windows program (or `winecfg`, `regedit`…) in the game's prefix.
+    /// When the game is idle, tracks it in `self.running` with
+    /// [`StatusKind::Playing`] and streams output to the game log so the game
+    /// page shows it as running, displays its logs, and lets Stop end it.
     pub async fn run_in_prefix(&self, id: &GameId, argv: Vec<String>) -> Result<ExecResult> {
         let game = self.game(id).context("unknown game")?;
         let app = self.settings.app();
@@ -24,7 +30,155 @@ impl Backend {
             platform: InstallPlatform::Windows,
         };
         let ctx = self.op_context(id, CancellationToken::new());
-        irori_runtime::run_in_prefix(&app, &settings, target, argv, false, ctx).await
+        let prepared = irori_runtime::prepare_in_prefix(&app, &settings, target, argv, ctx).await?;
+        self.spawn_in_prefix_tracked(id, &game, &settings, prepared)
+    }
+
+    /// Spawn a prepared Wine prefix command and, when the game is idle, track
+    /// it as running until the process, any handed-off children, and its
+    /// prefix `wineserver` exit. Does not record playtime, session history,
+    /// cloud saves, Discord presence, replay capture, or crash toasts.
+    pub(crate) fn spawn_in_prefix_tracked(
+        &self,
+        id: &GameId,
+        game: &GameInfo,
+        settings: &GameSettings,
+        prepared: PreparedPrefixCommand,
+    ) -> Result<ExecResult> {
+        let app = self.settings.app();
+        let already_running = self.is_running(id);
+        let can_track = !already_running && !self.statuses.is_busy(id);
+
+        let (log_file, log_header, op_log_keep) = if app.disable_logs {
+            (None, 0, None)
+        } else if can_track {
+            let path = Paths::get().game_log_file(id);
+            let mut log_settings = settings.clone();
+            if !log_settings.wine_version.is_set() {
+                log_settings.wine_version = prepared.wine.clone();
+            }
+            if log_settings.wine_prefix.is_empty() {
+                log_settings.wine_prefix = prepared.prefix.to_string_lossy().into_owned();
+            }
+            super::write_log_header(&path, game, &log_settings, None)?;
+            super::append_log(&path, &format!("Launch command: {}\n\n", prepared.command));
+            let header = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            (Some(path), header, None)
+        } else if already_running {
+            let path = Paths::get().game_log_file(id);
+            super::append_log(
+                &path,
+                &format!("\nRunning in prefix: {}\n\n", prepared.command),
+            );
+            (Some(path), 0, None)
+        } else {
+            let path = Paths::get().operation_log_file(id);
+            let keep = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            (Some(path), 0, Some(keep))
+        };
+
+        let mut child = process::spawn(&prepared.command, log_file.as_deref())?;
+        let pid = child.id();
+
+        let (took_slot, handoff) = if can_track && let Some(pid) = pid {
+            let handoff = Some(crate::follow::Handoff::new(pid));
+            let mut running = self.running.lock();
+            if !running.contains_key(id) && !self.statuses.is_busy(id) {
+                running.insert(
+                    id.clone(),
+                    RunningGame {
+                        pid,
+                        started: Instant::now(),
+                        stopping: false,
+                        watch: None,
+                        sandbox: None,
+                        handoff: handoff.clone(),
+                        wine_prefix: Some((prepared.wine.clone(), prepared.prefix.clone())),
+                    },
+                );
+                (true, handoff)
+            } else {
+                (false, None)
+            }
+        } else {
+            (false, None)
+        };
+
+        if took_slot && let Some(pid) = pid {
+            self.statuses.set(id, StatusKind::Playing);
+            let open = crate::power::OpenSession::new(self);
+            let bound = log_file.as_ref().map(|log| {
+                self.spawn(log_cap::bound_log(
+                    log.clone(),
+                    log_header,
+                    log_cap::GAME_LOG_CAP,
+                ))
+            });
+            let b = self.clone();
+            let id = id.clone();
+            let wine = prepared.wine;
+            let prefix = prepared.prefix;
+            self.spawn(async move {
+                let _open = open;
+                let _ = child.wait().await;
+                if let Some(handoff) = handoff {
+                    let h = handoff.clone();
+                    let left = tokio::task::spawn_blocking(move || h.running())
+                        .await
+                        .unwrap_or(false);
+                    if left {
+                        if let Some(log) = &log_file {
+                            super::append_log(
+                                log,
+                                "\nThe started program exited and left a process running; following it.\n",
+                            );
+                        }
+                        crate::follow::wait_while(handoff.probe()).await;
+                    }
+                }
+                let stopping = b.running.lock().get(&id).is_some_and(|r| r.stopping);
+                if !stopping {
+                    let _ = irori_runtime::wait_wine_prefix(&wine, &prefix).await;
+                }
+                if let Some(bound) = bound {
+                    bound.abort();
+                    if let Some(log) = &log_file {
+                        let _ = log_cap::cut_back(log, log_header, log_cap::GAME_LOG_CAP);
+                    }
+                }
+                let mut running = b.running.lock();
+                let removed = if running.get(&id).is_some_and(|r| r.pid == pid) {
+                    running.remove(&id).is_some()
+                } else {
+                    false
+                };
+                drop(running);
+                if removed {
+                    b.statuses.clear(&id);
+                }
+            });
+        } else {
+            let bound = op_log_keep.and_then(|keep| {
+                log_file.as_ref().map(|log| {
+                    self.spawn(log_cap::bound_log(
+                        log.clone(),
+                        keep,
+                        log_cap::OPERATION_LOG_CAP,
+                    ))
+                })
+            });
+            self.spawn(async move {
+                let _ = child.wait().await;
+                if let Some(bound) = bound {
+                    bound.abort();
+                }
+            });
+        }
+
+        Ok(ExecResult {
+            code: Some(0),
+            ..Default::default()
+        })
     }
 
     /// Install Rosetta 2 ([`irori_core::RosettaMissing`], from a launch) with

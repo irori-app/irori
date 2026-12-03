@@ -76,21 +76,18 @@ impl Backend {
             "{} doesn't run through Wine",
             game.title
         );
+        let app = self.settings.app();
+        let settings = self.settings.game(id);
         let target = Target {
             id,
             game: &game,
             platform: InstallPlatform::Windows,
         };
         let ctx = self.op_context(id, CancellationToken::new());
-        irori_runtime::open_uri_in_prefix(
-            &self.settings.app(),
-            &self.settings.game(id),
-            target,
-            uri,
-            ctx,
-        )
-        .await
-        .map(|_| ())
+        let prepared =
+            irori_runtime::prepare_uri_in_prefix(&app, &settings, target, uri, ctx).await?;
+        self.spawn_in_prefix_tracked(id, &game, &settings, prepared)
+            .map(|_| ())
     }
 
     /// Make Irori the program that opens Windows programs, installers, batch
