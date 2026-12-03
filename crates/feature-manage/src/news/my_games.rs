@@ -399,8 +399,8 @@ impl NewsSection {
 
         let view_more = cx.entity().downgrade();
         Button::new("news-more-menu")
-            .small()
             .ghost()
+            .rounded(ButtonRounded::Large)
             .icon(IconName::Ellipsis)
             .tooltip(t("manage.news.more"))
             .accessibility_label(t("manage.news.more"))

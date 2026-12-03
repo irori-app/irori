@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonRounded};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
@@ -410,8 +410,8 @@ impl Render for NewsSection {
                 NewsSubTab::Releases => (&self.releases_search, self.releases.refreshing),
             };
             let refresh_btn = Button::new("news-header-refresh")
-                .small()
                 .outline()
+                .rounded(ButtonRounded::Large)
                 .icon(IconName::RefreshCw)
                 .loading(refreshing)
                 .tooltip(t("manage.news.refresh"))
@@ -425,8 +425,8 @@ impl Render for NewsSection {
                 NewsSubTab::MyGames => Some(self.render_my_games_overflow_btn(cx)),
                 NewsSubTab::GamingNews => Some(
                     Button::new("gaming-sources-btn")
-                        .small()
                         .outline()
+                        .rounded(ButtonRounded::Large)
                         .icon(IconName::ListFilter)
                         .label(t("manage.news.gaming.sources"))
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -439,13 +439,14 @@ impl Render for NewsSection {
 
             h_flex()
                 .items_center()
-                .gap_1p5()
+                .gap_2()
                 .child(
-                    div().w(rems(14.)).min_w_0().child(
+                    div().w(rems(15.)).min_w_0().child(
                         Input::new(search_entity)
-                            .small()
                             .prefix(Icon::new(IconName::Search).small())
-                            .cleanable(true),
+                            .cleanable(true)
+                            .rounded_full()
+                            .px_3(),
                     ),
                 )
                 .child(refresh_btn)
