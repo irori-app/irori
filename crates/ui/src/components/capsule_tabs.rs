@@ -119,19 +119,20 @@ impl CapsuleTabs {
 impl RenderOnce for CapsuleTabs {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
+        let hairline = crate::surface::hairline_color(cx);
         let (track, border, active, active_fg, fg, muted_fg, hover, badge_bg) = (
             if self.translucent {
                 theme.background.opacity(0.6)
             } else {
                 theme.secondary
             },
-            theme.border,
+            hairline,
             theme.foreground,
             theme.background,
             theme.foreground,
             theme.muted_foreground,
-            theme.foreground.opacity(0.1),
-            theme.background,
+            crate::surface::hover_wash(cx),
+            theme.background.opacity(0.75),
         );
         let id = self.id;
         let selected_ix = self.selected;

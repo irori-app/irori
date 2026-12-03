@@ -1090,8 +1090,14 @@ impl Render for PaletteView {
         }
         let launcher = self.host == Host::Window;
         let theme = cx.theme();
-        let (surface, border) = (theme.popover, theme.border);
+        let radius = theme.radius_lg;
+        let (surface, border, spec) = (
+            theme.popover,
+            irori_ui::surface::hairline_strong(cx),
+            irori_ui::surface::specular_color(cx),
+        );
         h_flex()
+            .relative()
             .image_cache(self.images.clone())
             .w_full()
             .items_stretch()
@@ -1102,6 +1108,15 @@ impl Render for PaletteView {
                     .border_1()
                     .border_color(border)
             })
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(radius)
+                    .right(radius)
+                    .h(px(1.))
+                    .bg(spec),
+            )
             // In the capture phase, before the search field takes the keys
             // for its cursor and the dialog takes Escape.
             .capture_action(cx.listener(|this, _: &MoveRight, window, cx| {

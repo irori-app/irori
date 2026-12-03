@@ -529,20 +529,28 @@ impl AppShell {
         irori_ui::style::visible_size(window).width / window.rem_size() < sidebar::NARROW_WINDOW_REM
     }
 
+    /// Whether the sidebar should auto-collapse right now (narrow window or a
+    /// route that carries its own inner navigation rail).
+    fn auto_collapse_sidebar(window: &Window, cx: &App) -> bool {
+        Self::is_narrow(window) || sidebar::route_has_inner_nav(navigator(cx).read(cx).current())
+    }
+
     /// Whether the sidebar shows collapsed right now: the saved choice, except
-    /// in narrow windows, where it collapses unless opened by hand.
-    fn sidebar_collapsed_now(&self, window: &Window) -> bool {
-        if Self::is_narrow(window) {
+    /// in narrow windows or inner-nav routes, where it collapses unless opened
+    /// by hand.
+    fn sidebar_collapsed_now(&self, window: &Window, cx: &App) -> bool {
+        if Self::auto_collapse_sidebar(window, cx) {
             !self.narrow_expanded
         } else {
             self.sidebar_collapsed
         }
     }
 
-    /// Ctrl+B and the sidebar button. In a narrow window this only opens the
-    /// sidebar for now; the saved preference is for wide windows.
+    /// Ctrl+B and the sidebar button. In a narrow window or inner-nav route
+    /// this only opens the sidebar for now; the saved preference stays for
+    /// primary views.
     fn toggle_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if Self::is_narrow(window) {
+        if Self::auto_collapse_sidebar(window, cx) {
             self.narrow_expanded = !self.narrow_expanded;
             cx.notify();
         } else {
@@ -620,13 +628,9 @@ impl AppShell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let chrome_bg = glass::chrome(cx.theme().title_bar, cx);
-        let collapsed = self.sidebar_collapsed_now(window);
+        let collapsed = self.sidebar_collapsed_now(window, cx);
         let is_client_decorated = matches!(window.window_decorations(), Decorations::Client { .. });
-        // The desktop's own button layout, where Irori draws the buttons.
-        let desktop = cx
-            .button_layout()
-            .filter(|l| !crate::title_bar::is_kits_layout(l))
-            .filter(|_| is_client_decorated);
+        let desktop = crate::title_bar::desktop_layout(cx, is_client_decorated);
         let left_buttons = desktop
             .as_ref()
             .map(|layout| crate::title_bar::shown(&layout.left, window.window_controls()).len())
@@ -692,7 +696,7 @@ impl AppShell {
         let updates = models(cx).library.read(cx).updates.len()
             + models(cx).components.read(cx).report.pending().count()
             + usize::from(models(cx).app_update.read(cx).status.has_update());
-        let collapsed = self.sidebar_collapsed_now(window);
+        let collapsed = self.sidebar_collapsed_now(window, cx);
         self.getting_started_badge
             .update(cx, |b, _| b.set_collapsed(collapsed));
         let accounts_expired = models(cx).accounts.read(cx).any_expired();
@@ -740,7 +744,7 @@ impl AppShell {
             .gap_0p5()
             .bg(glass::chrome(theme.sidebar, cx))
             .border_r_1()
-            .border_color(theme.sidebar_border)
+            .border_color(irori_ui::surface::hairline_color(cx))
             .child(item(
                 "nav-library",
                 "shell.nav.library",

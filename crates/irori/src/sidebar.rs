@@ -32,6 +32,15 @@ pub(crate) const COLLAPSED_REM: f32 = 4.25;
 /// How many recently played games are listed.
 const RECENT_GAMES: usize = 5;
 
+/// Routes that carry their own inner navigation rail and therefore collapse the
+/// outer main sidebar to a slim icon rail to avoid double sidebars.
+pub(crate) fn route_has_inner_nav(route: &Route) -> bool {
+    matches!(
+        route,
+        Route::Settings(_) | Route::WineManager | Route::Emulators
+    )
+}
+
 /// One destination of the sidebar.
 pub(crate) struct NavItem {
     pub id: &'static str,
@@ -369,7 +378,7 @@ pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
         .justify_center()
         .rounded(theme.radius)
         .border_1()
-        .border_color(theme.sidebar_border)
+        .border_color(irori_ui::surface::hairline_color(cx))
         .bg(palette.highlight)
         .text_color(palette.selected_text)
         .font_semibold()
@@ -387,4 +396,20 @@ pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .on_click(|_, _, cx| nav::navigate(Route::BigPicture, cx))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::route_has_inner_nav;
+    use irori_ui::nav::Route;
+
+    #[test]
+    fn routes_with_inner_nav_collapse_outer_sidebar() {
+        assert!(route_has_inner_nav(&Route::Settings("general".into())));
+        assert!(route_has_inner_nav(&Route::WineManager));
+        assert!(route_has_inner_nav(&Route::Emulators));
+        assert!(!route_has_inner_nav(&Route::Library));
+        assert!(!route_has_inner_nav(&Route::Stats));
+        assert!(!route_has_inner_nav(&Route::Downloads));
+    }
 }

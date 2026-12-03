@@ -2,6 +2,7 @@ use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div,
+    rems,
 };
 
 /// Title row of a page with optional description and trailing actions.
@@ -48,6 +49,7 @@ impl RenderOnce for PageHeader {
                         this.child(
                             div()
                                 .text_sm()
+                                .max_w(rems(52.))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(d),
                         )

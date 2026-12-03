@@ -227,12 +227,15 @@ impl RenderOnce for ArtBackdrop {
             .overflow_hidden()
             .bg(bg);
         let Some(art) = art else {
+            crate::surface::set_backdrop_path(None, cx);
             return base;
         };
         let weight = shown_weight(weight_at(&art, self.strength, cx), self.dim);
         if weight <= 0. {
+            crate::surface::set_backdrop_path(None, cx);
             return base;
         }
+        crate::surface::set_backdrop_path(Some(art.backdrop.clone()), cx);
         let image = img(art.backdrop.clone())
             .absolute()
             .top_0()

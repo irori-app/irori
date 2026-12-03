@@ -69,6 +69,10 @@ const ACCENT_WAIT: Duration = Duration::from_millis(100);
 /// Irori's typeface (Manrope, SIL Open Font License), used by every theme.
 pub const FONT_FAMILY: &str = "Manrope";
 
+/// Irori's monospace typeface (Noto Sans Mono, SIL Open Font License) for
+/// keyboard hints, tabular figures, and logs.
+pub const MONO_FONT_FAMILY: &str = "Noto Sans Mono";
+
 /// Irori's font files, for drawing outside the window (the shareable cards).
 pub const FONTS: &[&[u8]] = &[
     include_bytes!("../../../assets/fonts/Manrope-Regular.ttf"),
@@ -76,6 +80,8 @@ pub const FONTS: &[&[u8]] = &[
     include_bytes!("../../../assets/fonts/Manrope-SemiBold.ttf"),
     include_bytes!("../../../assets/fonts/Manrope-Bold.ttf"),
     include_bytes!("../../../assets/fonts/Manrope-ExtraBold.ttf"),
+    include_bytes!("../../../assets/fonts/NotoSansMono-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/NotoSansMono-SemiBold.ttf"),
 ];
 
 /// The bundled themes by family, in file order.
@@ -1069,6 +1075,7 @@ pub fn apply(prefs: &UiPrefs, window: Option<&mut Window>, cx: &mut App) {
         // The typeface is part of Irori's identity, whatever the colours,
         // unless the user picked another.
         theme.font_family = font_family;
+        theme.mono_font_family = MONO_FONT_FAMILY.into();
     });
     let mode = if is_dark {
         ThemeMode::Dark
