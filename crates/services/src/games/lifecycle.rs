@@ -1,0 +1,306 @@
+//! Game lifecycle operations: install, uninstall, repair, import, stop, and forget.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, bail};
+use irori_core::process::{self, CancellationToken};
+use irori_core::{
+    Event, GameId, InstallPlatform, Notice, NoticeLevel, Outcome, Paths, RemoveArgs, Runner,
+    StatusKind,
+};
+use serde_json::Value;
+
+use super::stop_handoff;
+use crate::Backend;
+
+impl Backend {
+    /// Queue an install of `id` with default options into the default install
+    /// folder, as Big Picture and bulk installs do (no install sheet).
+    pub async fn install_with_defaults(&self, id: &GameId) -> Result<()> {
+        let game = self
+            .game(id)
+            .with_context(|| format!("{} is not in the library", id.app_name))?;
+        if !id.runner.manages_installs() {
+            return self
+                .client_action(id, irori_core::ClientAction::Install)
+                .await;
+        }
+        if let Some(launcher) = &game.third_party_managed_app {
+            bail!("{} is installed through {launcher}", game.title);
+        }
+        let store = self
+            .store(id.runner)
+            .with_context(|| format!("{} is not available", id.runner.store_name()))?;
+        let platform = game.default_platform();
+        let info = store
+            .install_info(
+                &id.app_name,
+                platform,
+                &irori_core::InstallInfoQuery::default(),
+            )
+            .await
+            .with_context(|| format!("Could not read the install options of {}", game.title))?;
+        if let Some(launcher) = &info.third_party_managed_app {
+            bail!("{} is installed through {launcher}", game.title);
+        }
+        let dir = irori_core::paths::expand_home(&self.settings.app().install_folder(id.runner));
+        let request = irori_core::InstallRequest::with_defaults(&info, &dir, platform);
+        self.enqueue_install(id.clone(), game.title.clone(), request, info.download_size);
+        Ok(())
+    }
+
+    /// Stop a running game and everything in its prefix.
+    pub async fn stop(&self, id: &GameId) -> Result<()> {
+        let (pid, watch, handoff) = self
+            .running
+            .lock()
+            .get_mut(id)
+            .map(|r| {
+                r.stopping = true;
+                (Some(r.pid), r.watch.clone(), r.handoff.clone())
+            })
+            .unwrap_or_default();
+        if let Some(pid) = pid {
+            process::kill_group(pid, false);
+        }
+        stop_handoff(handoff.clone(), false).await;
+        if let Some(watch) = &watch {
+            let w = watch.clone();
+            let _ = tokio::task::spawn_blocking(move || w.stop(false)).await;
+        }
+        if let Some(game) = self.game(id)
+            && Self::target_platform(&game).needs_wine()
+        {
+            let app = self.settings.app();
+            let _ = irori_runtime::kill_game_prefix(&app, &self.settings.game(id), &game).await;
+        }
+        if let Some(pid) = pid {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            if self.is_running(id) {
+                process::kill_group(pid, true);
+                stop_handoff(handoff, true).await;
+            }
+        }
+        if let Some(watch) = watch {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            if self.is_running(id) {
+                let _ = tokio::task::spawn_blocking(move || watch.stop(true)).await;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn after_install(&self, id: &GameId) {
+        let Some(game) = self.game(id) else { return };
+        // Native Linux GOG builds expect the Steam "scout" runtime (via umu).
+        if id.runner == irori_core::Runner::Gog
+            && game.installed_platform() == Some(InstallPlatform::Linux)
+            && self.settings.game(id).steam_runtime.is_none()
+        {
+            self.settings.set_game_value(
+                id,
+                "steamRuntime",
+                Some(Value::String("umu-scout".into())),
+            );
+        }
+        let app = self.settings.app();
+        let targets = irori_extras::shortcuts::ShortcutTargets::from_settings(&app);
+        if (targets.desktop || targets.app_menu || targets.steam)
+            && let Err(e) = irori_extras::shortcuts::add(&game, &app, targets).await
+        {
+            tracing::warn!("adding shortcuts for {id}: {e:#}");
+        }
+    }
+
+    pub async fn uninstall(&self, id: &GameId, args: RemoveArgs) -> Result<()> {
+        Self::ensure_managed(id)?;
+        // An added game whose program is gone is not installed, yet removing
+        // it from the library must still work.
+        let game = match id.runner {
+            Runner::Sideload => self
+                .game(id)
+                .with_context(|| format!("{} is not in the library", id.app_name))?,
+            _ => self.installed_game(id)?,
+        };
+        let store = self.store(id.runner).context("store not available")?;
+        let _guard = self.statuses.guard(id, StatusKind::Uninstalling);
+        let app = self.settings.app();
+        let settings = self.settings.game(id);
+        if args.remove_prefix && Self::target_platform(&game).needs_wine() {
+            let prefix = irori_runtime::prefix_path(&app, &settings, &game);
+            anyhow::ensure!(
+                !prefix.join("cxbottle.conf").is_file(),
+                "This CrossOver bottle may be shared by other games. Keep the prefix when uninstalling, and manage bottles in CrossOver."
+            );
+            anyhow::ensure!(
+                !irori_runtime::prefix_is_shared(&app, &game, &prefix),
+                "{} is shared by other games. Keep the prefix when uninstalling.",
+                prefix.display()
+            );
+            let sharing = self.games_sharing_prefix(id, &prefix);
+            anyhow::ensure!(
+                sharing.is_empty(),
+                "{} is also the prefix of {}. Keep the prefix when uninstalling.",
+                prefix.display(),
+                sharing.join(", ")
+            );
+        }
+        store.uninstall(&id.app_name, args).await?;
+        // The game is gone from its store now. Each clean-up step runs on its
+        // own: a prefix that can't be deleted must not leave the shortcuts,
+        // settings and library data of a game that no longer exists.
+        let mut problems = Vec::new();
+        if args.remove_prefix && Self::target_platform(&game).needs_wine() {
+            let prefix = irori_runtime::prefix_path(&app, &settings, &game);
+            match remove_prefix_dir(&prefix, &app).await {
+                Ok(()) => self.settings.forget_prefix(id),
+                Err(e) => problems.push(format!("{e:#}")),
+            }
+        }
+        if let Err(e) = irori_extras::shortcuts::remove(&game, &app).await {
+            problems.push(format!("{e:#}"));
+        }
+        if args.remove_settings {
+            self.settings.remove_game(id);
+        }
+        self.userdata.forget(id);
+        self.bus.emit(Event::LibraryChanged(id.runner));
+        self.bus.notice(uninstalled_notice(&game.title, &problems));
+        Ok(())
+    }
+
+    /// Move an installed game to another directory (`new_base/<folder>`).
+    pub async fn repair(&self, id: &GameId) -> Result<()> {
+        Self::ensure_managed(id)?;
+        let game = self.installed_game(id)?;
+        let store = self.store(id.runner).context("store not available")?;
+        let _guard = self.statuses.guard(id, StatusKind::Repairing);
+        let ctx = self.op_context(id, CancellationToken::new());
+        match store.repair(&id.app_name, ctx).await? {
+            Outcome::Done => {
+                self.bus.emit(Event::LibraryChanged(id.runner));
+                self.bus.notice(
+                    Notice::new(
+                        NoticeLevel::Success,
+                        format!("{} verified and repaired", game.title),
+                    )
+                    .keys(
+                        "shell.notice.repaired",
+                        None,
+                        &[("title", &game.title)],
+                    ),
+                );
+                Ok(())
+            }
+            Outcome::Abort => Ok(()),
+            Outcome::Error(e) => bail!(e),
+        }
+    }
+
+    pub async fn import(&self, id: &GameId, path: &Path, platform: InstallPlatform) -> Result<()> {
+        Self::ensure_managed(id)?;
+        let store = self.store(id.runner).context("store not available")?;
+        let _guard = self.statuses.guard(id, StatusKind::Importing);
+        store.import(&id.app_name, path, platform).await?;
+        self.bus.emit(Event::LibraryChanged(id.runner));
+        Ok(())
+    }
+
+    /// Record that a game's files now live at `path` (files already moved).
+    pub async fn set_install_path(&self, id: &GameId, path: &Path) -> Result<()> {
+        Self::ensure_managed(id)?;
+        let store = self.store(id.runner).context("store not available")?;
+        store.set_install_path(&id.app_name, path).await?;
+        self.bus.emit(Event::LibraryChanged(id.runner));
+        Ok(())
+    }
+
+    /// Whether a game whose files are missing can be forgotten as installed
+    /// ([`Backend::forget_install`]): store games Irori installs. An added
+    /// game or a ROM has no install apart from its files; it is located again
+    /// or removed from the library instead.
+    pub fn can_forget_install(id: &GameId) -> bool {
+        id.runner.manages_installs() && !matches!(id.runner, Runner::Sideload | Runner::Emulation)
+    }
+
+    /// Forget that a game is installed without touching any file, for an
+    /// install whose files are gone. Its settings, prefix and library data
+    /// stay, so installing it again picks them up.
+    pub async fn forget_install(&self, id: &GameId) -> Result<()> {
+        anyhow::ensure!(
+            Self::can_forget_install(id),
+            "Irori can only forget the installs of store games"
+        );
+        let game = self.installed_game(id)?;
+        if self.is_running(id) {
+            bail!("{} is running", game.title);
+        }
+        let store = self.store(id.runner).context("store not available")?;
+        let _guard = self.statuses.guard(id, StatusKind::Uninstalling);
+        store.forget_install(&id.app_name).await?;
+        self.bus.emit(Event::LibraryChanged(id.runner));
+        Ok(())
+    }
+
+    /// Path of the last session log of a game.
+    pub fn game_log(&self, id: &GameId) -> PathBuf {
+        Paths::get().game_log_file(id)
+    }
+}
+
+/// The notice after an uninstall: success, or a warning listing every
+/// clean-up step that failed after the store removed the game.
+fn uninstalled_notice(title: &str, problems: &[String]) -> Notice {
+    if problems.is_empty() {
+        return Notice::new(NoticeLevel::Success, format!("{title} uninstalled")).keys(
+            "shell.notice.uninstalled",
+            None,
+            &[("title", title)],
+        );
+    }
+    for problem in problems {
+        tracing::warn!("cleaning up after uninstalling {title}: {problem}");
+    }
+    Notice::new(
+        NoticeLevel::Warning,
+        format!("{title} uninstalled, but not everything was cleaned up"),
+    )
+    .message(problems.join("\n"))
+    .keys(
+        "shell.notice.uninstalled_with_problems",
+        None,
+        &[("title", title)],
+    )
+}
+
+/// The titles among `others` (title and prefix of each other installed
+/// game) whose prefix is `prefix`, sorted and each once.
+pub(super) fn titles_in_prefix(
+    others: impl Iterator<Item = (String, PathBuf)>,
+    prefix: &Path,
+) -> Vec<String> {
+    let mut titles: Vec<String> = others
+        .filter(|(_, theirs)| theirs == prefix)
+        .map(|(title, _)| title)
+        .collect();
+    titles.sort_by_key(|t| t.to_lowercase());
+    titles.dedup();
+    titles
+}
+
+/// Delete a prefix after sanity checks: never the shared prefix root, a
+/// protected folder, or a directory that is not actually a Wine prefix.
+pub(super) async fn remove_prefix_dir(prefix: &Path, app: &irori_core::AppSettings) -> Result<()> {
+    anyhow::ensure!(
+        !prefix.join("cxbottle.conf").is_file(),
+        "Manage shared CrossOver bottles in CrossOver"
+    );
+    if !irori_runtime::is_prefix(prefix) {
+        tracing::warn!("not deleting {}: not a Wine prefix", prefix.display());
+        return Ok(());
+    }
+    irori_core::fs_guard::ensure_deletable(prefix, app)?;
+    tokio::fs::remove_dir_all(prefix)
+        .await
+        .with_context(|| format!("Could not delete {}", prefix.display()))
+}
