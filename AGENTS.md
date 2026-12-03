@@ -57,7 +57,7 @@ Run all commands from the repository root:
 5. Put every new or changed user-facing UI string in `crates/<crate>/locales/en.json` using intent-based keys with `t()`/`t_args()` and matching `{placeholder}` names. English is the source catalog and runtime fallback; updating the other 18 locales is optional in code PRs and flows through Weblate or `i18n` PRs (`docs/TRANSLATING.md`). Each crate's i18n tests reject missing English keys, orphan non-English keys, blank strings, and placeholder mismatches.
 6. Never rename Heroic-compatible settings keys (including existing typos like `enviromentOptions`), never delete files recursively without `fs_guard::ensure_deletable`, and never write credentials outside `irori-secrets`.
 7. Never enable `gpui-kit`'s `test-support` feature (it conflicts with `gpui-pre`); use `gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }` as a dev-dependency.
-8. Keep vendored crates (`crates/comet`, `crates/gpui-pre-windows`, `crates/gilrs-core`) out of workspace lints and in lockstep with their `PATCHES.md` or `README.md`.
+8. Keep vendored crates (`crates/comet`, `crates/gpui-pre-windows`, `crates/gpui-pre-linux`, `crates/gilrs-core`) out of workspace lints and in lockstep with their `PATCHES.md` or `README.md`.
 
 ## Code efficiency and transparency contract
 
