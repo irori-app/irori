@@ -45,6 +45,10 @@ impl Backend {
     /// Launch with one-off choices (skip the store's version check, verbose
     /// logs for this session).
     pub async fn launch_with(&self, id: &GameId, params: LaunchParams) -> Result<()> {
+        Box::pin(self.launch_with_inner(id, params)).await
+    }
+
+    async fn launch_with_inner(&self, id: &GameId, params: LaunchParams) -> Result<()> {
         let LaunchParams {
             option,
             extra_args,
@@ -61,7 +65,15 @@ impl Backend {
         // for this game, wait for it to finish rather than refusing the click.
         if let Some(notify) = self.preparing_waiter(id) {
             self.statuses.context(id, "Starting once setup finishes");
-            notify.notified().await;
+            let notified = notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self
+                .preparing_waiter(id)
+                .is_some_and(|cur| Arc::ptr_eq(&cur, &notify))
+            {
+                notified.await;
+            }
             if self.is_running(id) {
                 bail!("already running");
             }

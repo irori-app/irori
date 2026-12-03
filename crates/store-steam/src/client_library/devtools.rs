@@ -335,9 +335,12 @@ fn parse_response(raw: &[u8]) -> Result<String> {
 /// Evaluate `expression` in the page at `websocket` and return its value.
 /// The expression must only read: nothing here changes the client.
 pub(crate) async fn evaluate(websocket: &str, expression: &str) -> Result<serde_json::Value> {
-    tokio::time::timeout(EVALUATE_TIMEOUT, evaluate_inner(websocket, expression))
-        .await
-        .map_err(|_| anyhow::anyhow!("Steam took too long to answer"))?
+    tokio::time::timeout(
+        EVALUATE_TIMEOUT,
+        Box::pin(evaluate_inner(websocket, expression)),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("Steam took too long to answer"))?
 }
 
 async fn evaluate_inner(websocket: &str, expression: &str) -> Result<serde_json::Value> {

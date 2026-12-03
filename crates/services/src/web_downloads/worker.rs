@@ -202,7 +202,7 @@ impl Backend {
             for (item, cancel) in to_start {
                 let b = self.clone();
                 self.spawn(async move {
-                    b.execute_web_item(item, cancel).await;
+                    Box::pin(b.execute_web_item(item, cancel)).await;
                 });
             }
         }

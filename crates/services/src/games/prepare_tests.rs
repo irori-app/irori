@@ -109,7 +109,7 @@ impl Store for PrepareTestStore {
         _ctx: OpContext,
     ) -> Result<PrepareReport> {
         self.prepare_calls.fetch_add(1, Ordering::SeqCst);
-        self.prepare_started.notify_waiters();
+        self.prepare_started.notify_one();
         if let Some(gate) = &self.hold_prepare {
             gate.notified().await;
         }
@@ -234,7 +234,7 @@ fn launch_waits_for_active_prepare_then_starts_automatically() {
         tokio::task::yield_now().await;
         assert_eq!(store.launch_calls.load(Ordering::SeqCst), 0);
 
-        gate.notify_waiters();
+        gate.notify_one();
         prep_task.await.unwrap().unwrap();
         launch_task.await.unwrap().unwrap();
         assert_eq!(store.prepare_calls.load(Ordering::SeqCst), 1);
