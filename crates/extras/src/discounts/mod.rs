@@ -27,8 +27,9 @@ pub use regions::{
     protondb_app_url, protondb_search_url, resolve_region,
 };
 pub use search::{
-    cheapshark_search, gog_search, parse_cheapshark_deals, parse_steam_featured,
-    parse_steam_query_discounts, parse_steam_search, search_global, steam_discounts, steam_search,
+    CHEAPSHARK_EXTRA_STORES, cheapshark_official_deals, cheapshark_search, gog_search,
+    parse_cheapshark_deals, parse_steam_featured, parse_steam_query_discounts, parse_steam_search,
+    search_global, steam_discounts, steam_search,
 };
 
 use crate::util;
@@ -48,7 +49,9 @@ pub enum DealStore {
     #[default]
     Gog,
     Steam,
+    Epic,
     Gmg,
+    Fanatical,
     Humble,
     Other,
 }
@@ -431,18 +434,18 @@ fn capitalize(s: &str) -> String {
 
 /// Format an amount for display.
 pub fn format_money(amount: f64, currency: &str) -> String {
-    let (symbol, decimals) = match currency {
-        "USD" => ("$", 2),
-        "GBP" => ("£", 2),
-        "EUR" => ("€", 2),
-        "CAD" => ("CA$", 2),
-        "AUD" => ("A$", 2),
-        "BRL" => ("R$", 2),
-        "CNY" => ("CN¥", 2),
-        "PLN" => ("zł ", 2),
-        "SEK" => ("kr ", 2),
-        "JPY" => ("¥", 0),
-        "KRW" => ("₩", 0),
+    let (symbol, decimals, thousand_sep, decimal_sep) = match currency {
+        "USD" => ("$", 2, ',', '.'),
+        "GBP" => ("£", 2, ',', '.'),
+        "EUR" => ("€", 2, ',', '.'),
+        "CAD" => ("CA$", 2, ',', '.'),
+        "AUD" => ("A$", 2, ',', '.'),
+        "BRL" => ("R$ ", 2, '.', ','),
+        "CNY" => ("CN¥", 2, ',', '.'),
+        "PLN" => ("zł ", 2, ',', '.'),
+        "SEK" => ("kr ", 2, ',', '.'),
+        "JPY" => ("¥", 0, ',', '.'),
+        "KRW" => ("₩", 0, ',', '.'),
         other => return format!("{other} {amount:.2}"),
     };
     let text = format!("{amount:.decimals$}");
@@ -450,14 +453,14 @@ pub fn format_money(amount: f64, currency: &str) -> String {
     let mut grouped = String::new();
     for (i, ch) in int.chars().enumerate() {
         if i > 0 && (int.len() - i) % 3 == 0 {
-            grouped.push(',');
+            grouped.push(thousand_sep);
         }
         grouped.push(ch);
     }
     if frac.is_empty() {
         format!("{symbol}{grouped}")
     } else {
-        format!("{symbol}{grouped}.{frac}")
+        format!("{symbol}{grouped}{decimal_sep}{frac}")
     }
 }
 
@@ -465,7 +468,11 @@ fn normalize_feed(feed: Feed, store: DealStore) -> Vec<CatalogProduct> {
     let prefix = match store {
         DealStore::Gmg => "gmg-",
         DealStore::Humble => "humble-",
-        DealStore::Gog | DealStore::Steam | DealStore::Other => "",
+        DealStore::Gog
+        | DealStore::Steam
+        | DealStore::Epic
+        | DealStore::Fanatical
+        | DealStore::Other => "",
     };
     let items = feed.items.into_iter().filter_map(|item| {
         let id = item.catalog_item_id.clone().or(item.id)?;
@@ -772,7 +779,7 @@ mod tests {
         assert_eq!(deals[0].store, DealStore::Steam);
         assert_eq!(deals[0].steam_app_id.as_deref(), Some("241930"));
         assert_eq!(deals[0].price.discount, "-80%");
-        assert_eq!(deals[0].price.r#final, "R$17.99");
+        assert_eq!(deals[0].price.r#final, "R$ 17,99");
         assert_eq!(deals[0].operating_systems, ["windows", "linux"]);
         assert_eq!(deals[1].title, "Hades");
         assert_eq!(deals[1].price.discount, "-60%");
@@ -783,7 +790,7 @@ mod tests {
         let found = parse_steam_search(search.as_bytes(), "BRL").unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].price.discount, "-80%");
-        assert_eq!(found[0].price.r#final, "R$17.99");
+        assert_eq!(found[0].price.r#final, "R$ 17,99");
 
         let query_json = r#"{"response": {"store_items": [
             {"appid": 1174180, "name": "Red Dead Redemption 2",
@@ -796,8 +803,8 @@ mod tests {
         let query_deals = parse_steam_query_discounts(query_json.as_bytes(), "BRL").unwrap();
         assert_eq!(query_deals.len(), 1);
         assert_eq!(query_deals[0].steam_app_id.as_deref(), Some("1174180"));
-        assert_eq!(query_deals[0].price.r#final, "R$74.97");
-        assert_eq!(query_deals[0].price.base, "R$299.90");
+        assert_eq!(query_deals[0].price.r#final, "R$ 74,97");
+        assert_eq!(query_deals[0].price.base, "R$ 299,90");
         assert_eq!(query_deals[0].price.discount, "-75%");
         assert_eq!(
             query_deals[0].cover_horizontal.as_deref(),
@@ -932,14 +939,26 @@ mod tests {
     fn parses_cheapshark_and_ggdeals() {
         let mut stores = HashMap::new();
         stores.insert("15".into(), "Fanatical".into());
-        let cs = r#"[{"title":"Shadow of Mordor","dealID":"abc123","storeID":"15",
-            "salePrice":"3.99","normalPrice":"19.99","savings":"80.04","steamAppID":"241930","dealRating":"9.4"}]"#;
+        stores.insert("25".into(), "Epic Games Store".into());
+        stores.insert("27".into(), "Gamesplanet".into());
+        stores.insert("13".into(), "Uplay".into());
+        let cs = r#"[
+            {"title":"Shadow of Mordor","dealID":"abc123","storeID":"15","salePrice":"3.99","normalPrice":"19.99","savings":"80.04","steamAppID":"241930","dealRating":"9.4"},
+            {"title":"Alan Wake 2","dealID":"def456","storeID":"25","salePrice":"24.99","normalPrice":"49.99","savings":"50.00","steamAppID":null,"dealRating":"9.1"},
+            {"title":"Hogwarts Legacy","dealID":"ghi789","storeID":"27","salePrice":"13.99","normalPrice":"59.99","savings":"76.68","steamAppID":"990080","dealRating":"8.8"},
+            {"title":"Anno 1800","dealID":"jkl012","storeID":"13","salePrice":"5.99","normalPrice":"59.99","savings":"90.00","steamAppID":"916440","dealRating":"9.0"}
+        ]"#;
         let deals = parse_cheapshark_deals(cs.as_bytes(), &stores).unwrap();
-        assert_eq!(deals.len(), 1);
-        assert_eq!(deals[0].store, DealStore::Other);
-        assert_eq!(deals[0].store_name.as_deref(), Some("Fanatical"));
+        assert_eq!(deals.len(), 4);
+        assert_eq!(deals[0].store, DealStore::Fanatical);
+        assert_eq!(deals[0].store_name, None);
         assert_eq!(deals[0].steam_app_id.as_deref(), Some("241930"));
         assert_eq!(deals[0].price.r#final, "$3.99");
+        assert_eq!(deals[1].store, DealStore::Epic);
+        assert_eq!(deals[2].store, DealStore::Other);
+        assert_eq!(deals[2].store_name.as_deref(), Some("Gamesplanet"));
+        assert_eq!(deals[3].store, DealStore::Other);
+        assert_eq!(deals[3].store_name.as_deref(), Some("Ubisoft Store"));
 
         let gg = r#"{"success": true, "data": {
             "241930": {"url": "https://gg.deals/game/shadow/",
@@ -951,13 +970,13 @@ mod tests {
         let map = parse_ggdeals_prices(gg.as_bytes(), "BRL").unwrap();
         assert_eq!(map.len(), 2);
         let p = &map["241930"];
-        assert_eq!(p.retail.as_deref(), Some("R$17.99"));
-        assert_eq!(p.keyshop.as_deref(), Some("R$11.50"));
-        assert_eq!(p.historical_retail.as_deref(), Some("R$8.99"));
+        assert_eq!(p.retail.as_deref(), Some("R$ 17,99"));
+        assert_eq!(p.keyshop.as_deref(), Some("R$ 11,50"));
+        assert_eq!(p.historical_retail.as_deref(), Some("R$ 8,99"));
         assert_eq!(p.retail_cents, Some(1799));
         assert_eq!(p.keyshop_cents, Some(1150));
         assert_eq!(p.historical_retail_cents, Some(899));
-        assert_eq!(map["777777"].retail.as_deref(), Some("R$10.00"));
+        assert_eq!(map["777777"].retail.as_deref(), Some("R$ 10,00"));
         assert_eq!(map["777777"].currency, "BRL");
     }
 
@@ -996,6 +1015,8 @@ mod tests {
     #[test]
     fn money_formatting() {
         assert_eq!(format_money(1234567.5, "USD"), "$1,234,567.50");
+        assert_eq!(format_money(1234.5, "BRL"), "R$ 1.234,50");
+        assert_eq!(format_money(4.99, "BRL"), "R$ 4,99");
         assert_eq!(format_money(0.5, "EUR"), "€0.50");
         assert_eq!(format_money(999.0, "GBP"), "£999.00");
         assert_eq!(format_money(3.0, "XYZ"), "XYZ 3.00");

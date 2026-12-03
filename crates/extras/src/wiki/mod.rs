@@ -753,13 +753,44 @@ async fn steam_storesearch_items_in(
     steam_storesearch_items_at(store_base, query, "english", "US").await
 }
 
+/// Alternate search query swapping standalone `" and "` and `" & "` when a
+/// store indexes only one form (e.g. `"Bread and Fred"` vs `"Bread & Fred"`).
+fn alternate_conjunction_title(title: &str) -> Option<String> {
+    let trimmed = title.trim();
+    if trimmed.contains('&') {
+        let collapsed = trimmed
+            .replace('&', " and ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        return (collapsed != trimmed).then_some(collapsed);
+    }
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if words.iter().any(|w| w.eq_ignore_ascii_case("and")) {
+        let swapped = words
+            .into_iter()
+            .map(|w| {
+                if w.eq_ignore_ascii_case("and") {
+                    "&"
+                } else {
+                    w
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        return (swapped != trimmed).then_some(swapped);
+    }
+    None
+}
+
 /// Lowercased alphanumeric words of `s`, preserving word boundaries so
 /// prefix matching never confuses `"Halo"` with `"Shalom"` or `"Fall"` with
 /// `"Fall Guys"`.
 fn title_words(s: &str) -> Vec<String> {
+    let normalized = s.replace('&', " and ");
     let mut words = Vec::new();
     let mut cur = String::new();
-    for ch in s.chars() {
+    for ch in normalized.chars() {
         if ch.is_alphanumeric() {
             for lc in ch.to_lowercase() {
                 cur.push(lc);
@@ -777,7 +808,8 @@ fn title_words(s: &str) -> Vec<String> {
 /// Pick the best matching Steam app ID from `storesearch` `items` for `title`.
 fn pick_steam_search_match(items: &[serde_json::Value], title: &str) -> Option<String> {
     let squash = |s: &str| -> String {
-        s.chars()
+        s.replace('&', " and ")
+            .chars()
             .filter(|c| c.is_alphanumeric())
             .flat_map(char::to_lowercase)
             .collect()
@@ -865,6 +897,16 @@ async fn steam_search_app_id_in(title: &str, ui_language: &str) -> Result<Option
     let items = steam_storesearch_items_in(STEAM_STORE_BASE, &query, ui_language).await?;
     if let Some(found) = pick_steam_search_match(&items, title) {
         return Ok(Some(found));
+    }
+    if let Some(alt) = alternate_conjunction_title(title) {
+        let alt_query = steam_search_query(&alt);
+        if !alt_query.is_empty() && alt_query != query {
+            let alt_items =
+                steam_storesearch_items_in(STEAM_STORE_BASE, &alt_query, ui_language).await?;
+            if let Some(found) = pick_steam_search_match(&alt_items, title) {
+                return Ok(Some(found));
+            }
+        }
     }
     if let Some(prefix) = subtitle_prefix(title) {
         let prefix_query = steam_search_query(&prefix);
@@ -1176,20 +1218,30 @@ enum ResolveOutcome {
     Retry(String),
 }
 
-async fn protondb_tier_valid(id: &str) -> Option<ProtonDbTier> {
-    sources::protondb_cached(id)
-        .await
-        .ok()
-        .flatten()
-        .filter(|t| !matches!(t, ProtonDbTier::Unknown | ProtonDbTier::Pending))
+async fn protondb_tier_valid(id: &str) -> Result<Option<ProtonDbTier>> {
+    Ok(sources::protondb_cached(id)
+        .await?
+        .filter(|t| !matches!(t, ProtonDbTier::Unknown | ProtonDbTier::Pending)))
 }
 
 /// Resolve Steam app IDs (for non-Steam deals/giveaways via GOG GamesDB or
 /// Steam Store Search, cached on disk) and fetch ProtonDB tiers with bounded
 /// concurrency.
 pub async fn resolve_protondb_batch(items: Vec<ProtonDbLookup>) -> ProtonDbBatchResult {
+    resolve_protondb_batch_with(items, |id| async move { protondb_tier_valid(&id).await }).await
+}
+
+async fn resolve_protondb_batch_with<F, Fut>(
+    items: Vec<ProtonDbLookup>,
+    fetch_tier: F,
+) -> ProtonDbBatchResult
+where
+    F: Fn(String) -> Fut + Sync,
+    Fut: std::future::Future<Output = Result<Option<ProtonDbTier>>>,
+{
     use futures::stream::{self, StreamExt as _};
 
+    let fetch_tier = &fetch_tier;
     let outcomes: Vec<ResolveOutcome> = stream::iter(items)
         .map(|item| async move {
             let had_explicit_id = item.steam_app_id.as_deref().is_some_and(|s| {
@@ -1210,12 +1262,21 @@ pub async fn resolve_protondb_batch(items: Vec<ProtonDbLookup>) -> ProtonDbBatch
                     }
                 }
             };
-            let mut tier = protondb_tier_valid(&id).await;
+            let mut tier = match fetch_tier(id.clone()).await {
+                Ok(t) => t,
+                Err(e) => {
+                    tracing::debug!(
+                        "ProtonDB lookup for {} ({id}) failed transiently: {e:#}",
+                        item.title
+                    );
+                    return ResolveOutcome::Retry(item.key);
+                }
+            };
             if tier.is_none() && !had_explicit_id {
                 for cand in base_game_candidates(&item.title) {
                     if let Ok(Some(base_id)) = resolve_deal_steam_app_id(&cand, None).await
                         && base_id != id
-                        && let Some(base_tier) = protondb_tier_valid(&base_id).await
+                        && let Ok(Some(base_tier)) = fetch_tier(base_id.clone()).await
                     {
                         id = base_id;
                         tier = Some(base_tier);
@@ -1676,5 +1737,65 @@ mod tests {
         );
         assert!(fallback.hero_url.ends_with("h/library_hero_schinese.jpg"));
         assert!(fallback.header_url.ends_with("e/header_schinese.jpg"));
+    }
+
+    #[test]
+    fn steam_search_match_treats_and_and_ampersand_as_equivalent() {
+        let items = vec![
+            serde_json::json!({"id": 1607680, "name": "Bread & Fred"}),
+            serde_json::json!({"id": 261550, "name": "Mount & Blade II: Bannerlord"}),
+        ];
+        assert_eq!(
+            pick_steam_search_match(&items, "Bread and Fred").as_deref(),
+            Some("1607680")
+        );
+        assert_eq!(
+            pick_steam_search_match(&items, "Mount and Blade II: Bannerlord").as_deref(),
+            Some("261550")
+        );
+        assert_eq!(
+            alternate_conjunction_title("Bread and Fred").as_deref(),
+            Some("Bread & Fred")
+        );
+        assert_eq!(
+            alternate_conjunction_title("Bread & Fred").as_deref(),
+            Some("Bread and Fred")
+        );
+    }
+
+    #[tokio::test]
+    async fn resolve_protondb_batch_marks_transient_errors_for_retry() {
+        let items = vec![
+            ProtonDbLookup {
+                key: "steam-ok".into(),
+                title: "Forza Horizon 5".into(),
+                gog_id: None,
+                steam_app_id: Some("1551360".into()),
+            },
+            ProtonDbLookup {
+                key: "steam-rate-limited".into(),
+                title: "Forza Horizon 5 Retry".into(),
+                gog_id: None,
+                steam_app_id: Some("999001".into()),
+            },
+            ProtonDbLookup {
+                key: "steam-pending".into(),
+                title: "NBA 2K27".into(),
+                gog_id: None,
+                steam_app_id: Some("999002".into()),
+            },
+        ];
+        let res = resolve_protondb_batch_with(items, |id| async move {
+            match id.as_str() {
+                "1551360" => Ok(Some(ProtonDbTier::Gold)),
+                "999001" => Err(anyhow::anyhow!("HTTP 429 rate limited")),
+                _ => Ok(None),
+            }
+        })
+        .await;
+        assert_eq!(res.tiers.get("1551360"), Some(&ProtonDbTier::Gold));
+        assert_eq!(res.retry_keys, vec!["steam-rate-limited"]);
+        assert!(res.resolved_steam_ids.contains_key("steam-pending"));
+        assert!(!res.tiers.contains_key("steam-pending"));
     }
 }

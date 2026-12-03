@@ -22,6 +22,22 @@ const CHEAPSHARK_DEALS_URL: &str = "https://www.cheapshark.com/api/1.0/deals";
 const STEAM_CACHE_TTL: Duration = Duration::from_secs(3600);
 const STORES_CACHE_TTL: Duration = Duration::from_secs(24 * 3600);
 const GMG_CURATED_TTL: Duration = Duration::from_secs(6 * 3600);
+const CHEAPSHARK_OFFICIAL_TTL: Duration = Duration::from_secs(6 * 3600);
+
+/// Additional official storefronts available from CheapShark's public API
+/// (`(cheapshark_store_id, normalized_key, display_name)`).
+pub const CHEAPSHARK_EXTRA_STORES: &[(&str, &str, &str)] = &[
+    ("25", "epic", "Epic Games"),
+    ("15", "fanatical", "Fanatical"),
+    ("27", "gamesplanet", "Gamesplanet"),
+    ("13", "ubisoft", "Ubisoft Store"),
+    ("2", "gamersgate", "GamersGate"),
+    ("23", "gamebillet", "GameBillet"),
+    ("21", "wingamestore", "WinGameStore"),
+    ("30", "indiegala", "IndieGala"),
+    ("32", "allyouplay", "AllYouPlay"),
+    ("35", "dreamgame", "DreamGame"),
+];
 
 #[derive(Deserialize)]
 struct SteamFeatured {
@@ -575,6 +591,9 @@ fn map_cheapshark_store(
         "3" => (DealStore::Gmg, None),
         "7" => (DealStore::Gog, None),
         "11" => (DealStore::Humble, None),
+        "13" => (DealStore::Other, Some("Ubisoft Store".to_string())),
+        "15" => (DealStore::Fanatical, None),
+        "25" => (DealStore::Epic, None),
         other => (
             DealStore::Other,
             Some(
@@ -763,6 +782,112 @@ pub(crate) async fn gmg_curated_index() -> HashMap<String, CuratedEntry> {
     index
 }
 
+async fn fetch_cheapshark_store_batch(
+    store_ids: &[&str],
+    page_size: usize,
+    stores: &HashMap<String, String>,
+) -> Result<Vec<CatalogProduct>> {
+    if store_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let joined = store_ids.join(",");
+    let cache = util::cache_dir("discounts").join(format!(
+        "cheapshark-official-{}.json",
+        irori_core::paths::sanitize(&joined)
+    ));
+    if let Some(hit) =
+        util::cache_read::<Vec<CatalogProduct>>(&cache, CHEAPSHARK_OFFICIAL_TTL).await
+    {
+        return Ok(hit);
+    }
+    let url = format!(
+        "{CHEAPSHARK_DEALS_URL}?storeID={joined}&onSale=1&lowerPrice=2&pageSize={page_size}&sortBy=Metacritic"
+    );
+    let bytes = irori_core::http::client()
+        .get(url)
+        .header(reqwest::header::USER_AGENT, user_agent())
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?;
+    // Skip $0.00 giveaways (already shown on Free to claim) and entries without cover art.
+    let deals: Vec<CatalogProduct> = parse_cheapshark_deals(&bytes, stores)?
+        .into_iter()
+        .filter(|p| {
+            p.cover_horizontal
+                .as_deref()
+                .is_some_and(|u| !u.trim().is_empty())
+                && p.price
+                    .final_money
+                    .as_ref()
+                    .is_none_or(|m| m.amount.trim() != "0.00")
+        })
+        .collect();
+    if let Err(e) = util::cache_write(&cache, &deals).await {
+        tracing::debug!("caching CheapShark official deals ({joined}): {e}");
+    }
+    Ok(deals)
+}
+
+/// Curated official-storefront deals from CheapShark (USD) for the given
+/// CheapShark `storeID`s, cached per store group on disk.
+///
+/// Epic (`25`) and Fanatical (`15`) are fetched in dedicated batches so they
+/// always have rich catalogs; secondary official stores are batched together.
+pub async fn cheapshark_official_deals(store_ids: &[&str]) -> Result<Vec<CatalogProduct>> {
+    if store_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let stores = cheapshark_stores().await.unwrap_or_default();
+    let mut secondary: Vec<&str> = store_ids
+        .iter()
+        .copied()
+        .filter(|&id| id != "25" && id != "15")
+        .collect();
+    secondary.sort_unstable();
+    secondary.dedup();
+    let (epic_res, fanatical_res, sec_res) = futures::join!(
+        fetch_cheapshark_store_batch(
+            if store_ids.contains(&"25") {
+                &["25"]
+            } else {
+                &[]
+            },
+            36,
+            &stores
+        ),
+        fetch_cheapshark_store_batch(
+            if store_ids.contains(&"15") {
+                &["15"]
+            } else {
+                &[]
+            },
+            36,
+            &stores
+        ),
+        fetch_cheapshark_store_batch(&secondary, 48, &stores),
+    );
+    let mut out = Vec::new();
+    let mut first_err = None;
+    for res in [epic_res, fanatical_res, sec_res] {
+        match res {
+            Ok(list) => out.extend(list),
+            Err(e) => {
+                tracing::warn!("CheapShark official deals batch failed: {e:#}");
+                first_err.get_or_insert(e);
+            }
+        }
+    }
+    if out.is_empty()
+        && let Some(err) = first_err
+    {
+        return Err(err);
+    }
+    Ok(dedupe(out))
+}
+
 /// Live search across ~30 official storefronts on CheapShark (USD).
 pub async fn cheapshark_search(query: &str) -> Result<Vec<CatalogProduct>> {
     let (stores, resp) = futures::join!(
@@ -831,8 +956,14 @@ pub async fn search_global(
     let local_matches: Vec<CatalogProduct> = cached_feeds
         .iter()
         .filter(|p| {
-            matches!(p.store, DealStore::Gmg | DealStore::Humble)
-                && p.title.to_lowercase().contains(&needle)
+            matches!(
+                p.store,
+                DealStore::Epic
+                    | DealStore::Gmg
+                    | DealStore::Fanatical
+                    | DealStore::Humble
+                    | DealStore::Other
+            ) && p.title.to_lowercase().contains(&needle)
         })
         .cloned()
         .collect();
