@@ -13,6 +13,7 @@ use crate::Backend;
 
 mod launch;
 mod lifecycle;
+mod log;
 mod move_install;
 mod prefix_tools;
 mod prepare;
@@ -21,8 +22,8 @@ mod saves;
 mod tests;
 mod windows_elevate;
 
-pub(crate) use launch::append_log;
 use lifecycle::titles_in_prefix;
+pub(crate) use log::append_log;
 pub(crate) use move_install::free_space;
 pub use prepare::FirstLaunchOffer;
 #[cfg(windows)]

@@ -1,12 +1,12 @@
 //! Game launch pipeline, session teardown, and launch logging helpers.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::log_cap;
-use irori_core::process::{self, CancellationToken, RunOptions};
+use irori_core::process::{self, CancellationToken};
 use irori_core::{
     Event, GameId, GameInfo, InstallPlatform, LaunchOption, LaunchRequest, Paths, SaveConflict,
     SaveDownloadFailed, StatusKind, SyncDirection, util,
@@ -17,6 +17,7 @@ use serde_json::Value;
 use crate::Backend;
 use crate::inhibit::Inhibitor;
 
+use super::log::{append_log, run_script, write_log_header};
 use super::{
     LAUNCH_CANCEL_GRACE, LaunchParams, RunningGame, SessionEnd, check_launch, failed_start,
     launch_sandbox, launch_steam_runtime, launch_step, propagate_env_remove,
@@ -712,99 +713,4 @@ impl Backend {
         });
         Some(plan)
     }
-}
-
-pub(super) fn write_log_header(
-    path: &Path,
-    game: &GameInfo,
-    settings: &irori_core::GameSettings,
-    sandbox: Option<irori_core::SandboxSettings>,
-) -> Result<()> {
-    if path == Path::new(irori_core::platform::null_device()) {
-        return Ok(());
-    }
-    if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut header = format!(
-        "Irori {} — {} ({})\nStarted: {}\n",
-        env!("CARGO_PKG_VERSION"),
-        game.title,
-        game.id(),
-        util::now_rfc3339()
-    );
-    if let Some(p) = game.install_path() {
-        header.push_str(&format!("Install path: {}\n", p.display()));
-    }
-    if settings.wine_version.is_set() {
-        header.push_str(&format!(
-            "Wine: {} ({})\nPrefix: {}\n",
-            settings.wine_version.name, settings.wine_version.bin, settings.wine_prefix
-        ));
-    }
-    if let Some(sandbox) = sandbox {
-        let mut blocked = Vec::new();
-        if sandbox.no_network {
-            blocked.push("the network");
-        }
-        if sandbox.no_home {
-            blocked.push("the home folder and other drives");
-        }
-        header.push_str(&format!(
-            "Sandbox: bubblewrap, without {}\n",
-            blocked.join(" or ")
-        ));
-    }
-    header.push_str(&format!("Settings: {}\n\n", loggable_settings(settings)));
-    std::fs::write(path, header)?;
-    Ok(())
-}
-
-/// The settings for a game log, which the user may share: variables that
-/// look like secrets lose their value.
-fn loggable_settings<T: serde::Serialize>(settings: &T) -> String {
-    let mut value = serde_json::to_value(settings).unwrap_or_default();
-    if let Some(vars) = value
-        .get_mut("enviromentOptions")
-        .and_then(|v| v.as_array_mut())
-    {
-        for var in vars {
-            let secret = var
-                .get("key")
-                .and_then(|k| k.as_str())
-                .is_some_and(process::is_secret_var);
-            if secret {
-                var["value"] = "***".into();
-            }
-        }
-    }
-    value.to_string()
-}
-
-pub(crate) fn append_log(path: &Path, text: &str) {
-    use std::io::Write as _;
-    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
-        let _ = f.write_all(text.as_bytes());
-    }
-}
-
-/// Run a before- or after-launch script and wait for it; `cancel` ends it
-/// (with everything in its process group).
-async fn run_script(
-    script: &str,
-    game: &GameInfo,
-    log_file: &Path,
-    cancel: Option<&CancellationToken>,
-) -> Result<()> {
-    let spec =
-        process::program_command(Path::new(script)).envs(crate::programs::identity_env(game));
-    let mut options = RunOptions::default().log_file(log_file);
-    if let Some(cancel) = cancel {
-        options = options.cancel(cancel.clone());
-    }
-    let res = process::run(&spec, options).await?;
-    if !res.success() {
-        tracing::warn!("script {script} exited with {:?}", res.code);
-    }
-    Ok(())
 }

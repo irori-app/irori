@@ -2,10 +2,12 @@
 //! and persists edits through the settings service.
 
 mod actions;
+mod control_helpers;
 mod controls;
 mod loaders;
 mod mutations;
 mod render;
+mod render_custom;
 #[cfg(test)]
 mod tests;
 

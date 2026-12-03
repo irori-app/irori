@@ -162,8 +162,8 @@ fn store_and_platform_specific_rows_follow_their_context(cx: &mut TestAppContext
         let general = app_form.read(cx).visible_count();
         app_form.update(cx, |f, cx| f.set_query("controller", cx));
         // The in-game overlay's switch is among the controller rows, and so
-        // are the button held to open Big Picture and how long, hiding the
-        // pointer, the button map, Big Picture's size, sounds, and idle screen,
+        // are the Overview, In-game remaps, and Test panels, the button held
+        // to open Big Picture, Big Picture's size, sounds, and idle screen,
         // and the overlay's own rows (all but Back + Start, which is Windows
         // only), Guide + Y's moment among them, and the screenshot key on
         // Windows and macOS.
@@ -174,7 +174,7 @@ fn store_and_platform_specific_rows_follow_their_context(cx: &mut TestAppContext
         } else {
             7
         };
-        assert_eq!(app_form.read(cx).visible_count(), 18 + overlay_rows);
+        assert_eq!(app_form.read(cx).visible_count(), 15 + overlay_rows);
         assert!(general > 20);
     });
 }
@@ -2736,7 +2736,7 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
         "Clicking the Downloads capsule pill should switch to the Downloads sub-tab"
     );
 
-    // Controller sub-tabs render as a capsule bar and switch between Controller, Big Picture, and In-game overlay.
+    // Controller sub-tabs render as a capsule bar and switch between Overview, In-game remaps, Test, Big Picture, and In-game overlay.
     vcx.update(|w, cx| {
         view.update(cx, |v, cx| {
             v.open_section(SettingsSection::Controller, w, cx)
@@ -2749,7 +2749,7 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
         "Controller sub-tabs capsule container should render"
     );
     let overlay_pill = vcx
-        .debug_bounds("settings-controller-tabs-2")
+        .debug_bounds("settings-controller-tabs-4")
         .expect("Overlay capsule pill should render");
     vcx.simulate_click(overlay_pill.center(), Default::default());
     vcx.run_until_parked();
