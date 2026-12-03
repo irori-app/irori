@@ -9,8 +9,6 @@
   "crates/engines/src/launch.rs": 906,
   "crates/epic/src/api.rs": 1209,
   "crates/epic/src/manifest.rs": 1040,
-  "crates/extras/src/discounts/mod.rs": 1003,
-  "crates/extras/src/discounts/search.rs": 850,
   "crates/extras/src/news_feeds/mod.rs": 879,
   "crates/extras/src/news_feeds/reader.rs": 2078,
   "crates/extras/src/pc_check.rs": 831,

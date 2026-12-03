@@ -3129,3 +3129,53 @@ fn news_section_caps_reader_width_and_collapses_empty_release_days(cx: &mut Test
         "empty non-today day collapses to a narrow rail: {collapsed:?}"
     );
 }
+
+#[gpui_kit::test]
+fn deals_hide_stores_filters_hidden_store_cards(cx: &mut TestAppContext) {
+    use irori_extras::discounts::{CatalogProduct, DealStore};
+
+    let make_deal = |id: &str, title: &str, store: DealStore| CatalogProduct {
+        id: id.into(),
+        title: title.into(),
+        store,
+        store_link: "https://example.com/deal".into(),
+        ..Default::default()
+    };
+
+    setup_with(cx, Vec::new);
+    let _settings_guard = write_settings_lock();
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.deals_hidden_stores = vec!["fanatical".into()]);
+        crate::deals::seed_deals_cache_for_test(
+            Vec::new(),
+            vec![
+                make_deal("fanatical-deal", "Hades II", DealStore::Fanatical),
+                make_deal("steam-deal", "It Takes Two", DealStore::Steam),
+            ],
+            cx,
+        );
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| crate::deals::DealsSection::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert!(vcx.debug_bounds("deal-grid-art-steam-deal").is_some());
+    assert!(vcx.debug_bounds("deal-grid-art-fanatical-deal").is_none());
+    assert!(vcx.debug_bounds("deals-stores-menu").is_some());
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.deals_hidden_stores.clear());
+    });
+}

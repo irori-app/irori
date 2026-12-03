@@ -255,14 +255,16 @@ fn deals_show_unless_turned_off() {
     assert_eq!(app.deals_region, "");
     assert_eq!(app.deals_layout, DealsLayout::Grid);
     assert!(app.deals_hide_owned);
+    assert!(app.deals_hidden_stores.is_empty());
     let app: AppSettings = serde_json::from_str(
-        r#"{"iroriDeals": false, "iroriDealsRegion": "BR", "iroriDealsLayout": "list", "iroriDealsHideOwned": false}"#,
+        r#"{"iroriDeals": false, "iroriDealsRegion": "BR", "iroriDealsLayout": "list", "iroriDealsHideOwned": false, "iroriDealsHiddenStores": ["fanatical", "humble"]}"#,
     )
     .unwrap();
     assert!(!app.deals);
     assert_eq!(app.deals_region, "BR");
     assert_eq!(app.deals_layout, DealsLayout::List);
     assert!(!app.deals_hide_owned);
+    assert_eq!(app.deals_hidden_stores, vec!["fanatical", "humble"]);
 }
 
 #[test]

@@ -274,6 +274,16 @@ pub struct AppSettings {
     /// (`iroriDealsHideOwned`). Irori-only.
     #[serde(rename = "iroriDealsHideOwned")]
     pub deals_hide_owned: bool,
+    /// Deal stores hidden by the user on the Stores Deals tab
+    /// (`iroriDealsHiddenStores`), stored as normalized store keys
+    /// (`"steam"`, `"gog"`, `"epic"`, `"gmg"`, `"fanatical"`, `"humble"`,
+    /// `"gamesplanet"`, etc.). Irori-only.
+    #[serde(
+        rename = "iroriDealsHiddenStores",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub deals_hidden_stores: Vec<String>,
     /// Show the Recomp catalog tab on the Stores page; off, it is neither
     /// shown nor requested. Irori-only.
     #[serde(rename = "iroriRecomps")]
@@ -438,6 +448,7 @@ impl Default for AppSettings {
             deals_region: String::new(),
             deals_layout: DealsLayout::Grid,
             deals_hide_owned: true,
+            deals_hidden_stores: Vec::new(),
             recomps: true,
             recomp_sources: Vec::new(),
             recomps_catalog_url: String::new(),
