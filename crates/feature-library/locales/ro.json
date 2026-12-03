@@ -744,7 +744,6 @@
   "library.empty.set_up_emulation": "Configurează emularea",
   "library.sideload.rom_hint.title": "Acesta este un joc de consolă",
   "library.sideload.rom_hint.body": "Irori recunoaște acest fișier ca joc pentru {system}. Adaugă-l la jocurile de consolă și Irori îl va porni cu emulatorul potrivit.",
-  "library.sideload.rom_hint.add": "Adaugă ca joc de consolă",
   "library.lutris.title": "Instalează cu un script Lutris",
   "library.lutris.step.find": "Găsește un script",
   "library.lutris.step.version": "Alege o versiune",

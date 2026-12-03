@@ -744,7 +744,6 @@
   "library.empty.set_up_emulation": "Configurar a emulação",
   "library.sideload.rom_hint.title": "Isto é um jogo de consola",
   "library.sideload.rom_hint.body": "O Irori reconhece este ficheiro como um jogo de {system}. Adicione-o aos seus jogos de consola e o Irori abre-o com o emulador certo.",
-  "library.sideload.rom_hint.add": "Adicionar como jogo de consola",
   "library.lutris.title": "Instalar com um script do Lutris",
   "library.lutris.step.find": "Encontrar um script",
   "library.lutris.step.version": "Escolher uma versão",

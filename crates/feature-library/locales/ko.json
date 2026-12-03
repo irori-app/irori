@@ -744,7 +744,6 @@
   "library.empty.set_up_emulation": "에뮬레이션 설정",
   "library.sideload.rom_hint.title": "콘솔 게임입니다",
   "library.sideload.rom_hint.body": "Irori가 이 파일을 {system} 게임으로 인식했습니다. 콘솔 게임에 추가하면 Irori가 알맞은 에뮬레이터로 실행합니다.",
-  "library.sideload.rom_hint.add": "콘솔 게임으로 추가",
   "library.lutris.title": "Lutris 스크립트로 설치",
   "library.lutris.step.find": "스크립트 찾기",
   "library.lutris.step.version": "버전 선택",

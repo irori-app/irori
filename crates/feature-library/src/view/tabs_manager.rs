@@ -75,6 +75,7 @@ fn tab_row_key(key: &TabKey) -> String {
         TabKey::All => "all".into(),
         TabKey::Installed => "installed".into(),
         TabKey::Favorites => "favorites".into(),
+        TabKey::Emulated => "emulated".into(),
         TabKey::RecentlyAdded => "recently-added".into(),
         TabKey::View(id) => format!("view-{id}"),
         TabKey::Collection(id) => format!("col-{id}"),
@@ -162,6 +163,14 @@ impl LibraryView {
                                 PresetChip::Favourites.label(),
                                 t("library.tabs.kind.preset"),
                                 counts.preset(PresetChip::Favourites),
+                                false,
+                            ),
+                            TabKey::Emulated => (
+                                PresetChip::Emulated.icon(),
+                                None,
+                                PresetChip::Emulated.label(),
+                                t("library.tabs.kind.preset"),
+                                counts.preset(PresetChip::Emulated),
                                 false,
                             ),
                             TabKey::RecentlyAdded => (

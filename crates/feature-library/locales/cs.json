@@ -744,7 +744,6 @@
   "library.empty.set_up_emulation": "Nastavit emulaci",
   "library.sideload.rom_hint.title": "Tohle je konzolová hra",
   "library.sideload.rom_hint.body": "Irori tento soubor rozpoznal jako hru pro {system}. Přidejte ji mezi konzolové hry a Irori ji spustí ve správném emulátoru.",
-  "library.sideload.rom_hint.add": "Přidat jako konzolovou hru",
   "library.lutris.title": "Instalovat pomocí skriptu Lutris",
   "library.lutris.step.find": "Najít skript",
   "library.lutris.step.version": "Vybrat verzi",

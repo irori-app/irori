@@ -744,7 +744,6 @@
   "library.empty.set_up_emulation": "Настроить эмуляцию",
   "library.sideload.rom_hint.title": "Это игра для консоли",
   "library.sideload.rom_hint.body": "Irori распознал этот файл как игру для {system}. Добавьте её в консольные игры, и Irori запустит её в подходящем эмуляторе.",
-  "library.sideload.rom_hint.add": "Добавить как игру для консоли",
   "library.lutris.title": "Установить по скрипту Lutris",
   "library.lutris.step.find": "Поиск скрипта",
   "library.lutris.step.version": "Выбор версии",

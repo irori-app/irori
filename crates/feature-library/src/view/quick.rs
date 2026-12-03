@@ -10,7 +10,9 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -188,9 +190,21 @@ impl LibraryView {
         let saved = views::saved_views(cx).read(cx).views().clone();
         let user = models(cx).library.read(cx).user.clone();
         let smart_ids = views::smart_collection_ids(&user);
-        let visible = saved.visible_tabs(&smart_ids);
-        let active = chips::active_tab_for(filter, self.active_tab.as_ref(), &smart_ids);
         let counts = self.frame.chip_counts.clone();
+        let mut visible = saved.visible_tabs(&smart_ids);
+        let emulated_count = counts.preset(PresetChip::Emulated).unwrap_or(0);
+        if (emulated_count > 0
+            || filter.store == irori_services::StoreFilter::Store(irori_core::Runner::Emulation))
+            && !saved.is_tab_hidden(&TabKey::Emulated)
+            && !visible.contains(&TabKey::Emulated)
+        {
+            if let Some(pos) = visible.iter().position(|t| *t == TabKey::RecentlyAdded) {
+                visible.insert(pos, TabKey::Emulated);
+            } else {
+                visible.push(TabKey::Emulated);
+            }
+        }
+        let active = chips::active_tab_for(filter, self.active_tab.as_ref(), &smart_ids);
         let theme = cx.theme();
         let fg = theme.foreground;
         let bg = theme.background;
@@ -208,11 +222,16 @@ impl LibraryView {
             visible
                 .into_iter()
                 .filter_map(|tab_key| match tab_key {
-                    TabKey::All | TabKey::Installed | TabKey::Favorites | TabKey::RecentlyAdded => {
+                    TabKey::All
+                    | TabKey::Installed
+                    | TabKey::Favorites
+                    | TabKey::Emulated
+                    | TabKey::RecentlyAdded => {
                         let preset = match tab_key {
                             TabKey::All => PresetChip::All,
                             TabKey::Installed => PresetChip::Installed,
                             TabKey::Favorites => PresetChip::Favourites,
+                            TabKey::Emulated => PresetChip::Emulated,
                             TabKey::RecentlyAdded => PresetChip::RecentlyAdded,
                             _ => return None,
                         };
@@ -442,6 +461,155 @@ impl LibraryView {
                         .child(div().relative().flex_shrink_0().child(edit_tabs)),
                 )
                 .children(trailing)
+                .into_any_element(),
+        )
+    }
+
+    /// Inline console filter strip shown while viewing the `Emulated` tab:
+    /// `All systems` plus one pill per console currently in the library,
+    /// paired with a direct `+ Add folder` shortcut.
+    pub(super) fn render_emulated_systems_bar(
+        &self,
+        filter: &ViewFilter,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if filter.store != irori_services::StoreFilter::Store(irori_core::Runner::Emulation) {
+            return None;
+        }
+        let snapshot = models(cx).library.read(cx).snapshot.clone();
+        let present = crate::filter::present_systems(&snapshot);
+        let theme = cx.theme();
+        let fg = theme.foreground;
+        let bg = theme.background;
+        let muted = theme.muted_foreground;
+        let border = theme.border;
+        let hover_bg = fg.opacity(0.08);
+        let all_selected = filter.systems.is_empty();
+
+        let make_chip = |id: SharedString, label: SharedString, selected: bool| {
+            h_flex()
+                .id(id.clone())
+                .debug_selector(move || id.to_string())
+                .keyboard_focusable(cx)
+                .flex_shrink_0()
+                .h(rems(1.6))
+                .px_2p5()
+                .items_center()
+                .rounded_full()
+                .border_1()
+                .cursor_pointer()
+                .text_xs()
+                .map(|el| {
+                    if selected {
+                        el.bg(fg).border_color(fg).text_color(bg).font_semibold()
+                    } else {
+                        el.border_color(border.opacity(0.7))
+                            .text_color(muted)
+                            .font_medium()
+                            .hover(move |s| s.bg(hover_bg).text_color(fg))
+                    }
+                })
+                .child(label)
+        };
+
+        let all_chip = make_chip(
+            "emulated-sys-all".into(),
+            t("library.emulated.all_systems"),
+            all_selected,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.update_filter(|f| f.systems.clear(), cx);
+        }));
+
+        let system_chips = present.into_iter().map(|sys_id| {
+            let selected = filter.systems.len() == 1 && filter.systems.contains(&sys_id);
+            let label: SharedString = irori_engines::systems::get(&sys_id)
+                .map_or_else(|| sys_id.clone(), |s| s.short.clone())
+                .into();
+            let toggle_id = sys_id.clone();
+            make_chip(
+                SharedString::from(format!("emulated-sys-{sys_id}")),
+                label,
+                selected,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let id = toggle_id.clone();
+                this.update_filter(
+                    move |f| {
+                        if f.systems.len() == 1 && f.systems.contains(&id) {
+                            f.systems.clear();
+                        } else {
+                            f.systems.clear();
+                            f.systems.insert(id);
+                        }
+                    },
+                    cx,
+                );
+            }))
+        });
+
+        let box_art_button = crate::emulation_store(cx).and_then(|store| {
+            use irori_emulation::LaunchBoxStatus;
+            match store.launchbox_status() {
+                LaunchBoxStatus::Ready => None,
+                status => {
+                    let downloading = status == LaunchBoxStatus::Downloading;
+                    Some(
+                        Button::new("library-emulated-get-box-art")
+                            .debug_selector(|| "library-emulated-get-box-art".into())
+                            .xsmall()
+                            .outline()
+                            .icon(IconName::Image)
+                            .loading(downloading)
+                            .disabled(downloading)
+                            .label(if downloading {
+                                t("library.emulated.getting_box_art")
+                            } else {
+                                t("library.emulated.get_box_art")
+                            })
+                            .tooltip(t("library.emulated.get_box_art_tooltip"))
+                            .on_click(|_, window, cx| crate::launchbox::start_download(window, cx)),
+                    )
+                }
+            }
+        });
+
+        Some(
+            h_flex()
+                .id("library-emulated-systems-bar")
+                .debug_selector(|| "library-emulated-systems-bar".into())
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .flex_wrap()
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .flex_wrap()
+                        .gap_1p5()
+                        .child(all_chip)
+                        .children(system_chips),
+                )
+                .child(
+                    h_flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_1p5()
+                        .children(box_art_button)
+                        .child(
+                            Button::new("library-emulated-add-folder")
+                                .xsmall()
+                                .ghost()
+                                .icon(IconName::FolderPlus)
+                                .label(t("library.emulated.add_folder"))
+                                .on_click(|_, window, cx| {
+                                    irori_ui::hooks::open_emulation_setup(window, cx)
+                                }),
+                        ),
+                )
                 .into_any_element(),
         )
     }

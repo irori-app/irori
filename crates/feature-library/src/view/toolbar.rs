@@ -39,11 +39,13 @@ impl LibraryView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tabs = self.render_view_tabs(filter, trailing, cx);
+        let emulated_bar = self.render_emulated_systems_bar(filter, cx);
         let toolbar = self.render_toolbar(filter, cx);
         v_flex()
             .w_full()
             .gap_2()
             .children(tabs)
+            .children(emulated_bar)
             .child(toolbar)
             .into_any_element()
     }

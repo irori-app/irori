@@ -2,8 +2,8 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::h_flex;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::{Context, Entity, ParentElement as _, Styled as _, Window, div};
 use irori_ui::i18n::t;
 use irori_ui::wine_choice::WineChoice;
@@ -68,11 +68,74 @@ impl SideloadDialog {
                     ) {
                         this.installer = InstallerState::Idle;
                     }
+                    this.schedule_rom_detection(window, cx);
                 }
                 this.error = None;
                 cx.notify();
             })
             .ok();
+        })
+        .detach();
+    }
+
+    /// Pick a folder in `Emulator` mode: if it is a single game folder
+    /// (PS3/PS4/PS5/DOS), fill it into this dialog; if it contains games
+    /// (such as `Downloads` or `ROMs`), switch seamlessly to the folder
+    /// scanner so the user can pick which games to add.
+    pub(super) fn browse_rom_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let picked = pick_path(true, t("library.sideload.picker.select"), cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(path) = picked.await else { return };
+            let emulation = this
+                .read_with(cx, |_, cx| crate::emulation_store(cx))
+                .ok()
+                .flatten();
+            let check_path = path.clone();
+            let (detected, has_nested_games) = cx
+                .background_executor()
+                .spawn(async move {
+                    if let Some(sys) = super::sections::detect_emulated_path(&check_path) {
+                        return (Some(sys), false);
+                    }
+                    let has_roms = emulation
+                        .as_ref()
+                        .is_some_and(|e| !e.scan_folder_preview(&check_path).is_empty());
+                    let has_pc =
+                        !has_roms && !irori_sideload::scan::scan_folder(&check_path).is_empty();
+                    (None, has_roms || has_pc)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if detected.is_none() && has_nested_games {
+                    this.discard_provisional(cx);
+                    let handle = window.window_handle();
+                    window.close_dialog(cx);
+                    cx.defer(move |cx| {
+                        let _ = handle.update(cx, |_, window, cx| {
+                            crate::dialogs::folder::open_add_dropped_folder_dialog(
+                                path, window, cx,
+                            );
+                        });
+                    });
+                    return;
+                }
+                let value = path.to_string_lossy().into_owned();
+                this.executable
+                    .update(cx, |s, cx| s.set_value(value, window, cx));
+                if text(&this.title, cx).is_empty()
+                    && let Some(title) = title_from_executable(&path)
+                {
+                    this.title
+                        .update(cx, |s, cx| s.set_value(title, window, cx));
+                }
+                if let Some(sys) = detected {
+                    let sys_id = sys.id.clone();
+                    this.rom_system_select
+                        .update(cx, |s, cx| s.set_selected_value(&sys_id, window, cx));
+                }
+                this.error = None;
+                cx.notify();
+            });
         })
         .detach();
     }

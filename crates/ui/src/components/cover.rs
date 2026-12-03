@@ -302,31 +302,81 @@ impl GameCover {
     }
 }
 
+/// Whether a fixed-ratio cover tile would severely crop an emulated game's box
+/// art (for example a horizontal N64 or SNES box, or a square PS1 case, inside
+/// a 2:3 portrait card). `card_ratio` and `img_aspect` are both `height / width`.
+fn should_contain_emulated_cover(card_ratio: f32, img_aspect: f32) -> bool {
+    if !card_ratio.is_finite() || !img_aspect.is_finite() || card_ratio <= 0.0 || img_aspect <= 0.0
+    {
+        return false;
+    }
+    (img_aspect / card_ratio).max(card_ratio / img_aspect) > 1.35
+}
+
 impl RenderOnce for GameCover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let px = physical_width(self.width, window);
-        let (image, fresh) = match cover_art_for(&self.game, self.shape) {
+        let art_url = cover_art_for(&self.game, self.shape);
+        let (image, fresh) = match art_url {
             Some(url) => (
                 art_image(url, px, false, cx),
                 art_is_fresh(url, px, false, cx),
             ),
             None => (ArtImage::Missing, false),
         };
+        let card_ratio = self.shape.ratio();
+        let contain_box = self.height.is_none()
+            && self.game.runner() == irori_core::Runner::Emulation
+            && art_url
+                .and_then(|url| crate::art::aspect(url, cx))
+                .is_some_and(|aspect| should_contain_emulated_cover(card_ratio, aspect));
+        let ambient = if contain_box {
+            art_url.and_then(|url| crate::art::ambient(url, cx))
+        } else {
+            None
+        };
         let icon = matches!(image, ArtImage::Missing)
             .then(|| program_icon_img(&self.game, self.width, 1.5, window, cx))
             .flatten();
         let theme = cx.theme();
         let radius = self.radius.unwrap_or(theme.radius_lg);
+        let scrim = theme.background.opacity(0.28);
         let base = div()
+            .relative()
             .w(self.width)
-            .h(self
-                .height
-                .unwrap_or(rems(self.width.0 * self.shape.ratio())))
+            .h(self.height.unwrap_or(rems(self.width.0 * card_ratio)))
             .flex_shrink_0()
             .overflow_hidden()
             .rounded(radius)
             .bg(theme.muted);
         match image {
+            // Landscape or square console boxes in a portrait cell draw whole
+            // over a blurred ambient backdrop so logos are never clipped.
+            ArtImage::Ready(image) if contain_box => {
+                let backdrop = match ambient {
+                    Some(amb) => div()
+                        .absolute()
+                        .inset_0()
+                        .child(
+                            img(amb.backdrop)
+                                .size_full()
+                                .rounded(radius)
+                                .object_fit(ObjectFit::Cover),
+                        )
+                        .child(div().absolute().inset_0().bg(scrim))
+                        .into_any_element(),
+                    None => div().absolute().inset_0().bg(scrim).into_any_element(),
+                };
+                base.child(backdrop).child(art_arrival(
+                    SharedString::from(format!("cover-in:{}", self.game.id().key())),
+                    fresh,
+                    div()
+                        .relative()
+                        .size_full()
+                        .p_1()
+                        .child(image.size_full().object_fit(ObjectFit::Contain)),
+                ))
+            }
             // Images are clipped to rectangles, so they carry the corners themselves.
             ArtImage::Ready(image) => base.child(art_arrival(
                 SharedString::from(format!("cover-in:{}", self.game.id().key())),
@@ -404,5 +454,19 @@ mod tests {
         assert_eq!(cover_art_for(&game, CoverShape::Square), Some("box"));
         game.art_cover = None;
         assert_eq!(cover_art_for(&game, CoverShape::Portrait), None);
+    }
+
+    #[test]
+    fn mismatched_emulated_boxes_contain_while_tall_boxes_cover() {
+        let portrait = CoverShape::Portrait.ratio(); // 1.5
+        // Horizontal N64/SNES box (~0.70) and square PS1/GB case (1.0) should not crop.
+        assert!(should_contain_emulated_cover(portrait, 0.70));
+        assert!(should_contain_emulated_cover(portrait, 1.0));
+        // Tall PS2/GameCube/Switch covers (~1.38..1.60) fill cleanly with Cover.
+        assert!(!should_contain_emulated_cover(portrait, 1.40));
+        assert!(!should_contain_emulated_cover(portrait, 1.50));
+        // Invalid inputs never trigger contain.
+        assert!(!should_contain_emulated_cover(portrait, 0.0));
+        assert!(!should_contain_emulated_cover(portrait, f32::NAN));
     }
 }

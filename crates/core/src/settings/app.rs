@@ -232,9 +232,14 @@ pub struct AppSettings {
     /// Folders scanned for console and retro games.
     #[serde(rename = "iroriRomFolders", alias = "emberRomFolders")]
     pub rom_folders: Vec<String>,
-    /// Where the user keeps BIOS files ("" = not chosen).
+    /// Where the user keeps shared BIOS files ("" = not chosen).
     #[serde(rename = "iroriBiosFolder", alias = "emberBiosFolder")]
     pub bios_folder: String,
+    /// Optional per-system BIOS folders (`ps2` -> `/path/to/ps2-bios`).
+    /// Files in a system's folder are indexed alongside `bios_folder` and
+    /// checked first for that system.
+    #[serde(rename = "iroriSystemBiosFolders", default)]
+    pub system_bios_folders: BTreeMap<String, String>,
     /// List games of Battle.net, EA app, Ubisoft Connect and Rockstar
     /// (off until turned on). Irori-only.
     #[serde(
@@ -444,6 +449,7 @@ impl Default for AppSettings {
             system_engines: BTreeMap::new(),
             rom_folders: Vec::new(),
             bios_folder: String::new(),
+            system_bios_folders: BTreeMap::new(),
             third_party_launchers: false,
             launchers_rescan: 5,
             auto_update_components: false,
