@@ -101,12 +101,19 @@ impl Render for SideloadFooter {
                             .child(
                                 Button::new("sideload-cancel")
                                     .ghost()
+                                    .rounded_full()
                                     .label(t("library.common.cancel"))
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             )
                             .child(
                                 Button::new("sideload-save")
                                     .primary()
+                                    .rounded_full()
+                                    .icon(if adding {
+                                        IconName::Plus
+                                    } else {
+                                        IconName::Check
+                                    })
                                     .label(submit_label)
                                     .loading(saving)
                                     .disabled(saving)

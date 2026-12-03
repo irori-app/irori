@@ -839,49 +839,87 @@ impl LibraryView {
             )
             .child({
                 let view = cx.entity().downgrade();
-                Button::new("library-add-game")
-                    .small()
-                    .outline()
-                    .icon(IconName::Plus)
-                    .label(t("library.header.add_game"))
-                    .dropdown_caret(true)
-                    .dropdown_menu(move |mut menu, _, _| {
-                        let view = view.clone();
-                        menu = menu
-                            .item(
-                                PopupMenuItem::new(t("library.header.add_game_item"))
-                                    .icon(Icon::new(IconName::Plus))
-                                    .on_click(|_, window, cx| {
-                                        dialogs::sideload::open_add_game_dialog(window, cx)
-                                    }),
-                            )
-                            .item(
-                                PopupMenuItem::new(t("library.sideload.scan_folder"))
+                let hairline = irori_ui::surface::hairline_strong(cx);
+                let fill = cx.theme().secondary.opacity(0.45);
+                h_flex()
+                    .items_center()
+                    .rounded_full()
+                    .bg(fill)
+                    .border_1()
+                    .border_color(hairline)
+                    .overflow_hidden()
+                    .child(
+                        Button::new("library-add-game")
+                            .small()
+                            .ghost()
+                            .rounded(px(0.))
+                            .pl_2p5()
+                            .pr_2()
+                            .icon(IconName::Plus)
+                            .label(t("library.header.add_game"))
+                            .on_click(|_, window, cx| {
+                                dialogs::sideload::open_add_game_dialog(window, cx)
+                            }),
+                    )
+                    .child(div().w(px(1.)).h(rems(0.95)).bg(hairline))
+                    .child(
+                        Button::new("library-add-game-more")
+                            .small()
+                            .ghost()
+                            .rounded(px(0.))
+                            .px_1p5()
+                            .icon(IconName::ChevronDown)
+                            .tooltip(t("library.header.more_add_options"))
+                            .dropdown_menu(move |mut menu, _, _| {
+                                let view = view.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::element(move |_, _| {
+                                        h_flex()
+                                            .h(rems(2.05))
+                                            .items_center()
+                                            .child(t("library.sideload.scan_folder"))
+                                    })
                                     .icon(Icon::new(IconName::FolderPlus))
-                                    .on_click(|_, window, cx| {
-                                        dialogs::folder::open_add_folder_dialog(window, cx)
-                                    }),
-                            );
-                        if gog_signed_in {
-                            menu = menu.item(
-                                PopupMenuItem::new(t("library.header.import_installers"))
-                                    .icon(Icon::new(IconName::FolderInput))
-                                    .on_click(move |_, _, cx| {
-                                        view.update(cx, |_, cx| {
-                                            cx.emit(LibraryEvent::RequestImportInstallers)
-                                        })
-                                        .ok();
-                                    }),
-                            );
-                        }
-                        menu.separator().item(
-                            PopupMenuItem::new(t("library.duplicates.open"))
-                                .icon(Icon::new(IconName::Copy))
-                                .on_click(|_, window, cx| {
-                                    dialogs::duplicates::open_duplicates_dialog(window, cx)
-                                }),
-                        )
-                    })
+                                    .on_click(
+                                        |_, window, cx| {
+                                            dialogs::folder::open_add_folder_dialog(window, cx)
+                                        },
+                                    ),
+                                );
+                                if gog_signed_in {
+                                    menu =
+                                        menu.item(
+                                            PopupMenuItem::element(move |_, _| {
+                                                h_flex()
+                                                    .h(rems(2.05))
+                                                    .items_center()
+                                                    .child(t("library.header.import_installers"))
+                                            })
+                                            .icon(Icon::new(IconName::FolderInput))
+                                            .on_click(move |_, _, cx| {
+                                                view.update(cx, |_, cx| {
+                                                    cx.emit(LibraryEvent::RequestImportInstallers)
+                                                })
+                                                .ok();
+                                            }),
+                                        );
+                                }
+                                menu.separator().item(
+                                    PopupMenuItem::element(move |_, _| {
+                                        h_flex()
+                                            .h(rems(2.05))
+                                            .items_center()
+                                            .child(t("library.duplicates.open"))
+                                    })
+                                    .icon(Icon::new(IconName::Copy))
+                                    .on_click(
+                                        |_, window, cx| {
+                                            dialogs::duplicates::open_duplicates_dialog(window, cx)
+                                        },
+                                    ),
+                                )
+                            }),
+                    )
                     .into_any_element()
             })
             .into_any_element()
