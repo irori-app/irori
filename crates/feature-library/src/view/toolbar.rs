@@ -205,6 +205,7 @@ impl LibraryView {
                     .child(anchor_measure)
                     .child(
                         Popover::new("library-filters-popover")
+                            .appearance(false)
                             .open(self.filters_open)
                             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                                 if this.filters_open != *open {

@@ -1419,5 +1419,10 @@
   "library.look.shape_ratio_square": "1:1",
   "library.look.shape_ratio_banner": "16:9",
   "library.menu.select_multiple": "Select multiple",
-  "library.menu.select_shortcut": "Ctrl click"
+  "library.menu.select_shortcut": "Ctrl click",
+  "library.menu.mods": "Mods",
+  "library.look.tab.layout": "Layout",
+  "library.look.tab.cards": "Cards",
+  "library.look.tab.backdrop": "Backdrop",
+  "library.look.window_glass": "Window glass"
 }

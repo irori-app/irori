@@ -92,10 +92,25 @@ pub(super) fn game_menu(
         );
     }
 
-    // 2. Organize: Favorites, Collections > (hybrid + manual), quick remove from active collection, Play status >.
+    // 2. Organize & Mods: Favorites, Collections >, Play status >, Mods (Mod Store).
     menu = menu.separator();
     if let Some(fav) = plan.favourite {
         menu = menu.item(command_item(view, &id, fav, &state));
+    }
+    if !state.browser && game.system.is_none() {
+        let mods_id = id.clone();
+        menu = menu.item(
+            PopupMenuItem::element(move |_, _| {
+                gpui_kit::component::h_flex()
+                    .h(rems(2.05))
+                    .items_center()
+                    .child(t("library.menu.mods"))
+            })
+            .icon(Icon::new(IconName::Puzzle))
+            .on_click(move |_, window, cx| {
+                irori_ui::hooks::open_mod_store(mods_id.clone(), window, cx);
+            }),
+        );
     }
     {
         let col_view = view.clone();
@@ -247,6 +262,7 @@ pub(super) fn game_menu(
             PopupMenuItem::element(move |_, cx| {
                 let theme = cx.theme();
                 gpui_kit::component::h_flex()
+                    .h(rems(2.05))
                     .w_full()
                     .items_center()
                     .justify_between()
@@ -519,14 +535,20 @@ fn manage_command_item(
     if command == GameCommand::EditMetadata {
         let view = view.clone();
         let id = id.clone();
-        return PopupMenuItem::new(t("library.menu.edit_metadata_short"))
-            .icon(Icon::new(command.icon(state)))
-            .on_click(move |_, window, cx| {
-                view.update(cx, |this, cx| {
-                    this.run_command(&id, GameCommand::EditMetadata, window, cx)
-                })
-                .ok();
-            });
+        let label = t("library.menu.edit_metadata_short");
+        return PopupMenuItem::element(move |_, _| {
+            gpui_kit::component::h_flex()
+                .h(rems(2.05))
+                .items_center()
+                .child(label.clone())
+        })
+        .icon(Icon::new(command.icon(state)))
+        .on_click(move |_, window, cx| {
+            view.update(cx, |this, cx| {
+                this.run_command(&id, GameCommand::EditMetadata, window, cx)
+            })
+            .ok();
+        });
     }
     command_item(view, id, command, state)
 }
@@ -539,11 +561,27 @@ fn command_item(
 ) -> PopupMenuItem {
     let view = view.clone();
     let id = id.clone();
-    let item = PopupMenuItem::new(command.label(state));
-    let item = if matches!(command, GameCommand::ToggleCategory(_)) {
-        item
+    let label = command.label(state);
+    let is_category = matches!(command, GameCommand::ToggleCategory(_));
+    let is_primary = matches!(command, GameCommand::Play | GameCommand::BackToGame);
+    let is_danger = matches!(command, GameCommand::Uninstall);
+    let item = if is_category {
+        PopupMenuItem::new(label)
     } else {
-        item.icon(Icon::new(command.icon(state)))
+        PopupMenuItem::element(move |_, cx| {
+            let theme = cx.theme();
+            let mut row = gpui_kit::component::h_flex()
+                .h(rems(2.05))
+                .items_center()
+                .child(label.clone());
+            if is_primary {
+                row = row.text_color(theme.primary);
+            } else if is_danger {
+                row = row.text_color(theme.danger);
+            }
+            row
+        })
+        .icon(Icon::new(command.icon(state)))
     };
     item.on_click(move |_, window, cx| {
         let command = command.clone();

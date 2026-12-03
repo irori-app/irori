@@ -2277,24 +2277,44 @@ fn slim_toolbar_look_popover_and_background_fits_unclipped(cx: &mut TestAppConte
         let panel = vcx
             .debug_bounds("library-look-panel")
             .expect("Look panel rendered");
+        assert!(vcx.debug_bounds("look-section-tile-size").is_some());
+        assert!(vcx.debug_bounds("look-section-focus-size").is_none());
+        assert!(vcx.debug_bounds("look-section-columns").is_none());
+        assert!(
+            panel.bottom() <= px(900.),
+            "Grid Look popover must fit within 1400×900 window: panel={panel:?}"
+        );
+        let backdrop_tab = vcx
+            .debug_bounds("look-tab-backdrop")
+            .expect("Backdrop tab rendered in Grid Look");
+        vcx.simulate_click(backdrop_tab.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let panel = vcx
+            .debug_bounds("library-look-panel")
+            .expect("Look panel rendered");
         let body = vcx
             .debug_bounds("library-look-body")
             .expect("Look body rendered");
         let bg = vcx
             .debug_bounds("look-section-background")
-            .expect("Background section rendered in Grid Look");
-        assert!(vcx.debug_bounds("look-section-tile-size").is_some());
-        assert!(vcx.debug_bounds("look-section-focus-size").is_none());
-        assert!(vcx.debug_bounds("look-section-columns").is_none());
+            .expect("Background section rendered on Backdrop tab");
         assert!(
             bg.bottom() <= body.bottom() + px(1.),
             "Background section must not clip past Look body: bg={bg:?} body={body:?}"
         );
         assert!(
             panel.bottom() <= px(900.),
-            "Grid Look popover must fit within 1400×900 window: panel={panel:?}"
+            "Backdrop tab must fit within 1400×900 window: panel={panel:?}"
         );
+        let layout_tab = vcx
+            .debug_bounds("look-tab-layout")
+            .expect("Layout tab rendered");
+        vcx.simulate_click(layout_tab.center(), Default::default());
     }
+    settle(cx);
 
     // Switching to Focus adapts the Look popover to Focus controls.
     cx.update(|cx| view.update(cx, |v, cx| v.show_layout_for_test(LibraryLayout::Focus, cx)));
@@ -2713,15 +2733,7 @@ fn look_popover_slider_clearance_and_single_line_segments(cx: &mut TestAppContex
         );
     }
 
-    // Expand Panels accordion to check Top of page (3 segments: Continue, Favourites, Off).
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let panels = vcx
-            .debug_bounds("look-section-panels")
-            .expect("Panels accordion rendered");
-        vcx.simulate_click(panels.center(), Default::default());
-    }
-    settle(cx);
+    // Top of page (3 segments: Continue, Favourites, Off) is directly on the default Layout tab.
     let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
     let panel = vcx
         .debug_bounds("library-look-panel")
@@ -4061,10 +4073,10 @@ fn look_popover_categories_pill_and_open_look_helper(cx: &mut TestAppContext) {
     assert!(!backend.settings.app().ui.cover_categories);
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let covers = vcx
-            .debug_bounds("look-section-covers")
-            .expect("Covers accordion rendered in Grid Look popover");
-        vcx.simulate_click(covers.center(), Default::default());
+        let cards = vcx
+            .debug_bounds("look-tab-cards")
+            .expect("Cards tab rendered in Grid Look popover");
+        vcx.simulate_click(cards.center(), Default::default());
     }
     settle(cx);
     {
