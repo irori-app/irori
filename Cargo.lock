@@ -6082,7 +6082,10 @@ dependencies = [
 name = "irori-troubleshoot"
 version = "1.4.1"
 dependencies = [
+ "irori-core",
  "irori-extras",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 
