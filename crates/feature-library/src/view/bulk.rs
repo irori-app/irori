@@ -626,51 +626,51 @@ impl LibraryView {
         };
         let nothing = count == 0;
 
-        let install = {
+        let install = (!installable.is_empty()).then(|| {
             let games = installable.clone();
             Button::new("bulk-install")
                 .small()
                 .primary()
+                .rounded_full()
                 .icon(IconName::Download)
                 .label(t_args(
                     "library.bulk.install",
                     &[("count", &installable.len().to_string())],
                 ))
-                .disabled(installable.is_empty())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.install_picked(games.to_vec(), window, cx)
                 }))
-        };
-        let uninstall = {
+        });
+        let uninstall = (!removable.is_empty()).then(|| {
             let games = removable.clone();
             Button::new("bulk-uninstall")
                 .small()
                 .outline()
+                .rounded_full()
                 .icon(IconName::Trash)
                 .label(t_args(
                     "library.bulk.uninstall",
                     &[("count", &removable.len().to_string())],
                 ))
-                .disabled(removable.is_empty())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.confirm_uninstall(games.to_vec(), window, cx)
                 }))
-        };
+        });
         // Into another library folder (`iroriLibraryFolders`), when there is
         // one besides the default.
         let folders: Vec<_> = irori_ui::library_folders::all(cx)
             .into_iter()
             .filter(|f| !f.path.trim().is_empty())
             .collect();
-        let move_to = (folders.len() > 1).then(|| {
+        let move_to = (folders.len() > 1 && !removable.is_empty()).then(|| {
             let games = removable.clone();
             Button::new("bulk-move")
                 .small()
                 .outline()
+                .rounded_full()
                 .icon(IconName::FolderInput)
                 .label(t("library.bulk.move"))
                 .tooltip(t("library.bulk.move_tooltip"))
-                .disabled(removable.is_empty())
                 .dropdown_menu(move |mut menu, _, _| {
                     for folder in &folders {
                         let (games, folder) = (games.clone(), folder.clone());
@@ -692,71 +692,72 @@ impl LibraryView {
                     menu
                 })
         });
-        let remove = {
+        let remove = (!to_remove.remove.is_empty()).then(|| {
             let plan = to_remove.clone();
             Button::new("bulk-remove")
                 .small()
                 .outline()
+                .rounded_full()
                 .icon(IconName::ListX)
                 .label(t_args(
                     "library.bulk.remove",
                     &[("count", &to_remove.remove.len().to_string())],
                 ))
                 .tooltip(t("library.bulk.remove_tooltip"))
-                .disabled(to_remove.remove.is_empty())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.confirm_remove((*plan).clone(), window, cx)
                 }))
-        };
-        let steam = {
+        });
+        let steam = (!for_steam.is_empty()).then(|| {
             let games = for_steam.clone();
             Button::new("bulk-steam")
                 .small()
                 .outline()
+                .rounded_full()
                 .icon(IconName::Gamepad2)
                 .label(t_args(
                     "library.bulk.add_to_steam",
                     &[("count", &for_steam.len().to_string())],
                 ))
-                .disabled(for_steam.is_empty())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.add_picked_to_steam(games.to_vec(), window, cx)
                 }))
-        };
-        let steam_remove = {
+        });
+        let steam_remove = (!for_steam.is_empty()).then(|| {
             let games = for_steam.clone();
             Button::new("bulk-steam-remove")
                 .debug_selector(|| "bulk-steam-remove".into())
                 .small()
                 .outline()
+                .rounded_full()
                 .icon(IconName::CircleMinus)
                 .label(t_args(
                     "library.bulk.remove_from_steam",
                     &[("count", &for_steam.len().to_string())],
                 ))
-                .disabled(for_steam.is_empty())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.confirm_remove_from_steam(games.to_vec(), window, cx)
                 }))
-        };
-        let combine = {
+        });
+        let combine = (count >= 2).then(|| {
             let ids = ids.clone();
             Button::new("bulk-combine")
                 .small()
-                .outline()
+                .ghost()
+                .rounded_full()
                 .icon(IconName::Combine)
                 .label(t("library.bulk.combine"))
                 .tooltip(t("library.bulk.combine_tooltip"))
-                .disabled(count < 2)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.combine_picked(ids.to_vec(), window, cx)
                 }))
-        };
+        });
         let category_ids = ids.clone();
         let view = cx.entity().downgrade();
         let categories_button = Button::new("bulk-categories")
             .small()
             .outline()
+            .rounded_full()
             .icon(IconName::Layers)
             .label(t("library.bulk.collections"))
             .disabled(nothing)
@@ -913,6 +914,7 @@ impl LibraryView {
         let status_button = Button::new("bulk-play-status")
             .small()
             .outline()
+            .rounded_full()
             .icon(IconName::Flag)
             .label(irori_ui::play_status::title())
             .disabled(nothing)
@@ -924,6 +926,7 @@ impl LibraryView {
             Button::new("bulk-favourite")
                 .small()
                 .ghost()
+                .rounded_full()
                 .icon(if all_favourite {
                     IconName::StarOff
                 } else {
@@ -961,6 +964,7 @@ impl LibraryView {
         let hide = Button::new("bulk-hide")
             .small()
             .ghost()
+            .rounded_full()
             .icon(if all_hidden {
                 IconName::Eye
             } else {
@@ -1028,6 +1032,14 @@ impl LibraryView {
             })
             .child(status);
 
+        let has_manage_actions = install.is_some()
+            || uninstall.is_some()
+            || move_to.is_some()
+            || remove.is_some()
+            || steam.is_some()
+            || steam_remove.is_some();
+        let hairline = irori_ui::surface::hairline_color(cx);
+
         Some(
             div()
                 .absolute()
@@ -1051,7 +1063,7 @@ impl LibraryView {
                         .px_3()
                         .py_2()
                         .max_w_full()
-                        .rounded(rems(0.95))
+                        .rounded(rems(1.05))
                         .bg(glass_bg)
                         .text_color(theme.popover_foreground)
                         .border_1()
@@ -1075,32 +1087,42 @@ impl LibraryView {
                                     .items_center()
                                     .gap_1p5()
                                     .flex_wrap()
-                                    .child(install)
-                                    .child(uninstall)
+                                    .children(install)
+                                    .children(uninstall)
                                     .children(move_to)
-                                    .child(remove)
-                                    .child(steam)
-                                    .child(steam_remove)
-                                    .child(combine)
+                                    .children(remove)
+                                    .children(steam)
+                                    .children(steam_remove)
+                                    .when(has_manage_actions, |row| {
+                                        row.child(
+                                            div()
+                                                .w(gpui_kit::px(1.))
+                                                .h(rems(1.1))
+                                                .mx_0p5()
+                                                .bg(hairline),
+                                        )
+                                    })
                                     .child(categories_button)
                                     .child(status_button)
-                                    .child(details)
                                     .child(favourite)
-                                    .child(hide),
+                                    .child(hide)
+                                    .child(details)
+                                    .children(combine),
                             )
                         })
                         .child(
                             h_flex()
                                 .flex_shrink_0()
                                 .items_center()
-                                .gap_1()
-                                .pl_1()
+                                .gap_1p5()
+                                .pl_2()
                                 .border_l_1()
-                                .border_color(irori_ui::surface::hairline_color(cx))
+                                .border_color(hairline)
                                 .child(
                                     Button::new("bulk-select-all")
                                         .small()
                                         .ghost()
+                                        .rounded_full()
                                         .label(t("library.bulk.select_all"))
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.select_all(cx)),
@@ -1109,7 +1131,8 @@ impl LibraryView {
                                 .child(
                                     Button::new("bulk-done")
                                         .small()
-                                        .ghost()
+                                        .outline()
+                                        .rounded_full()
                                         .label(t("library.bulk.done"))
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.end_selection(cx)),

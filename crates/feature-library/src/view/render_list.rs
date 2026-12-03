@@ -578,7 +578,7 @@ impl LibraryView {
 pub(super) fn pick_mark(picked: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let mark = div()
-        .size(rems(1.5))
+        .size(rems(1.6))
         .flex()
         .items_center()
         .justify_center()
@@ -586,13 +586,13 @@ pub(super) fn pick_mark(picked: bool, cx: &App) -> AnyElement {
         .border_2();
     if picked {
         mark.bg(theme.primary)
-            .border_color(theme.primary)
+            .border_color(theme.background.opacity(0.9))
             .text_color(theme.primary_foreground)
-            .child(Icon::new(IconName::Check).xsmall())
+            .child(Icon::new(IconName::Check).small())
             .into_any_element()
     } else {
-        mark.bg(theme.background.opacity(0.6))
-            .border_color(theme.foreground.opacity(0.8))
+        mark.bg(theme.background.opacity(0.72))
+            .border_color(gpui_kit::white().opacity(0.85))
             .into_any_element()
     }
 }

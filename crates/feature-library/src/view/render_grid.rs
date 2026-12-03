@@ -433,12 +433,26 @@ impl LibraryView {
         } else {
             gpui_kit::black().opacity(0.07)
         };
+        let picked_glow = picked.then(|| BoxShadow {
+            color: primary_color.opacity(0.36),
+            offset: point(px(0.), px(6.)),
+            blur_radius: px(20.),
+            spread_radius: px(-2.),
+            inset: false,
+        });
+        let cover_dim = if selecting {
+            if picked { 1.0 } else { 0.65 }
+        } else if dim {
+            0.45
+        } else {
+            1.0
+        };
         let cover = div()
             .relative()
             .rounded(radius)
-            .when_some(hover_glow, |el, glow| el.shadow(vec![glow]))
+            .when_some(picked_glow.or(hover_glow), |el, glow| el.shadow(vec![glow]))
             .when(keyboard, |el| el.focus_ring_style(window, cx))
-            .child(div().when(dim, |el| el.opacity(0.45)).child({
+            .child(div().opacity(cover_dim).child({
                 let cover = GameCover::new(game.clone())
                     .shape(cover_shape)
                     .radius(radius);
@@ -533,8 +547,8 @@ impl LibraryView {
             })
             .when(actions.is_none(), |el| el.children(status_overlay))
             .children(actions)
-            // Selection mode: a ring and a tick on picked covers, an empty
-            // circle on the others.
+            // Selection mode: a subtle tinted veil + crisp primary ring on picked
+            // covers, and the floating pick badge pinned inside the top-left corner.
             .when(picked, |el| {
                 el.child(
                     div()
@@ -543,11 +557,22 @@ impl LibraryView {
                         .left_0()
                         .size_full()
                         .rounded(radius)
+                        .bg(primary_color.opacity(0.14))
                         .border_3()
                         .border_color(primary_color),
                 )
             })
-            .when(selecting, |el| el.child(pick_mark(picked, cx)));
+            .when(selecting, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top_2p5()
+                        .left_2p5()
+                        .rounded_full()
+                        .shadow_md()
+                        .child(pick_mark(picked, cx)),
+                )
+            });
 
         let view = cx.entity().downgrade();
         let menu_game = game.clone();
