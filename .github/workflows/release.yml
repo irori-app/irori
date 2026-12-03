@@ -814,6 +814,14 @@ jobs:
           path: dist
           pattern: '{linux,linux-arm64,arch,flatpak,flatpak-arm64,macos-*,windows,windows-arm64}'
           merge-multiple: true
+      - name: Generate CycloneDX SBOM
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 .github/scripts/generate_sbom.py \
+            --lockfile Cargo.lock \
+            --version "$VERSION" \
+            --output "dist/Irori-$VERSION-sbom.cdx.json"
       - name: Checksums
         working-directory: dist
         env:
@@ -825,7 +833,8 @@ jobs:
             "Irori-$VERSION-aarch64.AppImage.zsync" "Irori-$VERSION-linux-arm64.flatpak" \
             "Irori-$VERSION-windows.zip" "Irori-$VERSION-windows-portable.zip" \
             "Irori-$VERSION-windows-setup.exe" "Irori-$VERSION-windows-arm64.zip" \
-            "Irori-$VERSION-windows-arm64-portable.zip" "Irori-$VERSION-windows-arm64-setup.exe"; do
+            "Irori-$VERSION-windows-arm64-portable.zip" "Irori-$VERSION-windows-arm64-setup.exe" \
+            "Irori-$VERSION-sbom.cdx.json"; do
             [ -f "$name" ] || { echo "::error::The release is missing $name"; exit 1; }
           done
           sha256sum -- * > SHA256SUMS && cat SHA256SUMS
