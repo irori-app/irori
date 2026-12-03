@@ -199,7 +199,7 @@ pub struct AppSettings {
     pub legacy_steam_grid_db_api_key: String,
     pub comet_support: bool,
     pub zoom_platform: bool,
-    /// The itch.io store (off until turned on). Irori-only.
+    /// The itch.io store (on by default; can be turned off). Irori-only.
     #[serde(rename = "iroriItchIo", alias = "emberItchIo")]
     pub itch_io: bool,
     /// The Xbox store: Microsoft Store and PC Game Pass games, Linux only
@@ -558,7 +558,7 @@ impl Default for AppSettings {
             legacy_steam_grid_db_api_key: String::new(),
             comet_support: true,
             zoom_platform: true,
-            itch_io: false,
+            itch_io: true,
             xbox: false,
             xbox_market: String::new(),
             steam_local: true,

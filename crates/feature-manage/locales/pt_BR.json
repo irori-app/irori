@@ -73,6 +73,7 @@
   "manage.accounts.section.connected": "Lojas conectadas",
   "manage.accounts.section.available": "Disponíveis para conectar",
   "manage.accounts.section.inactive": "Desativadas",
+  "manage.accounts.section.importers_undetected": "Importar de outros launchers",
   "manage.accounts.expired_banner": "Sessão expirada para {stores}. Entre de novo abaixo para atualizar sua biblioteca.",
   "manage.accounts.rescan_tooltip": "Verifica o computador novamente em busca de jogos instalados no disco. Funciona off-line.",
   "manage.accounts.steam_account_title": "Conta Steam (opcional)",

@@ -242,8 +242,8 @@ fn onboarding_step2_shows_all_stores_rom_shortcut_and_steam_local_as_logged_out(
         "ZOOM Platform should appear directly in Step 2"
     );
     assert!(
-        vcx.debug_bounds("enable-login-itch").is_some(),
-        "opt-in itch.io should appear directly in Step 2"
+        vcx.debug_bounds("login-itch").is_some(),
+        "itch.io should appear enabled directly in Step 2"
     );
     assert!(
         vcx.debug_bounds("enable-login-xbox").is_some(),
@@ -1259,6 +1259,7 @@ fn accounts_page_separates_sections_and_features_steam_on_wide_window(cx: &mut T
             TestStore::signed_out(Runner::Nile),
             TestStore::signed_out(Runner::Zoom),
             TestStore::signed_out(Runner::Itch),
+            TestStore::signed_out(Runner::Xbox),
             TestStore::local_found(Runner::Steam),
         ]
     });
@@ -1311,15 +1312,25 @@ fn accounts_page_separates_sections_and_features_steam_on_wide_window(cx: &mut T
         zoom.top() > nile.bottom(),
         "available stores stack cleanly in the rail"
     );
+    let itch = card("account-itch");
     assert!(
-        vcx.debug_bounds("account-itch").is_none(),
+        itch.top() > zoom.bottom(),
+        "itch.io is enabled by default and appears in available stores"
+    );
+    assert!(
+        vcx.debug_bounds("account-xbox").is_none(),
         "turned-off stores start collapsed inside the hidden footer drawer"
     );
     click(&mut vcx, "stores-hidden-toggle");
-    let itch = vcx
-        .debug_bounds("account-itch")
+    let xbox = vcx
+        .debug_bounds("account-xbox")
         .expect("expanding the hidden drawer reveals turned-off stores");
-    assert!(itch.top() > zoom.bottom());
+    assert!(xbox.top() > itch.bottom());
+    assert!(
+        vcx.debug_bounds("stores-undetected-importers-heading")
+            .is_some(),
+        "expanding the hidden drawer separates undetected importers under their own heading"
+    );
     assert!(
         vcx.debug_bounds("accounts-summary").is_some(),
         "connected header shows consolidated store and game summary"

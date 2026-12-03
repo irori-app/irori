@@ -703,9 +703,21 @@ impl Render for AccountsView {
                                         .map(|c| self.render_store_rail_row(c, primary_store, cx)),
                                 )
                             })
-                            .children(undetected_importers.iter().map(|&launcher| {
-                                self.render_importer_rail_row(launcher, false, false, cx)
-                            }))
+                            .when(!undetected_importers.is_empty(), |col| {
+                                col.child(
+                                    div()
+                                        .debug_selector(|| {
+                                            "stores-undetected-importers-heading".into()
+                                        })
+                                        .child(Self::render_rail_heading(
+                                            t("manage.accounts.section.importers_undetected"),
+                                            cx,
+                                        )),
+                                )
+                                .children(undetected_importers.iter().map(|&launcher| {
+                                    self.render_importer_rail_row(launcher, false, false, cx)
+                                }))
+                            })
                     }),
             )
             .when(hidden_count > 0, |rail| {
