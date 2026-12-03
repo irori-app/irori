@@ -140,7 +140,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             platform: linux
-          - os: macos-15-intel
+          - os: macos-15
             platform: macos
           - os: windows-2022
             platform: windows
@@ -279,7 +279,7 @@ jobs:
         include:
           - os: ubuntu-24.04-arm
             platform: linux
-          - os: macos-15
+          - os: macos-15-intel
             platform: macos
           - os: windows-11-arm
             platform: windows
