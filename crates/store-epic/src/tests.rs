@@ -671,3 +671,65 @@ async fn forced_upload_of_no_saves_deletes_cloud_saves() {
         )]
     );
 }
+
+#[tokio::test]
+async fn updatable_games_avoids_duplicate_full_refresh_and_rewrites() {
+    let f = fixture().await;
+    f.store.init().await.unwrap();
+    f.store
+        .login(&format!(r#"{{"authorizationCode":"{CODE}"}}"#))
+        .await
+        .unwrap();
+    f.store.refresh(false).await.unwrap();
+
+    // With no installed games, `updatable_games` makes no network requests at all.
+    let before = f.server.requests().len();
+    assert!(f.store.updatable_games().await.unwrap().is_empty());
+    assert_eq!(
+        f.server.requests().len(),
+        before,
+        "updatable_games should not call Epic when nothing is installed"
+    );
+
+    // An unchanged `refresh(false)` keeps existing Arc<GameRecord> allocations
+    // instead of deep-cloning them or rewriting `library.json`.
+    let before_record = f.store.record(APP).unwrap();
+    let library_path = f.store.layout.library_json();
+    let mut sentinel = std::fs::read(&library_path).unwrap();
+    sentinel.push(b'\n');
+    std::fs::write(&library_path, &sentinel).unwrap();
+    f.store.refresh(false).await.unwrap();
+    let after_record = f.store.record(APP).unwrap();
+    assert!(
+        Arc::ptr_eq(&before_record, &after_record),
+        "unchanged refresh should reuse cached Arc<GameRecord>"
+    );
+    assert_eq!(
+        std::fs::read(&library_path).unwrap(),
+        sentinel,
+        "unchanged refresh should not rewrite library.json"
+    );
+
+    // With an installed game whose build version did not change, `updatable_games`
+    // checks assets without triggering a second full library refresh.
+    f.store
+        .install(APP, &InstallRequest::default(), OpContext::detached())
+        .await
+        .unwrap();
+    let library_calls_before = fetches(&f, "/library/api/public/items");
+    assert!(f.store.updatable_games().await.unwrap().is_empty());
+    assert_eq!(
+        fetches(&f, "/library/api/public/items"),
+        library_calls_before,
+        "unchanged updatable_games should not run a second full library sync"
+    );
+
+    // Once Epic publishes a newer build, `updatable_games` detects the mismatch,
+    // refreshes the cached record, and reports the update.
+    f.version.store(2, Ordering::SeqCst);
+    assert_eq!(f.store.updatable_games().await.unwrap(), [APP]);
+    assert!(
+        fetches(&f, "/library/api/public/items") > library_calls_before,
+        "changed build version should refresh cached records"
+    );
+}

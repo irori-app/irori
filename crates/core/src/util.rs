@@ -119,6 +119,20 @@ pub fn rfc3339_from_unix(secs: i64) -> Option<String> {
         .ok()
 }
 
+/// Hand freed heap pages back to the OS on Linux/glibc.
+///
+/// glibc otherwise retains freed pages across arenas after bursty workloads
+/// such as library refreshes and image decodes. `malloc_trim` walks every
+/// arena, so callers should run it on a blocking worker thread rather than
+/// the UI thread.
+pub fn release_freed_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: `malloc_trim(0)` only releases free pages back to the OS and is thread-safe.
+    unsafe {
+        nix::libc::malloc_trim(0);
+    }
+}
+
 /// Parse RFC 3339 to unix seconds.
 pub fn parse_rfc3339(s: &str) -> Option<i64> {
     time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)

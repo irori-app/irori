@@ -1,6 +1,7 @@
 //! The account's games: builds per platform plus store metadata.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use anyhow::Result;
 use futures::StreamExt as _;
@@ -184,14 +185,15 @@ impl GameRecord {
 
 /// Bring `known` (app name → record) up to date: fetch the builds for
 /// `platforms` and the metadata of new or changed apps, plus the library
-/// entries without builds. Returns the full list for the account.
+/// entries without builds. Returns the full list for the account, reusing
+/// unchanged [`Arc<GameRecord>`] entries without cloning their metadata trees.
 pub async fn sync(
     client: &Client,
     session: &Session,
     platforms: &BTreeSet<String>,
-    known: &HashMap<String, GameRecord>,
+    known: &HashMap<String, Arc<GameRecord>>,
     force: bool,
-) -> Result<Vec<GameRecord>> {
+) -> Result<Vec<Arc<GameRecord>>> {
     let mut assets: BTreeMap<String, BTreeMap<String, Asset>> = BTreeMap::new();
     for platform in platforms {
         for asset in client.assets(session, platform).await? {
@@ -202,7 +204,7 @@ pub async fn sync(
         }
     }
 
-    let mut out: Vec<GameRecord> = Vec::new();
+    let mut out: Vec<Arc<GameRecord>> = Vec::new();
     let mut fetch: Vec<(String, BTreeMap<String, Asset>, bool)> = Vec::new();
     for (app, infos) in assets {
         if infos.values().any(|a| a.namespace == "ue") {
@@ -218,18 +220,20 @@ pub async fn sync(
                     windows_rvn > 0 && rec.sidecar.as_ref().map(|s| s.rev) != Some(windows_rvn);
                 if build_changed || sidecar_changed || rec.metadata.is_null() {
                     fetch.push((app, infos, sidecar_changed));
+                } else if rec.asset_infos == infos {
+                    out.push(Arc::clone(rec));
                 } else {
-                    out.push(GameRecord {
+                    out.push(Arc::new(GameRecord {
                         asset_infos: infos,
-                        ..rec.clone()
-                    });
+                        ..(**rec).clone()
+                    }));
                 }
             }
             _ => fetch.push((app, infos, windows_rvn > 0)),
         }
     }
 
-    let fetched: Vec<Result<GameRecord>> = futures::stream::iter(fetch)
+    let fetched: Vec<Result<Arc<GameRecord>>> = futures::stream::iter(fetch)
         .map(|(app, infos, sidecar)| async move {
             let first = infos.values().next().cloned().unwrap_or_default();
             let metadata = client
@@ -251,7 +255,7 @@ pub async fn sync(
             } else {
                 known.get(&app).and_then(|r| r.sidecar.clone())
             };
-            Ok(GameRecord {
+            Ok(Arc::new(GameRecord {
                 app_title: metadata
                     .get("title")
                     .and_then(Value::as_str)
@@ -261,7 +265,7 @@ pub async fn sync(
                 asset_infos: infos,
                 metadata,
                 sidecar,
-            })
+            }))
         })
         .buffer_unordered(16)
         .collect()
@@ -279,18 +283,21 @@ pub async fn sync(
         .filter_map(|i| Some((i.app_name?, i.namespace, i.catalog_item_id)))
         .filter(|(app, _, _)| app != "1" && !with_builds.contains(app))
         .collect();
-    let fetched: Vec<Result<Option<GameRecord>>> = futures::stream::iter(extra)
+    let fetched: Vec<Result<Option<Arc<GameRecord>>>> = futures::stream::iter(extra)
         .map(|(app, ns, cat)| async move {
             if let Some(rec) = known.get(&app).filter(|r| !force && !r.metadata.is_null()) {
-                return Ok(Some(GameRecord {
+                if rec.asset_infos.is_empty() {
+                    return Ok(Some(Arc::clone(rec)));
+                }
+                return Ok(Some(Arc::new(GameRecord {
                     asset_infos: BTreeMap::new(),
-                    ..rec.clone()
-                }));
+                    ..(**rec).clone()
+                })));
             }
             let Some(metadata) = client.catalog_item(session, &ns, &cat).await? else {
                 return Ok(None);
             };
-            Ok(Some(GameRecord {
+            Ok(Some(Arc::new(GameRecord {
                 app_title: metadata
                     .get("title")
                     .and_then(Value::as_str)
@@ -300,7 +307,7 @@ pub async fn sync(
                 asset_infos: BTreeMap::new(),
                 metadata,
                 sidecar: None,
-            }))
+            })))
         })
         .buffer_unordered(16)
         .collect()
@@ -395,7 +402,7 @@ mod tests {
         });
         let client =
             Client::with_endpoints(crate::Identity::default(), endpoints(&server)).unwrap();
-        let mut known = HashMap::new();
+        let mut known: HashMap<String, Arc<GameRecord>> = HashMap::new();
         let mut same = GameRecord {
             app_name: "Same".into(),
             app_title: "Cached".into(),
@@ -405,11 +412,15 @@ mod tests {
         same.asset_infos.insert(
             "Windows".into(),
             Asset {
+                app_name: "Same".into(),
                 build_version: "1".into(),
+                catalog_item_id: "c2".into(),
+                namespace: "ns".into(),
                 ..Default::default()
             },
         );
-        known.insert("Same".to_string(), same);
+        let same = Arc::new(same);
+        known.insert("Same".to_string(), Arc::clone(&same));
         let platforms: BTreeSet<String> = ["Windows".to_string()].into();
         let list = sync(&client, &session(), &platforms, &known, false)
             .await
@@ -417,6 +428,10 @@ mod tests {
         let names: Vec<&str> = list.iter().map(|r| r.app_name.as_str()).collect();
         assert_eq!(names, ["EaGame", "Same", "Sugar"]);
         assert_eq!(list[1].app_title, "Cached");
+        assert!(
+            Arc::ptr_eq(&same, &list[1]),
+            "unchanged record reuses its Arc without cloning metadata"
+        );
         assert_eq!(list[2].app_title, "Sugar");
         assert_eq!(list[2].version("Windows"), Some("2"));
         assert!(list[0].asset_infos.is_empty());
@@ -426,5 +441,23 @@ mod tests {
             .filter(|r| r.path.contains("/catalog/"))
             .count();
         assert_eq!(catalog_calls, 2, "unchanged apps keep their metadata");
+
+        // A second sync with all records already known reuses both build-backed
+        // and library-only Arc entries.
+        let known2: HashMap<String, Arc<GameRecord>> = list
+            .iter()
+            .map(|r| (r.app_name.clone(), Arc::clone(r)))
+            .collect();
+        let list2 = sync(&client, &session(), &platforms, &known2, false)
+            .await
+            .unwrap();
+        assert_eq!(list2.len(), list.len());
+        for (before, after) in list.iter().zip(&list2) {
+            assert!(
+                Arc::ptr_eq(before, after),
+                "{} should reuse its Arc when unchanged",
+                before.app_name
+            );
+        }
     }
 }
