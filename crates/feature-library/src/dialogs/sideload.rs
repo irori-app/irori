@@ -9,9 +9,9 @@
 //!
 //! "Run installer…" runs a Windows setup program in the app's Wine prefix
 //! before its executable is known. A new app is added first (with the
-//! installer as its program) so it has settings and a prefix; the prefix
-//! path is pinned so renaming the app later keeps the installed files. If
-//! the dialog is closed without saving, that provisional entry is removed.
+//! installer as its program) so it has settings and a prefix; renaming the
+//! app later keeps that prefix through `StoredApp::prefix_name`. If the
+//! dialog is closed without saving, that provisional entry is removed.
 //!
 //! The form keeps the core setup on the left (title, platform, executable or
 //! address, collapsible Compatibility for Windows games, and collapsible Launch
@@ -310,7 +310,7 @@ impl SideloadDialog {
         if let Some(wine) = &wine {
             subscriptions.push(cx.observe(wine, |_, _, cx| cx.notify()));
         }
-        // A new app's prefix is named after it.
+        // A new app's prefix is named after it until an installer creates one.
         if editing.is_none()
             && let Some(wine) = &wine
         {
@@ -318,8 +318,11 @@ impl SideloadDialog {
             subscriptions.push(cx.subscribe_in(
                 &title,
                 window,
-                move |_, state, event, window, cx| {
-                    if matches!(event, InputEvent::Change) {
+                move |this, state, event, window, cx| {
+                    if matches!(event, InputEvent::Change)
+                        && this.provisional.is_none()
+                        && !this.installer.is_busy()
+                    {
                         let title = state.read(cx).value().trim().to_string();
                         let prefix = new_app_prefix(&title, cx);
                         wine.update(cx, |w, cx| w.set_default_prefix(&prefix, window, cx));

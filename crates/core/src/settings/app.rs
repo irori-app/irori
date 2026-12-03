@@ -545,6 +545,18 @@ impl Default for AppSettings {
 pub const DISCORD_APPLICATION_ID: &str = "1568789394926870640";
 
 impl AppSettings {
+    /// Root folder holding each game's own Wine prefix (`<root>/<name>`):
+    /// `default_wine_prefix_dir` when set, else `Prefixes` inside
+    /// `default_install_path`, with a leading `~` expanded.
+    pub fn wine_prefixes_root(&self) -> PathBuf {
+        let dir = self.default_wine_prefix_dir.trim();
+        if dir.is_empty() {
+            crate::paths::expand_home(&self.default_install_path).join("Prefixes")
+        } else {
+            crate::paths::expand_home(dir)
+        }
+    }
+
     /// Active system tray icon mode derived from `no_tray_icon`,
     /// `dark_tray_icon`, and `generic_tray_icon` for the current host platform.
     pub fn tray_icon_mode(&self) -> TrayIconMode {

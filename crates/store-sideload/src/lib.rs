@@ -139,6 +139,7 @@ impl SideloadStore {
         };
         apps.push(StoredApp {
             app_name: app_name.clone(),
+            prefix_name: None,
             app,
         });
         self.commit(apps).await?;
@@ -158,6 +159,44 @@ impl SideloadStore {
             && entry.app.executable.as_ref() != Some(exe)
         {
             ensure_file(exe).await?;
+        }
+        if entry.prefix_name.is_none()
+            && entry.app.platform == SideloadPlatform::Windows
+            && irori_core::paths::sanitize(&entry.app.title)
+                != irori_core::paths::sanitize(&app.title)
+        {
+            let root = (self.settings)().wine_prefixes_root();
+            let old_prefix = root.join(irori_core::paths::sanitize(&entry.app.title));
+            let inside_old = [
+                entry.app.executable.as_deref(),
+                entry.app.install_folder.as_deref(),
+                app.executable.as_deref(),
+                app.install_folder.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|p| p.starts_with(&old_prefix));
+            let preserve = if inside_old {
+                true
+            } else {
+                let presence = entry.app.presence_path().map(Path::to_path_buf);
+                let root_check = root.clone();
+                let prefix_check = old_prefix.clone();
+                tokio::task::spawn_blocking(move || {
+                    if root_check.is_dir() {
+                        has_wine_prefix(&prefix_check)
+                    } else {
+                        // Prefixes root is not mounted/accessible alongside the game:
+                        // preserve the old prefix name instead of risking a split.
+                        presence.is_some_and(|p| !p.exists())
+                    }
+                })
+                .await
+                .unwrap_or(false)
+            };
+            if preserve {
+                entry.prefix_name = Some(entry.app.title.clone());
+            }
         }
         entry.app = app;
         self.commit(apps).await
@@ -696,6 +735,7 @@ impl Store for SideloadStore {
                 } else {
                     app_name.to_string()
                 },
+                prefix_name: None,
                 app,
             }),
         }
@@ -805,6 +845,14 @@ impl Store for SideloadStore {
             _ => launch::wine_plan(&exe, args, &request.environment),
         }
     }
+}
+
+/// Whether `path` holds an initialized Wine or Proton prefix.
+fn has_wine_prefix(path: &Path) -> bool {
+    path.join("system.reg").is_file()
+        || path.join("pfx/system.reg").is_file()
+        || path.join("drive_c").is_dir()
+        || path.join("pfx/drive_c").is_dir()
 }
 
 #[cfg(test)]
@@ -1243,6 +1291,105 @@ mod tests {
                 .install_info("x", InstallPlatform::Windows, &InstallInfoQuery::default())
                 .await
                 .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn renaming_windows_app_preserves_existing_prefix_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let prefixes = root.join("Prefixes");
+        std::fs::create_dir_all(&prefixes).unwrap();
+        let prefixes_for_settings = prefixes.clone();
+        let settings: SettingsFn = Arc::new(move || {
+            Arc::new(AppSettings {
+                default_wine_prefix_dir: prefixes_for_settings.display().to_string(),
+                ..Default::default()
+            })
+        });
+        let store =
+            SideloadStore::with_config_dir(EventBus::new(), settings.clone(), root.join("config"));
+        store.init().await.unwrap();
+
+        // 1. Typo fix before any prefix exists keeps `prefix_name` unset.
+        let exe = root.join("games/game.exe");
+        touch(&exe);
+        let id = store
+            .add_app(SideloadApp {
+                title: "Freelncer".into(),
+                executable: Some(exe.clone()),
+                platform: SideloadPlatform::Windows,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let mut edited = store.app(&id.app_name).unwrap();
+        edited.title = "Freelancer (2003)".into();
+        store.edit_app(&id.app_name, edited).await.unwrap();
+        assert_eq!(store.game(&id.app_name).unwrap().prefix_name, None);
+
+        // 2. Once a prefix exists on disk, renaming freezes `prefix_name`.
+        let old_prefix = prefixes.join("Freelancer (2003)");
+        std::fs::create_dir_all(old_prefix.join("drive_c")).unwrap();
+        std::fs::write(old_prefix.join("system.reg"), "").unwrap();
+
+        let mut edited = store.app(&id.app_name).unwrap();
+        edited.title = "Freelancer".into();
+        store.edit_app(&id.app_name, edited).await.unwrap();
+        assert_eq!(
+            store.game(&id.app_name).unwrap().prefix_name.as_deref(),
+            Some("Freelancer (2003)")
+        );
+
+        // 3. Subsequent renames and reload from disk keep the frozen prefix name.
+        let mut edited = store.app(&id.app_name).unwrap();
+        edited.title = "Freelancer HD".into();
+        store.edit_app(&id.app_name, edited).await.unwrap();
+
+        let reopened =
+            SideloadStore::with_config_dir(EventBus::new(), settings, root.join("config"));
+        reopened.init().await.unwrap();
+        let game = reopened.game(&id.app_name).unwrap();
+        assert_eq!(game.title, "Freelancer HD");
+        assert_eq!(game.prefix_name.as_deref(), Some("Freelancer (2003)"));
+    }
+
+    #[tokio::test]
+    async fn renaming_windows_app_preserves_prefix_when_volume_unmounted() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let unmounted_prefixes = root.join("unmounted/Prefixes");
+        let prefixes_for_settings = unmounted_prefixes.clone();
+        let settings: SettingsFn = Arc::new(move || {
+            Arc::new(AppSettings {
+                default_wine_prefix_dir: prefixes_for_settings.display().to_string(),
+                ..Default::default()
+            })
+        });
+        let store = SideloadStore::with_config_dir(EventBus::new(), settings, root.join("config"));
+        store.init().await.unwrap();
+
+        let exe = root.join("unmounted/game.exe");
+        touch(&exe);
+        let id = store
+            .add_app(SideloadApp {
+                title: "Freelancer (2003)".into(),
+                executable: Some(exe.clone()),
+                platform: SideloadPlatform::Windows,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        // Simulate external drive unmounted: both prefixes root and executable disappear.
+        std::fs::remove_dir_all(root.join("unmounted")).unwrap();
+
+        let mut edited = store.app(&id.app_name).unwrap();
+        edited.title = "Freelancer".into();
+        store.edit_app(&id.app_name, edited).await.unwrap();
+        assert_eq!(
+            store.game(&id.app_name).unwrap().prefix_name.as_deref(),
+            Some("Freelancer (2003)")
         );
     }
 }

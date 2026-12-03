@@ -1300,23 +1300,18 @@ pub fn default_prefix(app: &AppSettings, game: &GameInfo) -> PathBuf {
     {
         return irori_core::paths::expand_home(prefix.trim());
     }
-    let base = if app.default_wine_prefix_dir.is_empty() {
-        PathBuf::from(&app.default_install_path).join("Prefixes")
-    } else {
-        PathBuf::from(&app.default_wine_prefix_dir)
-    };
-    base.join(irori_core::paths::sanitize(&game.title))
+    let name = game
+        .prefix_name
+        .as_deref()
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or(&game.title);
+    prefixes_root(app).join(irori_core::paths::sanitize(name))
 }
 
 /// The folder holding every game's own prefix (`<folder>/<title>`): the
 /// prefixes folder of the settings, else `Prefixes` in the install folder.
 pub fn prefixes_root(app: &AppSettings) -> PathBuf {
-    let dir = app.default_wine_prefix_dir.trim();
-    if dir.is_empty() {
-        irori_core::paths::expand_home(&app.default_install_path).join("Prefixes")
-    } else {
-        irori_core::paths::expand_home(dir)
-    }
+    app.wine_prefixes_root()
 }
 
 /// The prefixes directly inside `root` (folders holding an initialised
@@ -1730,6 +1725,28 @@ mod tests {
         assert_eq!(
             install_prefix(&app, &gs, &game()),
             dir.path().join("My_ Game")
+        );
+    }
+
+    #[test]
+    fn default_prefix_prefers_prefix_name_and_expands_home() {
+        let mut g = game();
+        g.title = "Freelancer".into();
+        g.prefix_name = Some("Freelancer (2003)".into());
+
+        let app = AppSettings {
+            default_wine_prefix_dir: "~/Games/Prefixes".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            default_prefix(&app, &g),
+            irori_core::paths::expand_home("~/Games/Prefixes").join("Freelancer (2003)")
+        );
+
+        g.prefix_name = None;
+        assert_eq!(
+            default_prefix(&app, &g),
+            irori_core::paths::expand_home("~/Games/Prefixes").join("Freelancer")
         );
     }
 

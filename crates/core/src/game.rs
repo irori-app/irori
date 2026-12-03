@@ -52,6 +52,10 @@ pub struct GameInfo {
     pub save_path: Option<String>,
     pub gog_save_locations: Vec<CloudSaveLocation>,
     pub folder_name: Option<String>,
+    /// Stable Wine prefix folder name (under `default_wine_prefix_dir`) when a
+    /// game's editable title has diverged from the prefix it was initialized in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix_name: Option<String>,
     /// Name of a third-party launcher the game requires (Ubisoft Connect, EA app…).
     pub third_party_managed_app: Option<String>,
     pub is_ea_managed: bool,
