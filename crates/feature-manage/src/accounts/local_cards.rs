@@ -34,7 +34,7 @@ impl AccountsView {
         let refreshing =
             self.refreshing.contains(&(runner, STORE_WIDE.to_string())) || self.syncing_all;
         let muted = theme.muted_foreground;
-        let border = theme.border;
+        let border = irori_ui::surface::hairline_color(cx);
         let radius = theme.radius;
         let background = theme.background;
         let info_color = theme.info;
@@ -286,7 +286,7 @@ impl AccountsView {
         let runner = card_data.runner;
         let store = runner.store_name();
         let muted = theme.muted_foreground;
-        let border = theme.border;
+        let border = irori_ui::surface::hairline_color(cx);
         let radius = theme.radius;
         let background = theme.background;
         let warning = theme.warning;

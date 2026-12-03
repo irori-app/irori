@@ -48,7 +48,7 @@ impl Render for DraggedMod {
             .bg(theme.popover)
             .text_color(theme.popover_foreground)
             .border_1()
-            .border_color(theme.border)
+            .border_color(irori_ui::surface::hairline_color(cx))
             .shadow_md()
             .text_sm()
             .child(Icon::new(IconName::GripVertical).small())
@@ -95,7 +95,7 @@ impl ModsPanel {
                     .h(rems(ROW_REMS * count.min(VISIBLE_ROWS) as f32))
                     .rounded(theme.radius_lg)
                     .border_1()
-                    .border_color(theme.border)
+                    .border_color(irori_ui::surface::hairline_color(cx))
                     .overflow_hidden()
                     .child(rows),
             )

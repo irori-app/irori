@@ -63,15 +63,15 @@ pub(crate) fn wrapped_tooltip(
     .build(window, cx)
 }
 
-/// A bordered surface for one object (a store, the current download).
+/// A hairline-bordered tonal surface for one object (a store, the current download).
 pub(crate) fn card(cx: &App) -> Div {
     let theme = cx.theme();
     v_flex()
         .p_4()
         .gap_3()
-        .rounded(theme.radius_lg)
+        .rounded(rems(0.75))
         .border_1()
-        .border_color(theme.border)
+        .border_color(irori_ui::surface::hairline_color(cx))
         .bg(theme.group_box)
 }
 

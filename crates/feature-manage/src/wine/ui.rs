@@ -43,7 +43,11 @@ fn tone_colors(tone: PillTone, cx: &App) -> (Hsla, Hsla, Hsla) {
         PillTone::Success => (t.success, t.success.opacity(0.13), t.success.opacity(0.32)),
         PillTone::Info => (t.info, t.info.opacity(0.13), t.info.opacity(0.32)),
         PillTone::Warning => (t.warning, t.warning.opacity(0.14), t.warning.opacity(0.34)),
-        PillTone::Muted => (muted_color(cx), t.muted.opacity(0.55), t.border),
+        PillTone::Muted => (
+            muted_color(cx),
+            t.muted.opacity(0.55),
+            irori_ui::surface::hairline_color(cx),
+        ),
     }
 }
 
@@ -94,9 +98,14 @@ pub(super) fn pill(label: SharedString, tone: PillTone, dot: bool, cx: &App) -> 
 
 pub(super) fn icon_tile(icon: IconName, tone: Option<PillTone>, cx: &App) -> Div {
     let t = cx.theme();
-    let (fg, bg, border) = tone.map_or((muted_color(cx), t.background, t.border), |tone| {
-        tone_colors(tone, cx)
-    });
+    let (fg, bg, border) = tone.map_or(
+        (
+            muted_color(cx),
+            t.background,
+            irori_ui::surface::hairline_color(cx),
+        ),
+        |tone| tone_colors(tone, cx),
+    );
     h_flex()
         .w_8()
         .h_8()
@@ -117,7 +126,7 @@ pub(super) fn capsule_card(highlighted: bool, cx: &App) -> Div {
     let (bg, border) = if highlighted {
         (t.primary.opacity(0.07), t.primary.opacity(0.36))
     } else {
-        (t.background, t.border)
+        (t.background, irori_ui::surface::hairline_color(cx))
     };
     v_flex()
         .w_full()
@@ -138,7 +147,7 @@ pub(super) fn seg_group(cx: &App) -> Div {
         .rounded_full()
         .bg(t.background)
         .border_1()
-        .border_color(t.border)
+        .border_color(irori_ui::surface::hairline_color(cx))
 }
 
 pub(super) fn seg_button(
@@ -148,7 +157,12 @@ pub(super) fn seg_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let t = cx.theme();
-    let (fg, muted, border, box_bg) = (t.foreground, muted_color(cx), t.border, t.group_box);
+    let (fg, muted, border, box_bg) = (
+        t.foreground,
+        muted_color(cx),
+        irori_ui::surface::hairline_color(cx),
+        t.group_box,
+    );
     let el = h_flex()
         .id(id)
         .cursor_pointer()
@@ -179,7 +193,12 @@ pub(super) fn choice_pill(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let t = cx.theme();
-    let (fg, muted, border, primary) = (t.foreground, muted_color(cx), t.border, t.primary);
+    let (fg, muted, border, primary) = (
+        t.foreground,
+        muted_color(cx),
+        irori_ui::surface::hairline_color(cx),
+        t.primary,
+    );
     let el = div()
         .id(id)
         .cursor_pointer()
@@ -212,6 +231,7 @@ pub(super) fn pane_shell(
     cx: &App,
 ) -> AnyElement {
     let t = cx.theme();
+    let border = irori_ui::surface::hairline_color(cx);
     v_flex()
         .id(id)
         .debug_selector(move || id.into())
@@ -219,7 +239,7 @@ pub(super) fn pane_shell(
         .min_h_0()
         .rounded(t.radius_lg)
         .border_1()
-        .border_color(t.border)
+        .border_color(border)
         .bg(t.group_box)
         .overflow_hidden()
         .child(
@@ -228,7 +248,7 @@ pub(super) fn pane_shell(
                 .p_4()
                 .gap_3()
                 .border_b_1()
-                .border_color(t.border),
+                .border_color(border),
         )
         .when_some(pinned, |shell, top| {
             shell.child(
@@ -237,7 +257,7 @@ pub(super) fn pane_shell(
                     .px_3p5()
                     .py_3()
                     .border_b_1()
-                    .border_color(t.border)
+                    .border_color(border)
                     .bg(t.background.opacity(0.35))
                     .child(top),
             )
@@ -270,7 +290,11 @@ pub(super) fn control_switch_capsule(
             t.primary.opacity(0.38),
         )
     } else {
-        (t.foreground, t.group_box, t.border)
+        (
+            t.foreground,
+            t.group_box,
+            irori_ui::surface::hairline_color(cx),
+        )
     };
     h_flex()
         .w_full()

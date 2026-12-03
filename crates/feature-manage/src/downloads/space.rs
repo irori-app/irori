@@ -304,7 +304,7 @@ pub(crate) fn render_storage_card(disks: &[QueueDisk], cx: &App) -> Option<AnyEl
                 h_flex()
                     .pt_2p5()
                     .border_t_1()
-                    .border_color(theme.border)
+                    .border_color(irori_ui::surface::hairline_color(cx))
                     .items_center()
                     .justify_between()
                     .gap_2()
@@ -375,7 +375,7 @@ fn idle_pills(disks: &[QueueDisk], compact: bool, cx: &App) -> Option<AnyElement
                 .rounded_full()
                 .bg(theme.group_box)
                 .border_1()
-                .border_color(theme.border)
+                .border_color(irori_ui::surface::hairline_color(cx))
                 .text_xs()
                 .child(
                     Icon::new(IconName::HardDrive)

@@ -87,7 +87,7 @@ impl ModsPanel {
                 .p_4()
                 .rounded(theme.radius_lg)
                 .border_1()
-                .border_color(theme.border)
+                .border_color(irori_ui::surface::hairline_color(cx))
                 .child(
                     h_flex()
                         .gap_2()

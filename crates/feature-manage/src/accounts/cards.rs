@@ -123,9 +123,9 @@ impl AccountsView {
             .px_4()
             .py_3p5()
             .gap_2p5()
-            .rounded(theme.radius_lg)
+            .rounded(gpui_kit::rems(0.75))
             .border_1()
-            .border_color(theme.border)
+            .border_color(irori_ui::surface::hairline_color(cx))
             .bg(theme.group_box)
             .child(top_row);
         #[cfg(target_os = "linux")]
@@ -622,7 +622,11 @@ impl AccountsView {
             .rounded(theme.radius)
             .bg(theme.background)
             .border_1()
-            .border_color(if warn { theme.warning } else { theme.border })
+            .border_color(if warn {
+                theme.warning
+            } else {
+                irori_ui::surface::hairline_color(cx)
+            })
             .items_center()
             .child(
                 div()

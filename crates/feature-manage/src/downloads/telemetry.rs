@@ -224,9 +224,10 @@ impl DownloadsView {
 
         let theme = cx.theme();
         let primary = theme.primary;
-        let border = theme.border;
+        let border = irori_ui::surface::hairline_color(cx);
         let muted = theme.muted_foreground;
         let card_bg = theme.group_box;
+        let mono = theme.mono_font_family.clone();
 
         let chart_body: AnyElement = if has_bars {
             let count = bars.len();
@@ -295,6 +296,7 @@ impl DownloadsView {
                                             div()
                                                 .text_3xl()
                                                 .font_semibold()
+                                                .font_family(mono.clone())
                                                 .line_height(rems(1.9))
                                                 .child(rate_num),
                                         )
@@ -321,7 +323,13 @@ impl DownloadsView {
                                                 .text_color(muted)
                                                 .child(t("manage.downloads.telemetry.peak")),
                                         )
-                                        .child(div().text_xs().font_semibold().child(peak_text)),
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_semibold()
+                                                .font_family(mono.clone())
+                                                .child(peak_text),
+                                        ),
                                 )
                                 .child(
                                     v_flex()
@@ -333,7 +341,13 @@ impl DownloadsView {
                                                 .text_color(muted)
                                                 .child(t("manage.downloads.telemetry.avg")),
                                         )
-                                        .child(div().text_xs().font_semibold().child(avg_text)),
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_semibold()
+                                                .font_family(mono.clone())
+                                                .child(avg_text),
+                                        ),
                                 ),
                         ),
                 )

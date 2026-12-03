@@ -68,8 +68,8 @@ impl DownloadsView {
             cx,
         );
         let theme = cx.theme();
-        let radius_lg = theme.radius_lg;
-        let border = theme.border;
+        let radius_lg = rems(0.75);
+        let border = irori_ui::surface::hairline_color(cx);
         let group_box = theme.group_box;
         let install_folder = match &current.item.kind {
             DownloadKind::Install(req) if !req.path.as_os_str().is_empty() => {
@@ -646,7 +646,7 @@ impl Render for DraggedDownload {
             .bg(theme.popover)
             .text_color(theme.popover_foreground)
             .border_1()
-            .border_color(theme.border)
+            .border_color(irori_ui::surface::hairline_color(cx))
             .text_sm()
             .child(self.title.clone())
     }
