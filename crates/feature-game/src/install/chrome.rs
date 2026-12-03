@@ -499,7 +499,7 @@ pub struct InstallFooter {
 }
 
 impl InstallFooter {
-    pub(super) fn new(sheet: Entity<InstallSheet>, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(sheet: Entity<InstallSheet>, cx: &mut Context<Self>) -> Self {
         let observe = cx.observe(&sheet, |_, _, cx| cx.notify());
         Self {
             sheet,
@@ -516,9 +516,17 @@ impl Render for InstallFooter {
         let modify = state.is_modify();
         let has_changes = state.has_changes();
         let submitting = state.submitting;
+        let can_offline = state.can_run_offline_installer();
+        let offline_busy = state.offline.is_busy();
         let id = state.id.clone();
         let sheet = self.sheet.clone();
+        let offline_sheet = self.sheet.clone();
         let theme = cx.theme();
+        let offline_tooltip = if irori_core::InstallPlatform::Windows.needs_wine() {
+            "game.install.run_offline_installer_tooltip_wine"
+        } else {
+            "game.install.run_offline_installer_tooltip"
+        };
 
         h_flex()
             .w_full()
@@ -534,6 +542,7 @@ impl Render for InstallFooter {
             .child(
                 h_flex()
                     .gap_2()
+                    .flex_wrap()
                     .items_center()
                     .when(!modify, |row| {
                         row.child(
@@ -542,11 +551,29 @@ impl Render for InstallFooter {
                                 .ghost()
                                 .icon(IconName::FolderInput)
                                 .label(t("game.install.import_existing"))
+                                .disabled(offline_busy || submitting)
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
                                     crate::manage::open_import_dialog(id.clone(), window, cx);
                                 }),
                         )
+                        .when(can_offline, |row| {
+                            row.child(
+                                Button::new("run-offline-installer")
+                                    .debug_selector(|| "run-offline-installer".into())
+                                    .ghost()
+                                    .icon(IconName::PackageOpen)
+                                    .label(t("game.install.run_offline_installer"))
+                                    .tooltip(t(offline_tooltip))
+                                    .loading(offline_busy)
+                                    .disabled(offline_busy || submitting)
+                                    .on_click(move |_, window, cx| {
+                                        offline_sheet.update(cx, |s, cx| {
+                                            s.run_offline_installer(window, cx);
+                                        });
+                                    }),
+                            )
+                        })
                     })
                     .when(modify && has_changes && blocker.is_none(), |row| {
                         row.child(
