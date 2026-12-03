@@ -907,7 +907,7 @@ fn bind_mouse_navigation<E: InteractiveElement>(el: E, enabled: bool) -> E {
 
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !Self::is_narrow(window) {
+        if !Self::auto_collapse_sidebar(window, cx) {
             self.narrow_expanded = false;
         }
         let route = navigator(cx).read(cx).current().clone();
