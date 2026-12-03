@@ -839,7 +839,7 @@ async fn set_up_prefix(
         if settings.auto_install_vkd3d {
             wanted.push(DxTool::Vkd3d);
         }
-        if let Err(e) = tools::install_tools(app, &effective, wc, &wanted, ctx).await {
+        if let Err(e) = Box::pin(tools::install_tools(app, &effective, wc, &wanted, ctx)).await {
             if is_cancelled(&e) {
                 return Err(e);
             }
@@ -1494,7 +1494,7 @@ pub async fn set_dx_tool(
     let effective = with_wine(settings, &wc.wine);
     prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
     if enabled {
-        tools::install_tools(app, &effective, &wc, &[tool], &ctx).await
+        Box::pin(tools::install_tools(app, &effective, &wc, &[tool], &ctx)).await
     } else {
         tools::remove_tool(app, &effective, &wc, tool, &ctx).await
     }

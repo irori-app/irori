@@ -3,14 +3,62 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::{LaunchOption, LaunchPlan, LaunchRequest, OpContext, Store as _};
+use irori_core::{
+    DEFAULT_PREPARE_STEP_TIMEOUT, InstallPlatform, LaunchOption, LaunchPlan, LaunchRequest,
+    OpContext, PrepareMode, PrepareReport, PrepareRequest, Store as _,
+};
 use irori_epic_api::launch::{LaunchInput, launch_params};
 use tokio::io::AsyncWriteExt as _;
 
-use crate::EpicStore;
 use crate::launch::{self, CommandInput};
+use crate::{EpicStore, FirstLaunchInputs};
 
 impl EpicStore {
+    pub(crate) async fn prepare_game(
+        &self,
+        app_name: &str,
+        request: &PrepareRequest,
+        ctx: &OpContext,
+    ) -> Result<PrepareReport> {
+        let game = self.require_game(app_name)?;
+        let installed = self
+            .installed_entry(app_name)
+            .with_context(|| format!("{} is not installed", game.title))?;
+        let needs_wine =
+            installed.install_platform().needs_wine() && !request.environment.without_wine;
+        launch::require_wine(&request.environment, needs_wine)?;
+
+        if cfg!(windows) && installed.install_platform() == InstallPlatform::Windows {
+            return self
+                .first_launch_setup(&FirstLaunchInputs {
+                    game: &game,
+                    installed: &installed,
+                    env: &request.environment.env,
+                    log: &request.log_file,
+                    wine: None,
+                    mode: request.mode,
+                    step_timeout: request.step_timeout,
+                    ctx,
+                })
+                .await;
+        }
+        if let (Some(wine), true) = (&request.environment.wine, needs_wine) {
+            return self
+                .first_launch_setup(&FirstLaunchInputs {
+                    game: &game,
+                    installed: &installed,
+                    env: &request.environment.env,
+                    log: &request.log_file,
+                    wine: Some(wine),
+                    mode: request.mode,
+                    step_timeout: request.step_timeout,
+                    ctx,
+                })
+                .await;
+        }
+        Ok(PrepareReport::default())
+    }
+
     pub(crate) async fn launch_plan(
         &self,
         app_name: &str,
@@ -47,14 +95,34 @@ impl EpicStore {
         env.insert("STORE".into(), "egs".into());
         env.entry("GAMEID".into()).or_insert_with(|| "umu-0".into());
 
-        if cfg!(windows) && installed.install_platform() == irori_core::InstallPlatform::Windows {
-            self.first_launch_setup(&game, &installed, request, None, ctx)
-                .await;
+        if cfg!(windows) && installed.install_platform() == InstallPlatform::Windows {
+            let _ = self
+                .first_launch_setup(&FirstLaunchInputs {
+                    game: &game,
+                    installed: &installed,
+                    env: &request.environment.env,
+                    log: &request.log_file,
+                    wine: None,
+                    mode: PrepareMode::Interactive,
+                    step_timeout: DEFAULT_PREPARE_STEP_TIMEOUT,
+                    ctx,
+                })
+                .await?;
         }
         let mut wrapper_exe = None;
         if let (Some(wine), true) = (&request.environment.wine, needs_wine) {
-            self.first_launch_setup(&game, &installed, request, Some(wine), ctx)
-                .await;
+            let _ = self
+                .first_launch_setup(&FirstLaunchInputs {
+                    game: &game,
+                    installed: &installed,
+                    env: &request.environment.env,
+                    log: &request.log_file,
+                    wine: Some(wine),
+                    mode: PrepareMode::Interactive,
+                    step_timeout: DEFAULT_PREPARE_STEP_TIMEOUT,
+                    ctx,
+                })
+                .await?;
             if !installed.third_party
                 && let Some(missing) =
                     crate::rockstar::launcher_missing(&game, &installed.executable, wine)

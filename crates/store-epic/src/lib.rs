@@ -17,6 +17,7 @@ mod launch;
 mod metadata;
 mod overlay;
 mod playtime;
+mod prepare;
 mod refresh;
 mod rockstar;
 mod run;
@@ -30,13 +31,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
-use irori_core::process::{self, CommandSpec, ExecResult, RunOptions, split_windows_args};
+use irori_core::process::CommandSpec;
 use irori_core::{
     Achievement, Event, EventBus, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery,
     InstallPlatform, InstallProgress, InstallRequest, LaunchOption, LaunchPlan, LaunchRequest,
-    LoginFlow, Notice, NoticeLevel, OpContext, Outcome, Paths, RemoveArgs, Runner, SdlOption,
-    SessionExpired, SettingsFn, Store, SyncDirection, UpdateRequest, UserInfo, WineLaunch, http,
-    util,
+    LoginFlow, Notice, NoticeLevel, OpContext, Outcome, Paths, PrepareReport, PrepareRequest,
+    RemoveArgs, Runner, SdlOption, SessionExpired, SettingsFn, Store, SyncDirection, UpdateRequest,
+    UserInfo, WineLaunch, http, util,
 };
 use irori_epic_api::library::GameRecord;
 use irori_epic_api::{Client, Endpoints, Identity, Manifest, ManifestInfo, Session, auth};
@@ -48,6 +49,8 @@ use crate::cache::TimedCache;
 use crate::install_info::BuildSummary;
 use crate::metadata::CatalogEntry;
 use crate::state::{InstalledGame, InstalledMap, Layout, real_prefix, remove_quietly};
+
+pub(crate) use prepare::FirstLaunchInputs;
 
 pub use overlay::{EOS_OVERLAY_APP_NAME, EosOverlayStatus};
 
@@ -650,133 +653,6 @@ impl EpicStore {
 
     // ---- launch helpers -----------------------------------------------
 
-    async fn run_windows(
-        &self,
-        wine: Option<&WineLaunch>,
-        env: &BTreeMap<String, String>,
-        argv: Vec<String>,
-        cwd: Option<&Path>,
-        log: &Path,
-    ) -> Result<ExecResult> {
-        anyhow::ensure!(
-            wine.is_some() || cfg!(windows),
-            "Windows programs require Wine on this host"
-        );
-        let mut parts = wine.map(launch::setup_exec_prefix).unwrap_or_default();
-        parts.extend(argv);
-        let program = parts.remove(0);
-        let mut spec = CommandSpec::new(program).args(parts).envs(env.clone());
-        if let Some(dir) = cwd {
-            spec = spec.cwd(dir);
-        }
-        let result = process::run(&spec, RunOptions::default().log_file(log)).await?;
-        anyhow::ensure!(
-            result.success() || matches!(result.code, Some(3010 | 1641)),
-            "Windows setup failed: {}",
-            result.error_summary()
-        );
-        Ok(result)
-    }
-
-    /// Epic's one-time prefix setup for a game: the launcher URL handler,
-    /// the game's prerequisites, EA app / Ubisoft Connect, and the EOS
-    /// overlay. Failures are logged; the launch continues. Irori records
-    /// done games in its own marker file inside the prefix.
-    async fn first_launch_setup(
-        &self,
-        game: &GameInfo,
-        installed: &InstalledGame,
-        req: &LaunchRequest,
-        wine: Option<&WineLaunch>,
-        ctx: &OpContext,
-    ) {
-        let marker = wine
-            .map(|w| w.prefix.join(SETUP_MARKER))
-            .unwrap_or_else(|| Path::new(&installed.install_path).join(SETUP_MARKER));
-        let mut done: Vec<String> = tokio::fs::read(&marker)
-            .await
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        if done.iter().any(|a| a == &game.app_name) {
-            return;
-        }
-        (ctx.step)("Installing Epic dependencies");
-        let env = &req.environment.env;
-        let log = req.log_file.as_path();
-        let reg = vec![
-            "reg".to_string(),
-            "add".to_string(),
-            r"HKEY_CLASSES_ROOT\com.epicgames.launcher".to_string(),
-            "/f".to_string(),
-        ];
-        if wine.is_some()
-            && let Err(e) = self.run_windows(wine, env, reg, None, log).await
-        {
-            tracing::warn!("registering the Epic URL handler: {e:#}");
-        }
-
-        let third_party = game.is_ea_managed || game.is_ubisoft_managed;
-        if !third_party
-            && !installed.install_path.is_empty()
-            && let Some(p) = installed.prereq.as_ref().filter(|p| !p.path.is_empty())
-        {
-            (ctx.step)(&format!("Installing {}", p.name));
-            let install_dir = Path::new(&installed.install_path);
-            let exe = install_dir.join(p.path.replace('\\', "/"));
-            let mut argv = vec![exe.to_string_lossy().into_owned()];
-            argv.extend(split_windows_args(&p.args));
-            if let Err(e) = self
-                .run_windows(wine, env, argv, Some(install_dir), log)
-                .await
-            {
-                tracing::warn!("running prerequisites of {}: {e:#}", game.app_name);
-                return; // Retry incomplete setup on the next launch.
-            }
-        }
-
-        if third_party {
-            let (installer, args): (_, &[&str]) = if game.is_ea_managed {
-                (EA_INSTALLER, &["EAX_LAUNCH_CLIENT=0", "IGNORE_INSTALLED=1"])
-            } else {
-                (UBISOFT_INSTALLER, &["/S"])
-            };
-            match self.ensure_redist(installer, ctx).await {
-                Ok(path) => {
-                    (ctx.step)(&format!("Running {}", installer.0));
-                    let mut argv = vec![path.to_string_lossy().into_owned()];
-                    argv.extend(args.iter().map(|s| s.to_string()));
-                    if let Err(e) = self.run_windows(wine, env, argv, None, log).await {
-                        tracing::warn!("running {}: {e:#}", installer.0);
-                        return;
-                    }
-                }
-                Err(e) => {
-                    tracing::warn!("downloading {}: {e:#}", installer.0);
-                    return;
-                }
-            }
-        }
-
-        if let Some(pfx) = wine.and_then(|w| real_prefix(&w.prefix)) {
-            if self.eos_overlay_status().await.installed {
-                if !self.eos_overlay_is_enabled(&pfx).await.unwrap_or(false) {
-                    tracing::info!("EOS Overlay: Enabling");
-                    if let Err(e) = self.eos_overlay_enable(&pfx).await {
-                        tracing::warn!("{e:#}");
-                    }
-                }
-            } else {
-                tracing::info!("EOS Overlay: Not Installed");
-            }
-        }
-
-        done.push(game.app_name.clone());
-        if let Ok(bytes) = serde_json::to_vec(&done) {
-            let _ = tokio::fs::write(&marker, bytes).await;
-        }
-    }
-
     /// Copy the fake `EpicGamesLauncher.exe` into the prefix when the user
     /// set `USE_FAKE_EPIC_EXE`; returns its Windows path to start the game
     /// through.
@@ -1338,6 +1214,19 @@ impl Store for EpicStore {
     ) -> Result<String> {
         self.sync_cloud_saves(app_name, direction, save_path, &ctx)
             .await
+    }
+
+    async fn needs_prepare(&self, app_name: &str, prefix: Option<&Path>) -> bool {
+        self.game_needs_prepare(app_name, prefix).await
+    }
+
+    async fn prepare(
+        &self,
+        app_name: &str,
+        request: &PrepareRequest,
+        ctx: OpContext,
+    ) -> Result<PrepareReport> {
+        self.prepare_game(app_name, request, &ctx).await
     }
 
     async fn launch_options(&self, app_name: &str) -> Result<Vec<LaunchOption>> {

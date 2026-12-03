@@ -16,7 +16,7 @@ use crate::install::{
     ExtraFile, InstallInfo, InstallRequest, Outcome, ProgressSink, RemoveArgs, SyncDirection,
     UpdateRequest,
 };
-use crate::launch::{LaunchPlan, LaunchRequest};
+use crate::launch::{LaunchPlan, LaunchRequest, PrepareReport, PrepareRequest};
 use crate::process::CancellationToken;
 use crate::runner::{InstallPlatform, Runner};
 
@@ -391,6 +391,31 @@ pub trait Store: Send + Sync + 'static {
     }
 
     // ---- launching -----------------------------------------------------
+
+    /// Whether the store still has un-run first-launch preparation for
+    /// `app_name` in `prefix` (or on the host when `prefix` is `None`).
+    /// Must stay local and fast (no network or subprocesses).
+    async fn needs_prepare(&self, _app_name: &str, _prefix: Option<&Path>) -> bool {
+        false
+    }
+
+    /// Download store-level runtime dependencies needed for offline first
+    /// launch (such as GOG redistributables or the Amazon Games SDK) during
+    /// an explicit `install` or `update`.
+    async fn prefetch_dependencies(&self, _app_name: &str, _ctx: OpContext) -> Result<()> {
+        Ok(())
+    }
+
+    /// Run store-specific first-launch preparation (redistributables, setup
+    /// scripts, overlays) without starting the game.
+    async fn prepare(
+        &self,
+        _app_name: &str,
+        _request: &PrepareRequest,
+        _ctx: OpContext,
+    ) -> Result<PrepareReport> {
+        Ok(PrepareReport::default())
+    }
 
     async fn launch_options(&self, _app_name: &str) -> Result<Vec<LaunchOption>> {
         Ok(Vec::new())
