@@ -156,11 +156,32 @@ pub(crate) fn caption(text: impl Into<SharedString>, color: Hsla) -> Div {
         .child(SharedString::from(text.to_uppercase()))
 }
 
-/// A hairline-bordered translucent panel card matching the page backdrop.
+/// A hairline-bordered translucent panel card matching the page backdrop,
+/// with a subtle top specular sheen for crisp glass separation.
 pub(super) fn panel(bg: Hsla, cx: &App) -> Div {
-    let d = v_flex().w_full().rounded(gpui_kit::rems(0.75)).bg(bg);
-    d.border_1()
+    let sheen = if cx.theme().mode.is_dark() {
+        gpui_kit::white().opacity(0.07)
+    } else {
+        gpui_kit::white().opacity(0.45)
+    };
+    v_flex()
+        .relative()
+        .overflow_hidden()
+        .w_full()
+        .rounded(gpui_kit::rems(0.85))
+        .bg(bg)
+        .border_1()
         .border_color(irori_ui::surface::hairline_color(cx))
+        .shadow(irori_ui::surface::elevation_shadow(cx))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(gpui_kit::px(1.))
+                .bg(sheen),
+        )
 }
 
 /// The heading of a section of the page ("Screenshots", "Details"), in

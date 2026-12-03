@@ -73,11 +73,10 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ink = self.ink;
-        let (is_dark, bg, rad_lg) = {
+        let (is_dark, bg) = {
             let t = cx.theme();
-            (t.mode.is_dark(), t.background, t.radius_lg)
+            (t.mode.is_dark(), t.background)
         };
-        let border = irori_ui::surface::hairline_color(cx);
         let page_rem = self
             .page_rem(window)
             .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
@@ -155,13 +154,18 @@ impl GamePage {
         .h(px(0.));
         let status = self.render_status_line(game, cx);
         let kpi = self.render_kpi_strip(game, page_rem, compact, cx);
+        let cover_edge = if is_dark {
+            gpui_kit::white().opacity(0.14)
+        } else {
+            gpui_kit::black().opacity(0.08)
+        };
         let cover = (self.panel != Some(super::GamePanel::Focus)).then(|| {
-            let mut c = div().w(rems(cover_w)).flex_shrink_0().rounded(rad_lg);
+            let mut c = div().w(rems(cover_w)).flex_shrink_0().rounded(rems(0.85));
             c = c
                 .overflow_hidden()
                 .shadow_lg()
                 .border_1()
-                .border_color(border);
+                .border_color(cover_edge);
             c.child(GameCover::new(game.clone()).width(rems(cover_w)))
         });
         let meta_row = (meta.is_some() || !badges.is_empty()).then(|| {
@@ -196,17 +200,20 @@ impl GamePage {
         inner = if tight {
             inner.pt_2().pb_3()
         } else {
-            inner.pt_3().pb_5()
+            inner.pt_4().pb_6()
         };
         inner = inner.child(top).child(main_row).child(kpi);
         let (menu_id, shortcuts) = (self.id.clone(), self.shortcuts_exist);
         let (store_url, page) = (self.store_url(game), cx.entity().downgrade());
-        let mut root = div().id("game-header").relative().w_full();
-        root = root.overflow_hidden().border_b_1().border_color(border);
+        let mut root = div()
+            .id("game-header")
+            .relative()
+            .w_full()
+            .overflow_hidden();
         root = root.debug_selector(|| "game-hero-banner".into());
         if let Some(img) = banner_art {
             let layer = || div().absolute().top_0().left_0().size_full();
-            let (dk, lt) = ((0.54, 0.34, 0.70), (0.24, 0.50, 0.82));
+            let (dk, lt) = ((0.64, 0.22, 0.65), (0.26, 0.46, 0.80));
             let (op, t0, m0) = if is_dark { dk } else { lt };
             let mut im = img.image_cache(&self.image_cache);
             im = im.absolute().top_0().left_0().size_full();
@@ -459,6 +466,7 @@ impl GamePage {
             .left_off
             .contains_key(&self.id.key());
         let (lo_id, lo_title) = (self.id.clone(), game.title.clone());
+        let tool_radius = px(10.);
         h_flex()
             .gap_2()
             .items_center()
@@ -471,7 +479,7 @@ impl GamePage {
             .child(
                 Button::new("game-favourite")
                     .outline()
-                    .rounded(PILL)
+                    .rounded(tool_radius)
                     .icon(if fav {
                         Icon::new(IconName::StarFill).text_color(fav_color)
                     } else {
@@ -494,7 +502,7 @@ impl GamePage {
                 row.child(
                     Button::new("game-settings")
                         .outline()
-                        .rounded(PILL)
+                        .rounded(tool_radius)
                         .icon(IconName::Settings2)
                         .accessibility_label(t("game.hero.settings"))
                         .tooltip(t("game.hero.settings"))
@@ -508,7 +516,7 @@ impl GamePage {
                 row.child(
                     Button::new("game-cloud-saves")
                         .outline()
-                        .rounded(PILL)
+                        .rounded(tool_radius)
                         .icon(IconName::Cloud)
                         .accessibility_label(t("game.hero.cloud_saves"))
                         .tooltip(tooltip)
@@ -523,7 +531,7 @@ impl GamePage {
                 row.child(
                     Button::new("game-save-backups")
                         .outline()
-                        .rounded(PILL)
+                        .rounded(tool_radius)
                         .icon(IconName::DatabaseBackup)
                         .accessibility_label(t("game.hero.save_backups"))
                         .tooltip(t("game.hero.save_backups"))
@@ -538,7 +546,10 @@ impl GamePage {
                 } else {
                     "game.left_off.title"
                 };
-                let mut b = Button::new("game-left-off").outline().small().rounded(PILL);
+                let mut b = Button::new("game-left-off")
+                    .outline()
+                    .small()
+                    .rounded(tool_radius);
                 b = b
                     .icon(IconName::Bookmark)
                     .label(t(k))
@@ -567,7 +578,7 @@ impl GamePage {
                     .child(
                         Button::new("game-more")
                             .outline()
-                            .rounded(PILL)
+                            .rounded(tool_radius)
                             .icon(IconName::Ellipsis)
                             .accessibility_label(t("game.hero.more_actions"))
                             .tooltip(t("game.hero.more_actions"))
