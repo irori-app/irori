@@ -131,14 +131,19 @@ impl Backend {
             platform,
         };
         let mut preview = irori_runtime::preview_launch(&app, &settings, target).await?;
-        // What the launch adds for ReShade and mods, read the same way.
+        // What the launch adds for ReShade, mods, and controller remaps, read the same way.
+        let mut env: std::collections::BTreeMap<String, String> = preview.env.into_iter().collect();
         if !preview.runner.is_empty() {
-            let mut env: std::collections::BTreeMap<String, String> =
-                preview.env.into_iter().collect();
             self.reshade_launch_env(id, &mut env).await;
             self.mods_launch_env(id, &game, &mut env).await;
-            preview.env = env.into_iter().collect();
         }
+        if let Some(sdl_cfg) = app
+            .controller
+            .sdl_gamecontrollerconfig_for_override(Some(settings.controller_profile.as_str()))
+        {
+            irori_core::controller_prefs::merge_sdl_gamecontrollerconfig(&mut env, &sdl_cfg);
+        }
+        preview.env = env.into_iter().collect();
         let windows = platform == InstallPlatform::Windows && !preview.without_wine;
         let mut args = split_program_args(windows, &settings.launcher_args);
         let mut program = irori_runtime::without_wine::launch_program(&settings, &game);

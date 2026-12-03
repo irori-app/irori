@@ -1,6 +1,6 @@
 use super::options::{
-    BIG_PICTURE_HOLD, BIG_PICTURE_SCALE, IDLE_SCREEN, NAV_SOUNDS, NEEDS_CONTROLLER, NEEDS_OVERLAY,
-    OVERLAY_HELP, OVERLAY_SIDE, OVERLAY_TIP,
+    BIG_PICTURE_HOLD, BIG_PICTURE_SCALE, IDLE_SCREEN, NAV_SOUNDS, NEEDS_OVERLAY, OVERLAY_HELP,
+    OVERLAY_SIDE, OVERLAY_TIP,
 };
 use super::types::{
     FieldKind::{Choice, Panel, Text, Toggle},
@@ -29,17 +29,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "battery",
     ]),
     app(
-        "disableController",
-        "settings.field.controller_navigation.label",
-        Controller,
-        "settings.group.controller",
-        Toggle,
-    )
-    .inverted()
-    .help("settings.field.controller_navigation.help")
-    .tooltip("settings.field.controller_navigation.tip")
-    .keywords(&["gamepad", "controller", "joystick", "disable", "navigation"]),
-    app(
         "panel.button-map",
         "settings.field.panel_button_map.label",
         Controller,
@@ -57,51 +46,51 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "nintendo",
         "glyphs",
         "layout",
+        "shortcuts",
+        "guide",
+        "chord",
     ]),
     app(
-        "iroriController.hidePointer",
-        "settings.field.hide_pointer.label",
+        "panel.game-remaps",
+        "settings.field.panel_game_remaps.label",
         Controller,
-        "settings.group.controller_behavior",
-        Toggle,
+        "settings.group.game_remaps",
+        Panel(PanelKind::GameRemaps),
     )
-    .help("settings.field.hide_pointer.help")
     .keywords(&[
-        "mouse",
-        "pointer",
-        "cursor",
-        "hide",
         "gamepad",
         "controller",
-    ])
-    .requires(NEEDS_CONTROLLER),
+        "in-game",
+        "remap",
+        "profile",
+        "sdl",
+        "steam",
+    ]),
     app(
-        "gamepadInitialRepeatDelay",
-        "settings.field.gamepad_initial_repeat_delay.label",
+        "panel.controller-test",
+        "settings.field.panel_controller_test.label",
         Controller,
-        "settings.group.controller_behavior",
-        Text(TextKind::Number { min: 50, max: 500 }),
+        "settings.group.controller_test",
+        Panel(PanelKind::ControllerTest),
     )
-    .help("settings.field.gamepad_initial_repeat_delay.help")
-    .tooltip("settings.field.gamepad_initial_repeat_delay.tip")
-    .keywords(&["gamepad", "controller", "repeat", "delay"])
-    .requires(NEEDS_CONTROLLER),
-    app(
-        "gamepadRepeatDelay",
-        "settings.field.gamepad_repeat_delay.label",
-        Controller,
-        "settings.group.controller_behavior",
-        Text(TextKind::Number { min: 5, max: 150 }),
-    )
-    .help("settings.field.gamepad_repeat_delay.help")
-    .tooltip("settings.field.gamepad_repeat_delay.tip")
-    .keywords(&["gamepad", "controller", "repeat", "frequency"])
-    .requires(NEEDS_CONTROLLER),
+    .keywords(&[
+        "gamepad",
+        "controller",
+        "test",
+        "calibrate",
+        "deadzone",
+        "drift",
+        "circularity",
+        "polling",
+        "vibration",
+        "rumble",
+        "triggers",
+    ]),
     app(
         "iroriUi.bigPictureHoldButton",
         "settings.field.big_picture_hold_button.label",
         Controller,
-        "settings.group.controller_behavior",
+        "settings.group.big_picture",
         Choice(BIG_PICTURE_HOLD),
     )
     .help("settings.field.big_picture_hold_button.help")
@@ -114,22 +103,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "select",
         "console",
         "big picture",
-    ])
-    .requires(NEEDS_CONTROLLER),
-    app(
-        "iroriUi.bigPictureHoldMs",
-        "settings.field.big_picture_hold_ms.label",
-        Controller,
-        "settings.group.controller_behavior",
-        Text(TextKind::Number {
-            min: 300,
-            max: 3000,
-        }),
-    )
-    .help("settings.field.big_picture_hold_ms.help")
-    .tooltip("settings.field.big_picture_hold_ms.tip")
-    .keywords(&["gamepad", "controller", "hold", "delay", "big picture"])
-    .requires(NEEDS_CONTROLLER),
+    ]),
     app(
         "iroriUi.bigPictureScale",
         "settings.field.ui_big_picture_scale.label",
@@ -257,8 +231,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "volume",
         "gamepad",
         "controller",
-    ])
-    .requires(NEEDS_CONTROLLER),
+    ]),
     app(
         "panel.overlay",
         "settings.field.panel_overlay.label",

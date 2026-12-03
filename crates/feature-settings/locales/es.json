@@ -2843,5 +2843,8 @@
   "settings.mods_quick.actions_help": "Inicia una vez sin mods o abre la tienda completa de Mods para PC.",
   "settings.mods_quick.empty": "Aún no hay mods instalados para este juego.",
   "settings.mods_quick.mod_meta": "v{version} · {files} archivo(s)",
-  "settings.mods_quick.mod_files_only": "{files} archivo(s)"
+  "settings.mods_quick.mod_files_only": "{files} archivo(s)",
+  "settings.controller_map.cal.rumble_alternate": "I ↔ D",
+  "settings.controller_map.cal.rumble_heartbeat": "Latido",
+  "settings.controller_map.cal.rumble_intensity": "Intensidad"
 }

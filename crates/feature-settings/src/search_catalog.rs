@@ -200,10 +200,22 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
         "integrations discord sunshine moonlight gog comet playtime presence",
     );
     push(
-        "controller/controller",
+        "controller/overview",
         SettingsSection::Controller,
-        "settings.subtab.controller.controller",
-        "controller gamepad buttons remap calibration pointer repeat timing",
+        "settings.subtab.controller.overview",
+        "controller gamepad overview buttons shortcuts guide overlay glyphs confirm",
+    );
+    push(
+        "controller/in-game-remaps",
+        SettingsSection::Controller,
+        "settings.subtab.controller.in_game_remaps",
+        "controller gamepad in-game remap profiles sdl steam launch options",
+    );
+    push(
+        "controller/test",
+        SettingsSection::Controller,
+        "settings.subtab.controller.test",
+        "controller gamepad test calibrate deadzone drift circularity polling vibration rumble triggers",
     );
     push(
         "controller/big-picture",
@@ -370,6 +382,18 @@ pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
                             t("settings.option.tray_icon.silhouette")
                         }
                     })
+                }
+                CustomKind::ControllerProfile => {
+                    let s = val.and_then(Value::as_str).unwrap_or_default().trim();
+                    if s.is_empty() {
+                        Some(t("settings.field.controller_profile.follow_global"))
+                    } else if s == irori_core::controller_prefs::GAME_PROFILE_OFF {
+                        Some(t("settings.field.controller_profile.off"))
+                    } else if s == irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID {
+                        Some(t("settings.controller_map.games.profile_default"))
+                    } else {
+                        Some(s.to_string().into())
+                    }
                 }
                 _ => None,
             }

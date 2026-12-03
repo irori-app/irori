@@ -138,6 +138,16 @@ pub fn is_ignored_device(vendor: Option<u16>, product: Option<u16>, name: &str) 
     name.contains("motion sensors") || name.contains("touchpad")
 }
 
+/// Virtual mirror device created by Steam Input (`28de:11ff`, "Steam Virtual
+/// Gamepad"). Ignored whenever a physical controller is already present so a
+/// single pad isn't counted twice while Steam runs in the background, while
+/// still working on Steam Deck Gaming Mode or Remote Play where it is the only
+/// visible pad.
+pub fn is_steam_virtual_gamepad(vendor: Option<u16>, product: Option<u16>, name: &str) -> bool {
+    (vendor == Some(0x28de) && product == Some(0x11ff))
+        || name.eq_ignore_ascii_case("steam virtual gamepad")
+}
+
 /// A face, shoulder, trigger, stick-click, or system button by position
 /// (SDL / gilrs convention: south is the bottom face button).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -692,42 +702,83 @@ pub enum Chord {
     MarkMoment,
 }
 
-/// Which of the in-game overlay's chords are on (`iroriOverlay`'s
-/// `screenshotChord`, `volumeChords` and `momentChord`, while the overlay
-/// is).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Which Guide + button chords are active (`iroriOverlay`'s custom chord
+/// bindings and overlay toggles).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Chords {
-    pub screenshot: bool,
-    pub volume: bool,
-    pub moment: bool,
+    /// Save a clip of the replay buffer (active even when the overlay is off,
+    /// unless explicitly turned off by the user).
+    pub clip: Option<PadButton>,
+    /// Take a screenshot (requires the overlay to be on and available).
+    pub screenshot: Option<PadButton>,
+    /// Mark a moment in the journal (requires the overlay to be on and available).
+    pub moment: Option<PadButton>,
+    /// `(volume_up, volume_down)` button pair (requires the overlay to be on and available).
+    pub volume: Option<(PadButton, PadButton)>,
+}
+
+impl Default for Chords {
+    fn default() -> Self {
+        Self {
+            clip: Some(PadButton::West),
+            screenshot: None,
+            moment: None,
+            volume: None,
+        }
+    }
 }
 
 impl Chords {
-    /// The chords the overlay's settings turn on; none while it is off or
-    /// the system has no overlay (`available`).
+    /// Resolve the active Guide chords from `prefs`. Overlay-only chords
+    /// (screenshot, moment, volume) are active only while the overlay is
+    /// enabled and supported on this system (`available`).
     pub fn from_prefs(prefs: &irori_core::settings::OverlayPrefs, available: bool) -> Self {
+        use irori_core::settings::{OverlayChordAction, VolumeChordMode};
         let on = available && prefs.enabled;
-        Chords {
-            screenshot: on && prefs.screenshot_chord,
-            volume: on && prefs.volume_chords,
-            moment: on && prefs.moment_chord,
+        let button_for = |action: OverlayChordAction| -> Option<PadButton> {
+            prefs.chord_button(action).and_then(PadButton::from_any_id)
+        };
+        let volume = if on {
+            prefs.volume_chord_mode().map(|mode| match mode {
+                VolumeChordMode::DPadVertical => (PadButton::DPadUp, PadButton::DPadDown),
+                VolumeChordMode::DPadHorizontal => (PadButton::DPadRight, PadButton::DPadLeft),
+                VolumeChordMode::Shoulders => (PadButton::RightShoulder, PadButton::LeftShoulder),
+            })
+        } else {
+            None
+        };
+        Self {
+            clip: button_for(OverlayChordAction::Clip),
+            screenshot: on
+                .then(|| button_for(OverlayChordAction::Screenshot))
+                .flatten(),
+            moment: on.then(|| button_for(OverlayChordAction::Moment)).flatten(),
+            volume,
         }
     }
 }
 
 impl Chord {
-    /// The chord `input` makes with Guide. Only the clip is there without
-    /// the in-game overlay's shortcuts (`chords`), which come with its
-    /// settings.
-    pub fn of(input: GamepadInput, chords: Chords) -> Option<Self> {
-        match input {
-            GamepadInput::Alt => Some(Chord::Clip),
-            GamepadInput::NextPage if chords.screenshot => Some(Chord::Screenshot),
-            GamepadInput::Up if chords.volume => Some(Chord::VolumeUp),
-            GamepadInput::Down if chords.volume => Some(Chord::VolumeDown),
-            GamepadInput::Menu | GamepadInput::Search if chords.moment => Some(Chord::MarkMoment),
-            _ => None,
+    /// The chord `button` makes with Guide held.
+    pub fn of(button: PadButton, chords: Chords) -> Option<Self> {
+        if chords.screenshot == Some(button) {
+            return Some(Chord::Screenshot);
         }
+        if chords.clip == Some(button) {
+            return Some(Chord::Clip);
+        }
+        if chords.moment == Some(button) {
+            return Some(Chord::MarkMoment);
+        }
+        if let Some((up, down)) = chords.volume {
+            if button == up {
+                return Some(Chord::VolumeUp);
+            }
+            if button == down {
+                return Some(Chord::VolumeDown);
+            }
+        }
+        None
     }
 }
 
@@ -783,548 +834,4 @@ pub fn keyboard_equivalent(key: &str) -> Option<GamepadInput> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn steam_ignore_lists() {
-        let none = SteamIgnoreList::parse(None, None);
-        assert!(!none.ignores(Some(0x28de), Some(0x1205)));
-        let list = SteamIgnoreList::parse(Some("0x28de/0x1205, 0X045E/0x028e,junk"), Some(""));
-        assert!(list.ignores(Some(0x28de), Some(0x1205)));
-        assert!(list.ignores(Some(0x045e), Some(0x028e)));
-        assert!(!list.ignores(Some(0x28de), Some(0x11ff)));
-        assert!(!list.ignores(None, None));
-        let only = SteamIgnoreList::parse(None, Some("0x28de/0x11ff"));
-        assert!(!only.ignores(Some(0x28de), Some(0x11ff)));
-        assert!(only.ignores(Some(0x054c), Some(0x0ce6)));
-    }
-
-    #[test]
-    fn guide_acts_on_short_presses_only() {
-        let t0 = Instant::now();
-        let mut tap = GuideTap::default();
-        assert!(!tap.release(0, t0));
-        tap.press(0, t0);
-        assert!(tap.release(0, t0 + ms(200)));
-        assert!(!tap.release(0, t0 + ms(250)));
-        tap.press(1, t0);
-        assert!(!tap.release(0, t0 + ms(10)));
-        assert!(!tap.release(1, t0 + GuideTap::MAX_HOLD + ms(1)));
-    }
-
-    #[test]
-    fn a_chord_with_guide_does_not_toggle_on_release() {
-        let t0 = Instant::now();
-        let mut tap = GuideTap::default();
-        assert!(!tap.chord(0, t0));
-        tap.press(0, t0);
-        assert!(!tap.chord(1, t0));
-        assert!(tap.chord(0, t0));
-        assert!(!tap.release(0, t0 + ms(200)));
-        tap.press(0, t0);
-        assert!(tap.release(0, t0 + ms(200)));
-    }
-
-    #[test]
-    fn guide_stays_held_through_chords() {
-        let t0 = Instant::now();
-        let mut tap = GuideTap::default();
-        tap.press(0, t0);
-        assert!(tap.chord(0, t0));
-        assert!(
-            tap.chord(0, t0 + ms(50)),
-            "a second chord while Guide is still held"
-        );
-        assert!(!tap.release(0, t0 + ms(100)));
-        assert!(!tap.chord(0, t0 + ms(150)), "released");
-    }
-
-    fn pad(vendor: u16, product: u16, name: &str) -> PadIdentity {
-        PadIdentity {
-            vendor: Some(vendor),
-            product: Some(product),
-            name: name.into(),
-        }
-    }
-
-    #[test]
-    fn controllers_there_at_start_and_every_family_count_as_connected() {
-        let t0 = Instant::now();
-        let dualsense = pad(0x054c, 0x0ce6, "DualSense Wireless Controller");
-        let mut watch = ConnectWatch::default();
-        assert!(!watch.update(&[], true, t0), "none at start");
-        let mut watch = ConnectWatch::default();
-        assert!(
-            watch.update(std::slice::from_ref(&dualsense), false, t0),
-            "there at start"
-        );
-        assert!(
-            !watch.update(std::slice::from_ref(&dualsense), true, t0),
-            "no news"
-        );
-        for other in [
-            pad(0x045e, 0x0b12, "Xbox Wireless Controller"),
-            pad(0x057e, 0x2009, "Pro Controller"),
-            pad(0x28de, 0x1205, "Steam Deck"),
-            pad(0x2dc8, 0x6012, "8BitDo Ultimate 2C Wireless"),
-            PadIdentity {
-                vendor: None,
-                product: None,
-                name: "Generic USB Joystick".into(),
-            },
-        ] {
-            let both = [dualsense.clone(), other.clone()];
-            assert!(watch.update(&both, true, t0), "{other:?}");
-            assert!(!watch.update(&both, true, t0));
-            assert!(
-                !watch.update(std::slice::from_ref(&dualsense), true, t0),
-                "left"
-            );
-        }
-        // Two of one model: the second still counts.
-        let two = [dualsense.clone(), dualsense.clone()];
-        assert!(watch.update(&two, true, t0));
-        assert!(!watch.update(std::slice::from_ref(&dualsense), true, t0));
-    }
-
-    #[test]
-    fn an_8bitdo_pad_switching_mode_counts_even_between_two_looks() {
-        let t0 = Instant::now();
-        let xinput = pad(0x045e, 0x028e, "Xbox 360 Controller");
-        let dinput = pad(0x2dc8, 0x3106, "8BitDo Pro 2");
-        let switch = pad(0x057e, 0x2009, "Pro Controller");
-        let mut watch = ConnectWatch::default();
-        watch.update(std::slice::from_ref(&xinput), true, t0);
-        // Gone and back as another device before the reader looked again:
-        // as many controllers as before, but a new one.
-        assert!(watch.update(std::slice::from_ref(&dinput), true, t0));
-        assert!(!watch.update(&[], true, t0));
-        assert!(watch.update(std::slice::from_ref(&switch), true, t0));
-        assert!(!watch.update(&[], true, t0), "unplugged");
-        assert!(
-            watch.update(std::slice::from_ref(&switch), true, t0),
-            "plugged in again"
-        );
-    }
-
-    #[test]
-    fn controllers_hidden_while_irori_is_in_the_background_are_no_news() {
-        let t0 = Instant::now();
-        let xbox = pad(0x045e, 0x0b12, "Xbox Wireless Controller");
-        let mut watch = ConnectWatch::default();
-        watch.update(std::slice::from_ref(&xbox), true, t0);
-        // The window lost focus and the system stopped listing the pad;
-        // with focus back it is listed again.
-        assert!(!watch.update(&[], false, t0 + Duration::from_secs(1)));
-        assert!(!watch.update(
-            std::slice::from_ref(&xbox),
-            true,
-            t0 + Duration::from_secs(60)
-        ));
-        // After that round trip a new controller still counts.
-        let pro = pad(0x057e, 0x2009, "Pro Controller");
-        assert!(watch.update(
-            &[xbox.clone(), pro.clone()],
-            true,
-            t0 + Duration::from_secs(61)
-        ));
-        // One that comes back long after Irori is active again connected
-        // anew.
-        assert!(!watch.update(
-            std::slice::from_ref(&pro),
-            false,
-            t0 + Duration::from_secs(62)
-        ));
-        assert!(!watch.update(
-            std::slice::from_ref(&pro),
-            true,
-            t0 + Duration::from_secs(63)
-        ));
-        let later =
-            t0 + Duration::from_secs(63) + ConnectWatch::RETURN_WAIT + Duration::from_secs(1);
-        assert!(watch.update(&[pro, xbox], true, later));
-    }
-
-    #[test]
-    fn a_long_hold_opens_once_and_a_short_one_is_a_press() {
-        let t0 = Instant::now();
-        let mut hold = HoldTimer::default();
-        assert_eq!(hold.release(0, t0), HoldRelease::NotHeld);
-        assert_eq!(hold.deadline(), None);
-        hold.press(0, t0, ms(1000));
-        assert_eq!(hold.deadline(), Some(t0 + ms(1000)));
-        assert_eq!(hold.progress(), Some((t0, ms(1000))));
-        assert!(!hold.poll(t0 + ms(999)));
-        assert_eq!(
-            hold.release(1, t0 + ms(500)),
-            HoldRelease::NotHeld,
-            "other pad"
-        );
-        assert_eq!(hold.release(0, t0 + ms(500)), HoldRelease::Tap);
-        assert!(!hold.poll(t0 + ms(2000)), "let go");
-
-        hold.press(0, t0, ms(1000));
-        assert!(hold.poll(t0 + ms(1000)));
-        assert!(!hold.poll(t0 + ms(1500)), "fires once");
-        assert_eq!(hold.deadline(), None, "nothing more to wait for");
-        assert_eq!(hold.progress(), None);
-        assert_eq!(hold.release(0, t0 + ms(3000)), HoldRelease::AfterOpening);
-
-        // The release beat the timer: it completes the hold itself.
-        hold.press(2, t0, ms(800));
-        assert_eq!(hold.release(2, t0 + ms(900)), HoldRelease::Completed);
-    }
-
-    #[test]
-    fn a_hold_is_given_up_with_its_controller() {
-        let t0 = Instant::now();
-        let mut hold = HoldTimer::default();
-        hold.press(3, t0, ms(1000));
-        assert!(!hold.cancel_device(1));
-        assert!(hold.cancel_device(3));
-        assert!(!hold.poll(t0 + ms(5000)));
-        assert_eq!(hold.release(3, t0 + ms(5000)), HoldRelease::NotHeld);
-        hold.press(3, t0, ms(1000));
-        hold.press(4, t0 + ms(100), ms(1000));
-        assert_eq!(
-            hold.release(3, t0 + ms(200)),
-            HoldRelease::NotHeld,
-            "moved on"
-        );
-        assert!(hold.cancel());
-        assert!(!hold.cancel());
-        assert_eq!(
-            hold_button(irori_core::settings::HoldButton::Start),
-            Some(PadButton::Start)
-        );
-        assert_eq!(hold_button(irori_core::settings::HoldButton::Off), None);
-    }
-
-    #[test]
-    fn a_guide_whose_release_never_came_expires() {
-        // Steam (or the system) took Guide's release: Irori saw the press
-        // only. A later X must be a plain press, not Guide + X.
-        let t0 = Instant::now();
-        let mut tap = GuideTap::default();
-        tap.press(0, t0);
-        let later = t0 + GuideTap::STALE + ms(1);
-        assert!(!tap.chord(0, later), "X long after: no clip");
-        assert!(!tap.chord(0, later + ms(10)), "and none after that either");
-        assert!(
-            !tap.release(0, later + ms(20)),
-            "a late release toggles nothing"
-        );
-    }
-
-    #[test]
-    fn chords_keep_a_held_guide_alive() {
-        let t0 = Instant::now();
-        let mut tap = GuideTap::default();
-        tap.press(0, t0);
-        let step = GuideTap::STALE - ms(500);
-        assert!(tap.chord(0, t0 + step), "Guide + Up");
-        assert!(tap.chord(0, t0 + step * 2), "Up again, still held");
-        assert!(
-            !tap.chord(0, t0 + step * 3 + ms(600)),
-            "then nothing for long"
-        );
-    }
-
-    #[test]
-    fn a_held_guide_goes_with_its_controller() {
-        let t0 = Instant::now();
-        let mut tap = GuideTap::default();
-        tap.press(0, t0);
-        tap.press(1, t0);
-        tap.forget(0);
-        assert!(!tap.chord(0, t0 + ms(10)), "disconnected while held");
-        assert!(tap.chord(1, t0 + ms(10)), "the other pad still holds it");
-        // Pressed again after reconnecting: a fresh press.
-        tap.press(0, t0 + ms(20));
-        assert!(tap.release(0, t0 + ms(100)));
-    }
-
-    #[test]
-    fn device_changes_and_focus_changes_let_go_of_guide() {
-        let t0 = Instant::now();
-        let mut tap = GuideTap::default();
-        // Guide down, another program takes the focus (and the release),
-        // focus comes back: the next X is a press.
-        tap.press(0, t0);
-        tap.press(3, t0);
-        tap.reset();
-        assert!(!tap.chord(0, t0 + ms(50)));
-        assert!(!tap.chord(3, t0 + ms(50)));
-        assert!(!tap.release(0, t0 + ms(60)), "its release does nothing");
-        // Guide works as before afterwards.
-        tap.press(0, t0 + ms(100));
-        assert!(tap.chord(0, t0 + ms(150)));
-    }
-
-    #[test]
-    fn back_and_start_together_count_once_per_press() {
-        let mut chord = BackStart::default();
-        assert!(!chord.update(0, XINPUT_BACK), "Back alone");
-        assert!(chord.update(0, XINPUT_BACK | XINPUT_START), "then Start");
-        assert!(
-            !chord.update(0, XINPUT_BACK | XINPUT_START | 0x1000),
-            "still held, A added"
-        );
-        assert!(!chord.update(0, XINPUT_START), "Back let go");
-        assert!(chord.update(0, XINPUT_BACK | XINPUT_START), "pressed again");
-        // Slots are apart: another controller makes its own chord.
-        assert!(chord.update(3, XINPUT_BACK | XINPUT_START));
-        assert!(!chord.update(1, XINPUT_START));
-        assert!(!chord.update(9, XINPUT_BACK | XINPUT_START), "no such slot");
-    }
-
-    #[test]
-    fn chords_follow_the_overlay_settings() {
-        use GamepadInput::*;
-        let off = Chords::default();
-        let on = Chords {
-            screenshot: true,
-            volume: true,
-            moment: true,
-        };
-        assert_eq!(Chord::of(Alt, off), Some(Chord::Clip));
-        assert_eq!(Chord::of(Alt, on), Some(Chord::Clip));
-        assert_eq!(Chord::of(NextPage, off), None);
-        assert_eq!(Chord::of(NextPage, on), Some(Chord::Screenshot));
-        assert_eq!(Chord::of(Up, on), Some(Chord::VolumeUp));
-        assert_eq!(Chord::of(Down, on), Some(Chord::VolumeDown));
-        assert_eq!(Chord::of(Up, off), None);
-        assert_eq!(Chord::of(Confirm, on), None);
-        assert_eq!(Chord::of(PrevPage, on), None);
-        assert_eq!(Chord::of(Menu, on), Some(Chord::MarkMoment));
-        assert_eq!(Chord::of(Menu, off), None);
-        // Each can be turned off on its own.
-        let shots = Chords {
-            screenshot: true,
-            volume: false,
-            moment: true,
-        };
-        assert_eq!(Chord::of(NextPage, shots), Some(Chord::Screenshot));
-        assert_eq!(Chord::of(Up, shots), None);
-        let volume = Chords {
-            screenshot: false,
-            volume: true,
-            moment: false,
-        };
-        assert_eq!(Chord::of(NextPage, volume), None);
-        assert_eq!(Chord::of(Down, volume), Some(Chord::VolumeDown));
-        assert_eq!(Chord::of(Menu, volume), None, "moment chord off");
-        let prefs = irori_core::settings::OverlayPrefs {
-            enabled: true,
-            volume_chords: false,
-            ..Default::default()
-        };
-        assert_eq!(Chords::from_prefs(&prefs, true), shots);
-        assert_eq!(Chords::from_prefs(&prefs, false), off, "not on this system");
-        let disabled = irori_core::settings::OverlayPrefs::default();
-        assert_eq!(Chords::from_prefs(&disabled, true), off, "overlay off");
-    }
-
-    #[test]
-    fn key_echoes_of_controller_presses_are_dropped() {
-        use InputSource::{Controller, Keyboard};
-        let t0 = Instant::now();
-        let mut f = EchoFilter::default();
-        assert!(f.accept(Controller, GamepadInput::Confirm, t0));
-        assert!(!f.accept(Keyboard, GamepadInput::Confirm, t0 + ms(20)));
-        assert!(f.accept(Keyboard, GamepadInput::Back, t0 + ms(30)));
-        assert!(!f.accept(Controller, GamepadInput::Back, t0 + ms(40)));
-        assert!(f.accept(Controller, GamepadInput::Confirm, t0 + ms(60)));
-        assert!(f.accept(Keyboard, GamepadInput::Confirm, t0 + ms(300)));
-        assert_eq!(keyboard_equivalent("escape"), Some(GamepadInput::Back));
-        assert_eq!(keyboard_equivalent("a"), None);
-    }
-
-    fn ms(n: u64) -> Duration {
-        Duration::from_millis(n)
-    }
-
-    #[test]
-    fn repeat_fires_after_initial_delay_then_every_interval() {
-        let t0 = Instant::now();
-        let mut r = Repeater::new(ms(300), ms(50));
-        assert_eq!(r.press(GamepadInput::Down, t0), GamepadInput::Down);
-        assert_eq!(r.deadline(), Some(t0 + ms(300)));
-        assert_eq!(r.poll(t0 + ms(299)), None);
-        assert_eq!(r.poll(t0 + ms(300)), Some(GamepadInput::Down));
-        assert_eq!(r.poll(t0 + ms(320)), None);
-        assert_eq!(r.poll(t0 + ms(350)), Some(GamepadInput::Down));
-        assert_eq!(r.deadline(), Some(t0 + ms(400)));
-    }
-
-    #[test]
-    fn repeat_does_not_burst_after_a_stall() {
-        let t0 = Instant::now();
-        let mut r = Repeater::new(ms(300), ms(50));
-        r.press(GamepadInput::Up, t0);
-        assert_eq!(r.poll(t0 + ms(1000)), Some(GamepadInput::Up));
-        assert_eq!(r.poll(t0 + ms(1001)), None);
-        assert_eq!(r.deadline(), Some(t0 + ms(1050)));
-    }
-
-    #[test]
-    fn release_only_stops_the_held_direction() {
-        let t0 = Instant::now();
-        let mut r = Repeater::new(ms(300), ms(50));
-        r.press(GamepadInput::Left, t0);
-        r.press(GamepadInput::Right, t0 + ms(10));
-        r.release(GamepadInput::Left);
-        assert_eq!(r.held(), Some(GamepadInput::Right));
-        r.release(GamepadInput::Right);
-        assert_eq!(r.held(), None);
-        assert_eq!(r.poll(t0 + ms(2000)), None);
-        assert_eq!(r.deadline(), None);
-    }
-
-    #[test]
-    fn zero_interval_is_clamped() {
-        let t0 = Instant::now();
-        let mut r = Repeater::new(ms(0), ms(0));
-        r.press(GamepadInput::Up, t0);
-        assert_eq!(r.poll(t0), Some(GamepadInput::Up));
-        assert_eq!(r.poll(t0 + ms(1)), None);
-        assert_eq!(r.poll(t0 + MIN_INTERVAL), Some(GamepadInput::Up));
-    }
-
-    #[test]
-    fn stick_has_hysteresis() {
-        let mut x = StickAxis::default();
-        assert!(x.update(0.4).is_empty());
-        assert_eq!(x.update(0.6), vec![AxisChange::Press(true)]);
-        assert!(x.update(0.4).is_empty(), "inside the hysteresis band");
-        assert_eq!(x.update(0.2), vec![AxisChange::Release(true)]);
-        x.update(0.9);
-        assert_eq!(
-            x.update(-0.9),
-            vec![AxisChange::Release(true), AxisChange::Press(false)]
-        );
-    }
-
-    #[test]
-    fn duplicate_presses_from_a_second_device_are_dropped() {
-        let t0 = Instant::now();
-        let mut d = Deduper::default();
-        assert!(d.accept(GamepadInput::Confirm, 1, t0));
-        assert!(!d.accept(GamepadInput::Confirm, 2, t0 + ms(5)));
-        assert!(
-            d.accept(GamepadInput::Confirm, 1, t0 + ms(10)),
-            "same device repeats"
-        );
-        assert!(d.accept(GamepadInput::Confirm, 2, t0 + ms(100)));
-        assert!(d.accept(GamepadInput::Back, 1, t0 + ms(101)));
-    }
-
-    #[test]
-    fn detects_playstation_5_before_4() {
-        assert_eq!(
-            ControllerKind::detect(
-                Some(0x054c),
-                Some(0x0ce6),
-                "Sony Interactive Entertainment Wireless Controller"
-            ),
-            ControllerKind::PlayStation5
-        );
-        assert_eq!(
-            ControllerKind::detect(
-                Some(0x054c),
-                Some(0x0df2),
-                "DualSense Edge Wireless Controller"
-            ),
-            ControllerKind::PlayStation5
-        );
-        assert_eq!(
-            ControllerKind::detect(Some(0x054c), Some(0x09cc), "Wireless Controller"),
-            ControllerKind::PlayStation4
-        );
-        assert_eq!(
-            ControllerKind::detect(None, None, "DualSense Wireless Controller (PS5 DualShock)"),
-            ControllerKind::PlayStation5
-        );
-        assert_eq!(
-            ControllerKind::detect(Some(0x057e), Some(0x2009), "Pro Controller"),
-            ControllerKind::Nintendo
-        );
-        assert_eq!(
-            ControllerKind::detect(Some(0x28de), Some(0x1205), "Steam Deck"),
-            ControllerKind::SteamDeck
-        );
-        assert_eq!(
-            ControllerKind::detect(Some(0x045e), Some(0x0b12), "Xbox Wireless Controller"),
-            ControllerKind::Xbox
-        );
-        assert_eq!(
-            ControllerKind::detect(None, None, "8BitDo"),
-            ControllerKind::Generic
-        );
-    }
-
-    #[test]
-    fn nintendo_layout_swaps_face_buttons() {
-        assert_eq!(
-            map_button(PadButton::South, ControllerKind::Xbox),
-            Some(GamepadInput::Confirm)
-        );
-        assert_eq!(
-            map_button(PadButton::East, ControllerKind::Nintendo),
-            Some(GamepadInput::Confirm)
-        );
-        assert_eq!(
-            map_button(PadButton::South, ControllerKind::Nintendo),
-            Some(GamepadInput::Back)
-        );
-        assert_eq!(
-            map_button(PadButton::North, ControllerKind::PlayStation5),
-            Some(GamepadInput::Search)
-        );
-        assert_eq!(
-            map_button(PadButton::Start, ControllerKind::PlayStation5),
-            Some(GamepadInput::Menu)
-        );
-        assert_eq!(
-            map_button(PadButton::LeftTrigger, ControllerKind::Xbox),
-            None
-        );
-        assert_eq!(
-            ControllerKind::PlayStation5.glyph(GamepadInput::Confirm),
-            "✕"
-        );
-    }
-
-    #[test]
-    fn profile_key_uses_usb_ids_or_lowercased_name() {
-        let with_ids = PadIdentity {
-            vendor: Some(0x045e),
-            product: Some(0x0b12),
-            name: "Xbox Wireless Controller".into(),
-        };
-        assert_eq!(with_ids.profile_key(), "045e:0b12");
-
-        let by_name = PadIdentity {
-            vendor: None,
-            product: None,
-            name: "  8BitDo Pro 2  ".into(),
-        };
-        assert_eq!(by_name.profile_key(), "name:8bitdo pro 2");
-    }
-
-    #[test]
-    fn ignores_wheels_and_sensor_nodes() {
-        assert!(is_ignored_device(Some(0x046d), Some(0xc24f), "G29"));
-        assert!(is_ignored_device(
-            Some(0x054c),
-            Some(0x0ce6),
-            "DualSense Wireless Controller Motion Sensors"
-        ));
-        assert!(!is_ignored_device(
-            Some(0x054c),
-            Some(0x0ce6),
-            "DualSense Wireless Controller"
-        ));
-    }
-}
+mod tests;

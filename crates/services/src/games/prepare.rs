@@ -19,7 +19,7 @@ use crate::troubleshoot::{
     BUNDLED_REDIST_MARKER, BundledRedist, BundledRedistRecord, RedistMatch, bundled_redist,
 };
 
-use super::launch::write_log_header;
+use super::log::write_log_header;
 use super::{LAUNCH_CANCEL_GRACE, check_launch, launch_sandbox, launch_steam_runtime, launch_step};
 
 /// Whether a game's first `Play` click should offer `Prepare for first launch`

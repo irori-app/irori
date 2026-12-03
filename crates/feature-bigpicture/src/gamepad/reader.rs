@@ -2,24 +2,38 @@
 //! event arrives or the next directional repeat / battery refresh is due, so
 //! an idle controller costs no CPU.
 
+mod events;
+mod probe;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use futures::channel::mpsc::UnboundedSender;
 #[cfg(target_os = "linux")]
 use gilrs::LinuxGamepadExt as _;
-use gilrs::{Axis, Button, EventType, GamepadId, Gilrs, GilrsBuilder, MappingSource, PowerInfo};
+use gilrs::ev::filter::{Filter as _, axis_dpad_to_button};
+use gilrs::ff::Effect;
+use gilrs::{Button, GamepadId, Gilrs, GilrsBuilder, MappingSource, PowerInfo};
 
-use super::capture::{CAPTURE_CALIBRATED, CAPTURE_NONE};
+use super::capture::CAPTURE_NONE;
 use super::input::{
-    AxisChange, Chord, Chords, ControllerKind, Deduper, GamepadInput, GuideTap, HoldRelease,
-    HoldTimer, PadButton, PadIdentity, Repeater, SteamIgnoreList, StickAxis, is_ignored_device,
+    Chord, Chords, ControllerKind, Deduper, GamepadInput, GuideTap, HoldTimer, PadButton,
+    PadIdentity, Repeater, SteamIgnoreList, StickAxis, is_ignored_device, is_steam_virtual_gamepad,
+};
+use super::telemetry::{
+    CIRCULARITY_SECTORS, LivePadSnapshot, PollingRateMeter, TelemetryBridge,
+    record_circularity_sector,
 };
 use super::{Battery, ControllerInfo};
 use parking_lot::Mutex;
+
+/// Minimum interval between telemetry notifications to GPUI (~60Hz cap).
+const TELEMETRY_INTERVAL: Duration = Duration::from_millis(16);
+/// Maximum wake interval while the Calibrate & test tab is open (for prompt rumble).
+const TELEMETRY_WAKE: Duration = Duration::from_millis(32);
 
 /// How often battery levels are re-read while a controller is connected.
 const BATTERY_REFRESH: Duration = Duration::from_secs(30);
@@ -33,12 +47,13 @@ pub(crate) struct SharedConfig {
     pub disabled: AtomicBool,
     pub initial_ms: AtomicU32,
     pub repeat_ms: AtomicU32,
-    /// The in-game overlay's chords that are on (Guide + RB / Up / Down),
-    /// as [`Self::set_chords`] packs them.
-    chords: AtomicU8,
+    /// The active Guide + button chords, lock-free packed by [`pack_chords`].
+    chords: AtomicU64,
     /// The event devices of the controllers read (Linux), which the overlay
     /// holds from the game while it is open.
     pub devices: Mutex<Vec<(PathBuf, ControllerKind)>>,
+    /// Live telemetry bridge (opt-in 60Hz snapshots + one-shot rumble commands).
+    pub telemetry: Arc<TelemetryBridge>,
     /// The button held to open Big Picture: 0 none, 1 Start, 2 Select.
     pub hold_button: AtomicU8,
     pub hold_ms: AtomicU32,
@@ -66,8 +81,9 @@ impl SharedConfig {
             disabled: AtomicBool::new(disabled),
             initial_ms: AtomicU32::new(initial_ms),
             repeat_ms: AtomicU32::new(repeat_ms),
-            chords: AtomicU8::new(pack(chords)),
+            chords: AtomicU64::new(pack_chords(chords)),
             devices: Mutex::new(Vec::new()),
+            telemetry: Arc::new(TelemetryBridge::default()),
             hold_button: AtomicU8::new(0),
             hold_ms: AtomicU32::new(1000),
             big_picture: AtomicBool::new(false),
@@ -78,16 +94,11 @@ impl SharedConfig {
 
     /// Follow the overlay's chord settings.
     pub(crate) fn set_chords(&self, chords: Chords) {
-        self.chords.store(pack(chords), Ordering::Relaxed);
+        self.chords.store(pack_chords(chords), Ordering::Relaxed);
     }
 
     fn chords(&self) -> Chords {
-        let bits = self.chords.load(Ordering::Relaxed);
-        Chords {
-            screenshot: bits & 1 != 0,
-            volume: bits & 2 != 0,
-            moment: bits & 4 != 0,
-        }
+        unpack_chords(self.chords.load(Ordering::Relaxed))
     }
 
     /// Follow `iroriUi.bigPictureHoldButton` and `bigPictureHoldMs`.
@@ -124,9 +135,45 @@ impl SharedConfig {
     }
 }
 
-/// [`Chords`] as the bits [`SharedConfig`] keeps.
-fn pack(chords: Chords) -> u8 {
-    u8::from(chords.screenshot) | (u8::from(chords.volume) << 1) | (u8::from(chords.moment) << 2)
+/// Pack a [`PadButton`] into one byte (`0` = none, `1..=17` = index in `CALIBRATION_ORDER`).
+fn encode_pad_button(btn: Option<PadButton>) -> u64 {
+    let Some(btn) = btn else {
+        return 0;
+    };
+    super::bindings::CALIBRATION_ORDER
+        .iter()
+        .position(|&b| b == btn)
+        .map_or(0, |ix| (ix + 1) as u64)
+}
+
+fn decode_pad_button(code: u64) -> Option<PadButton> {
+    let ix = usize::try_from(code.checked_sub(1)?).ok()?;
+    super::bindings::CALIBRATION_ORDER.get(ix).copied()
+}
+
+/// [`Chords`] packed lock-free into a single `u64` for [`SharedConfig`].
+fn pack_chords(chords: Chords) -> u64 {
+    let (vol_up, vol_down) = chords
+        .volume
+        .map_or((None, None), |(u, d)| (Some(u), Some(d)));
+    encode_pad_button(chords.clip)
+        | (encode_pad_button(chords.screenshot) << 8)
+        | (encode_pad_button(chords.moment) << 16)
+        | (encode_pad_button(vol_up) << 24)
+        | (encode_pad_button(vol_down) << 32)
+}
+
+fn unpack_chords(bits: u64) -> Chords {
+    let clip = decode_pad_button(bits & 0xFF);
+    let screenshot = decode_pad_button((bits >> 8) & 0xFF);
+    let moment = decode_pad_button((bits >> 16) & 0xFF);
+    let volume = decode_pad_button((bits >> 24) & 0xFF).zip(decode_pad_button((bits >> 32) & 0xFF));
+    Chords {
+        clip,
+        screenshot,
+        moment,
+        volume,
+    }
 }
 
 /// What the reader reports to the GPUI side.
@@ -146,6 +193,8 @@ pub(crate) enum Message {
     Chord(Chord),
     /// Holding the button that opens Big Picture.
     Hold(HoldEvent),
+    /// Throttled (~60Hz) notification that [`TelemetryBridge::latest`] updated.
+    Telemetry,
     /// Back + Start pressed together while a game has the focus (Windows,
     /// `gamepad::xinput`): open or close the overlay.
     // Only the Windows reader sends it.
@@ -178,6 +227,12 @@ struct Device {
     stick_y: StickAxis,
     left_trigger_pressed: bool,
     right_trigger_pressed: bool,
+    /// Kernel driver name, read once when it connects (Linux).
+    driver: Option<String>,
+    /// Linux input `id/bustype` (`0x0003` USB, `0x0005` Bluetooth), read once on connect.
+    bus_type: Option<u16>,
+    /// Parent USB device `product` descriptor string, read once on connect (Linux).
+    usb_product: Option<String>,
     /// Its Bluetooth address, read once when it connects (Linux).
     bluetooth: Option<String>,
     /// Its top and left face buttons come in each other's names (see
@@ -185,57 +240,91 @@ struct Device {
     swap_north_west: bool,
 }
 
-/// Whether a pad's top and left face buttons must be swapped back.
-///
-/// The kernel's `xpad` driver reports an Xbox pad's left button (X) as
-/// `BTN_X` and its top one (Y) as `BTN_Y`, and the kernel also names those
-/// codes `BTN_NORTH` and `BTN_WEST`. SDL's mapping database undoes that per
-/// device (its xpad entries read `x:b2,y:b3`), and gilrs uses the database
-/// when it lists the pad. A pad it doesn't list (a GameSir G7 SE, `3537:1010`)
-/// gets gilrs' default mapping, which reads the codes by their positional
-/// names, so X arrives as North and Y as West. Only that case is changed:
-/// pads with an SDL mapping and other drivers (hid-playstation,
-/// hid-nintendo) already report positions right.
-fn swaps_north_west(default_mapping: bool, driver: Option<&str>) -> bool {
-    default_mapping && driver == Some("xpad")
+use probe::*;
+
+/// Coalesces X and Y axis events sharing the same hardware report timestamp
+/// (e.g. one Linux `evdev` `SYN_REPORT` packet) before committing the stick
+/// coordinates into the high-rate circularity sector arrays. Prevents phantom
+/// `(new_x, old_y)` corner spikes while capturing every real 125 Hz - 1000 Hz report.
+#[derive(Clone, Copy)]
+struct PendingStickSample {
+    pad_key: usize,
+    time: SystemTime,
+    left: (f32, f32),
+    right: (f32, f32),
 }
 
-/// `button` as the pad means it.
-fn face_fix(button: PadButton, swap_north_west: bool) -> PadButton {
-    match button {
-        PadButton::North if swap_north_west => PadButton::West,
-        PadButton::West if swap_north_west => PadButton::North,
-        other => other,
+#[derive(Default)]
+struct StickSampleBatch {
+    pending: Option<PendingStickSample>,
+}
+
+impl StickSampleBatch {
+    fn push(
+        &mut self,
+        pad_key: usize,
+        time: SystemTime,
+        left: (f32, f32),
+        right: (f32, f32),
+        left_sectors: &mut [f32; CIRCULARITY_SECTORS],
+        right_sectors: &mut [f32; CIRCULARITY_SECTORS],
+    ) {
+        if let Some(prev) = self.pending
+            && (prev.pad_key != pad_key || prev.time != time)
+        {
+            record_circularity_sector(left_sectors, prev.left);
+            record_circularity_sector(right_sectors, prev.right);
+        }
+        self.pending = Some(PendingStickSample {
+            pad_key,
+            time,
+            left,
+            right,
+        });
+    }
+
+    fn flush(
+        &mut self,
+        left_sectors: &mut [f32; CIRCULARITY_SECTORS],
+        right_sectors: &mut [f32; CIRCULARITY_SECTORS],
+    ) {
+        if let Some(sample) = self.pending.take() {
+            record_circularity_sector(left_sectors, sample.left);
+            record_circularity_sector(right_sectors, sample.right);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.pending = None;
     }
 }
 
-/// The kernel driver of `pad`'s event device: the name of
-/// `/sys/class/input/<eventN>/device/device/driver`, where `device` is the
-/// input device and its parent the USB interface the driver holds.
-#[cfg(target_os = "linux")]
-fn kernel_driver(pad: &gilrs::Gamepad<'_>) -> Option<String> {
-    let node = pad.devpath().file_name()?;
-    let link = std::path::Path::new("/sys/class/input")
-        .join(node)
-        .join("device/device/driver");
-    let target = std::fs::read_link(link).ok()?;
-    Some(target.file_name()?.to_string_lossy().into_owned())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn kernel_driver(_pad: &gilrs::Gamepad<'_>) -> Option<String> {
-    None
-}
-
-/// The Bluetooth address of `pad`, for turning it off from the overlay.
-#[cfg(target_os = "linux")]
-fn bluetooth_address(pad: &gilrs::Gamepad<'_>) -> Option<String> {
-    irori_services::bluetooth::address_of(pad.devpath())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn bluetooth_address(_pad: &gilrs::Gamepad<'_>) -> Option<String> {
-    None
+/// Pull the next `gilrs` event with only `axis_dpad_to_button` applied,
+/// bypassing the default `Jitter` and `deadzone` filters so telemetry reads
+/// raw unfiltered stick axes while Big Picture still applies its own
+/// hysteresis thresholds (`StickAxis` / `TRIGGER_PRESS`).
+fn next_raw_event(
+    gilrs: &mut Gilrs,
+    blocking: bool,
+    deadline: Option<Instant>,
+) -> Option<gilrs::Event> {
+    loop {
+        let raw = if blocking {
+            let timeout = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+            gilrs.next_event_blocking(timeout)
+        } else {
+            gilrs.next_event()
+        };
+        let ev = raw.filter_ev(&axis_dpad_to_button, gilrs);
+        match ev {
+            Some(ev) if ev.is_dropped() => continue,
+            Some(ev) => {
+                gilrs.update(&ev);
+                return Some(ev);
+            }
+            None => return None,
+        }
+    }
 }
 
 struct Reader {
@@ -254,11 +343,29 @@ struct Reader {
     steam_ignored: SteamIgnoreList,
     controllers: Vec<ControllerInfo>,
     last_battery: Instant,
+    /// Live telemetry snapshot updated only while [`TelemetryBridge::is_active`].
+    live_snap: LivePadSnapshot,
+    live_pad_id: Option<GamepadId>,
+    live_dirty: bool,
+    telemetry_was_active: bool,
+    last_telemetry_sent: Instant,
+    polling_meter: PollingRateMeter,
+    left_sectors: [f32; CIRCULARITY_SECTORS],
+    right_sectors: [f32; CIRCULARITY_SECTORS],
+    stick_batch: StickSampleBatch,
+    live_reset_epoch: u64,
+    /// Keep the active force-feedback effect alive until its stop deadline.
+    active_rumble: Option<(Effect, Instant)>,
 }
 
 /// Run the reader until the GPUI side drops its receiver.
 pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
-    let mut gilrs = match GilrsBuilder::new().with_force_feedback(false).build() {
+    let mut gilrs = match GilrsBuilder::new()
+        .with_force_feedback(true)
+        .with_default_filters(false)
+        .set_update_state(false)
+        .build()
+    {
         Ok(g) => g,
         Err(e) => {
             tracing::warn!("controller support unavailable: {e}");
@@ -266,6 +373,8 @@ pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         }
     };
     let (initial, interval) = shared.timing();
+    let now = Instant::now();
+    let initial_reset_epoch = shared.telemetry.reset_epoch();
     let mut reader = Reader {
         shared,
         tx,
@@ -279,7 +388,18 @@ pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         holding: None,
         steam_ignored: SteamIgnoreList::from_env(),
         controllers: Vec::new(),
-        last_battery: Instant::now(),
+        last_battery: now,
+        live_snap: LivePadSnapshot::default(),
+        live_pad_id: None,
+        live_dirty: false,
+        telemetry_was_active: false,
+        last_telemetry_sent: now,
+        polling_meter: PollingRateMeter::new(),
+        left_sectors: [0.0; CIRCULARITY_SECTORS],
+        right_sectors: [0.0; CIRCULARITY_SECTORS],
+        stick_batch: StickSampleBatch::default(),
+        live_reset_epoch: initial_reset_epoch,
+        active_rumble: None,
     };
     reader.refresh_devices(&gilrs);
 
@@ -291,22 +411,43 @@ pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         reader.repeater.set_timing(initial, interval);
 
         let now = Instant::now();
+        let telemetry_on = reader.shared.telemetry.is_active();
+        if telemetry_on && let Some(cmd) = reader.shared.telemetry.take_rumble() {
+            reader.play_rumble(cmd, &mut gilrs);
+        }
         let battery_due =
             (!reader.controllers.is_empty()).then(|| reader.last_battery + BATTERY_REFRESH);
+        let telemetry_due = telemetry_on.then(|| {
+            if reader.live_dirty {
+                reader.last_telemetry_sent + TELEMETRY_INTERVAL
+            } else {
+                now + TELEMETRY_WAKE
+            }
+        });
+        let rumble_due = reader.active_rumble.as_ref().map(|(_, stop_at)| *stop_at);
         let deadline = [
             reader.repeater.deadline(),
             battery_due,
             reader.hold.deadline(),
+            telemetry_due,
+            rumble_due,
         ]
         .into_iter()
         .flatten()
         .min();
-        let timeout = deadline.map(|d| d.saturating_duration_since(now));
 
         let started = Instant::now();
-        match gilrs.next_event_blocking(timeout) {
-            Some(event) => reader.handle(event.id, event.event, &gilrs),
-            None if timeout.is_none() && started.elapsed() < Duration::from_millis(1) => {
+        match next_raw_event(&mut gilrs, true, deadline) {
+            Some(event) => {
+                reader.record_telemetry_event(&event, &gilrs);
+                reader.handle(event.id, event.event, &gilrs);
+                while let Some(more) = next_raw_event(&mut gilrs, false, None) {
+                    reader.record_telemetry_event(&more, &gilrs);
+                    reader.handle(more.id, more.event, &gilrs);
+                }
+                reader.finish_telemetry_batch();
+            }
+            None if deadline.is_none() && started.elapsed() < Duration::from_millis(1) => {
                 // The backend failed without blocking (epoll error); back off
                 // instead of spinning.
                 std::thread::sleep(Duration::from_millis(250));
@@ -315,6 +456,54 @@ pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         }
 
         let now = Instant::now();
+        let telemetry_active = reader.shared.telemetry.is_active();
+        if reader
+            .active_rumble
+            .as_ref()
+            .is_some_and(|(_, stop_at)| now >= *stop_at || !telemetry_active)
+        {
+            reader.stop_rumble();
+        }
+        let reset_epoch = reader.shared.telemetry.reset_epoch();
+        if reset_epoch != reader.live_reset_epoch {
+            reader.live_reset_epoch = reset_epoch;
+            reader.clear_telemetry_peaks();
+            if telemetry_active {
+                reader.live_snap.left_sectors = reader.left_sectors;
+                reader.live_snap.right_sectors = reader.right_sectors;
+                reader.live_snap.reset_epoch = reset_epoch;
+                reader.flush_telemetry(now);
+            }
+        }
+        if telemetry_active {
+            if !reader.telemetry_was_active {
+                reader.clear_telemetry_peaks();
+                // Push an immediate baseline snapshot as soon as the Test tab opens
+                // so resting drift, triggers, and rumble support show before any stick motion.
+                if let Some(id) = reader
+                    .live_pad_id
+                    .filter(|id| reader.devices.get(id).is_some_and(|d| !d.ignored))
+                    .or_else(|| {
+                        gilrs
+                            .gamepads()
+                            .find(|(id, _)| reader.devices.get(id).is_some_and(|d| !d.ignored))
+                            .map(|(id, _)| id)
+                    })
+                {
+                    reader.sync_live_snapshot_from_pad(id, &gilrs);
+                    reader.flush_telemetry(now);
+                }
+            }
+            if let Some(cmd) = reader.shared.telemetry.take_rumble() {
+                reader.play_rumble(cmd, &mut gilrs);
+            }
+            if reader.live_dirty
+                && now.duration_since(reader.last_telemetry_sent) >= TELEMETRY_INTERVAL
+            {
+                reader.flush_telemetry(now);
+            }
+        }
+        reader.telemetry_was_active = telemetry_active;
         if reader.shared.capturing.load(Ordering::Acquire) != CAPTURE_NONE {
             reader.repeater.reset();
             if reader.hold.cancel() {
@@ -400,6 +589,47 @@ impl Reader {
         for (id, pad) in gilrs.gamepads() {
             let (vendor, product, name) = (pad.vendor_id(), pad.product_id(), pad.name());
             let previous = self.devices.remove(&id);
+            let (
+                stick_x,
+                stick_y,
+                left_trigger_pressed,
+                right_trigger_pressed,
+                driver,
+                bus_type,
+                usb_product,
+                bluetooth,
+                swap_north_west,
+            ) = match previous {
+                Some(prev) => (
+                    prev.stick_x,
+                    prev.stick_y,
+                    prev.left_trigger_pressed,
+                    prev.right_trigger_pressed,
+                    prev.driver,
+                    prev.bus_type,
+                    prev.usb_product,
+                    prev.bluetooth,
+                    prev.swap_north_west,
+                ),
+                None => {
+                    let driver = kernel_driver(&pad);
+                    let swap_north_west = swaps_north_west(
+                        pad.mapping_source() == MappingSource::Driver,
+                        driver.as_deref(),
+                    );
+                    (
+                        StickAxis::default(),
+                        StickAxis::default(),
+                        false,
+                        false,
+                        driver,
+                        input_bus_type(&pad),
+                        usb_product_string(&pad),
+                        bluetooth_address(&pad),
+                        swap_north_west,
+                    )
+                }
+            };
             devices.insert(
                 id,
                 Device {
@@ -411,25 +641,38 @@ impl Reader {
                     },
                     ignored: is_ignored_device(vendor, product, name)
                         || self.steam_ignored.ignores(vendor, product),
-                    stick_x: previous.as_ref().map(|d| d.stick_x).unwrap_or_default(),
-                    stick_y: previous.as_ref().map(|d| d.stick_y).unwrap_or_default(),
-                    left_trigger_pressed: previous.as_ref().is_some_and(|d| d.left_trigger_pressed),
-                    right_trigger_pressed: previous
-                        .as_ref()
-                        .is_some_and(|d| d.right_trigger_pressed),
-                    swap_north_west: match &previous {
-                        Some(previous) => previous.swap_north_west,
-                        None => swaps_north_west(
-                            pad.mapping_source() == MappingSource::Driver,
-                            kernel_driver(&pad).as_deref(),
-                        ),
-                    },
-                    bluetooth: match previous {
-                        Some(previous) => previous.bluetooth,
-                        None => bluetooth_address(&pad),
-                    },
+                    stick_x,
+                    stick_y,
+                    left_trigger_pressed,
+                    right_trigger_pressed,
+                    driver,
+                    bus_type,
+                    usb_product,
+                    bluetooth,
+                    swap_north_west,
                 },
             );
+        }
+        // When Steam runs in the background on desktop, it creates a virtual
+        // uinput mirror ("Steam Virtual Gamepad", 28de:11ff) alongside the real
+        // physical pad. Ignore the mirror whenever a real physical controller is
+        // already visible, while preserving it on Steam Deck Gaming Mode / Remote
+        // Play where Steam hides the physical device via SteamIgnoreList.
+        let has_physical = devices.values().any(|d| {
+            !d.ignored
+                && !is_steam_virtual_gamepad(
+                    d.identity.vendor,
+                    d.identity.product,
+                    &d.identity.name,
+                )
+        });
+        if has_physical {
+            for d in devices.values_mut() {
+                if is_steam_virtual_gamepad(d.identity.vendor, d.identity.product, &d.identity.name)
+                {
+                    d.ignored = true;
+                }
+            }
         }
         for gone in self.devices.keys() {
             if !devices.contains_key(gone) && self.hold.cancel_device(usize::from(*gone)) {
@@ -450,351 +693,19 @@ impl Reader {
     /// Tell the overlay which event devices to hold from the game.
     #[cfg(target_os = "linux")]
     fn publish_paths(&self, gilrs: &Gilrs) {
-        let paths = gilrs
-            .gamepads()
-            .filter_map(|(id, pad)| {
-                let device = self.devices.get(&id).filter(|d| !d.ignored)?;
-                Some((pad.devpath().to_path_buf(), device.kind))
-            })
-            .collect();
+        let mut paths = Vec::new();
+        for (id, pad) in gilrs.gamepads() {
+            let Some(device) = self.devices.get(&id).filter(|d| !d.ignored) else {
+                continue;
+            };
+            paths.push((pad.devpath().to_path_buf(), device.kind));
+        }
         *self.shared.devices.lock() = paths;
     }
 
     #[cfg(not(target_os = "linux"))]
     fn publish_paths(&self, _gilrs: &Gilrs) {}
-
-    fn publish_controllers(&mut self, gilrs: &Gilrs) {
-        let controllers: Vec<ControllerInfo> = gilrs
-            .gamepads()
-            .filter(|(id, _)| self.devices.get(id).is_some_and(|d| !d.ignored))
-            .map(|(id, pad)| ControllerInfo {
-                name: pad.name().to_string(),
-                kind: self.devices.get(&id).map(|d| d.kind).unwrap_or_default(),
-                battery: battery(pad.power_info()),
-                vendor: pad.vendor_id(),
-                product: pad.product_id(),
-                bluetooth: self.devices.get(&id).and_then(|d| d.bluetooth.clone()),
-            })
-            .collect();
-        if controllers != self.controllers {
-            self.controllers = controllers.clone();
-            super::set_connected(controllers.clone());
-            let _ = self.tx.unbounded_send(Message::Controllers(controllers));
-        }
-    }
-
-    fn handle(&mut self, id: GamepadId, event: EventType, gilrs: &Gilrs) {
-        // A Guide whose release may have gone elsewhere is let go (see
-        // `GuideTap`): the focus moved, or controllers came or went.
-        let focus = self.shared.focus_changes.load(Ordering::Relaxed);
-        if focus != self.focus_seen {
-            self.focus_seen = focus;
-            self.guide.reset();
-        }
-        match event {
-            EventType::Connected | EventType::Disconnected => {
-                self.guide.reset();
-                self.refresh_devices(gilrs);
-            }
-            EventType::ButtonPressed(button, _) => {
-                let Some(raw) = pad_button(button) else {
-                    return;
-                };
-                let (button, kind, identity, already_down) = {
-                    let Some(device) = self.devices.get_mut(&id) else {
-                        return;
-                    };
-                    if device.ignored {
-                        return;
-                    }
-                    let fixed = face_fix(raw, device.swap_north_west);
-                    let already = match fixed {
-                        PadButton::LeftTrigger => {
-                            let prev = device.left_trigger_pressed;
-                            device.left_trigger_pressed = true;
-                            prev
-                        }
-                        PadButton::RightTrigger => {
-                            let prev = device.right_trigger_pressed;
-                            device.right_trigger_pressed = true;
-                            prev
-                        }
-                        _ => false,
-                    };
-                    (fixed, device.kind, device.identity.clone(), already)
-                };
-                if !already_down {
-                    self.handle_button_pressed(id, button, kind, identity);
-                }
-            }
-            EventType::ButtonReleased(button, _) => {
-                let Some(raw) = pad_button(button) else {
-                    return;
-                };
-                let (button, kind, identity) = {
-                    let Some(device) = self.devices.get_mut(&id) else {
-                        return;
-                    };
-                    let fixed = face_fix(raw, device.swap_north_west);
-                    match fixed {
-                        PadButton::LeftTrigger => device.left_trigger_pressed = false,
-                        PadButton::RightTrigger => device.right_trigger_pressed = false,
-                        _ => {}
-                    }
-                    (fixed, device.kind, device.identity.clone())
-                };
-                self.handle_button_released(id, button, kind, &identity);
-            }
-            EventType::ButtonChanged(
-                button @ (Button::LeftTrigger2 | Button::RightTrigger2),
-                value,
-                _,
-            ) => {
-                let Some(raw) = pad_button(button) else {
-                    return;
-                };
-                let transition = {
-                    let Some(device) = self.devices.get_mut(&id) else {
-                        return;
-                    };
-                    if device.ignored {
-                        return;
-                    }
-                    let slot = if raw == PadButton::LeftTrigger {
-                        &mut device.left_trigger_pressed
-                    } else {
-                        &mut device.right_trigger_pressed
-                    };
-                    if !*slot && value >= TRIGGER_PRESS {
-                        *slot = true;
-                        Some((true, device.kind, device.identity.clone()))
-                    } else if *slot && value < TRIGGER_RELEASE {
-                        *slot = false;
-                        Some((false, device.kind, device.identity.clone()))
-                    } else {
-                        None
-                    }
-                };
-                if let Some((pressed, kind, identity)) = transition {
-                    if pressed {
-                        self.handle_button_pressed(id, raw, kind, identity);
-                    } else {
-                        self.handle_button_released(id, raw, kind, &identity);
-                    }
-                }
-            }
-            EventType::AxisChanged(axis @ (Axis::LeftStickX | Axis::LeftStickY), value, _) => {
-                let Some(device) = self.devices.get_mut(&id) else {
-                    return;
-                };
-                if device.ignored {
-                    return;
-                }
-                let horizontal = axis == Axis::LeftStickX;
-                let changes = if horizontal {
-                    device.stick_x.update(value)
-                } else {
-                    device.stick_y.update(value)
-                };
-                for change in changes {
-                    let (positive, pressed) = match change {
-                        AxisChange::Press(p) => (p, true),
-                        AxisChange::Release(p) => (p, false),
-                    };
-                    let input = match (horizontal, positive) {
-                        (true, true) => GamepadInput::Right,
-                        (true, false) => GamepadInput::Left,
-                        (false, true) => GamepadInput::Up,
-                        (false, false) => GamepadInput::Down,
-                    };
-                    if pressed {
-                        if self.shared.capturing.load(Ordering::Acquire) == CAPTURE_NONE {
-                            self.press(id, Source::Stick, input);
-                        }
-                    } else {
-                        self.release(id, Source::Stick, input);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn handle_button_pressed(
-        &mut self,
-        id: GamepadId,
-        raw_button: PadButton,
-        kind: ControllerKind,
-        identity: PadIdentity,
-    ) {
-        let capture_mode = self.shared.capturing.load(Ordering::Acquire);
-        if capture_mode != CAPTURE_NONE {
-            let button = if capture_mode == CAPTURE_CALIBRATED {
-                super::bindings::translate_physical(raw_button, &identity)
-            } else {
-                raw_button
-            };
-            self.repeater.reset();
-            self.guide.reset();
-            if self.hold.cancel() {
-                self.holding = None;
-                self.send_hold(HoldEvent::Cancelled);
-            }
-            if let Some(mapped) = super::bindings::input(button, kind)
-                && !self.dedupe.accept(mapped, usize::from(id), Instant::now())
-            {
-                return;
-            }
-            let _ = self.tx.unbounded_send(Message::RawButton {
-                button,
-                kind,
-                identity,
-            });
-            return;
-        }
-        let button = super::bindings::translate_physical(raw_button, &identity);
-        // `None`: the user gave this button no job (or it is a trigger / stick click).
-        let input = super::bindings::input(button, kind);
-        if input == Some(GamepadInput::Guide) {
-            self.guide.press(usize::from(id), Instant::now());
-            return;
-        }
-        // The button that opens Big Picture when held: its own input
-        // waits for the release.
-        if self.enabled()
-            && let Some((hold, duration)) = self.shared.hold()
-            && hold == button
-        {
-            self.hold.press(usize::from(id), Instant::now(), duration);
-            self.holding = Some(button);
-            self.send_hold(HoldEvent::Started(duration));
-            return;
-        }
-        // A chord with Guide held (X: a clip; with the overlay's
-        // shortcuts RB: a screenshot, Up/Down: the volume), even
-        // while a game has the window.
-        let Some(input) = input else {
-            return;
-        };
-        let chords = self.shared.chords();
-        if let Some(chord) = Chord::of(input, chords)
-            && self.guide.chord(usize::from(id), Instant::now())
-        {
-            if self.enabled() {
-                let _ = self.tx.unbounded_send(Message::Chord(chord));
-            }
-            return;
-        }
-        self.press(id, Source::DPad, input);
-    }
-
-    fn handle_button_released(
-        &mut self,
-        id: GamepadId,
-        raw_button: PadButton,
-        kind: ControllerKind,
-        identity: &PadIdentity,
-    ) {
-        let button = super::bindings::translate_physical(raw_button, identity);
-        let input = super::bindings::input(button, kind);
-        let capturing = self.shared.capturing.load(Ordering::Acquire) != CAPTURE_NONE;
-        if self.holding == Some(button) {
-            if capturing {
-                self.holding = None;
-                if self.hold.cancel() {
-                    self.send_hold(HoldEvent::Cancelled);
-                }
-                return;
-            }
-            match self.hold.release(usize::from(id), Instant::now()) {
-                HoldRelease::NotHeld => {}
-                HoldRelease::Tap => {
-                    self.holding = None;
-                    self.send_hold(HoldEvent::Cancelled);
-                    if let Some(input) = input {
-                        self.press(id, Source::DPad, input);
-                    }
-                    return;
-                }
-                HoldRelease::Completed => {
-                    self.holding = None;
-                    self.send_hold(HoldEvent::Completed);
-                    return;
-                }
-                HoldRelease::AfterOpening => {
-                    self.holding = None;
-                    return;
-                }
-            }
-        }
-        match input {
-            Some(GamepadInput::Guide) if capturing => {
-                self.guide.reset();
-            }
-            Some(GamepadInput::Guide) if self.guide.release(usize::from(id), Instant::now()) => {
-                self.press(id, Source::DPad, GamepadInput::Guide);
-            }
-            Some(GamepadInput::Guide) => {}
-            Some(input) if input.is_directional() => {
-                self.release(id, Source::DPad, input);
-            }
-            _ => {}
-        }
-    }
-
-    fn press(&mut self, id: GamepadId, source: Source, input: GamepadInput) {
-        let now = Instant::now();
-        let kind = self.devices.get(&id).map(|d| d.kind).unwrap_or_default();
-        if !self.dedupe.accept(input, usize::from(id), now) {
-            return;
-        }
-        if input.is_directional() {
-            self.held.retain(|h| !(h.0 == id && h.1 == source));
-            self.held.push((id, source, input));
-            let input = self.repeater.press(input, now);
-            self.emit(input, kind);
-        } else {
-            self.emit(input, kind);
-        }
-    }
-
-    fn release(&mut self, id: GamepadId, source: Source, input: GamepadInput) {
-        self.held
-            .retain(|h| !(h.0 == id && h.1 == source && h.2 == input));
-        match self.held.last() {
-            Some(&(_, _, still)) if still != input => {
-                if self.repeater.held() == Some(input) {
-                    self.repeater.press(still, Instant::now());
-                }
-            }
-            Some(_) => {}
-            None => self.repeater.release(input),
-        }
-    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_unmapped_xpad_pads_swap_their_top_and_left_buttons() {
-        assert!(swaps_north_west(true, Some("xpad")));
-        // SDL's database already maps the pad.
-        assert!(!swaps_north_west(false, Some("xpad")));
-        // Other drivers report positions as the kernel names them.
-        assert!(!swaps_north_west(true, Some("playstation")));
-        assert!(!swaps_north_west(true, Some("nintendo")));
-        assert!(!swaps_north_west(true, None));
-    }
-
-    #[test]
-    fn a_swapped_pad_reads_x_on_the_left_and_y_on_top() {
-        assert_eq!(face_fix(PadButton::North, true), PadButton::West);
-        assert_eq!(face_fix(PadButton::West, true), PadButton::North);
-        assert_eq!(face_fix(PadButton::South, true), PadButton::South);
-        assert_eq!(face_fix(PadButton::East, true), PadButton::East);
-        assert_eq!(face_fix(PadButton::North, false), PadButton::North);
-        assert_eq!(face_fix(PadButton::West, false), PadButton::West);
-    }
-}
+mod tests;

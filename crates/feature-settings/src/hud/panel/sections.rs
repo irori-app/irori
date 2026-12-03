@@ -68,7 +68,7 @@ impl HudPanel {
                     HudPanelScope::Global => None,
                 };
                 open_steam_launch_guide_dialog(
-                    cx.entity().downgrade(),
+                    Some(cx.entity().downgrade()),
                     snippet.clone(),
                     game_title,
                     copy_label.clone(),

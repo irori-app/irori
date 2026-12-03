@@ -1,0 +1,308 @@
+//! Opt-in live controller telemetry (60Hz max) and one-shot rumble commands
+//! for the Settings -> Controller -> Calibrate & test experience.
+//!
+//! When no [`TelemetryGuard`] is alive, the reader thread performs zero
+//! telemetry formatting and sends zero messages.
+
+use std::f32::consts::TAU;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use parking_lot::Mutex;
+
+use super::bindings::CALIBRATION_ORDER;
+use super::input::{ControllerKind, PadButton, PadIdentity};
+
+/// Angular resolution for stick circularity tracking (`72` sectors = `5°` per bin).
+pub const CIRCULARITY_SECTORS: usize = 72;
+
+/// Minimum radial deflection (`25%`) required before a sample contributes to a
+/// circularity boundary sector.
+pub const SECTOR_MIN_RADIUS: f32 = 0.25;
+
+/// Record one raw `(x, y)` stick coordinate into the peak-radius sector array.
+pub fn record_circularity_sector(sectors: &mut [f32; CIRCULARITY_SECTORS], pos: (f32, f32)) {
+    let r = pos.0.hypot(pos.1);
+    if r >= SECTOR_MIN_RADIUS {
+        let angle = pos.1.atan2(pos.0).rem_euclid(TAU);
+        let idx =
+            ((angle / TAU) * CIRCULARITY_SECTORS as f32).floor() as usize % CIRCULARITY_SECTORS;
+        let clamped = r.min(1.45);
+        if clamped > sectors[idx] {
+            sectors[idx] = clamped;
+        }
+    }
+}
+
+/// Bit index for `button` in [`LivePadSnapshot::pressed_mask`].
+pub fn button_bit(button: PadButton) -> u32 {
+    CALIBRATION_ORDER
+        .iter()
+        .position(|&b| b == button)
+        .map_or(0, |ix| 1u32 << ix)
+}
+
+/// Live analog and button telemetry snapshot for the active controller.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LivePadSnapshot {
+    pub identity: PadIdentity,
+    pub kind: ControllerKind,
+    /// Left stick raw axes `(-1.0..=1.0)`, with Y oriented down-positive for screen rendering.
+    pub left_stick: (f32, f32),
+    /// Right stick raw axes `(-1.0..=1.0)`, with Y oriented down-positive for screen rendering.
+    pub right_stick: (f32, f32),
+    /// Peak left stick reach per `5°` sector accumulated in the reader thread at full hardware rate.
+    pub left_sectors: [f32; CIRCULARITY_SECTORS],
+    /// Peak right stick reach per `5°` sector accumulated in the reader thread at full hardware rate.
+    pub right_sectors: [f32; CIRCULARITY_SECTORS],
+    /// Monotonic reset epoch echoed from [`TelemetryBridge::request_reset`].
+    pub reset_epoch: u64,
+    /// Analog left trigger travel (`0.0..=1.0`).
+    pub left_trigger: f32,
+    /// Analog right trigger travel (`0.0..=1.0`).
+    pub right_trigger: f32,
+    /// Bitmask over [`CALIBRATION_ORDER`] of currently held physical buttons.
+    pub pressed_mask: u32,
+    /// Measured rolling average hardware polling rate in Hz (`0` while idle).
+    pub polling_hz: u16,
+    /// Whether the controller reports force-feedback (rumble) support.
+    pub rumble_supported: bool,
+}
+
+impl Default for LivePadSnapshot {
+    fn default() -> Self {
+        Self {
+            identity: PadIdentity::default(),
+            kind: ControllerKind::Xbox,
+            left_stick: (0.0, 0.0),
+            right_stick: (0.0, 0.0),
+            left_sectors: [0.0; CIRCULARITY_SECTORS],
+            right_sectors: [0.0; CIRCULARITY_SECTORS],
+            reset_epoch: 0,
+            left_trigger: 0.0,
+            right_trigger: 0.0,
+            pressed_mask: 0,
+            polling_hz: 0,
+            rumble_supported: false,
+        }
+    }
+}
+
+impl LivePadSnapshot {
+    /// Whether `button` is currently held down in this snapshot.
+    pub fn is_pressed(&self, button: PadButton) -> bool {
+        (self.pressed_mask & button_bit(button)) != 0
+    }
+}
+
+/// Waveform pattern for a one-shot rumble test.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RumblePattern {
+    #[default]
+    Steady,
+    Burst,
+    Pulse,
+    /// Alternates left grip (strong) and right grip (weak) to test stereo motor balance.
+    Alternate,
+    /// Double lub-dub rhythm (strong left thump followed by crisp right tap, twice).
+    Heartbeat,
+}
+
+/// One-shot rumble pulse request sent from GPUI to the `gilrs` reader thread.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RumbleCommand {
+    /// Heavy low-frequency motor strength (`0.0..=1.0`, left grip).
+    pub strong: f32,
+    /// Light high-frequency motor strength (`0.0..=1.0`, right grip).
+    pub weak: f32,
+    /// Pulse duration in milliseconds (clamped to `100..=1500`).
+    pub duration_ms: u32,
+    /// Playback pattern (`Steady`, `Burst`, or `Pulse`).
+    pub pattern: RumblePattern,
+}
+
+impl RumbleCommand {
+    pub fn new(strong: f32, weak: f32, duration: Duration) -> Self {
+        Self::with_pattern(strong, weak, duration, RumblePattern::Steady)
+    }
+
+    pub fn with_pattern(
+        strong: f32,
+        weak: f32,
+        duration: Duration,
+        pattern: RumblePattern,
+    ) -> Self {
+        Self {
+            strong: strong.clamp(0.0, 1.0),
+            weak: weak.clamp(0.0, 1.0),
+            duration_ms: (duration.as_millis() as u32).clamp(100, 1500),
+            pattern,
+        }
+    }
+
+    /// Immediately stop any active vibration on the controller.
+    pub fn stop() -> Self {
+        Self {
+            strong: 0.0,
+            weak: 0.0,
+            duration_ms: 0,
+            pattern: RumblePattern::Steady,
+        }
+    }
+}
+
+/// Shared reader/UI telemetry coordination state (reference-counted active guard +
+/// latest snapshot + one-shot pending rumble command).
+#[derive(Default)]
+pub(crate) struct TelemetryBridge {
+    active_listeners: AtomicUsize,
+    reset_epoch: AtomicU64,
+    latest: Mutex<LivePadSnapshot>,
+    pending_rumble: Mutex<Option<RumbleCommand>>,
+}
+
+impl TelemetryBridge {
+    pub(crate) fn is_active(&self) -> bool {
+        self.active_listeners.load(Ordering::Acquire) > 0
+    }
+
+    pub(crate) fn acquire(self: &Arc<Self>) -> TelemetryGuard {
+        self.active_listeners.fetch_add(1, Ordering::AcqRel);
+        TelemetryGuard {
+            bridge: Arc::clone(self),
+        }
+    }
+
+    pub(crate) fn request_reset(&self) -> u64 {
+        let next = self.reset_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        let mut latest = self.latest.lock();
+        latest.left_sectors = [0.0; CIRCULARITY_SECTORS];
+        latest.right_sectors = [0.0; CIRCULARITY_SECTORS];
+        latest.reset_epoch = next;
+        next
+    }
+
+    pub(crate) fn reset_epoch(&self) -> u64 {
+        self.reset_epoch.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn publish(&self, snap: LivePadSnapshot) {
+        *self.latest.lock() = snap;
+    }
+
+    pub(crate) fn latest(&self) -> LivePadSnapshot {
+        self.latest.lock().clone()
+    }
+
+    pub(crate) fn queue_rumble(&self, cmd: RumbleCommand) {
+        *self.pending_rumble.lock() = Some(cmd);
+    }
+
+    pub(crate) fn take_rumble(&self) -> Option<RumbleCommand> {
+        self.pending_rumble.lock().take()
+    }
+}
+
+/// RAII guard keeping live telemetry streaming enabled while held.
+pub struct TelemetryGuard {
+    bridge: Arc<TelemetryBridge>,
+}
+
+impl Drop for TelemetryGuard {
+    fn drop(&mut self) {
+        self.bridge.active_listeners.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Rolling hardware polling rate estimator (exponentially smoothed interval over
+/// recent input events, immune to idle pauses).
+pub(crate) struct PollingRateMeter {
+    last_ns: Option<u64>,
+    avg_us: f64,
+    samples: u32,
+}
+
+impl PollingRateMeter {
+    pub(crate) fn new() -> Self {
+        Self {
+            last_ns: None,
+            avg_us: 0.0,
+            samples: 0,
+        }
+    }
+
+    /// Record a hardware input event timestamp in nanoseconds.
+    pub(crate) fn record(&mut self, now_ns: u64) {
+        if let Some(prev) = self.last_ns
+            && now_ns > prev
+        {
+            let dt_us = (now_ns - prev) as f64 / 1000.0;
+            // Ignore sub-0.25ms coalesced bursts and >50ms idle gaps.
+            if (250.0..=50_000.0).contains(&dt_us) {
+                if self.samples == 0 {
+                    self.avg_us = dt_us;
+                } else {
+                    self.avg_us = self.avg_us * 0.85 + dt_us * 0.15;
+                }
+                self.samples = self.samples.saturating_add(1);
+            }
+        }
+        self.last_ns = Some(now_ns);
+    }
+
+    /// Current estimated polling rate in Hz (`0` until at least 3 valid intervals arrive).
+    pub(crate) fn hz(&self) -> u16 {
+        if self.samples < 3 || self.avg_us <= 0.0 {
+            return 0;
+        }
+        let raw = (1_000_000.0 / self.avg_us).round();
+        (raw as u32).clamp(1, 8000) as u16
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.last_ns = None;
+        self.avg_us = 0.0;
+        self.samples = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn polling_rate_meter_estimates_500hz_and_ignores_idle_gaps() {
+        let mut meter = PollingRateMeter::new();
+        let mut ts = 1_000_000_000u64;
+        // 500 Hz = 2ms (2_000_000 ns) between events.
+        for _ in 0..16 {
+            meter.record(ts);
+            ts += 2_000_000;
+        }
+        let hz = meter.hz();
+        assert!((480..=520).contains(&hz), "expected ~500 Hz, got {hz}");
+
+        // Idle gap of 2 seconds should not drag down the measured rate.
+        ts += 2_000_000_000;
+        meter.record(ts);
+        let after_idle = meter.hz();
+        assert!(
+            (480..=520).contains(&after_idle),
+            "idle gap must not distort rate, got {after_idle}"
+        );
+    }
+
+    #[test]
+    fn telemetry_guard_tracks_active_count_and_releases_on_drop() {
+        let bridge = Arc::new(TelemetryBridge::default());
+        assert!(!bridge.is_active());
+        let g1 = bridge.acquire();
+        assert!(bridge.is_active());
+        let g2 = bridge.acquire();
+        drop(g1);
+        assert!(bridge.is_active());
+        drop(g2);
+        assert!(!bridge.is_active());
+    }
+}

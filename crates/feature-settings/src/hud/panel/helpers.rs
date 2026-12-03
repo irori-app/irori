@@ -1,3 +1,5 @@
+mod colors;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::select::SelectItem;
@@ -68,132 +70,8 @@ pub(super) const FPS_PRESETS: [(u32, &str, &str); 7] = [
     (240, "hud-fps-240", "240"),
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ColorSlot {
-    Background = 0,
-    Text = 1,
-    Gpu = 2,
-    Cpu = 3,
-    Vram = 4,
-    Ram = 5,
-    Engine = 6,
-    Frametime = 7,
-    Io = 8,
-    Battery = 9,
-    Accent = 10,
-}
-
-pub(super) const COLOR_SLOTS: [ColorSlot; 11] = [
-    ColorSlot::Background,
-    ColorSlot::Text,
-    ColorSlot::Gpu,
-    ColorSlot::Cpu,
-    ColorSlot::Vram,
-    ColorSlot::Ram,
-    ColorSlot::Engine,
-    ColorSlot::Frametime,
-    ColorSlot::Io,
-    ColorSlot::Battery,
-    ColorSlot::Accent,
-];
-
-impl ColorSlot {
-    pub(super) const fn id(self) -> &'static str {
-        match self {
-            Self::Background => "hud-color-background",
-            Self::Text => "hud-color-text",
-            Self::Gpu => "hud-color-gpu",
-            Self::Cpu => "hud-color-cpu",
-            Self::Vram => "hud-color-vram",
-            Self::Ram => "hud-color-ram",
-            Self::Engine => "hud-color-engine",
-            Self::Frametime => "hud-color-frametime",
-            Self::Io => "hud-color-io",
-            Self::Battery => "hud-color-battery",
-            Self::Accent => "hud-color-accent",
-        }
-    }
-
-    pub(super) const fn popover_id(self) -> &'static str {
-        match self {
-            Self::Background => "hud-color-popover-background",
-            Self::Text => "hud-color-popover-text",
-            Self::Gpu => "hud-color-popover-gpu",
-            Self::Cpu => "hud-color-popover-cpu",
-            Self::Vram => "hud-color-popover-vram",
-            Self::Ram => "hud-color-popover-ram",
-            Self::Engine => "hud-color-popover-engine",
-            Self::Frametime => "hud-color-popover-frametime",
-            Self::Io => "hud-color-popover-io",
-            Self::Battery => "hud-color-popover-battery",
-            Self::Accent => "hud-color-popover-accent",
-        }
-    }
-
-    pub(super) const fn trigger_id(self) -> &'static str {
-        match self {
-            Self::Background => "hud-color-trigger-background",
-            Self::Text => "hud-color-trigger-text",
-            Self::Gpu => "hud-color-trigger-gpu",
-            Self::Cpu => "hud-color-trigger-cpu",
-            Self::Vram => "hud-color-trigger-vram",
-            Self::Ram => "hud-color-trigger-ram",
-            Self::Engine => "hud-color-trigger-engine",
-            Self::Frametime => "hud-color-trigger-frametime",
-            Self::Io => "hud-color-trigger-io",
-            Self::Battery => "hud-color-trigger-battery",
-            Self::Accent => "hud-color-trigger-accent",
-        }
-    }
-
-    pub(super) fn get(self, c: &ThemeHudColors) -> &str {
-        match self {
-            Self::Background => &c.background_color,
-            Self::Text => &c.text_color,
-            Self::Gpu => &c.gpu_color,
-            Self::Cpu => &c.cpu_color,
-            Self::Vram => &c.vram_color,
-            Self::Ram => &c.ram_color,
-            Self::Engine => &c.engine_color,
-            Self::Frametime => &c.frametime_color,
-            Self::Io => &c.io_color,
-            Self::Battery => &c.battery_color,
-            Self::Accent => &c.accent_color,
-        }
-    }
-
-    pub(super) fn set(self, c: &mut ThemeHudColors, value: String) {
-        match self {
-            Self::Background => c.background_color = value,
-            Self::Text => c.text_color = value,
-            Self::Gpu => c.gpu_color = value,
-            Self::Cpu => c.cpu_color = value,
-            Self::Vram => c.vram_color = value,
-            Self::Ram => c.ram_color = value,
-            Self::Engine => c.engine_color = value,
-            Self::Frametime => c.frametime_color = value,
-            Self::Io => c.io_color = value,
-            Self::Battery => c.battery_color = value,
-            Self::Accent => c.accent_color = value,
-        }
-    }
-
-    pub(crate) fn fallback(self) -> &'static str {
-        match self {
-            Self::Background => "020202",
-            Self::Text => "FFFFFF",
-            Self::Gpu => "2E9762",
-            Self::Cpu => "2E97CB",
-            Self::Vram => "AD64C1",
-            Self::Ram => "C26693",
-            Self::Engine => "EB5B5B",
-            Self::Frametime => "00FF00",
-            Self::Io => "A491D3",
-            Self::Battery => "FF9078",
-            Self::Accent => "EB5B5B",
-        }
-    }
-}
+pub(super) use colors::COLOR_SLOTS;
+pub(crate) use colors::ColorSlot;
 
 pub(super) struct CachedDisplay {
     pub(super) round_corners: SharedString,
@@ -697,12 +575,44 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
             &presets_path,
             has_mangohud_bin,
         );
-        irori_services::steam_launch_compose::compose_steam_launch_line(
+        let composed = irori_services::steam_launch_compose::compose_steam_launch_line(
             base_hud.as_deref(),
             &[],
             extra_steam_args,
-        )
-        .map(SharedString::from)
+        );
+        // When the user also has an active in-game controller remap profile,
+        // include its SDL_GAMECONTROLLERCONFIG_FILE prefix so Steam users get
+        // one combined Launch Options command instead of choosing one or the other.
+        let controller_prefix = {
+            let app_ctrl = backend(cx).settings.app().controller.clone();
+            let game_override = match scope {
+                HudPanelScope::PerGame { id, .. } => {
+                    let v = backend(cx).settings.game(id).controller_profile;
+                    (!v.trim().is_empty()).then_some(v)
+                }
+                HudPanelScope::Global => None,
+            };
+            app_ctrl
+                .resolved_profile_id_for_override(game_override.as_deref())
+                .filter(|profile_id| {
+                    app_ctrl
+                        .sdl_gamecontrollerconfig_for_profile(profile_id, None)
+                        .is_some()
+                })
+                .map(|profile_id| {
+                    let path = Paths::get().controller_profile_file(profile_id);
+                    let _ = app_ctrl.write_profile_file(profile_id, &path);
+                    irori_core::controller_prefs::steam_env_prefix_for_profile_file(&path)
+                })
+        };
+        composed
+            .and_then(|hud| {
+                irori_core::controller_prefs::combine_steam_launch_options(
+                    controller_prefix.as_deref(),
+                    Some(&hud),
+                )
+            })
+            .map(SharedString::from)
     } else {
         None
     };

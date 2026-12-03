@@ -358,7 +358,7 @@ fn steam_hud_bar_defaults_expanded_per_game_and_opens_guide_dialog(cx: &mut Test
             .clone()
             .expect("Steam snippet present");
         crate::hud::steam_guide::open_steam_launch_guide_dialog(
-            panel.downgrade(),
+            Some(panel.downgrade()),
             snippet,
             Some("Portal 2".into()),
             "Copy launch options".into(),

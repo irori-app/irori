@@ -200,6 +200,20 @@ impl Paths {
         ))
     }
 
+    /// Directory holding Irori-generated SDL controller mapping files.
+    pub fn controller_dir(&self) -> PathBuf {
+        self.data.join("controller")
+    }
+
+    /// Path to an Irori-generated SDL controller mapping file (`<profile>.txt`)
+    /// referenced by `SDL_GAMECONTROLLERCONFIG_FILE` in Steam Launch Options.
+    pub fn controller_profile_file(&self, profile_id: &str) -> PathBuf {
+        self.controller_dir().join(format!(
+            "{}.txt",
+            crate::hud::sanitize_game_id_for_filename(profile_id)
+        ))
+    }
+
     pub fn game_log_file(&self, id: &GameId) -> PathBuf {
         self.logs_dir().join("games").join(format!(
             "{}-{}.log",
