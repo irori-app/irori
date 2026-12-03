@@ -639,7 +639,7 @@ impl GogStore {
     }
 
     async fn save_catalogue(&self, catalogue: &HashMap<String, Arc<GameInfo>>) -> Result<()> {
-        let mut list: Vec<GameInfo> = catalogue.values().map(|g| (**g).clone()).collect();
+        let mut list: Vec<Arc<GameInfo>> = catalogue.values().cloned().collect();
         list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
         let path = self.paths.library_cache();
         tokio::task::spawn_blocking(move || json_store::write(&path, &list))

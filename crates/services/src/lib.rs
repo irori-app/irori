@@ -1232,14 +1232,14 @@ impl Backend {
                 }
             });
         futures::future::join_all(jobs).await;
-        if offline {
-            // Store playtime and updates are asked of the stores' servers.
-            self.rebuild_library();
-            return;
+        if !offline {
+            self.sync_store_playtime().await;
         }
-        self.sync_store_playtime().await;
         self.rebuild_library();
-        self.refresh_updates().await;
+        if !offline {
+            self.refresh_updates().await;
+        }
+        self.spawn_blocking(irori_core::util::release_freed_memory);
     }
 
     /// Games with a pending update (cached; refreshed with the library).

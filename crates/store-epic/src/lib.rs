@@ -17,6 +17,7 @@ mod launch;
 mod metadata;
 mod overlay;
 mod playtime;
+mod refresh;
 mod rockstar;
 mod run;
 mod saves;
@@ -87,16 +88,13 @@ struct State {
 }
 
 impl State {
-    fn set_records(&mut self, list: Vec<GameRecord>) {
+    fn set_records(&mut self, list: Vec<Arc<GameRecord>>) {
         self.catalog = list
             .iter()
-            .filter_map(metadata::entry_of)
+            .filter_map(|r| metadata::entry_of(r))
             .map(|e| (e.game.app_name.clone(), Arc::new(e)))
             .collect();
-        self.records = list
-            .into_iter()
-            .map(|r| (r.app_name.clone(), Arc::new(r)))
-            .collect();
+        self.records = list.into_iter().map(|r| (r.app_name.clone(), r)).collect();
     }
 
     /// Publish fresh `GameInfo`s from the catalogue and install state.
@@ -309,7 +307,11 @@ impl EpicStore {
         let logged_in = session.is_some();
         *self.session.lock().await = session;
         let mut state = self.state.write();
-        state.set_records(if logged_in { records } else { Vec::new() });
+        state.set_records(if logged_in {
+            records.into_iter().map(Arc::new).collect()
+        } else {
+            Vec::new()
+        });
         state.installed = installed;
         state.recompose();
         Ok(())
@@ -1006,64 +1008,7 @@ impl Store for EpicStore {
     }
 
     async fn refresh(&self, full: bool) -> Result<()> {
-        if self.user.read().is_none() {
-            return Ok(());
-        }
-        if full {
-            self.install_info.clear().await;
-            self.extra_info.clear().await;
-        }
-        if self.epic_service_offline().await {
-            tracing::warn!("Epic is offline right now, cannot refresh game list");
-            return Ok(());
-        }
-        {
-            let _guard = self.list_lock.lock().await;
-            let session = self.session().await?;
-            let client = self.client().await?;
-            let (known, mut platforms): (HashMap<String, GameRecord>, BTreeSet<String>) = {
-                let state = self.state.read();
-                (
-                    state
-                        .records
-                        .iter()
-                        .map(|(k, v)| (k.clone(), (**v).clone()))
-                        .collect(),
-                    state
-                        .installed
-                        .values()
-                        .filter(|g| !g.third_party)
-                        .map(|g| g.platform_arg().to_string())
-                        .collect(),
-                )
-            };
-            platforms.insert("Windows".into());
-            if cfg!(target_os = "macos") {
-                platforms.insert("Mac".into());
-            }
-            let list = irori_epic_api::library::sync(&client, &session, &platforms, &known, full)
-                .await
-                .context("Refreshing the Epic library failed")?;
-            tracing::info!("Epic library: {} apps", list.len());
-            let layout = self.layout.clone();
-            let saved = list.clone();
-            Self::blocking(move || state::write_library(&layout, &saved)).await??;
-            let mut state = self.state.write();
-            state.set_records(list);
-            state.recompose();
-        }
-        if let Some(prefix) = self.egl_prefix()
-            && let Err(e) = self.egl_sync_with(&prefix).await
-        {
-            tracing::warn!("Epic Games Launcher sync: {e:#}");
-        }
-        if let Err(e) = self.adopt_egl_updates().await {
-            tracing::warn!("reading builds the Epic Games Launcher installed: {e:#}");
-        }
-        // Sessions played offline go up once Epic is reachable again.
-        self.flush_playtime().await;
-        self.bus.emit(Event::LibraryChanged(Runner::Legendary));
-        Ok(())
+        self.refresh_library(full).await
     }
 
     async fn after_exit(&self, app_name: &str, played_secs: u64) -> Result<()> {
@@ -1165,7 +1110,29 @@ impl Store for EpicStore {
         if self.user.read().is_none() || self.epic_service_offline().await {
             return Ok(Vec::new());
         }
-        if let Err(e) = self.refresh(false).await {
+        let platforms: BTreeSet<String> = {
+            let state = self.state.read();
+            state
+                .installed
+                .values()
+                .filter(|g| !g.third_party && !g.pinned_version)
+                .map(|g| g.platform_arg().to_string())
+                .collect()
+        };
+        if platforms.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Err(e) = self.adopt_egl_updates().await {
+            tracing::warn!("reading builds the Epic Games Launcher installed: {e:#}");
+        }
+        let needs_refresh = match self.installed_builds_changed(&platforms).await {
+            Ok(changed) => changed,
+            Err(e) => {
+                tracing::warn!("Checking for Epic game updates failed: {e:#}");
+                return Ok(Vec::new());
+            }
+        };
+        if needs_refresh && let Err(e) = self.refresh(false).await {
             tracing::warn!("Checking for Epic game updates failed: {e:#}");
             return Ok(Vec::new());
         }

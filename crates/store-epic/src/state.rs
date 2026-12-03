@@ -274,7 +274,7 @@ pub(crate) fn read_library(layout: &Layout) -> Vec<GameRecord> {
         .unwrap_or_default()
 }
 
-pub(crate) fn write_library(layout: &Layout, list: &[GameRecord]) -> Result<()> {
+pub(crate) fn write_library<T: Serialize>(layout: &Layout, list: &[T]) -> Result<()> {
     json_store::write_bytes(&layout.library_json(), &serde_json::to_vec(list)?)
 }
 
