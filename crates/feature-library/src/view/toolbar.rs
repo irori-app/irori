@@ -258,11 +258,24 @@ impl LibraryView {
             )
             .child(self.render_look_popover(cx));
 
+        let bar_bg = cx.theme().secondary.opacity(if cx.theme().mode.is_dark() {
+            0.34
+        } else {
+            0.55
+        });
+        let bar_border = irori_ui::surface::hairline_color(cx);
+
         h_flex()
             .w_full()
+            .px_2p5()
+            .py_1p5()
             .gap_2()
             .items_center()
             .flex_wrap()
+            .rounded(rems(0.85))
+            .bg(bar_bg)
+            .border_1()
+            .border_color(bar_border)
             .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Toolbar))
             .on_key_down(cx.listener(|this, e, window, cx| {
                 this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);

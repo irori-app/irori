@@ -89,6 +89,7 @@ impl LibraryView {
         let open = self.tabs_manager_open;
 
         Popover::new("library-edit-tabs-popover")
+            .appearance(false)
             .anchor(Anchor::TopLeft)
             .open(open)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
@@ -422,11 +423,37 @@ impl LibraryView {
                     .collect();
 
                 let new_col_view = view.clone();
+                let is_dark = theme.mode.is_dark();
+                let glass_bg = theme.popover.opacity(if is_dark { 0.94 } else { 0.97 });
+                let glass_border = irori_ui::surface::hairline_strong(cx);
+                let specular = if is_dark {
+                    gpui_kit::white().opacity(0.08)
+                } else {
+                    gpui_kit::white().opacity(0.6)
+                };
                 v_flex()
                     .id("library-edit-tabs-panel")
                     .debug_selector(|| "library-edit-tabs-panel".into())
-                    .w(rems(27.))
+                    .relative()
+                    .overflow_hidden()
+                    .w(rems(27.5))
+                    .p_3()
                     .gap_2p5()
+                    .rounded(rems(0.9))
+                    .bg(glass_bg)
+                    .text_color(theme.popover_foreground)
+                    .border_1()
+                    .border_color(glass_border)
+                    .shadow(irori_ui::surface::elevation_shadow(cx))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .h(gpui_kit::px(1.))
+                            .bg(specular),
+                    )
                     .child(
                         v_flex()
                             .gap_0p5()

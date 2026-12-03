@@ -46,7 +46,9 @@ const MAX_DOWNLOADS: usize = 12;
 /// to lose, so a small image scaled up looks the same as a large one.
 const AMBIENT_WIDTH: u32 = 640;
 /// Blur radius (Gaussian sigma) of backdrops at [`AMBIENT_WIDTH`].
-const AMBIENT_BLUR: f32 = 18.0;
+/// High sigma turns game art into an atmospheric colour wash without
+/// competing with foreground cover edges or text.
+const AMBIENT_BLUR: f32 = 36.0;
 /// How long art counts as just arrived, for views that fade it in.
 const FRESH_FOR: Duration = Duration::from_millis(500);
 /// Minimum spacing between burst arrival notifications so dozens of
@@ -181,7 +183,7 @@ fn thumb_path(url: &str, width: u32, alpha: bool) -> PathBuf {
 
 fn ambient_paths(url: &str) -> (PathBuf, PathBuf) {
     let dir = Paths::get().images_dir().join("thumbs");
-    let name = format!("{}-ambient", digest(url));
+    let name = format!("{}-ambient2", digest(url));
     (
         dir.join(format!("{name}.jpg")),
         dir.join(format!("{name}.rgb")),
@@ -195,7 +197,15 @@ fn original_path(url: &str) -> PathBuf {
 /// Every file the art store may keep for `url`.
 fn cached_files(url: &str) -> Vec<PathBuf> {
     let (ambient, rgb) = ambient_paths(url);
-    let mut files = vec![original_path(url), ambient, rgb];
+    let legacy_dir = Paths::get().images_dir().join("thumbs");
+    let legacy = format!("{}-ambient", digest(url));
+    let mut files = vec![
+        original_path(url),
+        ambient,
+        rgb,
+        legacy_dir.join(format!("{legacy}.jpg")),
+        legacy_dir.join(format!("{legacy}.rgb")),
+    ];
     for width in BUCKETS {
         files.push(thumb_path(url, width, false));
         files.push(thumb_path(url, width, true));

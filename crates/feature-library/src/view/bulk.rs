@@ -13,13 +13,13 @@ use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, ThemeStyled as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, Modifiers, ParentElement as _,
-    SharedString, Styled as _, Window, div,
+    SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::settings::LibraryLayout;
 use irori_core::{GameId, GameInfo, RemoveArgs, StatusKind};
@@ -995,6 +995,39 @@ impl LibraryView {
                 )
             });
 
+        let is_dark = theme.mode.is_dark();
+        let glass_bg = theme.popover.opacity(if is_dark { 0.95 } else { 0.98 });
+        let glass_border = irori_ui::surface::hairline_strong(cx);
+        let specular = if is_dark {
+            gpui_kit::white().opacity(0.08)
+        } else {
+            gpui_kit::white().opacity(0.6)
+        };
+        let accent = irori_ui::style::legible(
+            theme.primary,
+            &[theme.popover],
+            irori_ui::style::TEXT_CONTRAST,
+            cx,
+        );
+        let count_pill = h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .px_2p5()
+            .py_1()
+            .rounded_full()
+            .bg(theme.primary.opacity(if nothing { 0.08 } else { 0.16 }))
+            .border_1()
+            .border_color(theme.primary.opacity(if nothing { 0.2 } else { 0.36 }))
+            .font_family(theme.mono_font_family.clone())
+            .text_xs()
+            .font_semibold()
+            .text_color(if nothing {
+                theme.muted_foreground
+            } else {
+                accent
+            })
+            .child(status);
+
         Some(
             div()
                 .absolute()
@@ -1007,45 +1040,81 @@ impl LibraryView {
                 .child(
                     h_flex()
                         .id("library-bulk-bar")
+                        .relative()
+                        .overflow_hidden()
                         .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Bulk))
                         .on_key_down(cx.listener(|this, e, window, cx| {
                             this.on_band_key_down(super::gamepad_nav::Band::Bulk, e, window, cx);
                         }))
-                        .gap_2()
+                        .items_center()
+                        .gap_2p5()
                         .px_3()
                         .py_2()
-                        .flex_wrap()
                         .max_w_full()
-                        .popover_style(cx)
-                        .rounded(theme.radius_lg)
-                        .child(div().px_1().text_sm().font_semibold().child(status))
+                        .rounded(rems(0.95))
+                        .bg(glass_bg)
+                        .text_color(theme.popover_foreground)
+                        .border_1()
+                        .border_color(glass_border)
+                        .shadow(irori_ui::surface::elevation_shadow(cx))
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .right_0()
+                                .h(gpui_kit::px(1.))
+                                .bg(specular),
+                        )
+                        .child(count_pill)
                         .when(!nothing, |bar| {
-                            bar.child(install)
-                                .child(uninstall)
-                                .children(move_to)
-                                .child(remove)
-                                .child(steam)
-                                .child(steam_remove)
-                                .child(combine)
-                                .child(categories_button)
-                                .child(status_button)
-                                .child(details)
-                                .child(favourite)
-                                .child(hide)
+                            bar.child(
+                                h_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .flex_wrap()
+                                    .child(install)
+                                    .child(uninstall)
+                                    .children(move_to)
+                                    .child(remove)
+                                    .child(steam)
+                                    .child(steam_remove)
+                                    .child(combine)
+                                    .child(categories_button)
+                                    .child(status_button)
+                                    .child(details)
+                                    .child(favourite)
+                                    .child(hide),
+                            )
                         })
                         .child(
-                            Button::new("bulk-select-all")
-                                .small()
-                                .ghost()
-                                .label(t("library.bulk.select_all"))
-                                .on_click(cx.listener(|this, _, _, cx| this.select_all(cx))),
-                        )
-                        .child(
-                            Button::new("bulk-done")
-                                .small()
-                                .ghost()
-                                .label(t("library.bulk.done"))
-                                .on_click(cx.listener(|this, _, _, cx| this.end_selection(cx))),
+                            h_flex()
+                                .flex_shrink_0()
+                                .items_center()
+                                .gap_1()
+                                .pl_1()
+                                .border_l_1()
+                                .border_color(irori_ui::surface::hairline_color(cx))
+                                .child(
+                                    Button::new("bulk-select-all")
+                                        .small()
+                                        .ghost()
+                                        .label(t("library.bulk.select_all"))
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.select_all(cx)),
+                                        ),
+                                )
+                                .child(
+                                    Button::new("bulk-done")
+                                        .small()
+                                        .ghost()
+                                        .label(t("library.bulk.done"))
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.end_selection(cx)),
+                                        ),
+                                ),
                         ),
                 )
                 .into_any_element(),

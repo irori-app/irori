@@ -2,6 +2,7 @@
 
 mod actions;
 mod bulk;
+mod continue_card;
 pub(crate) mod details;
 mod empty;
 mod frame;
