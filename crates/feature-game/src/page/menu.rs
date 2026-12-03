@@ -275,6 +275,39 @@ pub(crate) fn build_menu(
                 },
             ));
         }
+        if id.runner.manages_installs()
+            && id.runner != Runner::Emulation
+            && game.browser_url.is_none()
+            && game
+                .installed_platform()
+                .is_none_or(|p| p == InstallPlatform::Windows)
+        {
+            let i = id.clone();
+            let needs_prepare = page
+                .as_ref()
+                .and_then(|p| p.upgrade())
+                .is_some_and(|p| p.read(cx).needs_prepare);
+            let label = if needs_prepare {
+                "game.menu.prepare_first_launch"
+            } else {
+                "game.menu.rerun_setup"
+            };
+            menu = menu.item(item(label, IconName::Wrench).disabled(!idle).on_click(
+                move |_, window, cx| {
+                    ops::prepare_game(&i, window, cx).detach();
+                },
+            ));
+            if matches!(id.runner, Runner::Itch | Runner::Zoom | Runner::Sideload) {
+                let i = id.clone();
+                menu = menu.item(
+                    item("game.menu.bundled_prerequisites", IconName::Package)
+                        .disabled(!idle)
+                        .on_click(move |_, window, cx| {
+                            crate::prepare_sheet::open_bundled_redists_sheet(i.clone(), window, cx);
+                        }),
+                );
+            }
+        }
         // The user's own actions, then the way to add or edit them.
         menu = irori_ui::user_actions::menu_items(menu, id, true, cx);
         if id.runner == Runner::Emulation {

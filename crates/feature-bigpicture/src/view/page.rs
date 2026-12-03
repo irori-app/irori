@@ -66,6 +66,8 @@ pub(super) struct PageExtras {
     pub hltb_main_hours: Option<u32>,
     pub overrides_count: Option<usize>,
     pub mods: GameModsSummary,
+    pub needs_prepare: bool,
+    pub matched_bundled: Vec<std::path::PathBuf>,
 }
 
 /// Number of per-game settings keys differing from `defaults`.
@@ -185,7 +187,7 @@ impl BigPictureView {
         let Some(game) = self.page_game(cx) else {
             return div().into_any_element();
         };
-        let state = Self::game_state(&game, cx);
+        let state = self.page_state(&game, cx);
         let platforms = install_platforms(&game);
         let (mods_count, mods_expanded) = self.page_mods_state();
         let rows = page_rows(

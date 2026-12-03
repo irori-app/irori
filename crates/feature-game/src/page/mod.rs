@@ -249,6 +249,13 @@ pub struct GamePage {
     image_cache: Entity<LruImageCache>,
     was_installed: bool,
     was_playing: bool,
+    was_preparing: bool,
+    /// Pre-computed off the UI thread: whether first-launch preparation is pending.
+    needs_prepare: bool,
+    /// Pre-computed bundled redistributables inside the game's install folder.
+    bundled_redists: Vec<irori_services::troubleshoot::BundledRedist>,
+    /// User dismissed the inline bundled-redistributables strip this session.
+    bundled_dismissed: bool,
     scroll: ScrollHandle,
     /// Where the primary action ends in the scrolled content, measured each
     /// frame; past it the sticky bar shows.
@@ -360,9 +367,10 @@ impl GamePage {
                 }
             }),
             cx.observe(&m.accounts, |_, _, cx| cx.notify()),
-            cx.observe(&m.settings, |this, _, cx| {
+            cx.observe_in(&m.settings, window, |this, _, window, cx| {
                 this.sandbox = sandbox::configured(&this.id, cx);
                 this.possible_copies = backend(cx).possible_copies(&this.id);
+                this.load_install_state(window, cx);
                 cx.notify()
             }),
             cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
@@ -431,6 +439,10 @@ impl GamePage {
             image_cache: LruImageCache::new(48, cx),
             was_installed,
             was_playing: false,
+            was_preparing: false,
+            needs_prepare: false,
+            bundled_redists: Vec::new(),
+            bundled_dismissed: false,
             scroll: ScrollHandle::new(),
             header_height: Rc::new(Cell::new(px(0.))),
             page_width: Rc::new(Cell::new(px(0.))),
@@ -523,6 +535,8 @@ impl GamePage {
             self.files_available = true;
             self.shortcuts_exist = None;
             self.measured_size = None;
+            self.needs_prepare = false;
+            self.bundled_redists.clear();
             return;
         }
         let b = backend(cx);
@@ -545,17 +559,30 @@ impl GamePage {
                     true => b.install_folder_size(&id).await,
                     false => None,
                 };
-                Ok((options, available, shortcuts, size))
+                let needs_prepare = b.needs_prepare(&id).await;
+                let bundled_redists = b.bundled_redists(&id).await;
+                Ok((
+                    options,
+                    available,
+                    shortcuts,
+                    size,
+                    needs_prepare,
+                    bundled_redists,
+                ))
             }
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok((options, available, shortcuts, size)) = task.await else {
+            let Ok((options, available, shortcuts, size, needs_prepare, bundled_redists)) =
+                task.await
+            else {
                 return;
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 this.files_available = available;
                 this.shortcuts_exist = Some(shortcuts);
                 this.measured_size = size;
+                this.needs_prepare = needs_prepare;
+                this.bundled_redists = bundled_redists;
                 this.set_launch_options(options, window, cx);
                 cx.notify();
             });
@@ -758,11 +785,22 @@ impl GamePage {
 
     fn on_status_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let playing = models(cx).statuses.read(cx).is_playing(&self.id);
+        let preparing =
+            models(cx).statuses.read(cx).kind(&self.id) == Some(irori_core::StatusKind::Redist);
         if self.was_playing && !playing {
             // Unlocks happen while playing; refresh after the session.
             self.load_achievements(window, cx);
+            self.load_install_state(window, cx);
+        } else if self.was_preparing && !preparing {
+            self.load_install_state(window, cx);
         }
         self.was_playing = playing;
+        self.was_preparing = preparing;
+        cx.notify();
+    }
+
+    pub(super) fn dismiss_bundled_redists(&mut self, cx: &mut Context<Self>) {
+        self.bundled_dismissed = true;
         cx.notify();
     }
 

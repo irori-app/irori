@@ -62,6 +62,59 @@ impl BigPictureView {
                     error("bigpicture.error.launch"),
                 )
             }
+            GameAction::Prepare => {
+                let id = id.clone();
+                let bundled = self
+                    .page
+                    .as_ref()
+                    .map(|p| p.extras.matched_bundled.clone())
+                    .unwrap_or_default();
+                let ready = t_args("bigpicture.prepare.ready", &[("title", title.as_str())]);
+                let failed_title = error("bigpicture.error.prepare");
+                let task = irori_ui::run(cx, async move {
+                    if !bundled.is_empty() {
+                        b.install_bundled_redists(&id, bundled).await
+                    } else {
+                        b.prepare_game(&id, irori_core::PrepareMode::Interactive)
+                            .await
+                    }
+                });
+                cx.spawn_in(window, async move |this, cx| {
+                    let result = task.await;
+                    let _ = this.update_in(cx, |this, window, cx| match result {
+                        Ok(report) if report.has_failures() => {
+                            this.show_log = true;
+                            let detail = report
+                                .failed_steps()
+                                .next()
+                                .map(|s| s.label.clone())
+                                .unwrap_or_default();
+                            window.push_notification(
+                                Notification::error(detail).title(failed_title),
+                                cx,
+                            );
+                            cx.notify();
+                        }
+                        Ok(_) => {
+                            if let Some(page) = &mut this.page {
+                                page.extras.needs_prepare = false;
+                                page.extras.matched_bundled.clear();
+                            }
+                            window.push_notification(Notification::success(ready), cx);
+                            cx.notify();
+                        }
+                        Err(e) if irori_services::LaunchCancelled::of(&e) => {}
+                        Err(e) => {
+                            window.push_notification(
+                                Notification::error(format!("{e:#}")).title(failed_title),
+                                cx,
+                            );
+                        }
+                    });
+                })
+                .detach();
+                return;
+            }
             GameAction::PlayWithLog => {
                 if irori_ui::hooks::before_launch(&id, &verbose, window, cx) {
                     return;

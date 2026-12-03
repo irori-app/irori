@@ -602,6 +602,9 @@ pub struct GameState {
     pub has_update: bool,
     pub favourite: bool,
     pub hidden: bool,
+    /// First-launch prefix/store preparation or PE-matched bundled redists are
+    /// pending for this game (pre-computed off the UI thread).
+    pub needs_prepare: bool,
     /// Another launcher (Steam) installs and removes it.
     pub external: bool,
 }
@@ -610,6 +613,8 @@ pub struct GameState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameAction {
     Play,
+    /// Prepare the prefix and store prerequisites without opening the game.
+    Prepare,
     /// Play with verbose Wine/Proton logs for this session, showing the log.
     PlayWithLog,
     Stop,
@@ -628,6 +633,7 @@ impl GameAction {
     pub fn label(self) -> SharedString {
         t(match self {
             GameAction::Play => "bigpicture.action.play",
+            GameAction::Prepare => "bigpicture.action.prepare",
             GameAction::PlayWithLog => "bigpicture.action.play_with_log",
             GameAction::Stop => "bigpicture.action.stop",
             GameAction::BackToGame => "bigpicture.action.back_to_game",
@@ -642,6 +648,7 @@ impl GameAction {
     pub fn icon(self) -> IconName {
         match self {
             GameAction::Play => IconName::Play,
+            GameAction::Prepare => IconName::Wrench,
             GameAction::PlayWithLog => IconName::ScrollText,
             GameAction::Stop => IconName::CircleStop,
             GameAction::BackToGame => IconName::AppWindow,
@@ -699,6 +706,7 @@ impl PageRow {
     pub fn id(self) -> SharedString {
         match self {
             PageRow::Action(GameAction::Play) => SharedString::new_static("bp-row-play"),
+            PageRow::Action(GameAction::Prepare) => SharedString::new_static("bp-row-prepare"),
             PageRow::Action(GameAction::PlayWithLog) => {
                 SharedString::new_static("bp-row-play-with-log")
             }
@@ -816,6 +824,9 @@ pub fn page_rows(
         out.push(PageRow::Action(GameAction::BackToGame));
     }
     if main == GameAction::Play {
+        if state.needs_prepare && !state.external {
+            out.push(PageRow::Action(GameAction::Prepare));
+        }
         out.push(PageRow::Action(GameAction::PlayWithLog));
     }
     if state.installed && !state.playing && state.has_update && !state.in_queue {
@@ -853,7 +864,11 @@ pub fn disabled_reason(action: GameAction, state: GameState) -> Option<SharedStr
         .busy
         .filter(|k| *k != StatusKind::Queued && *k != StatusKind::Playing);
     match action {
-        GameAction::Play | GameAction::PlayWithLog | GameAction::Update | GameAction::Uninstall
+        GameAction::Play
+        | GameAction::Prepare
+        | GameAction::PlayWithLog
+        | GameAction::Update
+        | GameAction::Uninstall
             if busy.is_some() =>
         {
             Some(t("bigpicture.action.busy"))
@@ -1620,9 +1635,27 @@ mod tests {
             ..installed
         };
         assert!(disabled_reason(GameAction::Play, verifying).is_some());
+        assert!(disabled_reason(GameAction::Prepare, verifying).is_some());
         assert!(disabled_reason(GameAction::PlayWithLog, verifying).is_some());
         assert!(disabled_reason(GameAction::Stop, verifying).is_none());
         assert!(disabled_reason(GameAction::Install, GameState::default()).is_some());
+
+        let pending_prepare = GameState {
+            needs_prepare: true,
+            ..installed
+        };
+        assert_eq!(
+            page_rows(pending_prepare, 1, false, 0, false)[1],
+            PageRow::Action(GameAction::Prepare)
+        );
+        let steam_pending = GameState {
+            external: true,
+            ..pending_prepare
+        };
+        assert!(
+            !page_rows(steam_pending, 1, false, 0, false)
+                .contains(&PageRow::Action(GameAction::Prepare))
+        );
     }
 
     #[test]

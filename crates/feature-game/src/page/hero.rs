@@ -892,6 +892,24 @@ impl GamePage {
                 })
                 .into_any_element()
             }
+            PrimaryAction::Busy(StatusKind::Redist) if backend(cx).is_preparing(&self.id) => row
+                .child(
+                    Button::new("primary-action")
+                        .primary()
+                        .large()
+                        .icon(IconName::Play)
+                        .label(t("game.prepare.start_when_ready"))
+                        .on_click(cx.listener(|this, _, window, cx| this.play(None, window, cx))),
+                )
+                .child(
+                    Button::new("cancel-prepare")
+                        .large()
+                        .ghost()
+                        .icon(IconName::X)
+                        .label(t("game.common.cancel"))
+                        .on_click(move |_, _, cx| ops::cancel_prepare(&id, cx)),
+                )
+                .into_any_element(),
             PrimaryAction::Busy(kind) => row
                 .child(
                     Button::new("primary-action")
@@ -973,6 +991,7 @@ impl GamePage {
         }
         let current = self.selected_option.clone();
         let emulated = self.id.runner == irori_core::Runner::Emulation;
+        let show_prepare = self.needs_prepare;
         let id = self.id.clone();
         let more = Button::new("play-with")
             .outline()
@@ -983,6 +1002,18 @@ impl GamePage {
             .tooltip(t("game.hero.play_with"))
             .dropdown_menu(move |mut menu, _, cx| {
                 menu = menu.label(t("game.hero.play_with"));
+                if show_prepare {
+                    let i = id.clone();
+                    menu = menu
+                        .item(
+                            PopupMenuItem::new(t("game.menu.prepare_first_launch"))
+                                .icon(IconName::Wrench)
+                                .on_click(move |_, window, cx| {
+                                    ops::prepare_game(&i, window, cx).detach();
+                                }),
+                        )
+                        .separator();
+                }
                 for option in &options {
                     let page = page.clone();
                     let chosen = option.clone();
@@ -1093,6 +1124,90 @@ impl GamePage {
                     .text_sm()
                     .text_color(cx.theme().warning)
                     .child(t_args("game.hero.files_missing", &[("path", &path)]))
+                    .into_any_element(),
+            );
+        }
+        let lib = m.library.read(cx);
+        let played_before = lib.playtime_minutes(&self.id) > 0
+            || lib
+                .user
+                .playtime
+                .get(&self.id.key())
+                .is_some_and(|r| r.extra_seconds > 0 || r.last_played.is_some());
+        let matched_bundled: Vec<std::path::PathBuf> =
+            if game.is_installed && !played_before && !self.bundled_dismissed {
+                self.bundled_redists
+                    .iter()
+                    .filter(|r| {
+                        !r.already_installed
+                            && r.match_kind
+                                == irori_services::troubleshoot::RedistMatch::RequiredByImports
+                    })
+                    .map(|r| r.rel_path.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+        if !matched_bundled.is_empty() {
+            let count = matched_bundled.len();
+            let id_install = self.id.clone();
+            let id_choose = self.id.clone();
+            let paths = matched_bundled;
+            let page = cx.entity();
+            return Some(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(div().min_w_0().truncate().child(t_args(
+                        "game.prepare.inline_matched",
+                        &[("count", &count.to_string())],
+                    )))
+                    .child(
+                        Button::new("install-matched-redists")
+                            .small()
+                            .outline()
+                            .icon(IconName::Wrench)
+                            .label(t_args(
+                                "game.prepare.install_count",
+                                &[("count", &count.to_string())],
+                            ))
+                            .on_click(move |_, window, cx| {
+                                ops::install_bundled_redists(
+                                    &id_install,
+                                    paths.clone(),
+                                    window,
+                                    cx,
+                                )
+                                .detach();
+                            }),
+                    )
+                    .child(
+                        Button::new("choose-bundled-redists")
+                            .small()
+                            .ghost()
+                            .label(t("game.prepare.choose"))
+                            .on_click(move |_, window, cx| {
+                                crate::prepare_sheet::open_bundled_redists_sheet(
+                                    id_choose.clone(),
+                                    window,
+                                    cx,
+                                );
+                            }),
+                    )
+                    .child(
+                        Button::new("dismiss-bundled-redists")
+                            .small()
+                            .ghost()
+                            .icon(IconName::X)
+                            .accessibility_label(t("game.common.dismiss"))
+                            .on_click(move |_, _, cx| {
+                                page.update(cx, |p, cx| p.dismiss_bundled_redists(cx));
+                            }),
+                    )
                     .into_any_element(),
             );
         }

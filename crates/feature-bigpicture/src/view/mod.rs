@@ -805,7 +805,31 @@ impl BigPictureView {
             favourite: lib.is_favourite(&id),
             hidden: lib.is_hidden(&id),
             external: !id.runner.manages_installs(),
+            needs_prepare: false,
         }
+    }
+
+    pub(super) fn page_state(&self, game: &GameInfo, cx: &App) -> GameState {
+        let mut state = Self::game_state(game, cx);
+        if let Some(page) = &self.page
+            && page.id == game.id()
+        {
+            state.needs_prepare =
+                page.extras.needs_prepare || !page.extras.matched_bundled.is_empty();
+        }
+        state
+    }
+
+    fn current_page_rows(&self, game: &GameInfo, cx: &App) -> Vec<PageRow> {
+        let state = self.page_state(game, cx);
+        let (mods_count, mods_expanded) = self.page_mods_state();
+        page_rows(
+            state,
+            install_platforms(game).len(),
+            self.show_log,
+            mods_count,
+            mods_expanded,
+        )
     }
 
     // ---- input ---------------------------------------------------------
@@ -1166,15 +1190,8 @@ impl BigPictureView {
             }
             return;
         }
-        let state = Self::game_state(&game, cx);
-        let (mods_count, mods_expanded) = self.page_mods_state();
-        let rows = page_rows(
-            state,
-            install_platforms(&game).len(),
-            self.show_log,
-            mods_count,
-            mods_expanded,
-        );
+        let state = self.page_state(&game, cx);
+        let rows = self.current_page_rows(&game, cx);
         let Some(page) = &mut self.page else {
             return;
         };
@@ -1215,6 +1232,8 @@ impl BigPictureView {
                 .cached_overrides(&id)
                 .map(|o| page::count_effective_overrides(&defaults, &o)),
             mods: Default::default(),
+            needs_prepare: false,
+            matched_bundled: Vec::new(),
         };
         let game = models(cx)
             .library
@@ -1290,6 +1309,7 @@ impl BigPictureView {
             let achievements = b.achievement_index().await.games.get(&key).cloned();
             let b_set = b.clone();
             let mods_id = read_id.clone();
+            let prep_id = read_id.clone();
             let overrides_count = b
                 .spawn_blocking(move || b_set.settings.overrides(&read_id))
                 .await
@@ -1300,6 +1320,13 @@ impl BigPictureView {
                 .spawn_blocking(move || b_mods.game_mods_summary(&mods_id))
                 .await
                 .unwrap_or_default();
+            let offer = b.first_launch_offer(&prep_id).await;
+            let needs_prepare = offer.should_prompt;
+            let matched_bundled = offer
+                .matched_bundled
+                .into_iter()
+                .map(|r| r.rel_path)
+                .collect();
             let hltb_main_hours = b.hltb_times().hours.get(&key).copied();
             Ok(page::PageExtras {
                 compat,
@@ -1307,15 +1334,34 @@ impl BigPictureView {
                 hltb_main_hours,
                 overrides_count,
                 mods,
+                needs_prepare,
+                matched_bundled,
             })
         });
         cx.spawn(async move |this, cx| {
             if let Ok(extras) = read_task.await {
                 let _ = this.update(cx, |this, cx| {
+                    let prev_row = this.page.as_ref().and_then(|page| {
+                        (page.id == id && page.ix > 0).then(|| {
+                            this.page_game(cx)
+                                .and_then(|g| this.current_page_rows(&g, cx).get(page.ix).copied())
+                        })?
+                    });
                     if let Some(page) = &mut this.page
                         && page.id == id
                     {
                         page.extras = extras;
+                        let new_ix = prev_row.and_then(|prev| {
+                            let game = this.page_game(cx)?;
+                            this.current_page_rows(&game, cx)
+                                .iter()
+                                .position(|r| *r == prev)
+                        });
+                        if let Some(ix) = new_ix
+                            && let Some(page) = &mut this.page
+                        {
+                            page.ix = ix;
+                        }
                         cx.notify();
                     }
                 });

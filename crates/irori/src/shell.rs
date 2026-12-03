@@ -387,6 +387,28 @@ impl AppShell {
                             note.dismiss(window, cx);
                         }))
                 });
+            } else if n.title_key == Some("shell.notice.installed")
+                && let Some(game_id) = n.game.clone()
+                && game_id.runner.manages_installs()
+                && game_id.runner != irori_core::Runner::Emulation
+                && irori_ui::backend(cx).game(&game_id).is_some_and(|g| {
+                    g.installed_platform() == Some(irori_core::InstallPlatform::Windows)
+                })
+            {
+                note = note
+                    .id::<irori_game::ops::GamePrepareNotice>()
+                    .action(move |_, _, cx| {
+                        let id = game_id.clone();
+                        Button::new("installed-prepare-shortcut")
+                            .small()
+                            .ghost()
+                            .label(t("shell.notice.prepare"))
+                            .on_click(cx.listener(move |note, _, window, cx| {
+                                cx.stop_propagation();
+                                irori_game::ops::prepare_game(&id, window, cx).detach();
+                                note.dismiss(window, cx);
+                            }))
+                    });
             }
             if is_power_countdown(&n) {
                 // Stays until the countdown ends or is cancelled, with the
