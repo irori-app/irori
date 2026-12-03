@@ -65,7 +65,15 @@ impl Backend {
         // for this game, wait for it to finish rather than refusing the click.
         if let Some(notify) = self.preparing_waiter(id) {
             self.statuses.context(id, "Starting once setup finishes");
-            notify.notified().await;
+            let notified = notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self
+                .preparing_waiter(id)
+                .is_some_and(|cur| Arc::ptr_eq(&cur, &notify))
+            {
+                notified.await;
+            }
             if self.is_running(id) {
                 bail!("already running");
             }
