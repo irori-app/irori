@@ -235,9 +235,9 @@ fn installed_game(install_dir: &Path) -> Arc<GameInfo> {
     )
 }
 
-fn backend() -> Backend {
+fn test_root() -> &'static std::path::Path {
     static ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
-    let root = ROOT.get_or_init(|| {
+    ROOT.get_or_init(|| {
         let root = tempfile::tempdir().expect("temp dir").keep();
         Paths::init(Paths::under(&root));
         // No catalogue refresh at startup: it would emit events from the
@@ -248,7 +248,11 @@ fn backend() -> Backend {
         )
         .expect("write settings");
         root
-    });
+    })
+}
+
+fn backend() -> Backend {
+    let root = test_root();
     let game = test_game();
     let installed = installed_game(root);
     let id = game.id();
@@ -1052,5 +1056,146 @@ fn more_actions_dropdown_stays_within_visible_bounds_below_trigger(cx: &mut Test
         "menu top ({:?}) overlapped above trigger bottom ({:?})",
         menu_bounds.top(),
         trigger.bottom(),
+    );
+}
+
+#[gpui_kit::test]
+fn copy_switcher_remembers_the_selected_default_copy(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let _ = test_root();
+
+    let epic_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "dual-epic".into(),
+            title: "Dual Copy Quest".into(),
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let steam_copy = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "dual-steam".into(),
+            title: "Dual Copy Quest".into(),
+            platforms: vec![InstallPlatform::Linux],
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let epic = epic_game.id();
+    let steam = steam_copy.id();
+
+    let b = Backend::start_for_tests(move |_, _| {
+        vec![
+            Arc::new(FakeStore {
+                game: epic_game.clone(),
+            }) as DynStore,
+            Arc::new(FakeStore {
+                game: steam_copy.clone(),
+            }) as DynStore,
+        ]
+    })
+    .expect("backend");
+    for _ in 0..400 {
+        if b.library().copies_of(&epic).len() == 2 {
+            break;
+        }
+        settle();
+    }
+    settle();
+
+    struct Cleanup {
+        backend: Backend,
+        keys: [String; 2],
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            self.backend.userdata.update(None, |d| {
+                for key in &self.keys {
+                    d.overrides.remove(key);
+                }
+            });
+        }
+    }
+    let _cleanup = Cleanup {
+        backend: b.clone(),
+        keys: [epic.key(), steam.key()],
+    };
+    b.userdata.update(Some(&epic), |d| {
+        d.overrides.remove(&epic.key());
+        d.overrides.remove(&steam.key());
+    });
+    for _ in 0..100 {
+        if b.library().entry_of(&epic).map(|g| g.id()) == Some(epic.clone()) {
+            break;
+        }
+        settle();
+    }
+
+    // Without a user choice, Epic leads Steam when neither copy is installed.
+    assert_eq!(
+        b.library().entry_of(&epic).map(|g| g.id()),
+        Some(epic.clone())
+    );
+
+    let shared = b.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        crate::install_hooks(
+            crate::GameHooks::new().with_compatibility(Arc::new(|_, _| {
+                gpui_kit::Task::ready(Ok(crate::CompatibilityInfo::default()))
+            })),
+            cx,
+        );
+    });
+    let epic_open = epic.clone();
+    let (handle, _page) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| GamePage::new(epic_open, window, cx))
+        })
+        .expect("open window")
+    });
+    settle();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .expect("draw");
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    let steam_pill = vcx
+        .debug_bounds("game-copy-steam:dual-steam")
+        .expect("Steam copy switcher button should be visible");
+    vcx.simulate_click(steam_pill.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+
+    let route = cx.update(|cx| irori_ui::nav::navigator(cx).read(cx).current().clone());
+    assert_eq!(route, irori_ui::Route::Game(steam.clone()));
+
+    for _ in 0..100 {
+        if b.library().entry_of(&epic).map(|g| g.id()) == Some(steam.clone()) {
+            break;
+        }
+        settle();
+    }
+    assert!(
+        b.userdata
+            .snapshot()
+            .overrides
+            .get(&steam.key())
+            .is_some_and(|o| o.default_copy),
+        "copy switcher should persist default_copy for the chosen copy"
+    );
+    assert_eq!(
+        b.library().entry_of(&epic).map(|g| g.id()),
+        Some(steam),
+        "Steam should now lead the grouped entry"
     );
 }

@@ -340,6 +340,42 @@ mod tests {
     }
 
     #[test]
+    fn chosen_default_copy_survives_library_json_roundtrip() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("library.json");
+        let games = || {
+            vec![
+                game(Runner::Legendary, "epic-1", "Hades"),
+                game(Runner::Steam, "1145360", "Hades"),
+            ]
+        };
+        // Without a user choice, Legendary leads Steam by Runner::ALL order.
+        assert_eq!(
+            group(games(), &UserData::default(), true).entries[0]
+                .id()
+                .key(),
+            "legendary:epic-1"
+        );
+        let mut user = UserData::default();
+        user.overrides.insert(
+            "steam:1145360".into(),
+            GameOverrides {
+                default_copy: true,
+                ..Default::default()
+            },
+        );
+        irori_core::json_store::write(&path, &user).expect("write library.json");
+        let mut reloaded: UserData = irori_core::json_store::read_or_default(&path);
+        reloaded.migrate();
+        let grouped = group(games(), &reloaded, true);
+        assert_eq!(grouped.entries[0].id().key(), "steam:1145360");
+        assert_eq!(
+            groups(&grouped),
+            [vec!["steam:1145360", "legendary:epic-1"]]
+        );
+    }
+
+    #[test]
     fn games_of_one_steam_app_are_possible_copies() {
         let deluxe = game(Runner::Gog, "2", "Hades: Deluxe Edition");
         let other = game(Runner::Legendary, "3", "Hades");
