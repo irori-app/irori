@@ -9,9 +9,9 @@
 //!
 //! "Run installer…" runs a Windows setup program in the app's Wine prefix
 //! before its executable is known. A new app is added first (with the
-//! installer as its program) so it has settings and a prefix; the prefix
-//! path is pinned so renaming the app later keeps the installed files. If
-//! the dialog is closed without saving, that provisional entry is removed.
+//! installer as its program) so it has settings and a prefix; renaming the
+//! app later keeps that prefix through `StoredApp::prefix_name`. If the
+//! dialog is closed without saving, that provisional entry is removed.
 //!
 //! The form keeps the core setup on the left (title, platform, executable or
 //! address, collapsible Compatibility for Windows games, and collapsible Launch
@@ -80,7 +80,6 @@ use helpers::{
 };
 pub use helpers::{SaveMode, save_mode};
 pub(crate) use helpers::{format_env_vars, parse_env_vars};
-use openers::new_app_prefix;
 pub(crate) use openers::{open_add_dropped_file_dialog, open_edit_app_dialog};
 pub use openers::{
     open_add_game_dialog, open_play_as_pc_game_dialog, open_sideload_dialog_for_path,
@@ -277,7 +276,7 @@ impl SideloadDialog {
                 cx.new(|cx| match stored {
                     Some((id, game)) => WineChoice::for_game(&id, &game, window, cx),
                     None => {
-                        let prefix = new_app_prefix(&existing.title, cx);
+                        let prefix = openers::new_app_prefix(&existing.title, cx);
                         let mut choice = WineChoice::new(&prefix, window, cx);
                         if let Some(detected) = existing
                             .executable
@@ -310,22 +309,14 @@ impl SideloadDialog {
         if let Some(wine) = &wine {
             subscriptions.push(cx.observe(wine, |_, _, cx| cx.notify()));
         }
-        // A new app's prefix is named after it.
+        // A new app's prefix is named after it until an installer creates one.
         if editing.is_none()
             && let Some(wine) = &wine
         {
             let wine = wine.clone();
-            subscriptions.push(cx.subscribe_in(
-                &title,
-                window,
-                move |_, state, event, window, cx| {
-                    if matches!(event, InputEvent::Change) {
-                        let title = state.read(cx).value().trim().to_string();
-                        let prefix = new_app_prefix(&title, cx);
-                        wine.update(cx, |w, cx| w.set_default_prefix(&prefix, window, cx));
-                    }
-                },
-            ));
+            subscriptions.push(cx.subscribe_in(&title, window, move |this, st, ev, w, cx| {
+                this.sync_new_app_prefix(st, ev, &wine, w, cx);
+            }));
         }
         for state in [&title, &executable, &url, &env_vars] {
             subscriptions.push(

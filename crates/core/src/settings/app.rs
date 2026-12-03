@@ -175,8 +175,15 @@ pub struct AppSettings {
     pub start_with_system_minimized: bool,
     pub allow_installation_broken_anticheat: bool,
     pub show_valve_proton: bool,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub steam_grid_db_api_key: String,
+    /// Legacy SteamGridDB API key from pre-secrets builds (migrated to
+    /// `<config>/steamgriddb.json` on load and cleared). Read the active key
+    /// through `Backend::cached_steamgrid_api_key` instead.
+    #[serde(
+        rename = "steamGridDbApiKey",
+        default,
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub legacy_steam_grid_db_api_key: String,
     pub comet_support: bool,
     pub zoom_platform: bool,
     /// The itch.io store (off until turned on). Irori-only.
@@ -526,7 +533,7 @@ impl Default for AppSettings {
             start_with_system_minimized: true,
             allow_installation_broken_anticheat: false,
             show_valve_proton: false,
-            steam_grid_db_api_key: String::new(),
+            legacy_steam_grid_db_api_key: String::new(),
             comet_support: true,
             zoom_platform: true,
             itch_io: false,
@@ -549,6 +556,18 @@ impl Default for AppSettings {
 pub const DISCORD_APPLICATION_ID: &str = "1568789394926870640";
 
 impl AppSettings {
+    /// Root folder holding each game's own Wine prefix (`<root>/<name>`):
+    /// `default_wine_prefix_dir` when set, else `Prefixes` inside
+    /// `default_install_path`, with a leading `~` expanded.
+    pub fn wine_prefixes_root(&self) -> PathBuf {
+        let dir = self.default_wine_prefix_dir.trim();
+        if dir.is_empty() {
+            crate::paths::expand_home(&self.default_install_path).join("Prefixes")
+        } else {
+            crate::paths::expand_home(dir)
+        }
+    }
+
     /// Active system tray icon mode derived from `no_tray_icon`,
     /// `dark_tray_icon`, and `generic_tray_icon` for the current host platform.
     pub fn tray_icon_mode(&self) -> TrayIconMode {

@@ -36,7 +36,6 @@
   "crates/feature-library/src/dialogs/collection.rs": 1455,
   "crates/feature-library/src/dialogs/lutris.rs": 2049,
   "crates/feature-library/src/dialogs/shuffle.rs": 1471,
-  "crates/feature-library/src/dialogs/sideload.rs": 804,
   "crates/feature-library/src/dialogs/smart.rs": 1455,
   "crates/feature-library/src/dialogs/steamgrid.rs": 2426,
   "crates/feature-library/src/filter.rs": 2241,

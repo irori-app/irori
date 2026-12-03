@@ -19,6 +19,7 @@ pub mod manager;
 pub mod mangohud;
 pub mod metalfx;
 pub mod prefix;
+mod prefix_paths;
 pub mod protontricks;
 pub mod release_checks;
 pub mod rosetta;
@@ -1288,36 +1289,7 @@ pub async fn kill_game_prefix(
     prefix::kill(&wine, &prefix).await
 }
 
-/// Default prefix path for a game when its settings name none: the prefix
-/// another launcher installed it in, else one of its own under the prefixes
-/// folder.
-pub fn default_prefix(app: &AppSettings, game: &GameInfo) -> PathBuf {
-    if let Some(prefix) = game
-        .install
-        .as_ref()
-        .and_then(|i| i.store_prefix.as_deref())
-        .filter(|p| !p.trim().is_empty())
-    {
-        return irori_core::paths::expand_home(prefix.trim());
-    }
-    let base = if app.default_wine_prefix_dir.is_empty() {
-        PathBuf::from(&app.default_install_path).join("Prefixes")
-    } else {
-        PathBuf::from(&app.default_wine_prefix_dir)
-    };
-    base.join(irori_core::paths::sanitize(&game.title))
-}
-
-/// The folder holding every game's own prefix (`<folder>/<title>`): the
-/// prefixes folder of the settings, else `Prefixes` in the install folder.
-pub fn prefixes_root(app: &AppSettings) -> PathBuf {
-    let dir = app.default_wine_prefix_dir.trim();
-    if dir.is_empty() {
-        irori_core::paths::expand_home(&app.default_install_path).join("Prefixes")
-    } else {
-        irori_core::paths::expand_home(dir)
-    }
-}
+pub use prefix_paths::{default_prefix, prefixes_root};
 
 /// The prefixes directly inside `root` (folders holding an initialised
 /// prefix, flat or Proton's `pfx/`), sorted by name. Reads the folder; call

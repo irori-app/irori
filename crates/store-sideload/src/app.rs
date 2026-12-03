@@ -229,6 +229,9 @@ impl SideloadApp {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct StoredApp {
     pub app_name: String,
+    /// Stable Wine prefix folder name kept across renames once a prefix exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefix_name: Option<String>,
     #[serde(flatten)]
     pub app: SideloadApp,
 }
@@ -283,6 +286,7 @@ impl StoredApp {
                 .as_deref()
                 .and_then(Path::file_name)
                 .map(|n| n.to_string_lossy().into_owned()),
+            prefix_name: self.prefix_name.clone(),
             is_linux_native: app.platform == SideloadPlatform::Linux,
             is_mac_native: app.platform == SideloadPlatform::Mac,
             platforms: vec![platform],
@@ -477,6 +481,7 @@ mod tests {
         assert_eq!(
             StoredApp {
                 app_name: "p".into(),
+                prefix_name: None,
                 app: app.clone(),
             }
             .to_game_info(true)
@@ -591,6 +596,7 @@ mod tests {
     fn maps_to_game_info() {
         let stored = StoredApp {
             app_name: "abc".into(),
+            prefix_name: None,
             app: windows_app().normalized().unwrap(),
         };
         // A program that is gone leaves the app listed, not installed.
@@ -621,6 +627,7 @@ mod tests {
 
         let web = StoredApp {
             app_name: "w".into(),
+            prefix_name: None,
             app: SideloadApp {
                 title: "Web".into(),
                 platform: SideloadPlatform::Browser,
@@ -645,6 +652,7 @@ mod tests {
             version: LIBRARY_VERSION,
             apps: vec![StoredApp {
                 app_name: "id1".into(),
+                prefix_name: None,
                 app: windows_app().normalized().unwrap(),
             }],
         };

@@ -12,6 +12,7 @@ use gpui_kit::{
     SharedString, Stateful, Styled as _, Window, div,
 };
 use irori_core::settings::AppSettings;
+use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
 use crate::view::SettingsSection;
@@ -25,9 +26,9 @@ pub(crate) type OpenSectionFn = Rc<dyn Fn(SettingsSection, &mut Window, &mut App
 
 /// How many optional artwork and metadata sources are currently enabled or
 /// configured in `app`.
-pub(crate) fn count_active_artwork_sources(app: &AppSettings) -> usize {
+pub(crate) fn count_active_artwork_sources(app: &AppSettings, steamgrid_configured: bool) -> usize {
     [
-        !app.steam_grid_db_api_key.trim().is_empty(),
+        steamgrid_configured,
         app.igdb,
         app.steam_title_match,
         app.vndb,
@@ -100,7 +101,7 @@ pub(crate) fn render_artwork_summary(
     on_open_storage: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let active = count_active_artwork_sources(app);
+    let active = count_active_artwork_sources(app, backend(cx).steamgrid_key_saved_cached());
     let active_str = active.to_string();
     let total_str = TOTAL_ARTWORK_SOURCES.to_string();
     let limit = art_cache_limit_label(app.art_cache_limit);
@@ -225,19 +226,20 @@ mod tests {
     #[test]
     fn counts_active_artwork_sources_accurately() {
         let mut app = AppSettings::default();
-        assert_eq!(count_active_artwork_sources(&app), 0);
+        assert_eq!(count_active_artwork_sources(&app, false), 0);
 
-        app.steam_grid_db_api_key = "   ".into();
-        assert_eq!(count_active_artwork_sources(&app), 0);
+        assert_eq!(count_active_artwork_sources(&app, true), 1);
 
-        app.steam_grid_db_api_key = "sgdb_key".into();
         app.igdb = true;
         app.steam_title_match = true;
-        assert_eq!(count_active_artwork_sources(&app), 3);
+        assert_eq!(count_active_artwork_sources(&app, true), 3);
 
         app.vndb = true;
         app.launchbox = true;
-        assert_eq!(count_active_artwork_sources(&app), TOTAL_ARTWORK_SOURCES);
+        assert_eq!(
+            count_active_artwork_sources(&app, true),
+            TOTAL_ARTWORK_SOURCES
+        );
     }
 
     #[test]
