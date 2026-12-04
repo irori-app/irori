@@ -24,6 +24,7 @@
 
 mod account;
 mod achievements;
+pub mod aurelia;
 mod client;
 mod client_library;
 mod compat;
@@ -160,6 +161,8 @@ pub struct SteamStore {
     client_reading: tokio::sync::Mutex<()>,
     /// Hands links and launches to Steam.
     opener: client::Opener,
+    /// Cached located optional Aurelia executable (updated off UI thread).
+    aurelia_binary: RwLock<Option<aurelia::LocatedAurelia>>,
 }
 
 impl SteamStore {
@@ -242,6 +245,7 @@ impl SteamStore {
             client_marker: RwLock::new(false),
             client_reading: tokio::sync::Mutex::new(()),
             opener,
+            aurelia_binary: RwLock::new(None),
         })
     }
 
@@ -553,11 +557,17 @@ impl SteamStore {
         let is_hidden =
             |id: &str| hidden.is_some_and(|h| h.contains(id)) || client_hidden.contains(id);
         let hidden_known = hidden.is_some() || (client.hidden_known && !client.games.is_empty());
+        let workshop_apps: HashSet<&str> = account_games
+            .iter()
+            .filter(|g| g.has_workshop)
+            .map(|g| g.app_id.as_str())
+            .collect();
         let mut games: Vec<Arc<GameInfo>> = apps
             .iter()
             .map(|a| {
                 let mut game = entries::installed(a, art.get(&a.app_id), remote.get(&a.app_id));
                 game.store_hidden = is_hidden(&a.app_id);
+                game.has_workshop = workshop_apps.contains(a.app_id.as_str());
                 Arc::new(game)
             })
             .collect();
@@ -1014,9 +1024,20 @@ impl Store for SteamStore {
         Runner::Steam
     }
 
+    fn manages_installs(&self) -> bool {
+        self.aurelia_enabled_and_available()
+    }
+
+    fn supports_cloud_saves(&self) -> bool {
+        self.aurelia_enabled_and_available()
+    }
+
     /// Reads Steam's files and every saved Steam account (no network).
     async fn init(&self) -> Result<()> {
         *self.runtime.lock() = tokio::runtime::Handle::try_current().ok();
+        if (self.settings)().steam_use_aurelia {
+            let _ = self.refresh_aurelia_binary().await;
+        }
         let files = self.files.clone();
         let dir = self.steam_dir();
         let (slots, art, local_users) = tokio::task::spawn_blocking(move || {
@@ -1447,42 +1468,77 @@ impl Store for SteamStore {
 
     async fn install_info(
         &self,
-        _app_name: &str,
-        _platform: InstallPlatform,
-        _query: &InstallInfoQuery,
+        app_name: &str,
+        platform: InstallPlatform,
+        query: &InstallInfoQuery,
     ) -> Result<InstallInfo> {
+        if let Some(client) = self.aurelia_client() {
+            return self
+                .aurelia_install_info(&client, app_name, platform, query)
+                .await;
+        }
         bail!(NOT_MANAGED)
     }
 
-    /// Steam keeps its games up to date itself.
+    /// Steam keeps its games up to date itself unless optional Aurelia is active.
     async fn updatable_games(&self) -> Result<Vec<String>> {
+        if let Some(client) = self.aurelia_client() {
+            return self.aurelia_updatable_games(&client).await;
+        }
         Ok(Vec::new())
     }
 
     async fn install(
         &self,
-        _app_name: &str,
-        _request: &InstallRequest,
-        _ctx: OpContext,
+        app_name: &str,
+        request: &InstallRequest,
+        ctx: OpContext,
     ) -> Result<Outcome> {
+        if let Some(client) = self.aurelia_client() {
+            return self.aurelia_install(&client, app_name, request, ctx).await;
+        }
         Ok(Outcome::Error(NOT_MANAGED.into()))
     }
 
     async fn update(
         &self,
-        _app_name: &str,
-        _request: &UpdateRequest,
-        _ctx: OpContext,
+        app_name: &str,
+        request: &UpdateRequest,
+        ctx: OpContext,
     ) -> Result<Outcome> {
+        if let Some(client) = self.aurelia_client() {
+            return self.aurelia_update(&client, app_name, request, ctx).await;
+        }
         Ok(Outcome::Error(NOT_MANAGED.into()))
     }
 
-    async fn repair(&self, _app_name: &str, _ctx: OpContext) -> Result<Outcome> {
+    async fn repair(&self, app_name: &str, ctx: OpContext) -> Result<Outcome> {
+        if let Some(client) = self.aurelia_client() {
+            return self.aurelia_repair(&client, app_name, ctx).await;
+        }
         Ok(Outcome::Error(NOT_MANAGED.into()))
     }
 
-    async fn uninstall(&self, _app_name: &str, _args: RemoveArgs) -> Result<()> {
+    async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> Result<()> {
+        if let Some(client) = self.aurelia_client() {
+            return self.aurelia_uninstall(&client, app_name, args).await;
+        }
         bail!(NOT_MANAGED)
+    }
+
+    async fn sync_saves(
+        &self,
+        app_name: &str,
+        direction: irori_core::SyncDirection,
+        save_path: &str,
+        ctx: OpContext,
+    ) -> Result<String> {
+        if let Some(client) = self.aurelia_client() {
+            return self
+                .aurelia_sync_saves(&client, app_name, direction, save_path, ctx)
+                .await;
+        }
+        bail!("cloud saves are not supported by this store")
     }
 
     async fn import(
@@ -1515,6 +1571,9 @@ impl Store for SteamStore {
         let game = self.require_game(app_name)?;
         if !game.is_installed {
             bail!("{} isn't installed. Install it in Steam first.", game.title);
+        }
+        if let Some(plan) = self.try_aurelia_launch(&game, request).await? {
+            return Ok(plan);
         }
         let (manifest, windows_build) = {
             let library = self.library.read();

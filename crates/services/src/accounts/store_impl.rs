@@ -8,6 +8,10 @@ impl<S: Store> Store for MultiAccountStore<S> {
         self.runner
     }
 
+    fn manages_installs(&self) -> bool {
+        self.main().manages_installs()
+    }
+
     /// Find the accounts on disk and load each one.
     async fn init(&self) -> Result<()> {
         let _ops = self.ops.lock().await;

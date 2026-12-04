@@ -8,6 +8,7 @@ mod link;
 mod list;
 mod nexus;
 mod thunderstore;
+mod workshop;
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -60,6 +61,8 @@ pub struct ModsPanel {
     selected: Option<String>,
     busy: Option<Busy>,
     community: Load<Option<Community>>,
+    tab: workshop::ModsTab,
+    workshop: Option<Entity<workshop::WorkshopPanel>>,
     sizes: Rc<Vec<Size<Pixels>>>,
     sized_for: (usize, Pixels),
     _events: Task<()>,
@@ -95,6 +98,8 @@ impl ModsPanel {
             selected: None,
             busy: None,
             community: Load::Idle,
+            tab: workshop::ModsTab::Installed,
+            workshop: None,
             sizes: Rc::new(Vec::new()),
             sized_for: (usize::MAX, px(0.)),
             _events: events,
@@ -387,6 +392,14 @@ impl ModsPanel {
         nexus::open_nexus_dialog(cx.entity(), window, cx);
     }
 
+    pub(super) fn ensure_workshop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let panel = self.workshop.get_or_insert_with(|| {
+            let id = self.id.clone();
+            cx.new(|cx| workshop::WorkshopPanel::new(id, window, cx))
+        });
+        panel.update(cx, |ws, cx| ws.ensure_loaded(window, cx));
+    }
+
     pub(crate) fn id(&self) -> &GameId {
         &self.id
     }
@@ -662,7 +675,7 @@ impl ModsPanel {
             })
             .children(extender)
             .when(view.rar_missing, |col| {
-                col.child(render_rar_hint(view.seven_zip_command, cx))
+                col.child(details::render_rar_hint(view.seven_zip_command, cx))
             })
             .when(view.written_files > 0, |col| {
                 col.child(
@@ -835,44 +848,54 @@ impl Render for ModsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let header = self.render_header(cx);
         let status = self.render_status(cx);
-        let body: AnyElement = match self.view.clone() {
-            Load::Idle | Load::Loading => div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(t("game.mods.loading"))
-                .into_any_element(),
-            Load::Failed(e) => v_flex()
-                .gap_2()
-                .items_start()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(t_args("game.mods.load_failed", &[("error", e.as_ref())])),
-                )
-                .child(
-                    Button::new("mods-retry")
-                        .small()
-                        .outline()
-                        .icon(IconName::RefreshCw)
-                        .label(t("game.common.retry"))
-                        .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx))),
-                )
-                .into_any_element(),
-            Load::Ready(view) if view.list.mods.is_empty() => v_flex()
-                .gap_4()
-                .child(self.render_empty(cx))
-                .child(self.render_options(&view, cx))
-                .into_any_element(),
-            Load::Ready(view) => {
-                let list = self.render_list(&view, window, cx);
-                let details = self.render_details(&view, window, cx);
-                v_flex()
+        let show_workshop = backend(cx).supports_steam_workshop(&self.id, false);
+        let tab_bar = show_workshop.then(|| workshop::render_mods_tab_bar(self.tab, cx));
+        let body: AnyElement = if show_workshop && self.tab == workshop::ModsTab::Workshop {
+            let ws = self.workshop.get_or_insert_with(|| {
+                let id = self.id.clone();
+                cx.new(|cx| workshop::WorkshopPanel::new(id, window, cx))
+            });
+            ws.clone().into_any_element()
+        } else {
+            match self.view.clone() {
+                Load::Idle | Load::Loading => div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t("game.mods.loading"))
+                    .into_any_element(),
+                Load::Failed(e) => v_flex()
+                    .gap_2()
+                    .items_start()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t_args("game.mods.load_failed", &[("error", e.as_ref())])),
+                    )
+                    .child(
+                        Button::new("mods-retry")
+                            .small()
+                            .outline()
+                            .icon(IconName::RefreshCw)
+                            .label(t("game.common.retry"))
+                            .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx))),
+                    )
+                    .into_any_element(),
+                Load::Ready(view) if view.list.mods.is_empty() => v_flex()
                     .gap_4()
-                    .child(list)
-                    .children(details)
+                    .child(self.render_empty(cx))
                     .child(self.render_options(&view, cx))
-                    .into_any_element()
+                    .into_any_element(),
+                Load::Ready(view) => {
+                    let list = self.render_list(&view, window, cx);
+                    let details = self.render_details(&view, window, cx);
+                    v_flex()
+                        .gap_4()
+                        .child(list)
+                        .children(details)
+                        .child(self.render_options(&view, cx))
+                        .into_any_element()
+                }
             }
         };
         v_flex()
@@ -881,77 +904,10 @@ impl Render for ModsPanel {
             .max_w(gpui_kit::rems(52.))
             .gap_4()
             .child(header)
+            .children(tab_bar)
             .children(status)
             .child(body)
     }
-}
-
-/// Rar mods need a program Irori doesn't ship: say which, and how to get it
-/// here when the system is known.
-fn render_rar_hint(command: Option<&'static str>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    v_flex()
-        .gap_2()
-        .p_3()
-        .rounded(theme.radius_lg)
-        .border_1()
-        .border_color(theme.border)
-        .child(
-            h_flex()
-                .gap_2()
-                .items_start()
-                .child(
-                    Icon::new(IconName::Info)
-                        .small()
-                        .text_color(theme.muted_foreground),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(if command.is_some() {
-                            t("game.mods.rar_missing")
-                        } else {
-                            t("game.mods.rar_missing_generic")
-                        }),
-                ),
-        )
-        .when_some(command, |col, command| {
-            col.child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .px_2()
-                            .py_1()
-                            .rounded(theme.radius)
-                            .bg(theme.muted)
-                            .font_family(theme.mono_font_family.clone())
-                            .text_xs()
-                            .child(command),
-                    )
-                    .child(
-                        Button::new("mods-copy-7zip")
-                            .xsmall()
-                            .ghost()
-                            .icon(IconName::Copy)
-                            .label(t("game.mods.copy_command"))
-                            .on_click(move |_, window, cx| {
-                                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(
-                                    command.to_string(),
-                                ));
-                                notify_success(window, cx, t("game.mods.command_copied"));
-                            }),
-                    ),
-            )
-        })
-        .into_any_element()
 }
 
 /// `one` or `other` for `count`, with `{count}` and `args` filled in.
@@ -969,6 +925,7 @@ pub(crate) fn source_label(source: &irori_mods::ModSource) -> SharedString {
         irori_mods::ModSource::Thunderstore { .. } => "Thunderstore".into(),
         irori_mods::ModSource::Nexus { .. } => "Nexus Mods".into(),
         irori_mods::ModSource::GameBanana { .. } => "GameBanana".into(),
+        irori_mods::ModSource::SteamWorkshop { .. } => "Steam Workshop".into(),
     }
 }
 

@@ -14,6 +14,7 @@ pub enum ModProviderKind {
     Thunderstore,
     GameBanana,
     Nexus,
+    SteamWorkshop,
 }
 
 impl ModProviderKind {
@@ -24,12 +25,21 @@ impl ModProviderKind {
         ModProviderKind::Nexus,
     ];
 
+    pub const FILTERS_WITH_WORKSHOP: [ModProviderKind; 5] = [
+        ModProviderKind::All,
+        ModProviderKind::Thunderstore,
+        ModProviderKind::GameBanana,
+        ModProviderKind::Nexus,
+        ModProviderKind::SteamWorkshop,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             ModProviderKind::All => "All",
             ModProviderKind::Thunderstore => "Thunderstore",
             ModProviderKind::GameBanana => "GameBanana",
             ModProviderKind::Nexus => "Nexus Mods",
+            ModProviderKind::SteamWorkshop => "Steam Workshop",
         }
     }
 }
@@ -85,6 +95,8 @@ pub enum StoreModAction {
         mod_id: u64,
         files_url: String,
     },
+    /// 1-click Steam Workshop subscribe & install via optional Aurelia backend.
+    SteamWorkshopSubscribe { app_id: u32, published_file_id: u64 },
 }
 
 /// One normalized mod card returned by the unified PC Mod Store search.

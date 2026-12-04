@@ -79,7 +79,7 @@ impl NewsSection {
                     let id = stop_id.clone();
                     irori_ui::run(cx, async move { b.stop(&id).await }).detach();
                 })
-        } else if is_installed && has_update && game_id.runner.manages_installs() {
+        } else if is_installed && has_update && backend(cx).store_manages_installs(game_id.runner) {
             let upd_id = game_id.clone();
             let upd_title = game_title.clone();
             Button::new("news-reader-update")

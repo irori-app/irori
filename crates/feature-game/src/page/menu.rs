@@ -177,8 +177,8 @@ pub(crate) fn build_menu(
     let hidden = models(cx).library.read(cx).is_hidden(id);
     let item = |key: &str, icon: IconName| PopupMenuItem::new(t(key)).icon(icon);
 
-    // Steam's client installs, verifies and removes its games.
-    let client = id.runner == Runner::Steam;
+    let manages_installs = backend(cx).store_manages_installs(id.runner);
+    let client = id.runner == Runner::Steam && !manages_installs;
     let ubisoft_launcher = id.runner == Runner::Launchers && id.app_name.starts_with("ubisoft:");
     let in_client = |key: &str, icon: IconName| {
         PopupMenuItem::new(t_args(key, &[("store", id.runner.store_name())])).icon(icon)
@@ -211,7 +211,7 @@ pub(crate) fn build_menu(
                     .on_click(move |_, window, cx| ops::locate_program(&i, window, cx)),
             );
         }
-        if !sideload && id.runner.manages_installs() {
+        if !sideload && manages_installs {
             let i = id.clone();
             menu = menu.item(
                 item("game.common.install_ellipsis", IconName::Download)
@@ -220,14 +220,16 @@ pub(crate) fn build_menu(
                         install::open_install_sheet(i.clone(), window, cx)
                     }),
             );
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.import", IconName::FolderInput)
-                    .disabled(!idle)
-                    .on_click(move |_, window, cx| {
-                        manage::open_import_dialog(i.clone(), window, cx)
-                    }),
-            );
+            if id.runner != Runner::Steam {
+                let i = id.clone();
+                menu = menu.item(
+                    item("game.menu.import", IconName::FolderInput)
+                        .disabled(!idle)
+                        .on_click(move |_, window, cx| {
+                            manage::open_import_dialog(i.clone(), window, cx)
+                        }),
+                );
+            }
             // Steam starts Irori for the shortcut, which offers the install.
             if game.installable {
                 let i = id.clone();
@@ -321,7 +323,7 @@ pub(crate) fn build_menu(
         let store_managed = !sideload
             && id.runner != Runner::Emulation
             && game.third_party_managed_app.is_none()
-            && id.runner.manages_installs();
+            && manages_installs;
         if store_managed {
             let i = id.clone();
             menu = menu.item(
@@ -355,18 +357,24 @@ pub(crate) fn build_menu(
                         }),
                 );
             }
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.move", IconName::FolderInput)
-                    .disabled(!idle || id.runner == Runner::Zoom)
-                    .on_click(move |_, window, cx| manage::open_move_dialog(i.clone(), window, cx)),
-            );
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.change_location", IconName::FolderSearch)
-                    .disabled(!idle)
-                    .on_click(move |_, window, cx| ops::change_install_location(&i, window, cx)),
-            );
+            if id.runner != Runner::Steam {
+                let i = id.clone();
+                menu = menu.item(
+                    item("game.menu.move", IconName::FolderInput)
+                        .disabled(!idle || id.runner == Runner::Zoom)
+                        .on_click(move |_, window, cx| {
+                            manage::open_move_dialog(i.clone(), window, cx)
+                        }),
+                );
+                let i = id.clone();
+                menu = menu.item(
+                    item("game.menu.change_location", IconName::FolderSearch)
+                        .disabled(!idle)
+                        .on_click(move |_, window, cx| {
+                            ops::change_install_location(&i, window, cx)
+                        }),
+                );
+            }
             menu = menu.separator();
         }
         if crate::mods::applies(&game) {
@@ -727,7 +735,7 @@ pub(crate) fn build_menu(
     // installable archive (such as eXo `.zip` packs), where Uninstall removes
     // only the extracted folder and preserves the archive.
     if (game.is_installed || sideload)
-        && id.runner.manages_installs()
+        && manages_installs
         && (id.runner != Runner::Emulation || game.installable)
     {
         menu = menu.separator();

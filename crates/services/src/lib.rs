@@ -73,6 +73,7 @@ pub mod screen;
 pub mod screenshots;
 pub mod scripts;
 pub mod search;
+pub mod workshop;
 pub use irori_app_update::self_update;
 pub mod sessions;
 pub mod settings;

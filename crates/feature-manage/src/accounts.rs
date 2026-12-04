@@ -75,6 +75,7 @@ pub struct AccountsView {
     logging_out: BTreeSet<(Runner, String)>,
     disconnecting: BTreeSet<Runner>,
     steam_ops: Entity<crate::steam_library::SteamLibraryOps>,
+    aurelia_ops: Entity<detail::aurelia::AureliaOps>,
     eos_overlay: Option<Entity<epic_tools::EosOverlayPanel>>,
     egl_sync: Option<Entity<epic_tools::EglSyncPanel>>,
     xbox_market: Entity<InputState>,
@@ -108,6 +109,10 @@ impl AccountsView {
         crate::i18n::register();
         let m = models(cx).clone();
         let steam_ops = crate::steam_library::steam_library_ops(cx);
+        let aurelia_ops = detail::aurelia::aurelia_ops(cx);
+        if !aurelia_ops.read(cx).checked {
+            detail::aurelia::refresh_discovery(cx);
+        }
         let (eos_overlay, egl_sync) = match epic_tools::epic_store(cx) {
             Some(epic) => (
                 Some(cx.new(|cx| epic_tools::EosOverlayPanel::new(epic.clone(), window, cx))),
@@ -129,6 +134,7 @@ impl AccountsView {
                 this.rebuild(cx);
             }),
             cx.observe(&steam_ops, |_, _, cx| cx.notify()),
+            cx.observe(&aurelia_ops, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &xbox_market,
                 window,
@@ -157,6 +163,7 @@ impl AccountsView {
             logging_out: BTreeSet::new(),
             disconnecting: BTreeSet::new(),
             steam_ops,
+            aurelia_ops,
             eos_overlay,
             egl_sync,
             xbox_market,

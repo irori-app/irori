@@ -650,7 +650,7 @@ pub fn client_action(id: &GameId, action: ClientAction, window: &mut Window, cx:
 /// Install `id` as its page's Install does: the install sheet, or the
 /// store's own client for games Irori doesn't install.
 pub fn install(id: &GameId, window: &mut Window, cx: &mut App) {
-    if id.runner.manages_installs() {
+    if backend(cx).store_manages_installs(id.runner) {
         crate::install::open_install_sheet(id.clone(), window, cx);
     } else {
         client_action(id, ClientAction::Install, window, cx);
