@@ -319,6 +319,10 @@ pub struct Inner {
     /// Number of active `refresh_all` calls; suppresses redundant event-loop
     /// `rebuild_library` calls until `refresh_all` performs a single rebuild.
     refresh_in_progress: std::sync::atomic::AtomicUsize,
+    /// Set by the event loop when a `LibraryChanged`/`GameChanged` event is
+    /// deferred to an in-flight `refresh_all` so no event is dropped across
+    /// subscribe/drain/drop boundaries.
+    refresh_dirty: AtomicBool,
     /// Library revision produced by the most recent `refresh_all` rebuild, so
     /// trailing `LibraryChanged` events from that refresh are not rebuilt twice
     /// without letting non-rebuild `LibraryUpdated` pokes suppress real changes.
@@ -457,6 +461,7 @@ impl Backend {
             vndb: Default::default(),
             ggdeals: Default::default(),
             refresh_in_progress: std::sync::atomic::AtomicUsize::new(0),
+            refresh_dirty: AtomicBool::new(false),
             last_refresh_rev: std::sync::atomic::AtomicU64::new(0),
             steamgrid: Default::default(),
             bus,
@@ -785,7 +790,7 @@ impl Backend {
                 };
                 match next {
                     Ok(Event::LibraryChanged(_) | Event::GameChanged(_)) => {
-                        if b.refresh_in_progress.load(Ordering::Acquire) > 0 {
+                        if b.defer_rebuild_to_refresh() {
                             continue;
                         }
                         // Coalesce bursts of library/game changes while keeping all
@@ -796,7 +801,7 @@ impl Backend {
                             &mut pending,
                             b.last_refresh_rev.load(Ordering::Acquire),
                         );
-                        if should_rebuild && b.refresh_in_progress.load(Ordering::Acquire) == 0 {
+                        if should_rebuild && !b.defer_rebuild_to_refresh() {
                             b.rebuild_library();
                         }
                         if closed && pending.is_empty() {
@@ -1263,14 +1268,31 @@ impl Backend {
         changed
     }
 
+    /// If a `refresh_all` is currently running, defer a library rebuild to it
+    /// via `refresh_dirty` (`SeqCst`) so no `LibraryChanged`/`GameChanged` event
+    /// is lost across subscribe, drain, or guard-drop boundaries. Returns `true`
+    /// when the caller should skip calling `rebuild_library()`.
+    fn defer_rebuild_to_refresh(&self) -> bool {
+        if self.refresh_in_progress.load(Ordering::SeqCst) > 0 {
+            self.refresh_dirty.store(true, Ordering::SeqCst);
+            if self.refresh_in_progress.load(Ordering::SeqCst) > 0 {
+                return true;
+            }
+            if !self.refresh_dirty.swap(false, Ordering::SeqCst) {
+                return true;
+            }
+        }
+        false
+    }
+
     pub async fn refresh_all(&self, full: bool) {
         struct RefreshGuard<'a>(&'a std::sync::atomic::AtomicUsize);
         impl Drop for RefreshGuard<'_> {
             fn drop(&mut self) {
-                self.0.fetch_sub(1, Ordering::Release);
+                self.0.fetch_sub(1, Ordering::SeqCst);
             }
         }
-        self.refresh_in_progress.fetch_add(1, Ordering::Acquire);
+        self.refresh_in_progress.fetch_add(1, Ordering::SeqCst);
         let _guard = RefreshGuard(&self.refresh_in_progress);
         let mut rx = self.subscribe();
 
@@ -1308,10 +1330,16 @@ impl Backend {
                 ) => break,
             }
         }
+        saw_change |= self.refresh_dirty.swap(false, Ordering::SeqCst);
         if saw_change {
             self.rebuild_library();
         }
         drop(_guard);
+        if self.refresh_in_progress.load(Ordering::SeqCst) == 0
+            && self.refresh_dirty.swap(false, Ordering::SeqCst)
+        {
+            self.rebuild_library();
+        }
         if !offline {
             self.refresh_updates().await;
         }

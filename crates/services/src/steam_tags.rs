@@ -71,7 +71,6 @@ impl SteamTagsService {
         }
     }
 
-    /// Fill in the tags of a game whose Steam app is `app`, named in
     /// Whether [`Self::complete`] would modify `game.store_tags`.
     pub fn would_complete(
         &self,
@@ -105,6 +104,7 @@ impl SteamTagsService {
         iter.next().is_some()
     }
 
+    /// Fill in the tags of a game whose Steam app is `app`, named in
     /// `language`, from what is known: at most `limit` (see [`kept`]). Tags
     /// without a name in that language fall back to English.
     pub fn complete(&self, game: &mut GameInfo, language: &str, app: Option<u32>, limit: u32) {

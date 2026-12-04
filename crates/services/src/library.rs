@@ -643,7 +643,7 @@ impl Backend {
         let mut snapshot = LibrarySnapshot::new(revision, grouped, owners);
         snapshot.hidden_locked = self.hidden_locked();
         *self.library.write() = Arc::new(snapshot);
-        if self.refresh_in_progress.load(Ordering::Acquire) > 0 {
+        if self.refresh_in_progress.load(Ordering::SeqCst) > 0 {
             self.last_refresh_rev.store(revision, Ordering::Release);
         }
         self.bus.emit(Event::LibraryUpdated(revision));

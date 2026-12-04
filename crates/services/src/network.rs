@@ -128,8 +128,9 @@ async fn ask_online() -> Option<bool> {
 fn connectivity_hint()
 -> Option<windows_sys::Win32::Networking::WinSock::NL_NETWORK_CONNECTIVITY_HINT> {
     use std::sync::OnceLock;
+    use windows_sys::Win32::Foundation::FreeLibrary;
     use windows_sys::Win32::Networking::WinSock::NL_NETWORK_CONNECTIVITY_HINT;
-    use windows_sys::Win32::System::LibraryLoader::{FreeLibrary, GetProcAddress, LoadLibraryW};
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     type GetHint = unsafe extern "system" fn(*mut NL_NETWORK_CONNECTIVITY_HINT) -> u32;
 
     static GET_HINT: OnceLock<Option<GetHint>> = OnceLock::new();
