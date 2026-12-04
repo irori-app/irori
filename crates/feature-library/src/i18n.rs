@@ -4,7 +4,7 @@
 use std::sync::Once;
 
 use irori_core::StatusKind;
-use irori_services::LibrarySort;
+use irori_services::{LibrarySort, ScoreProvider};
 use irori_ui::i18n::{Catalogs, t, t_args};
 
 /// One flat JSON catalog per interface language, English first.
@@ -84,6 +84,27 @@ pub(crate) fn sort_label(sort: LibrarySort) -> String {
         LibrarySort::Rating => "library.sort.rating",
     };
     t(key).to_string()
+}
+
+/// Name of a review score provider (`Any` translated, brand names untouched).
+pub(crate) fn score_provider_label(provider: ScoreProvider) -> String {
+    match provider {
+        ScoreProvider::Default => t("library.sort.score_provider.any").to_string(),
+        other => other.brand_name().to_string(),
+    }
+}
+
+/// Name of a sort order, naming the active review score provider when set.
+pub(crate) fn sort_summary_label(sort: LibrarySort, provider: ScoreProvider) -> String {
+    if sort == LibrarySort::Score && !provider.is_default() {
+        t_args(
+            "library.sort.score_with_provider",
+            &[("provider", provider.brand_name())],
+        )
+        .to_string()
+    } else {
+        sort_label(sort)
+    }
 }
 
 /// "45 min", "2 h", "2 h 5 min", "1,234 h".

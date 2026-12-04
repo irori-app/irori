@@ -591,7 +591,10 @@ impl LibraryView {
                 .date_added
                 .as_deref()
                 .or_else(|| lib.user.first_seen.get(&key).map(String::as_str));
-            let sort = self.filters.read(cx).filter().sort;
+            let (sort, score_provider) = {
+                let f = self.filters.read(cx).filter();
+                (f.sort, f.score_provider)
+            };
             let backlog_grouped =
                 self.frame.groups.first().is_some_and(|g| {
                     matches!(g.kind, GroupKind::Status(_) | GroupKind::Playtime(_))
@@ -599,6 +602,7 @@ impl LibraryView {
             crate::format::card_metadata(
                 crate::format::CardMetadataOptions {
                     sort,
+                    score_provider,
                     backlog_grouped,
                     cover_playtime: self.ui_prefs.cover_playtime,
                     tile_width_rem: width.0,

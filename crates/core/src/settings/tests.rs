@@ -675,6 +675,7 @@ fn list_columns_defaults_and_round_trip() {
     assert!(cols.last_played);
     assert!(cols.status);
     assert_eq!(cols.compat, cfg!(target_os = "linux"));
+    assert!(!cols.score);
     let ui: UiPrefs = serde_json::from_str("{}").unwrap();
     assert_eq!(ui.library_list_columns, cols);
     assert_eq!(ui.cover_compat_badges, cfg!(target_os = "linux"));
@@ -687,6 +688,7 @@ fn list_columns_defaults_and_round_trip() {
             last_played: true,
             status: false,
             compat: true,
+            score: true,
         },
         ..UiPrefs::default()
     };
@@ -694,6 +696,7 @@ fn list_columns_defaults_and_round_trip() {
     assert_eq!(value["libraryListColumns"]["size"], Value::Bool(true));
     assert_eq!(value["libraryListColumns"]["store"], Value::Bool(false));
     assert_eq!(value["libraryListColumns"]["compat"], Value::Bool(true));
+    assert_eq!(value["libraryListColumns"]["score"], Value::Bool(true));
     assert_eq!(
         value["coverCompatBadges"],
         Value::Bool(!cfg!(target_os = "linux"))

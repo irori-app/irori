@@ -99,6 +99,7 @@ fn narrowing_only(filter: &ViewFilter) -> ViewFilter {
     ViewFilter {
         query: String::new(),
         sort: LibrarySort::default(),
+        score_provider: irori_services::ScoreProvider::Default,
         descending: false,
         group: Grouping::None,
         ..filter.clone()

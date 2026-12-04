@@ -44,12 +44,14 @@ impl LibraryView {
         let tabs = self.render_view_tabs(filter, trailing, cx);
         let emulated_bar = self.render_emulated_systems_bar(filter, cx);
         let toolbar = self.render_toolbar(filter, cx);
+        let score_banner = self.render_score_fetch_banner(filter, cx);
         v_flex()
             .w_full()
             .gap_2()
             .children(tabs)
             .children(emulated_bar)
             .child(toolbar)
+            .children(score_banner)
             .into_any_element()
     }
 
@@ -71,7 +73,7 @@ impl LibraryView {
         let group = filter.group;
         let panel = self.filters_panel.clone();
         let filters_tooltip = {
-            let order = crate::i18n::sort_label(sort);
+            let order = crate::i18n::sort_summary_label(sort, filter.score_provider);
             let mut parts = vec![
                 t("library.toolbar.filters_tooltip").to_string(),
                 t_args("library.toolbar.filters_sort_summary", &[("order", &order)]).to_string(),

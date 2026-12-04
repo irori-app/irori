@@ -231,29 +231,38 @@ fn narrow_lists_drop_columns_in_order() {
         last_played: true,
         status: true,
         compat: true,
+        score: true,
     };
-    assert_eq!(cols(90.0, all), [true; 7]);
-    assert_eq!(cols(69.0, all), [true, false, true, true, true, true, true]);
+    assert_eq!(cols(96.0, all), [true; 8]);
+    // Drops size, then compat, then score, then store, then playtime, then last played.
+    assert_eq!(
+        cols(75.0, all),
+        [true, false, true, true, true, true, true, true]
+    );
+    assert_eq!(
+        cols(66.0, all),
+        [true, false, true, true, true, false, true, true]
+    );
     assert_eq!(
         cols(60.0, all),
-        [true, false, true, true, true, false, true]
+        [true, false, true, true, true, false, false, true]
     );
     assert_eq!(
         cols(52.0, all),
-        [false, false, true, true, true, false, true]
+        [false, false, true, true, true, false, false, true]
     );
     assert_eq!(
         cols(50.0, all),
-        [false, false, false, true, true, false, true]
+        [false, false, false, true, true, false, false, true]
     );
     assert_eq!(
         cols(20.0, all),
-        [false, false, false, false, true, false, true]
+        [false, false, false, false, true, false, false, true]
     );
     // Respects disabled columns even on wide windows, including status.
     let default = ListColumns::default();
     assert_eq!(
-        cols(90.0, default),
+        cols(96.0, default),
         [
             true,
             false,
@@ -261,6 +270,7 @@ fn narrow_lists_drop_columns_in_order() {
             true,
             true,
             cfg!(target_os = "linux"),
+            false,
             true
         ]
     );
@@ -271,10 +281,11 @@ fn narrow_lists_drop_columns_in_order() {
         last_played: false,
         status: false,
         compat: true,
+        score: true,
     };
     assert_eq!(
-        cols(90.0, minimal),
-        [false, true, false, false, false, true, true]
+        cols(96.0, minimal),
+        [false, true, false, false, false, true, true, true]
     );
 }
 
