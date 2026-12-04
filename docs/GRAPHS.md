@@ -220,7 +220,7 @@ flowchart LR
 
 ## 5. Rust 2018+ submodule split pattern
 
-When a `.rs` file approaches 600 to 800 lines, split it into a thin `<area>.rs` sibling facade plus cohesive `<area>/*.rs` submodules instead of growing a monolith, exceeding the 1,500-line `*.rs` PR limit, or breaking external import paths. Real examples on `main` include `crates/core/src/settings.rs` + `crates/core/src/settings/`, `crates/feature-settings/src/form.rs` + `crates/feature-settings/src/form/`, `crates/feature-library/src/view.rs` + `crates/feature-library/src/view/`, and `crates/feature-settings/src/hud/panel.rs` + `crates/feature-settings/src/hud/panel/`.
+When a `.rs` file approaches 600 to 800 lines, split it into a thin `<area>.rs` sibling facade plus cohesive `<area>/*.rs` submodules instead of growing a monolith or breaking external import paths. Real examples on `main` include `crates/core/src/settings.rs` + `crates/core/src/settings/`, `crates/feature-settings/src/form.rs` + `crates/feature-settings/src/form/`, `crates/feature-library/src/view.rs` + `crates/feature-library/src/view/`, and `crates/feature-settings/src/hud/panel.rs` + `crates/feature-settings/src/hud/panel/`.
 
 ```mermaid
 flowchart LR

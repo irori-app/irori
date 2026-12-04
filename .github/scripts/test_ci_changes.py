@@ -34,6 +34,7 @@ class CiChangesTests(unittest.TestCase):
                 ".github/ISSUE_TEMPLATE/bug_report.yml",
                 ".github/scripts/pr_rules.py",
                 ".github/workflows/pr-rules.yml",
+                ".github/workflows/pr-large-label.yml",
                 ".github/workflows/website.yml",
                 ".github/workflows/check-aria2-release.yml",
                 "website/src/data/site.ts",

@@ -27,6 +27,6 @@ Follow [AGENTS.md](../AGENTS.md) as Irori's authoritative engineering contract b
 
 - Run `cargo fmt --all -- --check`, targeted `-p <crate>` clippy (`--all-targets --profile ci -- -D warnings`) and tests while iterating, and `--workspace` (`xvfb-run -a` on headless Linux) for shared crates or before opening a PR.
 - Run `python3 -m unittest discover -s .github/scripts -p "test_*.py"` and `python3 .github/scripts/check_agent_docs.py`.
-- Validate the PR body file with `python3 .github/scripts/pr_rules.py` (`## Plain-language summary` before `## Technical details`, `<= 1,500` added `*.rs` lines) before `gh pr create`.
+- Validate the PR body file with `python3 .github/scripts/pr_rules.py` (`## Plain-language summary` before `## Technical details`; PRs over 1,500 added `*.rs` lines are auto-labeled `large-pr` without blocking) before `gh pr create`.
 - Preview meaningful visual changes in `/tmp/irori-mockup-<slug>.html` (dark/light + 5 aspect ratios, `DESIGN.md` tokens) before compiling Rust, and verify dark/light screenshots (`pr_shot.sh --preset`; never commit mockups or PNGs).
 - Keep `[lints] workspace = true` (`unsafe_code = "forbid"` in 42/48 crates, `unwrap_used = "deny"`), avoid unchecked UTF-8 byte slicing (`&s[a..b]`) and `/usr/bin/true` in tests, and keep offline tests passing on Linux, macOS, and Windows.

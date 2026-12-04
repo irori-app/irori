@@ -5,7 +5,9 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
+import pr_rules
 from pr_rules import (
     LARGE_PR_LABEL,
     LARGE_RS_WARN_LINES,
@@ -14,11 +16,14 @@ from pr_rules import (
     body_has_visual_attachment,
     check,
     check_body,
+    check_large_pr,
     check_large_rs_files,
     check_ui_screenshots,
     is_ui_path,
     main,
     rs_added_from_numstat,
+    rs_added_from_pr_files,
+    sync_large_pr_label,
 )
 
 VALID_BODY = """## Plain-language summary
@@ -82,15 +87,134 @@ class PullRequestRules(unittest.TestCase):
             body="Bumps serde from 1.0.1 to 1.0.2.",
         )
 
-    def test_rust_diff_size_limit(self):
+    def test_rust_diff_size_is_non_blocking_advisory(self):
         self.ok("feat: add feature", "feat/small-feature", rs_added=RS_ADDED_MAX)
-        self.broken("feat: add feature", "feat/large-feature", rs_added=RS_ADDED_MAX + 1)
-        self.ok(
-            "feat: add feature",
-            "feat/large-feature",
-            rs_added=RS_ADDED_MAX + 1,
-            labels=[LARGE_PR_LABEL],
+        self.ok("feat: add feature", "feat/large-feature", rs_added=RS_ADDED_MAX + 1)
+        self.assertEqual(check_large_pr(RS_ADDED_MAX), [])
+        warnings = check_large_pr(RS_ADDED_MAX + 1)
+        self.assertEqual(len(warnings), 1, warnings)
+        self.assertIn(LARGE_PR_LABEL, warnings[0])
+        self.assertEqual(check_large_pr(RS_ADDED_MAX + 1, bot=True), [])
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = main([
+                "--title", "feat: add large feature",
+                "--head", "feat/large-feature",
+                "--rs-added", str(RS_ADDED_MAX + 1),
+            ])
+        self.assertEqual(rc, 0)
+        self.assertIn("warning:", buf.getvalue())
+        self.assertIn(LARGE_PR_LABEL, buf.getvalue())
+        self.assertIn("OK:", buf.getvalue())
+
+    def test_rs_added_from_pr_files_skips_non_rs_and_excluded_crates(self):
+        files = [
+            {"filename": "crates/core/src/lib.rs", "additions": 900},
+            {"filename": "crates/gpui-pre-linux/src/client.rs", "additions": 4000},
+            {"filename": "README.md", "additions": 2000},
+            {"filename": "crates/services/src/lib.rs", "additions": 700},
+        ]
+        self.assertEqual(
+            rs_added_from_pr_files(files, excluded_prefixes=("crates/gpui-pre-linux",)),
+            1600,
         )
+
+    def test_sync_large_pr_label_adds_keeps_removes_and_skips_bots(self):
+        self.assertEqual(
+            sync_large_pr_label(
+                repo="irori-app/irori",
+                pr_number=42,
+                head="dependabot/cargo/serde-1.0.2",
+                token="test-token",
+            ),
+            ("skipped-bot", 0),
+        )
+
+        # Adds label when over threshold and not yet present.
+        calls: list[tuple[str, str]] = []
+
+        def fake_request(url, *, token, method="GET", payload=None):
+            calls.append((method, url))
+            if method == "POST" and url.endswith("/labels") and "/issues/" not in url:
+                return 422, {"message": "already_exists"}, None
+            return 200, [], None
+
+        with (
+            mock.patch.object(pr_rules, "load_excluded_crates", return_value=()),
+            mock.patch.object(
+                pr_rules,
+                "_github_api_get_all",
+                side_effect=[
+                    [{"filename": "crates/core/src/lib.rs", "additions": RS_ADDED_MAX + 10}],
+                    [],
+                ],
+            ),
+            mock.patch.object(pr_rules, "_github_api_request", side_effect=fake_request),
+        ):
+            action, rs_added = sync_large_pr_label(
+                repo="irori-app/irori",
+                pr_number=42,
+                head="feat/big-change",
+                token="test-token",
+            )
+        self.assertEqual((action, rs_added), ("added", RS_ADDED_MAX + 10))
+        self.assertEqual(
+            calls,
+            [
+                ("POST", "https://api.github.com/repos/irori-app/irori/labels"),
+                ("POST", "https://api.github.com/repos/irori-app/irori/issues/42/labels"),
+            ],
+        )
+
+        # Keeps label without writing when already present.
+        with (
+            mock.patch.object(pr_rules, "load_excluded_crates", return_value=()),
+            mock.patch.object(
+                pr_rules,
+                "_github_api_get_all",
+                side_effect=[
+                    [{"filename": "crates/core/src/lib.rs", "additions": RS_ADDED_MAX + 10}],
+                    [{"name": LARGE_PR_LABEL}],
+                ],
+            ),
+            mock.patch.object(pr_rules, "_github_api_request") as mocked_req,
+        ):
+            action, rs_added = sync_large_pr_label(
+                repo="irori-app/irori",
+                pr_number=42,
+                head="feat/big-change",
+                token="test-token",
+            )
+        self.assertEqual((action, rs_added), ("kept", RS_ADDED_MAX + 10))
+        mocked_req.assert_not_called()
+
+        # Removes label when PR shrinks back to threshold or below.
+        with (
+            mock.patch.object(pr_rules, "load_excluded_crates", return_value=()),
+            mock.patch.object(
+                pr_rules,
+                "_github_api_get_all",
+                side_effect=[
+                    [{"filename": "crates/core/src/lib.rs", "additions": RS_ADDED_MAX}],
+                    [{"name": LARGE_PR_LABEL}],
+                ],
+            ),
+            mock.patch.object(
+                pr_rules,
+                "_github_api_request",
+                return_value=(200, None, None),
+            ) as mocked_del,
+        ):
+            action, rs_added = sync_large_pr_label(
+                repo="irori-app/irori",
+                pr_number=42,
+                head="feat/big-change",
+                token="test-token",
+            )
+        self.assertEqual((action, rs_added), ("removed", RS_ADDED_MAX))
+        mocked_del.assert_called_once()
+        self.assertEqual(mocked_del.call_args.kwargs["method"], "DELETE")
 
     def test_rs_added_from_numstat_ignores_binary_entries(self):
         sample = "120\t5\tcrates/core/src/lib.rs\n-\t-\tassets/icon.bin\n30\t10\tcrates/ui/src/lib.rs\n"

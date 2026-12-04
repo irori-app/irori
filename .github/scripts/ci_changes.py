@@ -33,6 +33,7 @@ DOCS_ONLY_EXACT = frozenset({
     ".github/copilot-instructions.md",
     ".github/CODEOWNERS",
     ".github/workflows/pr-rules.yml",
+    ".github/workflows/pr-large-label.yml",
     ".github/workflows/website.yml",
     ".github/workflows/check-aria2-release.yml",
 })
