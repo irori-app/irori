@@ -258,11 +258,10 @@ export const en = {
       figures: {
         memory: 'of memory, in one process',
         cpu: 'CPU while it sits idle',
-        binary: 'for the whole program',
         languages: 'languages, switchable live',
       },
       versus: 'Memory with the window open',
-      irori: 'Irori 1.1.0, one process',
+      irori: 'Irori 1.5.0, one process',
       heroic: 'Heroic 2.22.4, seven processes (0.2.0 baseline)',
       note: 'Measured on Linux (CachyOS, Wayland, RX 9070 XT): 122.4 MiB empty, 147.7 MiB with 1,000 seeded games, and 385.1 MiB on a 1,440-game real library. Shipped release builds use mimalloc by default, and on Linux Irori releases its Vulkan GPU context when closed to tray. Heroic figure is from the 0.2.0 empty-profile baseline.',
       link: 'How Irori stays fast',
