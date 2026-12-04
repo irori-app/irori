@@ -60,7 +60,17 @@ located in the folder CrossOver's own preferences name (`BottleDir` in
 "CrossOver bottles folder" points elsewhere. Create the bottle in CrossOver first. Irori uses
 `CX_BOTTLE` and `CX_BOTTLE_PATH`, including for setup and wineserver commands, and
 does not initialize an external bottle. Uninstall refuses to delete a shared CrossOver bottle; keep the prefix and manage it in CrossOver. Whisky uses its runtime with an Irori
-prefix; existing Whisky bottles are not imported automatically.
+prefix; existing Whisky bottles are not imported automatically for standalone store installs.
+
+### Windows Steam bottles (macOS)
+
+On macOS, Irori can scan, install, and launch Windows-only Steam games through a Windows Steam client installed inside a Wine or CrossOver bottle (`iroriMacSteamBottle`), while keeping native macOS Steam games launching through native macOS Steam:
+
+- `Stores > Steam` shows a "Windows Steam bottle" card that scans CrossOver bottles (`cxbottle.conf` plus `drive_c/Program Files (x86)/Steam/steam.exe`), Whisky bottles (`~/Library/Containers/com.isaacmarovitz.Whisky/Bottles/`), and Irori's managed `<prefixes>/Steam` prefix so you can select an existing bottle in one click.
+- Clicking "Create managed Steam prefix" downloads Valve's official `SteamSetup.exe` from `cdn.fastly.steamstatic.com` on explicit user action (never silently) and installs it into `<prefixes>/Steam` with the best available macOS Wine, Game Porting Toolkit, or Sikarugir runtime.
+- Irori reads the bottle's `steamapps/libraryfolders.vdf`, translating Windows drive paths (`C:\...`, `Z:\...`, and custom drive letters) to POSIX paths through `<bottle>/dosdevices/` while rejecting `..` path traversal. Installed bottle games are merged alongside native macOS Steam installs without duplicating games already installed natively, and `watch` tracks Windows game executables running under `wine64-preloader` or CrossOver `wineloader`.
+- Multi-account switching inside a bottle updates both `<bottle_steam>/config/loginusers.vdf` and `<bottle>/user.reg` (`[Software\\Valve\\Steam]` `"AutoLoginUser"`) with `.irori-backup` copies and read-back verification, and runs `steam.exe -shutdown` strictly scoped to that bottle's Wine/CrossOver prefix so native macOS Steam is never interrupted.
+- Opening a Windows-only Steam game on macOS when no bottle is configured displays a 1-click "Set up Windows Steam bottle" button that navigates straight to `Stores > Steam`.
 
 Winetricks runs with the Homebrew (`/opt/homebrew/bin`, `/usr/local/bin`) and
 MacPorts (`/opt/local/bin`) folders added to `PATH`, which an app started from

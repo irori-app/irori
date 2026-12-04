@@ -111,17 +111,29 @@ pub(crate) fn installed(
 ) -> GameInfo {
     let native = HostPlatform::current().native();
     let base = base(&app.app_id, &app.name, Art::of(&app.app_id, local, remote));
+    let platform = if app.in_bottle {
+        InstallPlatform::Windows
+    } else {
+        native
+    };
+    let platforms = if app.in_bottle {
+        vec![InstallPlatform::Windows]
+    } else {
+        base.platforms.clone()
+    };
     GameInfo {
-        // Steam still starts it, but the build is Windows': Proton runs it.
-        // What changes inside its folder (ReShade) has to know.
-        is_linux_native: base.is_linux_native && !app.windows_build,
+        // Steam still starts it, but the build is Windows': Proton or a
+        // macOS Windows Steam bottle runs it.
+        is_linux_native: !app.in_bottle && base.is_linux_native && !app.windows_build,
+        is_mac_native: !app.in_bottle && base.is_mac_native,
+        platforms,
         is_installed: true,
         install: Some(InstalledInfo {
             install_path: app.install_path.to_string_lossy().into_owned(),
             install_size: format_bytes(app.size_on_disk),
             install_size_bytes: app.size_on_disk,
             version: app.build_id.clone(),
-            platform: native,
+            platform,
             ..Default::default()
         }),
         installable: false,
@@ -154,6 +166,7 @@ pub(crate) fn same(a: &GameInfo, b: &GameInfo) -> bool {
         && a.title == b.title
         && a.is_installed == b.is_installed
         && a.is_linux_native == b.is_linux_native
+        && a.is_mac_native == b.is_mac_native
         && a.store_hidden == b.store_hidden
         && (
             &a.art_cover,
@@ -168,12 +181,21 @@ pub(crate) fn same(a: &GameInfo, b: &GameInfo) -> bool {
             &b.art_square,
             &b.art_wide,
         )
-        && a.install
-            .as_ref()
-            .map(|i| (&i.install_path, &i.version, i.install_size_bytes))
-            == b.install
-                .as_ref()
-                .map(|i| (&i.install_path, &i.version, i.install_size_bytes))
+        && a.install.as_ref().map(|i| {
+            (
+                &i.install_path,
+                &i.version,
+                i.install_size_bytes,
+                i.platform,
+            )
+        }) == b.install.as_ref().map(|i| {
+            (
+                &i.install_path,
+                &i.version,
+                i.install_size_bytes,
+                i.platform,
+            )
+        })
 }
 
 /// Steam's name for the store language matching Irori's `uiLanguage`.
@@ -225,6 +247,16 @@ pub(crate) fn extra_info(id: &str, details: &AppDetails) -> ExtraInfo {
         })
         .collect();
     let nonempty = |s: &str| (!s.trim().is_empty()).then(|| s.to_string());
+    let mut supported_platforms = Vec::new();
+    if details.platforms.windows {
+        supported_platforms.push(InstallPlatform::Windows);
+    }
+    if details.platforms.mac {
+        supported_platforms.push(InstallPlatform::Mac);
+    }
+    if details.platforms.linux {
+        supported_platforms.push(InstallPlatform::Linux);
+    }
     ExtraInfo {
         description: nonempty(details.description()),
         short_description: nonempty(&details.short_description),
@@ -254,6 +286,7 @@ pub(crate) fn extra_info(id: &str, details: &AppDetails) -> ExtraInfo {
             .controller_support
             .as_deref()
             .and_then(irori_core::ControllerSupport::from_steam),
+        supported_platforms,
     }
 }
 

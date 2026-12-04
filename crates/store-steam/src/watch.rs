@@ -72,6 +72,7 @@ impl SteamGameWatch {
     /// the game.
     fn is_game_process(&self, exe: Option<&std::path::Path>, cmd: &[String]) -> bool {
         is_reaper_for(&self.app_id, cmd)
+            || is_direct_install_program(&self.install_path, exe, cmd)
             || irori_core::process::runs_from(&self.install_path, exe, cmd)
     }
 
@@ -301,20 +302,17 @@ fn is_reaper_for(app_id: &str, cmd: &[String]) -> bool {
     cmd.iter().take_while(|a| *a != "--").any(|a| *a == wanted)
 }
 
-fn path_matches_install_prefix(
-    candidate: &str,
-    install_path: &str,
-    allow_space_boundary: bool,
-) -> bool {
+fn path_matches_install_prefix(candidate: &str, install_path: &str) -> bool {
     let normalize = |s: &str| s.replace('\\', "/").to_lowercase();
     let folder = normalize(install_path.trim_end_matches(['\\', '/']));
     if folder.len() < 6 {
         return false;
     }
     let n = normalize(candidate);
-    let matches_tail = |rest: &str| {
-        rest.is_empty() || rest.starts_with('/') || (allow_space_boundary && rest.starts_with(' '))
-    };
+    // `install_path` is a directory, so a child executable always follows it
+    // with `/` (never a bare space, which would falsely match sibling games
+    // like `Hades II` against `Hades`).
+    let matches_tail = |rest: &str| rest.is_empty() || rest.starts_with('/');
     if let Some(rest) = n.strip_prefix(&folder)
         && matches_tail(rest)
     {
@@ -326,6 +324,16 @@ fn path_matches_install_prefix(
         && n.as_bytes()[0].is_ascii_alphabetic()
         && n.as_bytes()[1] == b':'
         && let Some(rest) = n[2..].strip_prefix(tail_no_drive)
+        && matches_tail(rest)
+    {
+        return true;
+    }
+    // Wine/CrossOver bottles map `<bottle>/drive_c/...` to `C:\...`.
+    if let Some((_, drive_c_tail)) = folder.split_once("/drive_c/")
+        && !drive_c_tail.is_empty()
+        && let Some(rest) = n
+            .strip_prefix("c:/")
+            .and_then(|s| s.strip_prefix(drive_c_tail))
         && matches_tail(rest)
     {
         return true;
@@ -350,23 +358,56 @@ fn path_matches_install_prefix(
     false
 }
 
-/// Whether the process's own executable (`exe` or `cmd[0]`, not a trailing
-/// argument passed to `reaper`, `pv-adverb`, `proton` or Wine's `steam.exe`)
-/// lives inside `install_path` (including Proton's `S:\steamapps\common\...`
-/// mount of the Steam library folder).
+/// Whether `program` is a Wine/CrossOver loader executable whose first Windows
+/// executable argument is the actual game process (macOS Wine/CrossOver/GPTK).
+fn is_wine_loader(program: &str) -> bool {
+    let trimmed = program.trim().trim_matches('"');
+    let name = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "wine" | "wine64" | "wine-preloader" | "wine64-preloader" | "wineloader" | "wineloader64"
+    )
+}
+
+/// Whether the process's own executable (`exe` or `cmd[0]`, or the launched
+/// `.exe` argument passed to `wine64-preloader` / `wineloader` on macOS, not a
+/// trailing argument passed to `reaper`, `pv-adverb`, `proton` or Wine's
+/// `steam.exe`) lives inside `install_path` (including Proton's
+/// `S:\steamapps\common\...` and bottle `C:\...\steamapps\common\...` mounts).
 fn is_direct_install_program(
     install_path: &str,
     exe: Option<&std::path::Path>,
     cmd: &[String],
 ) -> bool {
-    exe.is_some_and(|e| path_matches_install_prefix(&e.to_string_lossy(), install_path, false))
+    if exe.is_some_and(|e| path_matches_install_prefix(&e.to_string_lossy(), install_path))
         || cmd
             .first()
-            .is_some_and(|a| path_matches_install_prefix(a, install_path, true))
+            .is_some_and(|a| path_matches_install_prefix(a, install_path))
+    {
+        return true;
+    }
+    let wine_host = exe.is_some_and(|e| is_wine_loader(&e.to_string_lossy()))
+        || cmd.first().is_some_and(|a| is_wine_loader(a));
+    if wine_host {
+        let mut iter = cmd.iter().skip(1);
+        while let Some(arg) = iter.next() {
+            if arg == "--bottle" {
+                let _ = iter.next();
+                continue;
+            }
+            if arg.starts_with('-') {
+                continue;
+            }
+            // The first non-flag program argument handed to the Wine loader is
+            // the Windows executable being started.
+            return path_matches_install_prefix(arg, install_path);
+        }
+    }
+    false
 }
 
 fn command_line_starts_with_install_dir(install_path: &str, command_line: &str) -> bool {
-    path_matches_install_prefix(command_line, install_path, true)
+    path_matches_install_prefix(command_line, install_path)
 }
 
 #[cfg(test)]
@@ -496,6 +537,59 @@ mod tests {
             install,
             None,
             &[r"S:\steamapps\common\BangOnBalls2\Game.exe".into()],
+        ));
+    }
+
+    #[test]
+    fn recognises_macos_wine_and_crossover_bottle_game_executables() {
+        let bottle_install = "/Users/me/Library/Application Support/CrossOver/Bottles/Steam/drive_c/Program Files (x86)/Steam/steamapps/common/Hades";
+        let watch = SteamGameWatch::new(
+            "1145360".into(),
+            bottle_install.into(),
+            PathBuf::from("/nonexistent/appmanifest_1145360.acf"),
+        );
+
+        // wine64-preloader replacing argv[0] with Windows .exe path.
+        assert!(watch.is_direct_process(
+            Some(std::path::Path::new("/opt/wine/bin/wine64-preloader")),
+            &[r"C:\Program Files (x86)\Steam\steamapps\common\Hades\x64\Hades.exe".into()],
+        ));
+        assert!(watch.is_game_process(
+            Some(std::path::Path::new("/opt/wine/bin/wine64-preloader")),
+            &[r"C:\Program Files (x86)\Steam\steamapps\common\Hades\x64\Hades.exe".into()],
+        ));
+
+        // CrossOver wineloader keeping loader in argv[0] and game .exe in argv[1].
+        assert!(
+            watch.is_direct_process(
+                Some(std::path::Path::new(
+                    "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wineloader"
+                )),
+                &[
+                    "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wineloader"
+                        .into(),
+                    "--bottle".into(),
+                    "Steam".into(),
+                    r"C:\Program Files (x86)\Steam\steamapps\common\Hades\x64\Hades.exe".into(),
+                    "-dx11".into(),
+                ],
+            )
+        );
+
+        // Windows Steam itself inside the same bottle must NOT match the game.
+        assert!(!watch.is_direct_process(
+            Some(std::path::Path::new("/opt/wine/bin/wine64-preloader")),
+            &[r"C:\Program Files (x86)\Steam\steam.exe".into()],
+        ));
+        assert!(!watch.is_game_process(
+            Some(std::path::Path::new("/opt/wine/bin/wine64-preloader")),
+            &[r"C:\Program Files (x86)\Steam\steam.exe".into()],
+        ));
+
+        // Another game in the same bottle must NOT match.
+        assert!(!watch.is_direct_process(
+            Some(std::path::Path::new("/opt/wine/bin/wine64-preloader")),
+            &[r"C:\Program Files (x86)\Steam\steamapps\common\Hades II\Ship\Hades2.exe".into()],
         ));
     }
 }

@@ -1592,5 +1592,22 @@
   "manage.epic.egl.sync_again": "Sync again",
   "manage.epic.egl.synced": "Synced with the Epic Games Launcher",
   "manage.epic.egl.unlink": "Unlink",
-  "manage.epic.egl.unlinked": "Unlinked from the Epic Games Launcher"
+  "manage.epic.egl.unlinked": "Unlinked from the Epic Games Launcher",
+  "manage.steam_bottle.title": "Windows Steam bottle",
+  "manage.steam_bottle.tip": "Scan, install, and launch Windows-only Steam games on macOS through a CrossOver bottle, Whisky bottle, or Irori-managed Wine prefix. Native macOS Steam games keep launching through native Steam.",
+  "manage.steam_bottle.create_managed": "Create managed Steam prefix",
+  "manage.steam_bottle.open": "Open Steam in bottle",
+  "manage.steam_bottle.select": "Select",
+  "manage.steam_bottle.active": "Active",
+  "manage.steam_bottle.clear": "Clear",
+  "manage.steam_bottle.rescan": "Detect bottles",
+  "manage.steam_bottle.empty": "No Windows Steam bottles were detected in CrossOver, Whisky, or Irori prefixes yet. Create a managed Steam prefix in one click, or install Steam in a CrossOver or Whisky bottle and detect again.",
+  "manage.steam_bottle.games_zero": "No installed games yet",
+  "manage.steam_bottle.games_one": "1 installed game",
+  "manage.steam_bottle.games_other": "{count} installed games",
+  "manage.steam_bottle.selected_notice": "Using Windows Steam bottle “{name}”",
+  "manage.steam_bottle.cleared_notice": "Cleared Windows Steam bottle selection",
+  "manage.steam_bottle.created_notice": "Created managed Windows Steam prefix",
+  "manage.steam_bottle.create_failed": "Couldn’t create the managed Steam prefix",
+  "manage.steam_bottle.open_failed": "Couldn’t open Windows Steam in the bottle"
 }

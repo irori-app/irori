@@ -7,8 +7,8 @@ use crate::Runner;
 
 use super::{
     AchievementToastPrefs, BackupPrefs, DEFAULT_ART_CACHE_LIMIT, DEFAULT_STEAM_TAG_LIMIT,
-    GameSettings, OverlayPrefs, ProtonCpuLevel, SunshinePrefs, SyncPrefs, UiPrefs,
-    WebDownloadPrefs,
+    GameSettings, MacSteamBottleConfig, OverlayPrefs, ProtonCpuLevel, SunshinePrefs, SyncPrefs,
+    UiPrefs, WebDownloadPrefs,
 };
 
 /// Layout of the Stores → Deals view (`iroriDealsLayout`).
@@ -446,6 +446,15 @@ pub struct AppSettings {
     /// (`iroriWebDownloads`). Irori-only.
     #[serde(rename = "iroriWebDownloads")]
     pub web_downloads: WebDownloadPrefs,
+    /// macOS: configured Windows Steam bottle (CrossOver, Whisky, managed Wine
+    /// prefix, or custom prefix) for scanning and launching Windows-only Steam
+    /// games (`iroriMacSteamBottle`). Irori-only.
+    #[serde(
+        rename = "iroriMacSteamBottle",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mac_steam_bottle: Option<MacSteamBottleConfig>,
 }
 
 impl Default for AppSettings {
@@ -505,6 +514,7 @@ impl Default for AppSettings {
             overlay: OverlayPrefs::default(),
             hud: crate::hud::GlobalHudSettings::default(),
             web_downloads: WebDownloadPrefs::default(),
+            mac_steam_bottle: None,
             game: GameSettings::default(),
             add_desktop_shortcuts: false,
             add_start_menu_shortcuts: false,

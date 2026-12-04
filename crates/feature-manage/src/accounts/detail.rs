@@ -732,6 +732,7 @@ impl AccountsView {
 mod extras;
 mod importer;
 mod steam;
+mod steam_bottle;
 
 fn kpi_pill(label: SharedString, value: String, cx: &gpui_kit::App) -> gpui_kit::Div {
     let theme = cx.theme();
