@@ -1409,7 +1409,7 @@ fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAp
     cx.update(|cx| {
         irori_ui::backend(cx)
             .settings
-            .update_app(|s| s.ui.primary_store = None);
+            .update_app(|s| s.ui.reset_store_priority());
     });
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -1438,7 +1438,7 @@ fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAp
     assert!(vcx.debug_bounds("primary-store-gog").is_some());
     assert!(vcx.debug_bounds("rail-primary-star-gog").is_none());
 
-    // 1-click star marks GOG as primary store.
+    // 1-click star marks GOG as primary store and moves it to index 0 of store_priority.
     click(&mut vcx, "primary-store-gog");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while vcx.update(|_, cx| irori_ui::backend(cx).settings.app().ui.primary_store)
@@ -1451,6 +1451,10 @@ fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAp
         std::thread::sleep(std::time::Duration::from_millis(10));
         vcx.run_until_parked();
     }
+    vcx.update(|_, cx| {
+        let ui = &irori_ui::backend(cx).settings.app().ui;
+        assert_eq!(ui.store_priority.first().copied(), Some(Runner::Gog));
+    });
     vcx.update(|window, cx| {
         window.refresh();
         let _ = window.draw(cx);
@@ -1458,7 +1462,7 @@ fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAp
     vcx.run_until_parked();
     assert!(vcx.debug_bounds("rail-primary-star-gog").is_some());
 
-    // Clicking the active star again clears primary_store back to None.
+    // Clicking the active star again clears primary_store and store_priority back to default.
     click(&mut vcx, "primary-store-gog");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while vcx
@@ -1472,6 +1476,10 @@ fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAp
         std::thread::sleep(std::time::Duration::from_millis(10));
         vcx.run_until_parked();
     }
+    vcx.update(|_, cx| {
+        let ui = &irori_ui::backend(cx).settings.app().ui;
+        assert!(ui.store_priority.is_empty());
+    });
     vcx.update(|window, cx| {
         window.refresh();
         let _ = window.draw(cx);

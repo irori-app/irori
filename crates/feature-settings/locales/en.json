@@ -3139,5 +3139,18 @@
   "settings.controller_map.overview.dpad_or_stick": "D-pad / Left stick",
   "settings.controller_map.overview.buttons_short": "Buttons",
   "settings.controller_map.overview.confirm_short": "Confirm",
-  "settings.controller_map.overview.remap_short": "Remap"
+  "settings.controller_map.overview.remap_short": "Remap",
+  "settings.field.store_priority.label": "Store priority",
+  "settings.field.store_priority.help": "When you own an uninstalled, unplayed game in more than one store, Irori shows the copy from the highest store in this list.",
+  "settings.store_priority.primary": "Primary",
+  "settings.store_priority.not_connected": "Not connected",
+  "settings.store_priority.move_up": "Move up",
+  "settings.store_priority.move_down": "Move down",
+  "settings.store_priority.move_up_named": "Move {store} up",
+  "settings.store_priority.move_down_named": "Move {store} down",
+  "settings.store_priority.show_all": "Show all stores",
+  "settings.store_priority.show_connected": "Show connected stores only",
+  "settings.store_priority.reset": "Reset",
+  "settings.store_priority.reset_tip": "Reset store priority to Irori’s default order",
+  "settings.store_priority.none_connected": "No stores connected yet. Show all stores to set a priority order ahead of time."
 }

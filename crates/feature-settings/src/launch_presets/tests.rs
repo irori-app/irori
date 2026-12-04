@@ -76,7 +76,7 @@ fn offers_every_installed_copy_of_an_entry() {
         vec![copy(Runner::Legendary, "e"), copy(Runner::Gog, "g")],
         &irori_services::UserData::default(),
         true,
-        None,
+        &[],
     );
     let library = irori_services::LibrarySnapshot::new(1, grouped, Default::default());
     assert_eq!(library.games.len(), 1);

@@ -100,6 +100,8 @@ pub enum PanelKind {
     LibraryLookShortcut,
     /// Toggle chips controlling which extra details appear on achievement unlock cards.
     AchievementDetails,
+    /// Reorderable store priority list for grouped cross-store copies.
+    StorePriority,
 }
 
 /// One-shot maintenance commands listed alongside fields.

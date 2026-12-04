@@ -571,7 +571,8 @@ impl Backend {
         }
         let app = self.settings.app();
         let ui = &app.ui;
-        let mut grouped = crate::copies::group(games, &user, ui.group_copies, ui.primary_store);
+        let store_priority = ui.effective_store_priority();
+        let mut grouped = crate::copies::group(games, &user, ui.group_copies, &store_priority);
         // Edits of a favourite, status or rating reach every copy.
         self.userdata.set_copy_groups(&grouped.groups);
         grouped.entries.sort_by(|a, b| {

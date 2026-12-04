@@ -386,6 +386,7 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "iroriShortcutIconFromExe"
         | "addSteamShortcuts" => Some("basics"),
         "iroriUi.groupCopies"
+        | "panel.store-priority"
         | "iroriUi.showAgeRatings"
         | "iroriUi.ageRatingBoard"
         | "iroriUi.trailerAutoplay"
@@ -461,6 +462,7 @@ pub(crate) fn is_hidden_by_parent(spec: &FieldSpec, snapshot: &Value) -> bool {
             !bool_at(snapshot, "addDesktopShortcuts") && !bool_at(snapshot, "addStartMenuShortcuts")
         }
         "panel.quick_launch" => !bool_at(snapshot, "iroriUi.quickLaunchShortcut"),
+        "panel.store-priority" => !bool_at(snapshot, "iroriUi.groupCopies"),
         "panel.achievement-details" => !bool_at(snapshot, "iroriAchievementNotices"),
         "panel.sunshine" => !bool_at(snapshot, "iroriSunshine.enabled"),
         "panel.igdb" => !bool_at(snapshot, "iroriIgdb"),
@@ -643,7 +645,7 @@ mod tests {
             "discordRPC": false,
             "iroriSunshine": { "enabled": false },
             "iroriIgdb": false,
-            "iroriUi": { "libraryBackground": "none", "quickLaunchShortcut": false },
+            "iroriUi": { "libraryBackground": "none", "quickLaunchShortcut": false, "groupCopies": false },
             "gamescope": { "iroriEnabled": false }
         });
         assert!(is_hidden_by_parent(
@@ -656,6 +658,10 @@ mod tests {
         ));
         assert!(is_hidden_by_parent(
             find("panel.quick_launch").unwrap(),
+            &off
+        ));
+        assert!(is_hidden_by_parent(
+            find("panel.store-priority").unwrap(),
             &off
         ));
         assert!(is_hidden_by_parent(
@@ -691,7 +697,7 @@ mod tests {
         ));
 
         let picture = serde_json::json!({
-            "iroriUi": { "libraryBackground": "picture", "quickLaunchShortcut": true },
+            "iroriUi": { "libraryBackground": "picture", "quickLaunchShortcut": true, "groupCopies": true },
             "autoUpdateGames": true,
             "addDesktopShortcuts": true,
             "iroriAchievementNotices": true,
@@ -714,6 +720,10 @@ mod tests {
         ));
         assert!(!is_hidden_by_parent(
             find("panel.quick_launch").unwrap(),
+            &picture
+        ));
+        assert!(!is_hidden_by_parent(
+            find("panel.store-priority").unwrap(),
             &picture
         ));
         assert!(!is_hidden_by_parent(

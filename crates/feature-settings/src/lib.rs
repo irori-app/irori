@@ -62,6 +62,7 @@ mod setup_card;
 mod steam_compat;
 mod steam_launch;
 mod storage;
+mod store_priority;
 mod stores;
 mod sunshine;
 mod sync;
