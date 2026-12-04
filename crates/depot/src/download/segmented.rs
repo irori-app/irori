@@ -120,7 +120,7 @@ fn segment_count(size: u64, target_chunk: u64) -> usize {
 }
 
 /// Parse `(start, end, total)` from an HTTP `Content-Range` header (`bytes X-Y/TOTAL`).
-fn parse_content_range(header: &str) -> Option<(u64, u64, u64)> {
+pub(super) fn parse_content_range(header: &str) -> Option<(u64, u64, u64)> {
     let rest = header.trim().strip_prefix("bytes ")?.trim();
     let (span, total_str) = rest.split_once('/')?;
     let (start_str, end_str) = span.split_once('-')?;
@@ -564,9 +564,10 @@ impl Ctx {
                 };
                 let n = bytes.len() as u64;
                 if write_offset + (buf.len() as u64) + n > seg_limit {
-                    stream_err = Some(Error::Corrupt(
-                        "the server sent more data than expected".into(),
-                    ));
+                    stream_err = Some(Error::OverBudget {
+                        planned: seg_limit,
+                        received: write_offset + (buf.len() as u64) + n,
+                    });
                     break;
                 }
                 match self.throttle_cancellable(bytes.len(), seg_cancel).await {
