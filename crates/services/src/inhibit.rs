@@ -12,7 +12,7 @@ const PORTAL_TIMEOUT: Duration = Duration::from_secs(3);
 /// exiting, which closes its session bus connection).
 pub struct Inhibitor {
     #[cfg(target_os = "linux")]
-    request: ashpd::desktop::Request<()>,
+    request: Option<ashpd::desktop::Request<()>>,
     #[cfg(target_os = "macos")]
     child: tokio::process::Child,
     #[cfg(windows)]
@@ -58,7 +58,9 @@ impl Inhibitor {
         let request = proxy
             .inhibit(None, flags, InhibitOptions::default().set_reason(reason))
             .await?;
-        Ok(Self { request })
+        Ok(Self {
+            request: Some(request),
+        })
     }
 
     #[cfg(target_os = "macos")]
@@ -121,8 +123,28 @@ impl Inhibitor {
             let _ = child.wait().await;
         }
         #[cfg(target_os = "linux")]
-        if let Err(e) = self.request.close().await {
-            tracing::debug!("ending the screen inhibition: {e:#}");
+        {
+            let mut this = self;
+            if let Some(request) = this.request.take()
+                && let Err(e) = request.close().await
+            {
+                tracing::debug!("ending the screen inhibition: {e:#}");
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Inhibitor {
+    fn drop(&mut self) {
+        if let Some(request) = self.request.take()
+            && let Ok(handle) = tokio::runtime::Handle::try_current()
+        {
+            handle.spawn(async move {
+                if let Err(e) = request.close().await {
+                    tracing::debug!("ending the screen inhibition on drop: {e:#}");
+                }
+            });
         }
     }
 }

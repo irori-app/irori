@@ -476,8 +476,7 @@ impl XvdFile {
         // TODO: Check if we have proper content type
         if layout.xvc_info.len > Bytes(0) {
             file.seek(std::io::SeekFrom::Start(layout.xvc_info.start.to_bytes().0))
-                .await
-                .expect("Unable to seek");
+                .await?;
 
             let xvc_info = {
                 let mut buf = XvcInfo::buffer();

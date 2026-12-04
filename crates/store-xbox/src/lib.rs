@@ -41,7 +41,7 @@ pub mod service;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
@@ -172,8 +172,8 @@ pub struct XboxStore {
     settings: SettingsFn,
     layout: Layout,
     tokens: TokenManager,
-    client: reqwest::Client,
-    api: StoreApi,
+    client: OnceLock<reqwest::Client>,
+    api: OnceLock<StoreApi>,
     state: RwLock<State>,
     pending: Mutex<Option<PendingLogin>>,
     #[cfg(unix)]
@@ -196,17 +196,12 @@ impl XboxStore {
 
     /// A store keeping its files in `layout`.
     pub fn with_layout(bus: EventBus, settings: SettingsFn, layout: Layout) -> Arc<Self> {
-        let client = reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(10))
-            .timeout(std::time::Duration::from_secs(90))
-            .build()
-            .unwrap_or_default();
         let tokens = credentials::token_manager(layout.credentials_file());
         Arc::new(Self {
             bus,
             settings,
-            api: StoreApi::new(client.clone()),
-            client,
+            api: OnceLock::new(),
+            client: OnceLock::new(),
             tokens,
             layout,
             state: RwLock::new(State::default()),
@@ -214,6 +209,16 @@ impl XboxStore {
             #[cfg(unix)]
             sessions: Mutex::new(HashMap::new()),
             files_lock: tokio::sync::Mutex::new(()),
+        })
+    }
+
+    pub(crate) fn client(&self) -> &reqwest::Client {
+        self.client.get_or_init(|| {
+            reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .timeout(std::time::Duration::from_secs(90))
+                .build()
+                .unwrap_or_default()
         })
     }
 
@@ -247,7 +252,8 @@ impl XboxStore {
 
     /// The display catalog and Store browsing, for the Store screen.
     pub fn api(&self) -> &StoreApi {
-        &self.api
+        self.api
+            .get_or_init(|| StoreApi::new(self.client().clone()))
     }
 
     /// The account token store (the account service and social use it).
@@ -299,7 +305,7 @@ impl XboxStore {
 
     /// Register this device with Microsoft, or renew its sign-in.
     async fn ensure_device(&self) -> Result<()> {
-        irori_msstore_api::tokens::device::ensure_device_credentials(&self.client, &self.tokens)
+        irori_msstore_api::tokens::device::ensure_device_credentials(self.client(), &self.tokens)
             .await
             .map_err(|e| anyhow::anyhow!("{e}"))
             .context("Could not register this device with Microsoft")
@@ -331,7 +337,7 @@ impl XboxStore {
             scopes.push(("http://Passport.NET/tb".to_string(), None));
         }
         irori_msstore_api::api::live::exchange_user_token(
-            &self.client,
+            self.client(),
             user_token,
             prop.username.clone(),
             device,
@@ -437,7 +443,7 @@ impl XboxStore {
                 irori_msstore_api::ops::subscription::lookup(&self.tokens, &user.username).await;
             if library::has_pc_game_pass(&membership) {
                 match self
-                    .api
+                    .api()
                     .game_pass(irori_msstore_api::catalog::GamePassList::AllPc, market)
                     .await
                 {
@@ -454,7 +460,7 @@ impl XboxStore {
         let mut products = Vec::new();
         for chunk in ids.chunks(400) {
             products.extend(
-                self.api
+                self.api()
                     .products(chunk, market)
                     .await
                     .context("Could not read the Microsoft Store catalog")?,
@@ -490,7 +496,7 @@ impl XboxStore {
         &self,
         product_id: &str,
     ) -> Result<irori_msstore_api::ops::package_plan::Plan> {
-        irori_msstore_api::ops::package_plan::resolve(&self.client, product_id, &self.market())
+        irori_msstore_api::ops::package_plan::resolve(self.client(), product_id, &self.market())
             .await
             .map_err(|e| anyhow::anyhow!("{e}"))
     }
@@ -498,7 +504,7 @@ impl XboxStore {
     /// The download address of a content ID's package.
     async fn package_url(&self, content_id: &str) -> Result<(String, String)> {
         let package = irori_msstore_api::ops::package::get_packages(
-            &self.client,
+            self.client(),
             &self.tokens,
             content_id.to_string(),
         )
@@ -523,7 +529,7 @@ impl XboxStore {
         offline: bool,
     ) -> Result<([u8; 32], irori_msstore_api::ops::license::Grant)> {
         let grant = irori_msstore_api::ops::license::get_license(
-            &self.client,
+            self.client(),
             &self.tokens,
             content_id.to_string(),
             self.market(),
@@ -621,7 +627,7 @@ impl XboxStore {
     pub async fn offline_pc(&self, set: Option<bool>) -> Result<serde_json::Value> {
         self.ensure_device().await?;
         irori_msstore_api::ops::offline_pc::designation(
-            &self.client,
+            self.client(),
             &self.tokens,
             set,
             Some(&self.layout.licenses_dir()),
@@ -666,7 +672,7 @@ impl XboxStore {
         let Token::Legacy(user) = snapshot.token() else {
             bail!("Sign in to Xbox first");
         };
-        let xsts = irori_msstore_api::api::xbox::run(&self.client, device, user, relying_party)
+        let xsts = irori_msstore_api::api::xbox::run(self.client(), device, user, relying_party)
             .await
             .map_err(|e| match e {
                 irori_msstore_api::api::xbox::SessionError::Refused => {
@@ -927,7 +933,7 @@ impl Store for XboxStore {
     }
 
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo> {
-        let product = match self.api.product(app_name, &self.market()).await {
+        let product = match self.api().product(app_name, &self.market()).await {
             Ok(Some(product)) => product,
             _ => self
                 .product(app_name)

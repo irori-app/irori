@@ -124,19 +124,21 @@ pub(crate) fn still_ours(recorded: Option<u64>, now: Option<u64>, alive: bool) -
     }
 }
 
-/// What tells whether the recorded game still runs. Blocking when called.
-fn probe(record: &Record) -> crate::follow::Probe {
+/// What tells whether the recorded game still runs (and how to wait on it). Blocking when called.
+fn probe(record: &Record) -> (crate::follow::Probe, Option<crate::follow::WaitFn>) {
     if let Some(folder) = &record.folder {
-        return crate::follow::folder_probe(folder.clone());
+        return crate::follow::folder_watch(folder.clone());
     }
     let handoff = crate::follow::Handoff::resume(record.pid, started_unix(record));
     let (pid, recorded) = (record.pid, record.process_start);
+    let wait = crate::follow::pid_or_group_wait(pid, &handoff);
     // Unix: the process group, the program itself included. Windows has no
     // group: the program, then what it started.
-    Arc::new(move || {
+    let probe = Arc::new(move || {
         let program = process_start(pid).is_some_and(|now| still_ours(recorded, Some(now), true));
         program || handoff.running()
-    })
+    });
+    (probe, wait)
 }
 
 /// How long the session has been running, from when it started.
@@ -168,7 +170,7 @@ impl Backend {
                 forget_key(&record.game);
                 continue;
             };
-            let probe = probe(&record);
+            let (probe, wait) = probe(&record);
             let (pid, recorded) = (record.pid, record.process_start);
             let check = probe.clone();
             let ours = self
@@ -180,12 +182,18 @@ impl Backend {
                 continue;
             }
             tracing::info!("following {id} again: it ran while Irori was closed");
-            self.adopt(id, record, probe);
+            self.adopt(id, record, probe, wait);
         }
     }
 
     /// Follow a recorded game that still runs, as its launch would have.
-    fn adopt(&self, id: GameId, record: Record, probe: crate::follow::Probe) {
+    fn adopt(
+        &self,
+        id: GameId,
+        record: Record,
+        probe: crate::follow::Probe,
+        wait: Option<crate::follow::WaitFn>,
+    ) {
         let elapsed = elapsed(&record.started_at);
         let started = Instant::now()
             .checked_sub(elapsed)
@@ -212,7 +220,7 @@ impl Backend {
         let b = self.clone();
         self.spawn(async move {
             let _open = open;
-            crate::follow::wait_while(probe).await;
+            crate::follow::wait_while_with(probe, wait).await;
             // The session's end needs the stores: what the game is, its
             // after-exit hook.
             while !b.stores_ready() {

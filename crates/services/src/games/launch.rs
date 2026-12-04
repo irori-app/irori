@@ -506,14 +506,17 @@ impl Backend {
                         Some(Arc::new(move |timeout| w2.wait_for_exit(timeout))),
                     )
                 }
-                None => (
-                    (id.runner == irori_core::Runner::Launchers)
-                        .then(|| game.install.as_ref().map(|i| i.install_path.clone()))
-                        .flatten()
-                        .filter(|p| !p.is_empty())
-                        .map(crate::follow::folder_probe),
-                    None,
-                ),
+                None => match (id.runner == irori_core::Runner::Launchers)
+                    .then(|| game.install.as_ref().map(|i| i.install_path.clone()))
+                    .flatten()
+                    .filter(|p| !p.is_empty())
+                {
+                    Some(folder) => {
+                        let (probe, wait) = crate::follow::folder_watch(folder);
+                        (Some(probe), wait)
+                    }
+                    None => (None, None),
+                },
             };
         let b = self.clone();
         let id = id.clone();
@@ -535,7 +538,8 @@ impl Backend {
                                 &log_file,
                                 "\nThe started program exited and left the game running; following it.\n",
                             );
-                            crate::follow::wait_while(handoff.probe()).await;
+                            crate::follow::wait_while_with(handoff.probe(), handoff.wait_fn())
+                                .await;
                         }
                     }
                     status
@@ -573,7 +577,8 @@ impl Backend {
                     let _ = irori_runtime::wait_prefix(&settings).await;
                 }
                 crate::programs::PrefixWait::Folder(folder) => {
-                    crate::follow::wait_while(crate::follow::folder_probe(folder)).await;
+                    let (probe, wait) = crate::follow::folder_watch(folder);
+                    crate::follow::wait_while_with(probe, wait).await;
                 }
             }
             if let Some(programs) = programs {
