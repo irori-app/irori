@@ -299,7 +299,7 @@ Enforced by `.github/workflows/pr-rules.yml` and `.github/scripts/pr_rules.py`:
 - Branch names must match `<type>/<short-kebab-description>` (lower case, digits, `-`, `.`, no extra slashes; agent prefixes like `claude/` or `codex/` fail CI).
 - PR titles must match `<type>(<scope>): <summary>` or `<type>: <summary>`, max 72 characters, same `<type>` as the branch, imperative lower-case summary (acronyms like `GOG` or `UI` may lead), no trailing period. Add `!` before `:` for breaking changes (settings keys, on-disk state, CLI, `irori-sign-in` CLI, or `irori://` schemes).
 - Base branch is `main`, or another convention-named branch when stacking (never target an already-merged branch). PRs squash-and-merge using the PR title.
-- Pull requests adding more than 1,500 lines across `*.rs` files fail `.github/scripts/pr_rules.py` unless split into smaller stacked PRs or labeled `large-pr-approved`.
+- Pull requests adding more than 1,500 lines across `*.rs` files emit a non-blocking warning in `.github/scripts/pr_rules.py` and receive the `large-pr` label automatically via `.github/workflows/pr-large-label.yml`.
 
 ## 8. Pitfalls and platform invariants
 

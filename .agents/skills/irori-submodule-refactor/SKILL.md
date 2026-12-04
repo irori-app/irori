@@ -14,7 +14,7 @@ Use this skill whenever refactoring a growing `.rs` file (above roughly 600 to 8
 - Preserve the exact `pub` and `pub(crate)` surface re-exported by `<name>.rs` so callers in sibling modules and downstream crates require zero edits.
 - Use `pub(super)` (or `pub(crate)` only when needed outside `<name>/`) for helpers and fields shared across `<name>/*.rs`.
 - Move inline `#[cfg(test)] mod tests { ... }` into `crates/<crate>/src/<name>/tests.rs` and declare `#[cfg(test)] mod tests;` in `<name>.rs` (and start new modules past roughly 300 lines with a separate `tests.rs` from day one). Never delete, weaken, or skip existing assertions during a structural split.
-- Keep pure structural splits in their own pull request (`refactor(<scope>): split <file> into submodules`) without mixing behavior changes. When a single file exceeds 1,500 lines, split it incrementally or coordinate the `large-pr-approved` label required by `.github/scripts/pr_rules.py`.
+- Keep pure structural splits in their own pull request (`refactor(<scope>): split <file> into submodules`) without mixing behavior changes. Pull requests exceeding 1,500 added `*.rs` lines are tagged `large-pr` automatically without failing CI.
 - Run `python3 .github/scripts/check_agent_docs.py` and `python3 -m unittest discover -s .github/scripts -p "test_*.py"` after splitting, moving, or renaming any file. Whenever a split brings a file listed in `.github/scripts/large_rs_baseline.json` down to 800 lines or fewer, delete its entry from `.github/scripts/large_rs_baseline.json` to lock in the reduction.
 
 ## Safe Rust simplification rules (Chesterton's Fence)

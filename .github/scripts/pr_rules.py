@@ -10,8 +10,8 @@ The rules are documented in AGENTS.md ("Branches, commits and pull requests"):
 - The base is ``main``, or another convention-named branch for stacked work.
 - Body: must begin with ``## Plain-language summary`` (plain prose for end
   users, no fenced code blocks) followed by ``## Technical details``.
-- Pull requests adding more than 1500 lines across ``*.rs`` files require the
-  ``large-pr-approved`` label.
+- Pull requests adding more than 1500 lines across ``*.rs`` files emit a
+  non-blocking advisory warning and are tagged ``large-pr`` automatically.
 - Added or modified ``*.rs`` files over 800 lines emit a non-blocking warning
   pointing to ``.agents/skills/irori-submodule-refactor/SKILL.md``.
 - Non-draft pull requests touching UI source paths without a screenshot or
@@ -33,12 +33,16 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterable, Mapping
+import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
 
 # What each type is for; AGENTS.md has the same table.
 TYPES = {
@@ -59,9 +63,13 @@ MAIN = "main"
 TITLE_MAX = 72
 BOT_PREFIXES = ("dependabot/", "renovate/")
 RS_ADDED_MAX = 1500
-LARGE_PR_LABEL = "large-pr-approved"
+LARGE_PR_LABEL = "large-pr"
+LARGE_PR_LABEL_COLOR = "fbca04"
+LARGE_PR_LABEL_DESCRIPTION = "Pull request adds more than 1,500 lines across *.rs files"
 LARGE_RS_WARN_LINES = 800
 NO_VISUAL_CHANGE_LABEL = "no-visual-change"
+GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+HTTP_TIMEOUT_SECS = 30
 
 BODY_SUMMARY_HEADING = "Plain-language summary"
 BODY_TECHNICAL_HEADING = "Technical details"
@@ -120,6 +128,173 @@ def rs_added_from_numstat(output: str, excluded_prefixes: Iterable[str] = ()) ->
         if added.isdigit():
             total += int(added)
     return total
+
+
+def rs_added_from_pr_files(
+    files: Iterable[Mapping[str, object]],
+    excluded_prefixes: Iterable[str] = (),
+) -> int:
+    """Sum added lines across GitHub PR file entries for active ``*.rs`` files."""
+    prefixes = tuple(p.replace("\\", "/").rstrip("/") + "/" for p in excluded_prefixes if p)
+    total = 0
+    for entry in files:
+        raw_name = entry.get("filename")
+        if not isinstance(raw_name, str):
+            continue
+        norm_path = raw_name.replace("\\", "/").lstrip("./")
+        if not norm_path.endswith(".rs"):
+            continue
+        if prefixes and any(norm_path.startswith(pref) for pref in prefixes):
+            continue
+        additions = entry.get("additions")
+        if isinstance(additions, int) and not isinstance(additions, bool) and additions > 0:
+            total += additions
+    return total
+
+
+def check_large_pr(
+    rs_added: int | None,
+    *,
+    bot: bool = False,
+    limit: int = RS_ADDED_MAX,
+) -> list[str]:
+    """Return a non-blocking advisory warning when a non-bot PR exceeds ``limit`` added ``*.rs`` lines."""
+    if bot or rs_added is None or rs_added <= limit:
+        return []
+    return [
+        f"This pull request adds {rs_added} lines across *.rs files (advisory threshold is {limit}). "
+        f"The '{LARGE_PR_LABEL}' label is applied automatically; consider splitting unrelated changes "
+        "when practical."
+    ]
+
+
+def _github_api_request(
+    url: str,
+    *,
+    token: str,
+    method: str = "GET",
+    payload: Mapping[str, object] | None = None,
+) -> tuple[int, object, str | None]:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "irori-pr-rules",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    data: bytes | None = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_SECS) as resp:
+            raw = resp.read().decode("utf-8")
+            body = json.loads(raw) if raw.strip() else None
+            return resp.status, body, resp.headers.get("Link")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            body = json.loads(raw) if raw.strip() else None
+        except json.JSONDecodeError:
+            body = raw
+        return exc.code, body, None
+
+
+def _next_link(link_header: str | None) -> str | None:
+    if not link_header:
+        return None
+    for part in link_header.split(","):
+        if 'rel="next"' in part:
+            match = re.search(r"<([^>]+)>", part)
+            if match:
+                return match.group(1)
+    return None
+
+
+def _github_api_get_all(url: str, *, token: str, max_pages: int = 30) -> list[dict[str, object]]:
+    items: list[dict[str, object]] = []
+    next_url: str | None = url
+    for _ in range(max_pages):
+        if not next_url:
+            break
+        status, body, link_header = _github_api_request(next_url, token=token)
+        if status >= 400 or not isinstance(body, list):
+            raise RuntimeError(f"GitHub API GET {next_url} failed with HTTP {status}")
+        items.extend(entry for entry in body if isinstance(entry, dict))
+        next_url = _next_link(link_header)
+    return items
+
+
+def sync_large_pr_label(
+    *,
+    repo: str,
+    pr_number: int,
+    head: str,
+    token: str,
+    repo_root: Path | None = None,
+    api_url: str = "https://api.github.com",
+    limit: int = RS_ADDED_MAX,
+) -> tuple[str, int]:
+    """Ensure ``LARGE_PR_LABEL`` is set iff a non-bot PR adds more than ``limit`` ``*.rs`` lines."""
+    if not GITHUB_REPO_RE.match(repo):
+        raise ValueError(f"Invalid GitHub repository '{repo}'")
+    if pr_number <= 0:
+        raise ValueError(f"Invalid pull request number '{pr_number}'")
+    if head.startswith(BOT_PREFIXES):
+        return "skipped-bot", 0
+
+    base_api = api_url.rstrip("/")
+    files = _github_api_get_all(
+        f"{base_api}/repos/{repo}/pulls/{pr_number}/files?per_page=100",
+        token=token,
+    )
+    rs_added = rs_added_from_pr_files(files, excluded_prefixes=load_excluded_crates(repo_root))
+    labels = _github_api_get_all(
+        f"{base_api}/repos/{repo}/issues/{pr_number}/labels?per_page=100",
+        token=token,
+    )
+    has_label = any(
+        isinstance(entry.get("name"), str) and entry["name"].strip() == LARGE_PR_LABEL
+        for entry in labels
+    )
+
+    if rs_added > limit:
+        if has_label:
+            return "kept", rs_added
+        create_status, _, _ = _github_api_request(
+            f"{base_api}/repos/{repo}/labels",
+            token=token,
+            method="POST",
+            payload={
+                "name": LARGE_PR_LABEL,
+                "color": LARGE_PR_LABEL_COLOR,
+                "description": LARGE_PR_LABEL_DESCRIPTION,
+            },
+        )
+        if create_status >= 400 and create_status != 422:
+            raise RuntimeError(f"Failed to ensure label '{LARGE_PR_LABEL}' (HTTP {create_status})")
+        add_status, _, _ = _github_api_request(
+            f"{base_api}/repos/{repo}/issues/{pr_number}/labels",
+            token=token,
+            method="POST",
+            payload={"labels": [LARGE_PR_LABEL]},
+        )
+        if add_status >= 400:
+            raise RuntimeError(f"Failed to add label '{LARGE_PR_LABEL}' (HTTP {add_status})")
+        return "added", rs_added
+
+    if has_label:
+        encoded = urllib.parse.quote(LARGE_PR_LABEL, safe="")
+        del_status, _, _ = _github_api_request(
+            f"{base_api}/repos/{repo}/issues/{pr_number}/labels/{encoded}",
+            token=token,
+            method="DELETE",
+        )
+        if del_status >= 400 and del_status != 404:
+            raise RuntimeError(f"Failed to remove label '{LARGE_PR_LABEL}' (HTTP {del_status})")
+        return "removed", rs_added
+
+    return "unchanged", rs_added
 
 
 def git_rs_added(base_sha: str, head_sha: str, repo_root: Path | None = None) -> int:
@@ -489,13 +664,7 @@ def check(
             "stacking pull requests. Work merged into any other branch never reaches main."
         )
 
-    label_set = {label.strip() for label in labels if label.strip()}
-    if not bot and rs_added is not None and rs_added > RS_ADDED_MAX and LARGE_PR_LABEL not in label_set:
-        problems.append(
-            f"This pull request adds {rs_added} lines across *.rs files (limit is {RS_ADDED_MAX}). "
-            f"Split it into smaller stacked pull requests or ask a maintainer to add the "
-            f"'{LARGE_PR_LABEL}' label."
-        )
+    _ = (rs_added, labels)
 
     if not bot and body is not None:
         problems.extend(check_body(body))
@@ -518,6 +687,8 @@ def _parse_bool(raw: str | None) -> bool:
 def main(argv: list[str]) -> int:
     env_rs_added = os.environ.get("PR_RS_ADDED")
     default_rs_added = int(env_rs_added) if env_rs_added and env_rs_added.strip() else None
+    env_pr_number = os.environ.get("PR_NUMBER")
+    default_pr_number = int(env_pr_number) if env_pr_number and env_pr_number.strip() else None
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--title", default=os.environ.get("PR_TITLE"))
@@ -530,7 +701,32 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--body", default=os.environ.get("PR_BODY"))
     parser.add_argument("--body-file", type=Path, default=None)
     parser.add_argument("--draft", action="store_true", default=_parse_bool(os.environ.get("PR_DRAFT")))
+    parser.add_argument("--sync-large-pr-label", action="store_true")
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"))
+    parser.add_argument("--pr-number", type=int, default=default_pr_number)
+    parser.add_argument("--api-url", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
     args = parser.parse_args(argv)
+
+    if args.sync_large_pr_label:
+        token = os.environ.get("GITHUB_TOKEN", "").strip()
+        if not args.repo or not args.pr_number or not args.head or not token:
+            parser.error(
+                "--sync-large-pr-label requires --repo (GITHUB_REPOSITORY), "
+                "--pr-number (PR_NUMBER), --head (PR_HEAD), and GITHUB_TOKEN"
+            )
+        action, rs_added = sync_large_pr_label(
+            repo=args.repo,
+            pr_number=args.pr_number,
+            head=args.head,
+            token=token,
+            api_url=args.api_url,
+        )
+        print(
+            f"OK: large-pr label {action} for #{args.pr_number} "
+            f"({rs_added} added *.rs lines; threshold {RS_ADDED_MAX})"
+        )
+        return 0
+
     if args.title is None or args.head is None:
         parser.error("give --title and --head, or set PR_TITLE and PR_HEAD")
 
@@ -554,8 +750,10 @@ def main(argv: list[str]) -> int:
 
     is_gha = bool(os.environ.get("GITHUB_ACTIONS"))
     bot = args.head.startswith(BOT_PREFIXES)
+    warn_prefix = "::warning::" if is_gha else "warning: "
+    for warning in check_large_pr(rs_added, bot=bot):
+        print(f"{warn_prefix}{warning}")
     if not bot and args.base_sha and args.head_sha:
-        warn_prefix = "::warning::" if is_gha else "warning: "
         for warning in git_large_rs_warnings(args.base_sha, args.head_sha):
             print(f"{warn_prefix}{warning}")
         for warning in check_ui_screenshots(
