@@ -1,11 +1,11 @@
 ---
 title: Irori vs Playnite
 seoTitle: 'Irori vs Playnite: a Playnite alternative for Linux and macOS'
-description: 'Irori and Playnite compared: Playnite is a Windows library manager built on store clients and extensions; Irori installs games itself on Linux, macOS and Windows.'
+description: 'Irori and Playnite compared: Playnite organizes store clients on Windows with plugins; Irori installs games and PC mods itself on Linux, macOS and Windows.'
 rival: Playnite
-summary: Playnite organizes store clients on Windows; Irori installs and plays games itself, everywhere.
+summary: Playnite organizes store clients on Windows; Irori installs, mods and plays games itself across every OS.
 order: 2
-updated: 2026-12-01
+updated: 2026-12-03
 related: [heroic, lutris]
 rows:
   - feature: Systems
@@ -15,79 +15,71 @@ rows:
     irori: Rust and GPUI
     rival: C# and WPF
   - feature: Store libraries
-    irori: Built in for Epic Games, GOG, Amazon, ZOOM, itch.io, Steam, the Microsoft Store and the Xbox app
+    irori: Built in for Epic Games, GOG, Amazon, ZOOM, itch.io, Steam, Microsoft Store and Xbox app
     rival: Through extensions, for many stores
   - feature: Installs and updates games itself
-    irori: Epic Games, GOG, Amazon Games, ZOOM, itch.io, and on Linux the Microsoft Store and PC Game Pass
+    irori: Epic Games, GOG, Amazon Games, ZOOM, itch.io, and on Linux Microsoft Store and PC Game Pass
     rival: Through each store’s own client
   - feature: Cloud saves
     irori: Epic Games and GOG
     rival: Left to the store clients
+  - feature: Built-in PC Mod Store
+    irori: Thunderstore, GameBanana and Nexus Mods, FOMOD, profiles, visual config editor and NTFS hardlinks
+    rival: No (external mod managers; link-only community extensions)
+  - feature: First-launch prep & Windows installer detection
+    irori: Prefetch runtimes, PE redist detection, offline Run Installer and auto exe picker
+    rival: Windows only; store clients and installers run outside Playnite
   - feature: Windows games on Linux and macOS
     irori: Wine, Proton, CrossOver, Game Porting Toolkit
     rival: Not applicable
   - feature: Emulators
-    irori: Installed and updated by Irori
+    irori: 31 platforms, managed and Flathub installs, per-console BIOS folders
     rival: Yes, set up by the user
   - feature: Built-in MangoHud editor
-    irori: Live preview, presets, FPS limits and Steam paste guide (Linux)
+    irori: Split Studio live preview, presets, frame pacing and one-click install (Linux)
     rival: No (Windows only)
   - feature: OptiScaler, ReShade and RenoDX HDR
-    irori: Per-game install with FakeNVAPI, OptiPatcher and clean removal
+    irori: Per-game bento UI with upscaler swap, frame gen, FakeNVAPI and clean removal
     rival: No
   - feature: PC Recompilations (Recomp)
     irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
     rival: No
   - feature: Deals, News and RSS reader
-    irori: Built in (free claims, GG.deals, patch notes, RSS and inline YouTube)
+    irori: Built in (Free to claim, 14 stores, GG.deals, patch notes, RSS and inline YouTube)
     rival: Through community extensions
   - feature: Direct HTTPS and BitTorrent downloads
     irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
     rival: No
   - feature: Controller interface
-    irori: Big Picture
+    irori: Big Picture, unified Controller Hub and live 60 Hz hardware tester
     rival: Fullscreen mode
   - feature: Themes and add-ons
-    irori: Bundled themes, Big Picture themes you can make and share
+    irori: Bundled themes, Big Picture themes you can customize and share
     rival: Community themes and extensions
   - feature: Licence
     irori: GPL-3.0
     rival: MIT
 ---
 
-Playnite is a well-loved, open-source library manager for Windows. It gathers games from many
-stores through extensions and launches them through each store’s own client, and its community
-has built a large catalogue of themes and add-ons.
+Playnite is a widely loved open-source library manager for Windows. It pulls games from many stores through extensions, launches them through each store’s native client and supports a huge catalog of community themes and plugins.
 
 ## Different jobs
 
-Playnite organizes the launchers you already have. Irori **is** the launcher for Epic Games, GOG,
-Amazon Games, ZOOM Platform and itch.io: it signs in, downloads, verifies, updates and repairs
-games itself, and syncs Epic and GOG cloud saves, so those store clients don’t need to be
-installed at all.
+Playnite organizes the store launchers you already keep installed. Irori acts as the launcher itself for Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io: it signs in, downloads in checkpointed chunks, verifies, updates and repairs games directly, and syncs Epic and GOG cloud saves so those store clients never need to run.
 
 ## Where Irori differs
 
-- **Linux and macOS.** Playnite requires Windows 10 or 11. Irori runs on Linux, macOS and Windows,
-  and runs Windows games through Wine, Proton, CrossOver or Game Porting Toolkit.
-- **Managed emulators.** Both have emulation. Irori installs and updates the emulators and
-  RetroArch cores from their projects, checks your BIOS files and picks an emulator per system.
-- **Big Picture on the Steam Deck.** Irori opens its controller interface by itself in the Deck’s
-  Game Mode.
-- **Several accounts per store**, in one library.
-- **Streaming built in.** Irori keeps your installed games among Sunshine’s or Apollo’s
-  applications itself, and a game’s session ends when the stream does.
+- Playnite runs on Windows 10 and 11 only. Irori runs natively on Linux, macOS and Windows, running Windows games on Linux and macOS through Wine, Proton, CrossOver or Game Porting Toolkit.
+- Irori ships a built-in PC Mod Store (**Stores › Mods**) for Thunderstore, GameBanana and Nexus Mods with profiles, FOMOD wizards, a visual Config Editor and cross-drive NTFS hard-link staging on Windows; Playnite leaves mod management to external tools such as Vortex or Mod Organizer 2 (with community extensions limited to store links).
+- **Prepare for first launch** and offline **Run Installer** handle prefix setup, PE redistributable detection and automatic executable detection after standalone `.exe` or `.msi` installs.
+- Both launchers support emulation, while Irori downloads and updates standalone emulators and RetroArch cores directly across 31 platforms and detects existing BIOS folders automatically.
+- Irori opens Obsidian glass Big Picture automatically in Steam Deck Game Mode, supports multiple accounts per store in one library and syncs your installed games directly into Sunshine or Apollo for Moonlight streaming.
 
 ## Where Playnite is ahead
 
-- **Breadth.** Playnite’s extensions reach more stores and services than Irori’s built-in
-  support, including ones Irori doesn’t cover.
-- **Customization.** Its community themes and extensions go far beyond Irori’s bundled themes.
+- Playnite’s extension ecosystem reaches more niche storefronts and third-party metadata services than Irori’s built-in integrations.
+- Playnite’s desktop theme and add-on ecosystem offers deeper visual customization on Windows than Irori’s bundled themes.
 
 ## Which to choose
 
-On Windows, if you want a highly customizable front end over the store clients you already use,
-Playnite is excellent. If you play on Linux, macOS or a Steam Deck, or would rather not run the
-store clients at all for Epic, GOG and Amazon, Irori is built for that. On Windows it imports
-your Playnite library, playtime, favourites and categories included, and only reads it, so
-Playnite stays as it was.
+If you game exclusively on Windows and want a deeply customizable front end with third-party plugins over your existing store clients, Playnite is hard to beat. If you play on Linux, macOS or a Steam Deck, or want one native launcher that handles Epic, GOG, Amazon, itch.io, PC mods and direct downloads without running extra store clients, try Irori. On Windows, Irori imports your Playnite library, playtime, favorites and categories read-only without changing Playnite.

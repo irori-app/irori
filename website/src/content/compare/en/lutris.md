@@ -1,11 +1,11 @@
 ---
 title: Irori vs Lutris
 seoTitle: 'Irori vs Lutris: comparing Linux game launchers'
-description: 'Irori and Lutris compared: both run Windows games, emulators and lutris.net scripts on Linux; Irori adds macOS, Windows, cloud saves and built-in store protocols.'
+description: 'Irori and Lutris compared: both run Wine games, emulators and lutris.net scripts on Linux; Irori adds macOS, Windows, Mod Store, cloud saves and native stores.'
 rival: Lutris
-summary: Both run Wine games, emulators and lutris.net scripts; Irori adds macOS, Windows and cloud saves.
+summary: Both run Wine games, emulators and lutris.net scripts; Irori adds macOS, Windows, PC Mod Store and cloud saves.
 order: 3
-updated: 2026-12-01
+updated: 2026-12-03
 related: [heroic, playnite]
 rows:
   - feature: Systems
@@ -15,10 +15,10 @@ rows:
     irori: Rust and GPUI
     rival: Python and GTK
   - feature: Epic Games
-    irori: Built-in protocol, no launcher needed
+    irori: Built-in Rust protocol, no launcher needed
     rival: Through the Epic Games Launcher in Wine
   - feature: GOG, Amazon, ZOOM, itch.io
-    irori: Built in
+    irori: Built in (itch.io enabled by default)
     rival: Built in as services
   - feature: Humble Bundle and Game Jolt
     irori: No
@@ -26,65 +26,62 @@ rows:
   - feature: Cloud saves
     irori: Epic Games and GOG
     rival: GOG only
+  - feature: Built-in PC Mod Store
+    irori: Thunderstore, GameBanana and Nexus Mods, FOMOD, profiles and visual config editor
+    rival: No (external mod managers in Wine)
+  - feature: First-launch prep & Windows installer detection
+    irori: Prefetch runtimes, PE redist detection, offline Run Installer and auto exe picker
+    rival: Community install scripts or setup .exe with manual executable selection
   - feature: lutris.net install scripts
     irori: Yes, with every step shown and approved first
     rival: Yes
   - feature: Emulators
-    irori: Installed and updated by Irori, BIOS checked
+    irori: 31 platforms, managed and Flathub installs, per-console BIOS folders
     rival: Yes, as runners
   - feature: Built-in MangoHud editor
-    irori: Live preview, presets, FPS limits and Steam paste guide
+    irori: Split Studio live preview, presets, frame pacing and one-click Linux install
     rival: Toggle on/off; uses external config or GOverlay
   - feature: OptiScaler, ReShade and RenoDX HDR
-    irori: Per-game install with FakeNVAPI, OptiPatcher and clean removal
+    irori: Per-game bento UI with upscaler swap, frame gen, FakeNVAPI and clean removal
     rival: No
   - feature: PC Recompilations (Recomp)
     irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
     rival: Selected community scripts
   - feature: Deals, News and RSS reader
-    irori: Built in (free claims, GG.deals, patch notes, RSS and inline YouTube)
+    irori: Built in (Free to claim, 14 stores, GG.deals, patch notes, RSS and inline YouTube)
     rival: No
   - feature: Direct HTTPS and BitTorrent downloads
     irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
     rival: No
   - feature: Controller interface
-    irori: Big Picture
+    irori: Big Picture, unified Controller Hub and live 60 Hz hardware tester
     rival: No
   - feature: Licence
     irori: GPL-3.0
     rival: GPL-3.0
 ---
 
-Lutris has been the Swiss army knife of Linux gaming for years: a huge catalogue of community
-install scripts, many runners, and services for most stores. Irori shares much of that ground,
-and reads Lutris libraries directly.
+Lutris has been the Swiss army knife of Linux gaming for years, backed by a deep catalog of community install scripts, specialized runners and store services. Irori covers much of the same Linux gaming ground and reads existing Lutris libraries directly without modifying them.
 
 ## Where they overlap
 
-Both run Windows games through Wine on Linux, play emulated games, install GOG games natively,
-and run lutris.net install scripts. Irori’s ROM library and emulator management play the part
-Lutris’s runners do, and its Wine manager finds the Wine builds Lutris installed.
+Both run Windows games through Wine and Proton on Linux, launch emulated consoles, install GOG games natively and execute `lutris.net` install scripts. Irori’s emulator catalog and Wine Manager cover the same core jobs as Lutris’s runners and pick up Wine builds Lutris already installed.
 
 ## Where Irori differs
 
-- **macOS and Windows.** Lutris is a Linux program. Irori runs on all three.
-- **Epic Games without its launcher.** Lutris installs the Epic Games Launcher in Wine to reach
-  Epic games; Irori speaks Epic’s protocol itself, and syncs Epic cloud saves too. Lutris’s cloud
-  save sync covers GOG only.
-- **Scripts with consent.** Before a lutris.net script runs, Irori shows every download, every
-  write outside the game folder, every program and every shell command exactly as written, and
-  asks you to approve them. A script with anything Irori doesn’t understand is refused.
-- **Big Picture** for controllers and the Steam Deck.
+- Lutris runs on Linux only; Irori runs natively on Linux, macOS and Windows.
+- Lutris reaches Epic Games by installing the Epic Games Launcher inside Wine, and syncs cloud saves for GOG only. Irori speaks Epic’s protocol natively in Rust and syncs both Epic Games and GOG cloud saves.
+- Before executing a `lutris.net` script, Irori previews every download, every write outside the game folder, every binary and every shell command verbatim for your approval, and refuses scripts containing commands it cannot inspect.
+- Irori includes a built-in PC Mod Store (**Stores › Mods**) covering Thunderstore, GameBanana and Nexus Mods with profiles, FOMOD installers and visual config editing, while Lutris relies on running external Windows mod managers inside Wine prefixes.
+- **Prepare for first launch** prefetches runtimes and detects bundled Windows redistributables via PE imports, and standalone `.exe`/`.msi` setup runs automatically identify the newly installed game executable afterward instead of requiring you to switch the executable path manually in game options.
+- Irori adds Obsidian glass Big Picture mode, a unified Controller Hub with live 60 Hz hardware diagnostics, Split Studio MangoHud and Bento OptiScaler in the same window.
 
 ## Where Lutris is ahead
 
-- **Services.** Lutris connects to more services, including Humble Bundle and Game Jolt.
-- **Runners.** Lutris supports more runners and engines than Irori’s built-in emulator list.
-- **Maturity.** Lutris has a long history and a large script community.
+- Lutris connects to additional store services such as Humble Bundle and Game Jolt.
+- Lutris ships a wider catalog of legacy runners and community install scripts for disc-era and unusual Windows titles.
+- Lutris has years of community testing and documentation behind its script ecosystem.
 
 ## Which to choose
 
-If you live in Lutris’s script catalogue or need a runner Irori doesn’t have, keep Lutris. If you
-want Epic Games without its launcher, cloud saves, a controller interface or the same launcher on
-a Mac, try Irori: [it imports your Lutris library](/guides/move-from-lutris/) read-only, so
-Lutris stays exactly as it was.
+If you depend on Lutris’s legacy script library, Humble Bundle integration or a specialized runner Irori does not ship, stay with Lutris. If you want native Epic Games downloads and cloud saves without running the Epic client in Wine, a built-in PC Mod Store, automated Windows installer detection, Big Picture or one launcher across Linux, macOS and Windows, try Irori: [it imports your Lutris library](/guides/move-from-lutris/) read-only, leaving Lutris untouched.

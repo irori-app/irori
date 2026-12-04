@@ -78,12 +78,32 @@ export const ROWS: Row[] = [
   },
   {
     feature: 'itch.io',
-    cells: { irori: { v: 'yes' }, heroic: { v: 'no' }, playnite: { v: 'yes' }, lutris: { v: 'yes' } },
+    cells: { irori: { v: 'yes', note: 'Enabled by default, playtime sync' }, heroic: { v: 'no' }, playnite: { v: 'yes' }, lutris: { v: 'yes' } },
+  },
+  {
+    feature: 'Built-in PC Mod Store',
+    home: true,
+    cells: {
+      irori: { v: 'yes', note: 'Thunderstore, GameBanana and Nexus Mods, FOMOD, profiles and visual config editor' },
+      heroic: { v: 'no', note: 'External mod managers' },
+      playnite: { v: 'no', note: 'External mod managers; link-only community extensions' },
+      lutris: { v: 'no', note: 'External mod managers in Wine' },
+    },
+  },
+  {
+    feature: 'First-launch prep & Windows installer detection',
+    home: true,
+    cells: {
+      irori: { v: 'yes', note: 'Prefetch dependencies, PE redist detection, offline Run Installer and auto exe picker' },
+      heroic: { v: 'partial', note: 'Run Installer First in prefix; select game executable and winetricks manually' },
+      playnite: { v: 'no', note: 'Windows only; store clients and installers run outside Playnite' },
+      lutris: { v: 'partial', note: 'Community install scripts or setup .exe with manual executable selection' },
+    },
   },
   {
     feature: 'Wine and Proton manager',
     cells: {
-      irori: { v: 'yes', note: 'Linux and macOS' },
+      irori: { v: 'yes', note: 'Linux and macOS, Steam linking and rollback' },
       heroic: { v: 'yes' },
       playnite: { v: 'no', note: 'Windows only' },
       lutris: { v: 'yes' },
@@ -93,7 +113,7 @@ export const ROWS: Row[] = [
     feature: 'Emulators',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Installs and updates them' },
+      irori: { v: 'yes', note: '31 platforms, managed and Flathub installs, BIOS folders' },
       heroic: { v: 'no' },
       playnite: { v: 'yes' },
       lutris: { v: 'yes', note: 'As runners' },
@@ -103,7 +123,7 @@ export const ROWS: Row[] = [
     feature: 'Built-in MangoHud editor',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Live preview, presets, FPS limits and Steam paste guide' },
+      irori: { v: 'yes', note: 'Split Studio live preview, presets, frame pacing and one-click install' },
       heroic: { v: 'partial', note: 'Toggle on/off; uses external config or GOverlay' },
       playnite: { v: 'no', note: 'Windows only' },
       lutris: { v: 'partial', note: 'Toggle on/off; uses external config or GOverlay' },
@@ -113,7 +133,7 @@ export const ROWS: Row[] = [
     feature: 'OptiScaler, ReShade and RenoDX HDR',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Per-game setup with FakeNVAPI, OptiPatcher and hash-tracked removal' },
+      irori: { v: 'yes', note: 'Per-game bento UI with upscaler swap, frame gen, FakeNVAPI and clean removal' },
       heroic: { v: 'no' },
       playnite: { v: 'no' },
       lutris: { v: 'no' },
@@ -133,7 +153,7 @@ export const ROWS: Row[] = [
     feature: 'Deals and Free to claim',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Direct free claims, historical lows, GG.deals and ProtonDB' },
+      irori: { v: 'yes', note: 'Official Free to claim shelf, 14 stores, historical lows, GG.deals and ProtonDB' },
       heroic: { v: 'yes', note: 'Built-in discounts page' },
       playnite: { v: 'partial', note: 'Through community extensions' },
       lutris: { v: 'no' },
@@ -143,7 +163,7 @@ export const ROWS: Row[] = [
     feature: 'Built-in News and RSS reader',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Patch notes, RSS/Atom, Releases calendar and inline YouTube' },
+      irori: { v: 'yes', note: 'Patch notes, pure-Rust RSS Reader Mode, Releases calendar and inline YouTube' },
       heroic: { v: 'no' },
       playnite: { v: 'partial', note: 'Through community extensions' },
       lutris: { v: 'no' },
@@ -162,7 +182,7 @@ export const ROWS: Row[] = [
   {
     feature: 'Controller interface',
     cells: {
-      irori: { v: 'yes', note: 'Big Picture' },
+      irori: { v: 'yes', note: 'Big Picture, unified Controller Hub and 60 Hz hardware tester' },
       heroic: { v: 'partial', note: 'Controller navigation' },
       playnite: { v: 'yes', note: 'Fullscreen mode' },
       lutris: { v: 'no' },

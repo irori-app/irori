@@ -1,60 +1,57 @@
 ---
-title: Emulators, set up once
-seoTitle: 'Emulator launcher with RetroArch, DuckStation, PCSX2, Dolphin and eXo'
-description: 'Point Irori at your ROMs, DOOM IWADs or eXo collections. It installs RetroArch, standalone emulators and Linux Flathub builds and checks your BIOS.'
+title: 31 emulated platforms, set up once
+seoTitle: 'Emulator launcher for 31 consoles with RetroArch, PCSX2, Dolphin, BIOS and eXo'
+description: 'Set up 31 consoles from one visual grid with vector logos, managed and Linux Flathub emulators, per-console BIOS folders, ROM scanning, DOOM and eXo.'
 tag: Emulators
-summary: RetroArch cores, managed standalone builds, Linux Flathub installs, DOOM IWADs and eXo collections in one library.
+summary: Visual 31-console grid with managed and Flathub emulators, per-console BIOS folders, ROM scanning, DOOM and eXo packs.
 icon: joystick
 screen: emulators
-order: 5
-updated: 2026-12-01
+order: 7
+updated: 2026-12-03
 related: [recomp, library, bigpicture]
 highlights:
-  - title: Capsule Emulators hub
-    body: Manage Emulators, Systems and RetroAchievements from one clean screen with a dedicated RetroArch core manager.
+  - title: Unified 31-console grid
+    body: Browse all 31 consoles and retro computers with vector platform logos, manufacturer filters and a per-console launcher picker.
   - title: Managed and Flathub installs
-    body: Download standalone projects directly, or install Dolphin, ScummVM, GZDoom, MAME, M64Py, DeSmuME and Ryujinx from Flathub on Linux.
-  - title: Thirteen RetroArch cores
-    body: Browse and manage cores from the RetroArch banner, or let Irori fetch a missing core when a game starts.
-  - title: DOOM IWADs and eXo packs
-    body: Import classic DOOM IWADs via UZDoom or GZDoom and point Irori at local eXoDOS, eXoWin3x, eXoScummVM and eXoDemoscene folders.
-  - title: BIOS checked, never downloaded
-    body: Irori finds the files a system needs in your folder and tells you what is missing without ever downloading BIOS files.
-  - title: Per-system or per-game choice
-    body: Pick each system’s default emulator, then override it for one game whenever you want.
+    body: Download standalone builds directly, manage RetroArch cores, or install Dolphin, ScummVM, GZDoom, MAME and Ryujinx from Flathub.
+  - title: Per-console BIOS folders
+    body: Auto-detect EmuDeck, RetroDECK, ES-DE, RetroArch, PCSX2 and DuckStation BIOS directories or drop single BIOS files directly.
+  - title: Unified ROM and box art import
+    body: Scan PC games and console ROMs from one modal, filter in the Library Emulated tab and fetch LaunchBox box art without cropping.
+  - title: DOOM IWADs and local eXo packs
+    body: Detect classic DOOM IWADs for UZDoom/GZDoom and auto-discover eXoDOS, eXoWin3x, eXoScummVM and eXoDemoscene collections.
+  - title: RetroAchievements built in
+    body: Track emulator achievements alongside your store trophies from the same top bar and game pages.
 ---
 
-## Your ROMs, DOOM IWADs and eXo collections
+## One visual grid for 31 platforms
 
-Tell Irori where your ROM folders are. It scans them incrementally, caching what it found by path,
-size and modification time, and watches them for new files. Each game gets its system, and its
-region and revision from the file name, which drive the system filter, the badges, a generated
-cover and Big Picture’s per-system shelves. PlayStation 3 and 4 game folders, usually named by
-serial, take their real title from the game’s own `PARAM.SFO`, and PlayStation 5 games from
-`param.json`.
+The **Emulators** screen brings consoles, standalone engines, RetroArch cores and RetroAchievements together in one visual grid with 31 bundled vector platform logos. Filter by manufacturer, search across consoles and engines, group by **Your platforms** and **All platforms**, and spot missing emulators or BIOS files right from the attention strip.
 
-Irori also scans classic **DOOM IWADs** (running through UZDoom or GZDoom) and local **eXo** collections (`eXoDOS`, `eXoWin3x`, `eXoScummVM` and `eXoDemoscene`), indexing your existing packs into the same library. Removing a game only hides it from the library: Irori never deletes ROMs or eXo files.
+Click any console card to open its focused launcher dialog: install or update compatible standalone emulators and RetroArch cores, switch the default engine for that system, check BIOS status, launch the emulator directly or point it at your ROM folders. **Update all**, **Cores** and **Achievements** stay one click away in the compact top bar.
 
-## Emulators Irori can install
+## Managed builds and Linux Flathub installs
 
-Under the **Emulators**, **Systems** and **Achievements** capsule tabs, the RetroArch multi-system banner manages thirteen cores alongside direct one-click installs for **DuckStation**, **PPSSPP**, **Dolphin**, **ScummVM**, **DOSBox Staging**, **PCSX2**, **melonDS**, **mGBA**, **Azahar**, **Gopher64** and **UZDoom**. Experimental options (**Cemu**, **RPCS3**, **xemu**, **shadPS4**, **AnyPS5**) are clearly labelled and never override a stable default.
+Irori downloads official releases directly from each project’s servers and keeps versions side by side so pinned games never break on an update:
 
-Irori downloads managed emulators straight from each project’s own servers when you ask, keeping versions side by side so pinned games stay unchanged. On Linux, when Flathub is configured, Irori also supports one-click Flatpak installs for **Dolphin**, **ScummVM**, **GZDoom**, **MAME**, **M64Py**, **DeSmuME** and **Ryujinx**, clearly badged **Flathub** right on the card. On Windows on Arm, emulators without an arm64 build install their x64 build, which Windows runs itself.
+- Managed standalone downloads include **RetroArch** (with a searchable core manager), **DuckStation**, **PCSX2**, **PPSSPP**, **DOSBox Staging**, **Flycast**, **melonDS**, **mGBA**, **Azahar**, **Gopher64**, **Vita3K** and **UZDoom**.
+- On Linux with Flathub configured, one-click user-scope Flatpak installs and uninstalls cover **Dolphin**, **ScummVM**, **GZDoom**, **MAME**, **M64Py**, **DeSmuME** and **Ryujinx**, clearly badged **Flathub** on each card.
+- Experimental engines (**Cemu**, **RPCS3**, **xemu**, **shadPS4**, **AnyPS5**) are clearly labelled and never replace a stable default automatically.
 
-## BIOS files, handled carefully
+## BIOS folders, detected and verified locally
 
-Irori never downloads or links to BIOS files or ROMs. Point it at your own BIOS folder: it hashes
-only files that could plausibly be BIOS images, caches the results, and links the right files
-under the names each emulator expects before a game starts. When something is missing, the game
-doesn’t fail mysteriously; Irori says which file it needs and offers to choose the folder.
+Irori never downloads or distributes copyrighted BIOS files or ROMs. Instead, the **BIOS folders** dialog supports both per-console BIOS directories and an optional shared BIOS folder (exposed cleanly to Flatpak sandboxes), auto-detecting existing setups from **EmuDeck**, **RetroDECK**, **ES-DE**, **RetroArch**, **PCSX2**, **DuckStation** and **Flycast** across local and mounted drives.
 
-## Choosing the emulator
+Drop individual BIOS files straight onto the dialog or a console card to import them, hash-verify only plausible BIOS images, and link them under the names each emulator expects before launch. If a game needs a BIOS and an emulator, missing-BIOS setup chains straight into emulator installation so you only walk through setup once.
 
-When a game starts, Irori uses the game’s own choice, else the system’s default, else the first
-installed recommended emulator. A RetroArch core that isn’t installed yet is installed on the way.
-The Emulators page installs, updates and removes versions and cores, and sets each system’s
-default.
+## ROM scanning, Emulated library tab and box art
 
-Systems include NES, SNES, N64, Game Boy, Game Boy Color and Advance, DS, 3DS, GameCube, Wii,
-Wii U, PlayStation 1 to 5, PSP, Xbox, Master System, Genesis, Game Gear, Sega CD, PC Engine, DOS,
-Windows 3.x, DOOM, ScummVM adventures and arcade games.
+Point Irori at watched ROM folders (including EmuDeck, RetroDECK and `Games/ROMs`), add a single console game through **+ Add game › Emulator** with 31-system search, or run **Scan folder** to discover both PC games and console ROMs with clickable cover previews.
+
+Irori identifies system, region and revision from filenames (excluding `.tar.*` archives while preserving `.iso.gz` PS2 discs), reads PS3 and PS4 titles from `PARAM.SFO` and PS5 titles from `param.json`, and surfaces everything in a contextual **Emulated** Library tab with inline console chips. Click **Get box art** for opt-in regional LaunchBox covers framed with ambient-backdrop `Contain` scaling so horizontal and square boxes are never cropped inside portrait tiles.
+
+## Classic DOOM IWADs and local eXo collections
+
+Irori recognizes standalone **DOOM IWADs** (DOOM, DOOM II, Heretic, Hexen and Freedoom) while keeping them separate from `PWAD` mods and Nintendo Wii `.wad` channels, ready to launch through UZDoom or GZDoom.
+
+Point Irori at existing **eXoDOS**, **eXoWin3x**, **eXoScummVM** or **eXoDemoscene** folders and it auto-discovers LaunchBox XML metadata and local artwork, unpacks archived `.zip` games cleanly without modifying your archive, translates `dosbox.conf` into Irori’s cache, and lets you opt into eXo’s own launch script per game from **Play with…**. Removing any emulated game or eXo title hides it from the library without ever deleting your files on disk.

@@ -8,12 +8,12 @@ import type { ScreenId } from './site'
 export const TOUR: { screen: ScreenId; points: { x: number; y: number }[] } = {
   screen: 'library',
   points: [
-    { x: 11.8, y: 19.0 },
-    { x: 64.0, y: 2.4 },
-    { x: 44.2, y: 8.6 },
-    { x: 63.6, y: 13.5 },
-    { x: 58.5, y: 74.0 },
-    { x: 88.4, y: 13.5 },
-    { x: 14.2, y: 95.8 },
+    { x: 12.5, y: 19.4 },
+    { x: 63.5, y: 2.6 },
+    { x: 64.5, y: 37.0 },
+    { x: 56.0, y: 42.7 },
+    { x: 58.6, y: 74.0 },
+    { x: 84.4, y: 8.1 },
+    { x: 14.5, y: 96.0 },
   ],
 }

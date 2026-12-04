@@ -8,7 +8,7 @@ export const en = {
     name: 'Irori',
     tagline: 'Every game you own, around one fire.',
     description:
-      'Irori is a native Rust game launcher for Linux, macOS and Windows. Epic Games, GOG, Amazon, ZOOM, itch.io, Steam, emulators, PC recompilations, news, deals and built-in tools in one library.',
+      'Irori is a native Rust game launcher for Linux, macOS and Windows. Epic Games, GOG, Amazon, ZOOM, itch.io, Steam, PC Mod Store, emulators, recompilations, deals and news in one library.',
     skip: 'Skip to content',
   },
   nav: {
@@ -73,35 +73,94 @@ export const en = {
     otherSystems: 'Other systems',
   },
   screens: {
-    library: { title: 'Library', caption: 'Steam, Epic Games, GOG and added games in one virtualized grid, with capsule collection tabs and grouped copies.' },
-    game: { title: 'Game page', caption: 'Hero art, compatibility badges, HowLongToBeat times, trailers, multi-store switching and one button to play.' },
-    'game-kiln': { title: 'Play history', caption: 'Every session and unlocked achievement on a day-by-day timeline, with gaps between runs.' },
-    downloads: { title: 'Downloads', caption: 'Live transfer rate graph, drive free space and a queue for store installs, updates, direct links and torrents.' },
-    recomp: { title: 'PC Recompilations', caption: 'Over 1,700 native ports, decompilations and static recompilations from the RecompLauncher catalog.' },
-    news: { title: 'News hub', caption: 'Patch notes, RSS feeds, upcoming releases and inline YouTube videos without a Steam login or API key.' },
-    deals: { title: 'Deals', caption: 'Direct free claims, regional historical lows, hide-owned filters, GG.deals prices and ProtonDB badges.' },
-    mangohud: { title: 'In-game stats', caption: 'Live MangoHud editor with presets, FPS caps, pinned preview and Steam launch option help.' },
-    optiscaler: { title: 'OptiScaler', caption: 'Per-game DLSS, XeSS and FSR upscaler setup with FakeNVAPI, proxy DLL picker and OptiPatcher.' },
-    emulators: { title: 'Emulators', caption: 'RetroArch cores, managed standalone builds and one-click Flathub installs on Linux.' },
-    stats: { title: 'Stats', caption: 'All-time playtime, streaks, achievements, screenshot albums and Year in review stories.' },
-    'library-list': { title: 'List view', caption: 'Store, playtime, last played and install status in a sortable table.' },
-    wine: { title: 'Wine manager', caption: 'GE-Proton, Proton-CachyOS, UMU-Proton and Wine builds with Steam linking and one-click rollback.' },
-    bigpicture: { title: 'Big Picture', caption: 'Full controller interface with translucent top bar, horizontal collection rail and eight themes.' },
-    'bigpicture-osk': { title: 'Controller keyboard', caption: 'Docked virtual keyboard (OSK) filtering your library live with a gamepad.' },
-    accounts: { title: 'Stores', caption: 'Connected stores, multi-account cards and quick access to Deals, News and Recomp.' },
-    'settings-appearance': { title: 'Appearance', caption: 'Live preview pinned at the top, built-in color themes, accent colors and system palette support.' },
+    library: {
+      title: 'Library',
+      caption: 'Steam, Epic Games, GOG and added games in one virtualized grid, with capsule collection tabs, tabbed Display studio and grouped copies.',
+    },
+    game: {
+      title: 'Game page',
+      caption: 'Hero art, compatibility badges, segmented HowLongToBeat bar, trailers, Prepare for first launch and multi-store switching.',
+    },
+    'game-kiln': {
+      title: 'Play history',
+      caption: 'Every session and earned achievement on a day-by-day timeline, with gaps between runs.',
+    },
+    downloads: {
+      title: 'Downloads',
+      caption: 'Live transfer rate graph, drive free space, checkpointed store installs, updates, direct HTTP/HTTPS links and zero-seeding torrents.',
+    },
+    recomp: {
+      title: 'PC Recompilations',
+      caption: 'Over 1,700 native ports, decompilations and static recompilations from RecompLauncher with console chips and multi-disk ROM discovery.',
+    },
+    news: {
+      title: 'News hub',
+      caption: 'Steam patch notes, pure-Rust RSS Reader Mode, inline YouTube theater playback and a 37-day Releases calendar without a Steam login.',
+    },
+    deals: {
+      title: 'Deals',
+      caption: 'Single-row Free to claim shelf, top five store capsule tabs, nine partner stores, historical lows, hide-owned filter and ProtonDB badges.',
+    },
+    mangohud: {
+      title: 'In-game stats',
+      caption: 'Split Studio MangoHud editor with pinned live preview, six presets, frame pacing, one-click Linux install and Steam launch options.',
+    },
+    optiscaler: {
+      title: 'OptiScaler',
+      caption: 'Per-game bento layout for DLSS, XeSS and FSR upscaler swapping, FSR 4 upgrades, frame generation, FakeNVAPI and OptiPatcher.',
+    },
+    emulators: {
+      title: 'Emulators',
+      caption: 'Visual 31-console grid with vector platform logos, managed downloads, Linux Flathub installs, per-console BIOS folders and ROM scanning.',
+    },
+    stats: {
+      title: 'Stats',
+      caption: 'All-time playtime, streaks, achievements, screenshot albums, play journals and Year in review stories kept locally.',
+    },
+    'library-list': {
+      title: 'List view',
+      caption: 'Store, playtime, last played, compatibility badges and install status in a sortable table.',
+    },
+    wine: {
+      title: 'Wine manager',
+      caption: 'Responsive Wine and Proton manager with pinned -latest channels, Steam linking, prefixes and one-click rollback.',
+    },
+    bigpicture: {
+      title: 'Big Picture',
+      caption: 'Obsidian glass controller interface with tabular clock, horizontal collection rail, inline Mods and eight themes.',
+    },
+    'bigpicture-osk': {
+      title: 'Controller keyboard',
+      caption: 'Docked virtual keyboard (OSK) filtering your active collection or full library live with a gamepad.',
+    },
+    accounts: {
+      title: 'Stores Hub',
+      caption: 'Master-detail Stores Hub with primary store stars, multi-account switching, per-store Epic and GOG settings and launcher importers.',
+    },
+    'settings-appearance': {
+      title: 'Appearance',
+      caption: 'Live preview pinned at the top, built-in color themes, live hex color wheel and system palette support.',
+    },
+    mods: {
+      title: 'Mod Store',
+      caption: 'Browse Thunderstore, GameBanana and Nexus Mods with collection filters, profiles, FOMOD installs and visual config editing.',
+    },
+    controller: {
+      title: 'Controller Hub',
+      caption: 'Interactive 4-context controller diagram, Guide chords, in-game remaps and live 60 Hz stick, trigger and vibration diagnostics.',
+    },
   },
   home: {
     title: 'Irori: a fast, native game launcher for Linux, macOS and Windows',
     description:
-      'One library for Epic Games, GOG, Amazon Games, ZOOM Platform, itch.io, Steam, emulators and PC recompilations. Native, free and open source, with Wine, Proton, MangoHud and OptiScaler built in.',
+      'One native Rust library for Epic Games, GOG, Amazon, ZOOM, itch.io, Steam, PC mods, emulators and recompilations, with Wine, MangoHud and OptiScaler built in.',
     hero: {
       news: 'New: Irori {version}',
       newsLink: 'What’s new',
       word: 'noun.',
       meaning: 'The sunken hearth of a Japanese house; the place everyone gathers.',
       title: 'Every game you own, around one fire.',
-      lede: 'A native Rust game launcher for Linux, macOS and Windows. Your stores, emulators, PC recompilations, news, deals and built-in tools live in one calm library that opens fast.',
+      lede: 'Stop juggling six launchers to find what you already own. Irori is a native Rust launcher rendered on your GPU for Linux, macOS and Windows, with twelve stores, a built-in PC Mod Store, emulators, recompilations, deals, news and tuning tools in one fast window.',
       explore: 'Explore features',
       ticks: ['Built with Rust', 'Free and open source, GPL-3.0', 'No account needed', 'No ads, no telemetry'],
       pause: 'Pause motion',
@@ -113,15 +172,15 @@ export const en = {
       body: 'Irori speaks the Epic Games, GOG and Amazon Games protocols itself, in Rust. There is no legendary, gogdl or nile to download, update or break.',
       more: 'How each store works',
       notes: {
-        epic: 'Cloud saves, EOS overlay',
-        gog: 'Cloud saves, achievements',
+        epic: 'Cloud saves, EOS overlay, EGL sync',
+        gog: 'Cloud saves, Galaxy, achievements',
         amazon: 'Signed manifests',
         zoom: 'Opt-in',
-        itch: 'API key, opt-in',
+        itch: 'Enabled by default, playtime sync',
         steam: 'No sign-in needed',
         battlenet: 'Own Wine prefix',
         ea: 'Own Wine prefix',
-        ubisoft: 'Own Wine prefix',
+        ubisoft: 'Owned library, auto-detect',
         rockstar: 'Own Wine prefix',
         xbox: 'Game Pass on Linux',
         recomp: '1,700+ native ports',
@@ -130,13 +189,50 @@ export const en = {
     tour: {
       tag: 'A tour of the room',
       title: 'Everything in its place',
-      body: 'This is Irori’s library on Linux, with real games and their art. Pick a number to see what each part does.',
+      body: 'This is Irori 1.5.0 on Linux, with real games and their art. Pick a number to see what each part does.',
       hint: 'Select a number on the screenshot, or a line in this list.',
+    },
+    flows: {
+      tag: 'In motion',
+      title: 'See real workflows end to end',
+      body: 'Short captures from Irori 1.5.0 on Linux. Switch tabs to watch downloads, PC modding, store accounts and controller tuning in action.',
+      pause: 'Pause video',
+      play: 'Play video',
+      items: [
+        {
+          id: 'downloads' as const,
+          tab: 'Direct downloads',
+          title: 'Paste a link, extract and play',
+          caption: 'Click the idle Downloads pill to open Add download, paste an HTTP, HTTPS, magnet or .torrent link, auto-extract archives and add the game to your library.',
+          href: '/features/downloads/',
+        },
+        {
+          id: 'mods' as const,
+          tab: 'Mod Store',
+          title: 'Install PC mods without leaving the launcher',
+          caption: 'Filter by your installed games or collections across Thunderstore, GameBanana and Nexus Mods, switch profiles or Play Vanilla, and edit config files visually.',
+          href: '/features/mods/',
+        },
+        {
+          id: 'stores' as const,
+          tab: 'Stores Hub',
+          title: 'Every store and account in one view',
+          caption: 'Star your primary store and default accounts, configure Epic EOS Overlay and GOG Galaxy in place, and import Heroic, Lutris, Bottles or Playnite in one click.',
+          href: '/features/stores/',
+        },
+        {
+          id: 'controller' as const,
+          tab: 'Controller Hub',
+          title: 'Remap buttons and test hardware live',
+          caption: 'Switch the interactive diagram across In a game, Outside games, Overlay and Big Picture, export Steam remaps and check stick circularity at 60 Hz.',
+          href: '/features/controller/',
+        },
+      ],
     },
     features: {
       tag: 'Features',
       title: 'Built for people who just want to play',
-      body: 'Each area has its own page with the details. Start anywhere.',
+      body: 'Click-and-play defaults on day one, with deep tuning right beside them when you want it. Start anywhere.',
       all: 'See every feature',
     },
     stats: {
@@ -158,7 +254,7 @@ export const en = {
     performance: {
       tag: 'Measured',
       title: 'No browser inside',
-      body: 'Irori draws its interface on your graphics card from native code, so it starts fast and leaves your memory to your games.',
+      body: 'Irori draws its interface on your graphics card from native Rust code, so it opens fast and leaves memory and GPU headroom to your games.',
       figures: {
         memory: 'of memory, in one process',
         cpu: 'CPU while it sits idle',
@@ -168,14 +264,14 @@ export const en = {
       versus: 'Memory with the window open',
       irori: 'Irori 1.1.0, one process',
       heroic: 'Heroic 2.22.4, seven processes (0.2.0 baseline)',
-      note: 'Measured on Linux (CachyOS, Wayland, RX 9070 XT): 122.4 MiB empty, 147.7 MiB with 1,000 seeded games, and 385.1 MiB on a 1,440-game real library. Heroic figure is from the 0.2.0 empty-profile baseline.',
+      note: 'Measured on Linux (CachyOS, Wayland, RX 9070 XT): 122.4 MiB empty, 147.7 MiB with 1,000 seeded games, and 385.1 MiB on a 1,440-game real library. Shipped release builds use mimalloc by default, and on Linux Irori releases its Vulkan GPU context when closed to tray. Heroic figure is from the 0.2.0 empty-profile baseline.',
       link: 'How Irori stays fast',
     },
     platforms: {
       tag: 'Everywhere',
       title: 'Windows games on every system',
       body: 'Irori keeps the system running the launcher apart from each game’s own platform, and picks the right way to start it.',
-      linux: 'Wine, Proton or umu, with GE-Proton, Proton-CachyOS, UMU-Proton, DW-Proton, Proton-EM, Proton-Sarek, Wine-GE and Kron4ek builds downloaded for you.',
+      linux: 'Wine, Proton or umu, with GE-Proton, Proton-CachyOS, Proton-Wineland, UMU-Proton, DW-Proton, Proton-EM, Proton-Sarek, Wine-GE and Kron4ek builds downloaded for you.',
       macos: 'Wine, CrossOver or Apple’s Game Porting Toolkit on Apple silicon, plus Wine-Crossover and Wine-Staging-macOS.',
       windows: 'Windows games run natively. No Wine, no extra downloads, no administrator rights.',
       link: 'Wine, Proton and Game Porting Toolkit',
@@ -183,11 +279,11 @@ export const en = {
     bigpicture: {
       tag: 'Big Picture',
       title: 'The same library, in your hands',
-      body: 'Big Picture turns the whole launcher into a controller interface, for a TV across the room or a handheld in your lap. It opens by itself in the Steam Deck’s Game Mode.',
+      body: 'Big Picture turns the whole launcher into an Obsidian glass controller interface for a TV across the room or a handheld in your lap. It opens automatically in Steam Deck Game Mode.',
       points: [
-        'Eight themes and six layouts, with a horizontal collection rail and themes you can share',
-        'Controller virtual keyboard (OSK) for live search, plus guided 17-button remapping',
-        'Xbox, PlayStation, DualSense, Switch Pro and Steam Deck button hints, with Guide or hold Start to open',
+        'Eight themes and six layouts with Obsidian glass chrome, a tabular clock and a horizontal collection rail',
+        'Docked virtual keyboard (OSK) for live search, inline Mods toggle and contextual Prepare action on Game Details',
+        'Unified Controller Hub with interactive 4-context remapping, Guide chords and live 60 Hz hardware testing',
         'Full 2D controller navigation on the desktop window too',
       ],
       link: 'About Big Picture',
@@ -245,13 +341,34 @@ export const en = {
     faq: { tag: 'Questions', title: 'Before you sit down', more: 'More answers' },
   },
   hotspots: [
-    { title: 'Every page, one click away', body: 'The sidebar holds your library, downloads, stores, stats and pinned collections. Ctrl 1 to 5 jump straight to them.' },
-    { title: 'Search games and commands', body: 'Press Ctrl K anywhere to find a game, start it, jump to OptiScaler or MangoHud, or open any setting.' },
-    { title: 'Collections in capsule tabs', body: 'Switch between All, Installed and custom collections with their own icons and colours, or build rules that update automatically.' },
-    { title: 'Filters and Surprise me', body: 'Sort by score, playtime or release date, narrow by store, mode or age rating, or let Surprise me pick a game.' },
-    { title: 'One entry across stores', body: 'Covers are thumbnailed once to disk in a bounded GPU cache, and games owned on multiple stores stay grouped as one card.' },
-    { title: 'Grid, list, Focus and Display', body: 'Switch between covers, a sortable list or Focus view, and tune cover size, badges and layout from Display.' },
-    { title: 'Big Picture', body: 'One button, or Ctrl Shift B, switches the whole launcher to a controller interface built for a TV or handheld.' },
+    {
+      title: 'Sidebar and pinned collections',
+      body: 'Jump between Library, Downloads, Stores, Emulators, Stats and your pinned collections in one click, or press Ctrl 1 to 5.',
+    },
+    {
+      title: 'Command bar (Ctrl K)',
+      body: 'Search games, launch titles, open OptiScaler, MangoHud or Mod Store, and jump straight to any setting without leaving the keyboard.',
+    },
+    {
+      title: 'Capsule collection tabs and +',
+      body: 'Switch between All, Installed, Favorites and custom hybrid tabs, drag to reorder them, or click + to build a new collection.',
+    },
+    {
+      title: 'Collapsible Filters and Surprise me',
+      body: 'Filter by store, account, tag, game mode or age rating with removable chips, or roll a random pick with Surprise me.',
+    },
+    {
+      title: 'Multi-store grouped covers',
+      body: 'Covers are thumbnailed once to disk in a bounded GPU cache, and games owned across multiple stores stay grouped as one card.',
+    },
+    {
+      title: '+ Add game and Display studio',
+      body: 'Click + Add game to add a native app, Windows installer or ROM, and tune Layout, Cards, Backdrop and Window glass from Display.',
+    },
+    {
+      title: 'Big Picture mode',
+      body: 'One button, or Ctrl Shift B, switches the whole launcher into a 10-foot controller interface for TVs and handhelds.',
+    },
   ],
   faq: [
     {
@@ -260,11 +377,11 @@ export const en = {
     },
     {
       q: 'Do I have to sign in to anything?',
-      a: 'Only to the stores whose games you want to see. Steam games are read from Steam’s own files without a sign-in, and emulated, recompiled and added games need no account at all.',
+      a: 'Only to the stores whose games you want to see. Steam games are read from Steam’s own files without a sign-in, and emulated, recompiled, modded and added games need no account at all.',
     },
     {
       q: 'How do Windows games run on Linux and macOS?',
-      a: 'On Linux through Wine, Proton or umu; on macOS through Wine, CrossOver or Apple’s Game Porting Toolkit. Irori downloads and manages these builds for you, and each game can use its own.',
+      a: 'On Linux through Wine, Proton or umu; on macOS through Wine, CrossOver or Apple’s Game Porting Toolkit. Irori downloads and manages these builds for you, prepares prefixes and redistributables before first launch, and lets each game pick its own runtime.',
     },
     {
       q: 'Does Irori download BIOS files, ROMs or copyrighted game files?',
@@ -272,7 +389,7 @@ export const en = {
     },
     {
       q: 'Can I bring my Heroic or Lutris library?',
-      a: 'Yes. Irori imports Heroic’s accounts, installs, settings, favourites and categories in one click, and reads Lutris’s games, categories and playtime without changing anything in Lutris. Bottles and Faugus Launcher libraries come along too, and on Windows so does Playnite’s.',
+      a: 'Yes. Irori imports Heroic’s accounts, installs, settings, favourites and categories in one click (with optional Heroic auto-sync), and reads Lutris’s games, categories and playtime without changing anything in Lutris. Bottles and Faugus Launcher libraries come along too, and on Windows so does Playnite’s.',
     },
     {
       q: 'Does Irori collect data about me?',
@@ -340,14 +457,14 @@ export const en = {
   features: {
     title: 'Features: everything Irori does',
     description:
-      'Irori’s features: unified library, native store protocols, PC recompilations, news and deals, MangoHud and OptiScaler, Wine and Proton, emulators, Big Picture, stats and downloads.',
+      'Irori’s features: unified library, native stores, PC Mod Store, Controller Hub, deals, news, recompilations, MangoHud, OptiScaler, Wine, emulators and Big Picture.',
     h1: 'Everything Irori does',
-    lede: 'A native Rust launcher that brings twelve stores, emulators, PC recompilations, news, deals, MangoHud, OptiScaler and Big Picture into one calm window.',
+    lede: 'A native Rust launcher that brings twelve stores, a PC Mod Store, 31 emulated platforms, recompilations, deals, news, MangoHud, OptiScaler, Controller Hub and Big Picture into one fast window.',
     read: 'Read more',
     gallery: {
       tag: 'Screenshots',
       title: 'Look around the room',
-      body: 'Every screen as it runs on Linux in 1.4.1, with real games and their store art in dark and light themes.',
+      body: 'Every screen as it runs on Linux in 1.5.0, with real games and their store art in dark and light themes.',
       dark: 'Dark',
       light: 'Light',
       previous: 'Previous screenshot',
@@ -362,7 +479,7 @@ export const en = {
   },
   compare: {
     title: 'Compare game launchers: Irori, Heroic, Playnite and Lutris',
-    description: 'An honest comparison of Irori with Heroic Games Launcher, Playnite and Lutris: systems, stores, Wine, emulators, accounts, languages and memory.',
+    description: 'An honest comparison of Irori with Heroic Games Launcher, Playnite and Lutris: systems, stores, mods, Wine, emulators, accounts, languages and memory.',
     h1: 'Irori and the other launchers',
     lede: 'Every launcher here is free and good at something. This is what each one does, checked against its own documentation, so you can pick the one that fits.',
     tableTitle: 'At a glance',

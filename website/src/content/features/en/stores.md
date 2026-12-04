@@ -1,121 +1,78 @@
 ---
-title: Twelve stores, deals, news and Recomp in one hub
+title: Twelve stores, deals, news, mods and Recomp in one hub
 seoTitle: 'Epic Games, GOG, Amazon, ZOOM, itch.io, Steam and Deals in one launcher'
-description: 'Irori speaks Epic, GOG and Amazon protocols in Rust, connects Steam, ZOOM, itch.io and Game Pass, and adds Deals, News and Recomp under one Stores bar.'
+description: 'Manage Epic, GOG, Amazon, ZOOM, itch.io, Steam and Game Pass in a master-detail Stores Hub with multi-account switching, Deals, News, Recomp and Mods.'
 tag: Stores
-summary: Native Rust store protocols, multi-account cards, Deals with free claims, News and PC Recompilations in one hub.
+summary: Native Rust store protocols in a master-detail Stores Hub with multi-account switching, Deals, News, Recomp and Mods.
 icon: store
 screen: accounts
 order: 2
-updated: 2026-12-01
-related: [library, news, recomp]
+updated: 2026-12-03
+related: [library, mods, deals]
 highlights:
-  - title: No helper tools
-    body: Epic, GOG and Amazon protocols are Rust ports of legendary, gogdl and nile, built into Irori.
-  - title: Several accounts per store
-    body: Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io each take more than one account, with Disconnect all when needed.
-  - title: Built-in Deals and free claims
-    body: Track direct free claims, regional historical lows, hide-owned filters, GG.deals pricing and ProtonDB badges.
-  - title: Cloud saves
-    body: Epic Games and GOG saves sync before and after you play, and Irori asks when both copies changed.
-  - title: Steam, with or without a sign-in
-    body: Installed games from Steam’s own files, the whole library from the running client or an account.
-  - title: PC Game Pass on Linux
-    body: Your Microsoft Store games and every PC Game Pass game, installed and played by Irori itself.
+  - title: Built-in Rust protocols
+    body: Epic Games, GOG and Amazon Games run natively inside Irori with no legendary, gogdl or nile to install or break.
+  - title: Master-detail Stores Hub
+    body: Manage accounts, default stars, install folders, Epic EOS/EGL and GOG Galaxy settings from one organized screen.
+  - title: Multi-account switching
+    body: Star default accounts, filter the library by account and switch accounts beside Play on shared games.
+  - title: Cloud saves and playtime sync
+    body: Sync Epic and GOG cloud saves with conflict prompts, plus two-way playtime sync for Epic, GOG and itch.io.
+  - title: Steam with auto-switch setup
+    body: Read local Steam installs without logging in, or add full owned libraries, Family games and guided account switching.
+  - title: Third-party launchers and Game Pass
+    body: Event-driven watchers for Ubisoft, Battle.net, EA and Rockstar, plus PC Game Pass installs on Linux.
 ---
 
 ## Built in, not bolted on
 
-Most launchers for Epic Games, GOG and Amazon Games run separate command-line tools behind the
-scenes. Irori doesn’t. Its store protocols are Rust ports of the parts of legendary, gogdl and
-nile that it needs, compiled into the launcher, so downloads, updates and cloud saves need no
-external store tools to download, update or break.
+Most launchers for Epic Games, GOG and Amazon Games drive separate command-line tools behind the scenes. Irori compiles Rust ports of the parts of legendary, gogdl and nile it needs straight into the launcher, so installs, checkpointed downloads, updates and cloud saves work without external store helpers.
 
 | Store | What Irori does |
 | --- | --- |
-| Epic Games | Library, install, update, repair, move and import, cloud saves, the EOS overlay |
-| GOG | Library, install and import, native Linux installers, cloud saves, achievements and playtime, private branches, REDmod |
+| Epic Games | Library, install, update, repair, move, import, cloud saves, EOS overlay and EGL sync |
+| GOG | Library, install, import, native Linux installers, cloud saves, GOG Galaxy presence, achievements, playtime, private branches and REDmod |
 | Amazon Games | Library, install, update and repair from Amazon’s signed manifests |
-| ZOOM Platform | Library and installs, turned on in Settings |
-| itch.io | Log in with an API key, then install, update and play what you own; turned on in Settings |
-| Steam | Installed games with no sign-in; the whole library from the running client or an account; the Proton version per game on Linux |
-| Battle.net, EA app, Ubisoft Connect, Rockstar Games Launcher | Set up once in a Wine prefix of their own; their games join the library |
-| Microsoft Store and PC Game Pass | On Linux, library, install, update and play through the Nexus Runtime; on Windows, the Xbox app’s games listed and started; an Xbox account adds playtime and achievements on every system |
+| ZOOM Platform | Library, installs and offline Run Installer support, opt-in in Settings |
+| itch.io | Enabled by default; sign in with an API key to install, update, play and sync playtime |
+| Steam | Installed games with no sign-in; full owned and Family library from the client or login; Proton version per game on Linux |
+| Battle.net, EA app, Ubisoft Connect, Rockstar | Set up once in an isolated Wine prefix (or natively on Windows) with event-driven detection; Ubisoft also lists owned uninstalled games with Install and Uninstall |
+| Microsoft Store and PC Game Pass | On Linux, native library, installs, updates and Nexus Runtime play; on Windows, Xbox app detection and one-click launch |
 
-## Several accounts per store
+## Master-detail Stores Hub
 
-Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io each take several accounts, shown in
-one library. A game installed with one account belongs to it: updates, repairs, cloud saves and
-launches use that account. When several of your accounts own a game, the install sheet asks
-which one installs it.
+The unified **Stores** top bar puts **Stores**, **Deals**, **News**, **Recomp** and **Mods** on one row. Inside **Stores**, a master-detail layout pairs your connected stores on the left with equal-height **Accounts** and **Install folder** cards on the right.
 
-## Signing in, Deals and browsing stores
+Star your primary store (**Set as primary store**) to pick which store opens first when you own an uninstalled game in multiple places. Per-store options live right where you expect them: configure **EOS Overlay** and **EGL Sync** inside **Stores › Epic Games**, tune **GOG Galaxy** and privacy inside **Stores › GOG.com**, and open the collapsed **Import from other launchers** drawer whenever you want to bring in Heroic, Lutris, Bottles, Faugus Launcher or Playnite.
 
-The unified **Stores** header groups four capsule tabs: **Stores** (your connected accounts, **Sync all** and **Disconnect all**), **Deals**, **News** and **Recomp**.
+## Multi-account switching
 
-Store logins open in Irori’s sign-in window, a small helper program, and finish on their own:
-Irori never needs anything copied. On Linux the window uses WebKitGTK; without it, the page
-opens in your browser and Irori watches the clipboard for the code. Logins are stored encrypted,
-with the key in your system keyring.
+Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io each support multiple signed-in accounts inside one library. Click the star on any account card to mark your default account, switch accounts from the compact capsule picker beside **Play** or **Install** on shared games (hidden on single-account games), and filter the whole Library by account whenever a store has two or more signed-in accounts.
 
-Clicking **Open store** on any store card, a game’s **Store page** link, or **Claim** in Deals opens directly in your system’s default browser so your normal logins, payment methods and extensions work as expected.
+For Steam, a clickable **Setup auto-switch** pill and **Open Steam** dialog guide multi-account switching cleanly.
 
-## Deals and Free to claim
+## Sign-in privacy and browser handoff
 
-The **Deals** tab surfaces direct **Free to claim** giveaways (filtering out lottery or raffle links) alongside regional discounts and historical lows. Filter by official stores or keyshops, hide games you already own, switch currencies, connect GG.deals prices and check ProtonDB ratings before you buy. Deals asks before enabling network lookups on first open.
+Store logins open in Irori’s small optional `irori-sign-in` helper window (WebKitGTK on Linux, WKWebView on macOS, WebView2 on Windows) and finish without manual token copying. When the helper is not installed, Irori opens your system browser instead. Credentials are encrypted with `AES-256-GCM` using a key stored in your OS keyring.
+
+Clicking **Open store**, a game’s **Store page** link or **Claim** in Deals opens in your default OS browser so your existing sessions and payment methods work normally.
 
 ## Steam
 
-Your installed Steam games are read from Steam’s own files, with Steam’s own art, and need no
-login. To list every game you own without signing in, Irori can read the library once from the
-running Steam client: it explains first, asks before restarting Steam and, unless you keep it
-on, closes that access again after reading, because while it is open any program on the computer
-could control Steam. Or log in (a QR code for the Steam Mobile app, or your password with Steam
-Guard) to add every game you own and your Steam Family’s games, and to see your friends, message
-them and join a game when Steam reports a lobby or server to join. Games you hid in Steam are
-hidden in Irori too.
+Installed Steam games load from Steam’s local manifests and artwork with zero login required. To list owned games without signing in, Irori can read your library once from the running Steam client (explaining the temporary access and closing it afterward), or you can sign in via QR code or Steam Guard to include owned and Steam Family titles plus online friends status.
 
-Your Steam and Xbox friends share one Friends window: who is online and what they play, read only
-while the window is open. Discord, Epic Games and GOG let no other program read your friends, and
-the window says so.
-
-Play hands the game to Steam with your launch options and follows it until it ends, so playtime
-counts. Install, Verify files and Uninstall open Steam’s own dialogs. On Linux, a Steam game’s
-settings choose the Proton build Steam runs it with, GE-Proton included, next to its ProtonDB
-rating. Steam rewrites its settings when it exits, so Irori changes them only while Steam is
-closed and asks to close it first; in Steam’s Game Mode the choice stays in Steam. Irori’s
-Flatpak reads a Flatpak Steam and starts the Steam installed on your system.
+Play hands off to Steam with your launch options and tracks the running game process until it exits. On Linux, per-game settings pick which Proton build Steam uses, including GE-Proton builds shared from Irori’s Wine Manager.
 
 ## itch.io
 
-Turn itch.io on in Settings › General › Integrations, or from its account card, and log in with
-an API key. Irori downloads the best upload for your system (resumable), unpacks zip and tar
-archives and finds the program to start.
+itch.io is enabled by default in Irori. Sign in with your itch.io API key from the Stores Hub, and Irori downloads the matching build for your OS, unpacks archives, finds the executable and syncs playtime both ways.
 
 ## Battle.net, EA app, Ubisoft Connect and Rockstar
 
-Irori never handles these accounts itself. The Stores page sets each launcher up once, in a Wine
-prefix of its own with the Wine build you pick (natively on Windows), using the vendor’s official
-installer. You sign in and install games inside the launcher; Irori reads its local data, lists
-the games and starts them, and follows the game rather than the launcher for playtime. Only
-installed games are listed: the EA app keeps the games you own but haven’t installed encrypted,
-with no way for another program to read them, so those stay in the EA app.
+Irori never stores credentials for these launchers. The Stores Hub installs each launcher once inside its own Wine prefix on Linux (or detects it natively on Windows) using the vendor’s official installer. Event-driven file watchers pick up newly installed, updated or removed games automatically without clicking **Look for games**. Ubisoft Connect also lists owned titles before installation with cover art and direct **Install** and **Uninstall** actions; Battle.net, EA app and Rockstar list installed games.
 
 ## Microsoft Store and PC Game Pass
 
-On Linux, turn on the Xbox store (Settings › General › Integrations) and sign in with your
-Microsoft account: the games you bought on the Microsoft Store join your library, and so does
-every PC Game Pass game while your membership lasts. Irori installs them itself from the same
-download queue as everything else, resumable and with updates that only fetch what changed,
-checks each game’s licence and decrypts it for the length of a session, leaving the files on disk
-encrypted. Games run through the open-source Nexus Runtime, a Proton build with Xbox’s game
-runtime, which the Wine manager downloads in one click. Offline play makes this computer the
-account’s offline PC, so licensed games start without a connection. Irori builds on what Xodus
-and Nexus Launcher worked out, natively; neither needs to be installed. Sign-in needs Irori’s
-sign-in window.
+On Linux, enable the experimental Xbox integration in **Settings › General › Integrations** and sign in with your Microsoft account to browse, install and update owned Microsoft Store games and PC Game Pass titles through Irori’s unified download queue. Games decrypt only for the session and run via the open-source Nexus Runtime from the Wine Manager, with offline PC activation supported.
 
-On Windows, games the Xbox app or the Microsoft Store installed, PC Game Pass included, show up
-by themselves with their own art and size, and start in one click; the Xbox app installs, updates
-and removes them. An optional Xbox account works on every system: it adds the account’s
-playtime, last played times, achievements and store art, and lists PC games you played that
-aren’t installed, so their hours count in your stats. Only Windows installs and plays them.
+On Windows, games installed by the Xbox app or Microsoft Store appear automatically with art and install size and launch natively. An optional Xbox account works on any OS to sync playtime, achievements and PC play history.

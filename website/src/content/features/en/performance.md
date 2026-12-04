@@ -1,32 +1,32 @@
 ---
 title: Fast, light and quiet
-seoTitle: 'A lightweight game launcher: 122 MiB empty, 148 MiB with 1,000 games, no Electron'
-description: 'Irori is a native Rust GPU launcher: 122.4 MiB empty, 147.7 MiB with 1,000 seeded games, and 385.1 MiB on a 1,440-game real library.'
+seoTitle: 'A lightweight native Rust game launcher: 122 MiB empty, no Electron'
+description: 'One native Rust GPU process: 122.4 MiB empty, 147.7 MiB with 1,000 games, mimalloc by default, and Linux Vulkan GPU context release when closed to tray.'
 tag: Performance
-summary: 'One native Rust process drawn on your GPU: 122.4 MiB empty, 147.7 MiB with 1,000 seeded games, and 0.02 % idle CPU.'
+summary: 'One native Rust GPU process: 122.4 MiB empty, 147.7 MiB with 1,000 games, mimalloc, and tray GPU release on Linux.'
 icon: gauge
 screen: library-list
-order: 12
-updated: 2026-12-01
+order: 15
+updated: 2026-12-03
 related: [library, bigpicture, downloads]
 highlights:
-  - title: One process
-    body: The whole launcher is one native program, with no browser engine inside its window.
-  - title: Drawn on your GPU
-    body: The interface is rendered by GPUI on your graphics card.
+  - title: One native Rust process
+    body: Rendered directly on your GPU with GPUI, with zero Chromium or Electron browser processes inside the window.
+  - title: Linux tray GPU release
+    body: Closing all windows to tray on Linux releases the Vulkan GPU context so discrete GPUs sleep cleanly.
+  - title: mimalloc and flat memory
+    body: Shipped release builds enable mimalloc and fat LTO by default, returning unused heap pages after refreshes.
   - title: Event-driven idle loop
-    body: Nothing polls in a busy loop while idle, down to the controller thread.
-  - title: Bounded memory
-    body: Art is thumbnailed once to disk and kept in a bounded GPU cache.
-  - title: Virtualized lists
-    body: Only what is on screen exists, so thousands of games scroll smoothly.
-  - title: Live language switch
-    body: Change between 19 languages without a restart.
+    body: Uses pidfd_open and poll on Linux plus a blocking controller thread so idle CPU stays near 0.02 %.
+  - title: Bounded art and virtual grids
+    body: Covers decode once to disk thumbnails inside a bounded GPU cache, and only visible rows exist in memory.
+  - title: Memory-safe by default
+    body: 42 of 48 first-party crates forbid unsafe Rust code, paired with fuzz harnesses and release SBOMs.
 ---
 
 ## The numbers
 
-Measured on Irori 1.1.0 on Linux (CachyOS, KDE Wayland, AMD Radeon RX 9070 XT, Mesa 26.3.1, 108.1 MB binary, `--settle 45 --idle 30` across 2 rounds, host overlays disabled):
+Measured on Irori 1.1.0 on Linux (CachyOS, KDE Wayland, AMD Radeon RX 9070 XT, Mesa 26.3.1, 108.1 MB binary, `--settle 45 --idle 30` across 2 rounds, host overlays disabled; full method and limits in [docs/BENCHMARKS.md](https://github.com/irori-app/irori/blob/main/docs/BENCHMARKS.md)):
 
 | Scenario | Memory PSS (median) | Processes | Idle CPU (median) | Binary size |
 | --- | --- | --- | --- | --- |
@@ -44,12 +44,26 @@ Historical 0.2.0 empty-profile baseline (`--settle 45 --idle 30`, Nobara Linux, 
 | CPU while idle | 0.0 % | 6.6 % (median) |
 | Program size | 76 MB | 368 MB |
 
-## Why it's light
+## Built to stay out of your game’s way
 
-Irori is written in Rust with GPUI, and draws its interface on your graphics card. There is no Electron and no browser inside the window: store sign-in runs in a separate small program only while you sign in. A small runtime handles network and disk work, so the interface never waits on I/O.
+Irori is written in Rust with GPUI and renders directly on your graphics card with no Electron or embedded web view in the main window. The optional `irori-sign-in` helper runs only while you sign in to a store and exits right after.
 
-Cover art is downloaded once, cut into thumbnails per size and stored on disk, then held in a bounded GPU cache; at most two images are decoded at a time. Every long list is virtualized, and filtered and sorted lists are rebuilt only when their inputs change.
+In 1.5.0, shipped release builds enable `mimalloc` as the default global allocator, build with `fat` LTO (`codegen-units = 1`) and optimize cold helper crates (D-Bus, SQLite, YAML, XML and tray SVG helpers) for compact code size while keeping rendering, decompression and download hot paths at full speed.
 
-## Calm on your system
+Periodic background library refreshes skip redundant Epic update checks when nothing changed, reuse unchanged `Arc<GameRecord>` entries in memory and return unused heap pages to Linux after finishing.
 
-When you play, Irori keeps your computer awake and otherwise stays out of the way. Downloads use a dedicated engine with parallel range streams and mid-file checkpoints, and update checks for tools happen once a session and daily from cached lists. On Linux, optional per-game `bubblewrap` sandboxing isolates network or home-folder access cleanly, including inside NixOS `buildFHSEnv` environments.
+## Releases your GPU in the tray on Linux
+
+When all Irori windows close to the system tray on Linux (Wayland and X11), Irori tears down its Vulkan GPU context completely. That stops background driver wakeups and lets discrete GPUs such as NVIDIA Optimus drop into low-power sleep states until you reopen the window.
+
+## Virtualized grids and event-driven wakeups
+
+Cover art decodes once into disk thumbnails inside a bounded GPU cache, with at most two images decoded simultaneously. Every long grid and list is virtualized so only on-screen rows exist, and filtered views rebuild only when inputs change.
+
+Process watching uses event-driven OS primitives (`pidfd_open` and `poll` on Linux), file watchers track third-party launchers without polling, and controller input blocks on its own thread until you press a button.
+
+## Hardened architecture and zero telemetry
+
+Across Irori’s workspace, 42 of 48 first-party crates enforce `unsafe_code = "forbid"` (limiting unsafe blocks strictly to the 6 platform and FFI crates), bare `.unwrap()` is denied in production code, parser paths run under `cargo-fuzz` harnesses, and tagged releases ship with an attached SBOM.
+
+Irori sends zero telemetry, analytics or remote crash reports, and supports live switching across all 19 interface languages without restarting.
