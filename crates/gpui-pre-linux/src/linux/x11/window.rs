@@ -1,7 +1,7 @@
 use anyhow::{Context as _, anyhow};
 use x11rb::connection::RequestConnection;
 
-use crate::linux::X11ClientStatePtr;
+use crate::linux::{X11ClientStatePtr, try_init_vulkan_gpu_context};
 use gpui::{
     AnyWindowHandle, Bounds, Decorations, DevicePixels, ForegroundExecutor, GpuSpecs, Modifiers,
     Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow,
@@ -265,13 +265,16 @@ pub struct X11WindowState {
     x_root_window: xproto::Window,
     x_screen_index: usize,
     visual_id: u32,
+    owned_colormap: Option<xproto::Colormap>,
     pub(crate) counter_id: sync::Counter,
     pub(crate) last_sync_counter: Option<sync::Int64>,
     bounds: Bounds<Pixels>,
     scale_factor: f32,
+    gpu_context: gpui_wgpu::GpuContext,
     /// Taken when the window is dropped. Its GPU objects use the X connection, so they mustn't
     /// outlive the window, which a display mode switch relies on.
     renderer: Option<WgpuRenderer>,
+    surface_unconfigured: bool,
     display: Rc<dyn PlatformDisplay>,
     input_handler: Option<PlatformInputHandler>,
     appearance: WindowAppearance,
@@ -495,8 +498,8 @@ impl X11WindowState {
         };
         log::info!("Using {:?}", visual);
 
-        let colormap = if visual.colormap != 0 {
-            visual.colormap
+        let (colormap, owned_colormap) = if visual.colormap != 0 {
+            (visual.colormap, None)
         } else {
             let id = xcb.generate_id()?;
             log::info!("Creating colormap {}", id);
@@ -504,7 +507,7 @@ impl X11WindowState {
                 || format!("X11 CreateColormap failed. id: {}", id),
                 xcb.create_colormap(xproto::ColormapAlloc::NONE, id, visual_set.root, visual.id),
             )?;
-            id
+            (id, Some(id))
         };
 
         let win_aux = xproto::CreateWindowAux::new()
@@ -533,7 +536,7 @@ impl X11WindowState {
             bounds.size.height = 600.into();
         }
 
-        check_reply(
+        if let Err(err) = check_reply(
             || {
                 format!(
                     "X11 CreateWindow failed. depth: {}, x_window: {}, visual_set.root: {}, bounds.origin.x.0: {}, bounds.origin.y.0: {}, bounds.size.width.0: {}, bounds.size.height.0: {}",
@@ -559,7 +562,19 @@ impl X11WindowState {
                 visual.id,
                 &win_aux,
             ),
-        )?;
+        ) {
+            if let Some(colormap_id) = owned_colormap {
+                check_reply(
+                    || "X11 FreeColormap failed while cleaning up after CreateWindow failure.",
+                    xcb.free_colormap(colormap_id),
+                )
+                .log_err();
+                xcb_flush(xcb);
+            }
+            return Err(err);
+        }
+
+        let mut created_sync_counter: Option<sync::Counter> = None;
 
         // Collect errors during setup, so that window can be destroyed on failure.
         let setup_result = maybe!({
@@ -704,6 +719,7 @@ impl X11WindowState {
                 || "X11 sync CreateCounter failed.",
                 sync::create_counter(xcb, sync_request_counter, sync::Int64 { lo: 0, hi: 0 }),
             )?;
+            created_sync_counter = Some(sync_request_counter);
 
             check_reply(
                 || "X11 ChangeProperty32 setting sync request counter failed.",
@@ -765,6 +781,7 @@ impl X11WindowState {
                     window_id: x_window,
                     visual_id: visual.id,
                 };
+                try_init_vulkan_gpu_context(&gpu_context, &raw_window, compositor_gpu);
                 let config = WgpuSurfaceConfig {
                     // Note: this has to be done after the GPU init, or otherwise
                     // the sizes are immediately invalidated.
@@ -776,7 +793,7 @@ impl X11WindowState {
                     transparent: false,
                     preferred_present_mode: None,
                 };
-                WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?
+                WgpuRenderer::new(gpu_context.clone(), &raw_window, config, compositor_gpu)?
             };
 
             renderer.set_subpixel_layout(is_bgr);
@@ -834,9 +851,12 @@ impl X11WindowState {
                 x_root_window: visual_set.root,
                 x_screen_index,
                 visual_id: visual.id,
+                owned_colormap,
                 bounds: bounds.to_pixels(scale_factor),
                 scale_factor,
+                gpu_context,
                 renderer: Some(renderer),
+                surface_unconfigured: false,
                 atoms: *atoms,
                 input_handler: None,
                 active: false,
@@ -862,10 +882,25 @@ impl X11WindowState {
         });
 
         if setup_result.is_err() {
+            if let Some(counter_id) = created_sync_counter {
+                check_reply(
+                    || "X11 sync DestroyCounter failed while cleaning up after setup failure.",
+                    sync::destroy_counter(xcb, counter_id),
+                )
+                .log_err();
+            }
             check_reply(
                 || "X11 DestroyWindow failed while cleaning it up after setup failure.",
                 xcb.destroy_window(x_window),
-            )?;
+            )
+            .log_err();
+            if let Some(colormap_id) = owned_colormap {
+                check_reply(
+                    || "X11 FreeColormap failed while cleaning up after setup failure.",
+                    xcb.free_colormap(colormap_id),
+                )
+                .log_err();
+            }
             xcb_flush(xcb);
         }
 
@@ -893,9 +928,22 @@ impl Drop for X11Window {
 
         maybe!({
             check_reply(
+                || "X11 sync DestroyCounter failure.",
+                sync::destroy_counter(&self.0.xcb, state.counter_id),
+            )
+            .log_err();
+            check_reply(
                 || "X11 DestroyWindow failure.",
                 self.0.xcb.destroy_window(self.0.x_window),
-            )?;
+            )
+            .log_err();
+            if let Some(colormap_id) = state.owned_colormap {
+                check_reply(
+                    || "X11 FreeColormap failure.",
+                    self.0.xcb.free_colormap(colormap_id),
+                )
+                .log_err();
+            }
             xcb_flush(&self.0.xcb);
 
             anyhow::Ok(())
@@ -1351,9 +1399,78 @@ impl X11WindowStatePtr {
         }
     }
 
+    fn unconfigure_surface(&self) {
+        let mut state = self.state.borrow_mut();
+        if state.surface_unconfigured {
+            return;
+        }
+        if let Some(renderer) = &mut state.renderer {
+            renderer.unconfigure_surface();
+            state.surface_unconfigured = true;
+        }
+    }
+
+    fn reconfigure_surface(&self) -> bool {
+        let mut state = self.state.borrow_mut();
+        if !state.surface_unconfigured {
+            return true;
+        }
+        let Some(instance) = state
+            .gpu_context
+            .borrow()
+            .as_ref()
+            .map(|ctx| ctx.instance.clone())
+        else {
+            return false;
+        };
+        let is_transparent = state.is_transparent();
+        let screen_id = state.x_screen_index;
+        let visual_id = state.visual_id;
+        let fallback_size = state.bounds.to_device_pixels(state.scale_factor).size;
+        let device_size = query_render_extent(&self.xcb, self.x_window).unwrap_or(fallback_size);
+        let Some(renderer) = &mut state.renderer else {
+            return false;
+        };
+        let max_dim = renderer.max_texture_size() as i32;
+        let clamped_size = Size {
+            width: DevicePixels(device_size.width.0.clamp(1, max_dim)),
+            height: DevicePixels(device_size.height.0.clamp(1, max_dim)),
+        };
+        let raw_window = RawWindow {
+            connection: as_raw_xcb_connection::AsRawXcbConnection::as_raw_xcb_connection(
+                &*self.xcb,
+            ) as *mut _,
+            screen_id,
+            window_id: self.x_window,
+            visual_id,
+        };
+        let config = WgpuSurfaceConfig {
+            size: clamped_size,
+            transparent: is_transparent,
+            preferred_present_mode: None,
+        };
+        match renderer.replace_surface(&raw_window, config, &instance) {
+            Ok(()) => {
+                state.surface_unconfigured = false;
+                state.force_render_after_recovery = true;
+                true
+            }
+            Err(err) => {
+                log::warn!("X11: failed to recreate surface on restore: {err:#}");
+                false
+            }
+        }
+    }
+
     pub fn set_visibility(&self, visibility: WindowVisibility) {
         if std::mem::replace(&mut self.state.borrow_mut().visibility, visibility) == visibility {
             return;
+        }
+        match visibility {
+            WindowVisibility::Hidden => self.unconfigure_surface(),
+            WindowVisibility::Visible => {
+                self.reconfigure_surface();
+            }
         }
         let callback = self.callbacks.borrow_mut().visibility_change.take();
         if let Some(mut fun) = callback {
@@ -1749,6 +1866,18 @@ impl PlatformWindow for X11Window {
     }
 
     fn draw(&self, scene: &Scene) {
+        {
+            let inner = self.0.state.borrow();
+            if inner.surface_unconfigured {
+                if inner.visibility == WindowVisibility::Hidden {
+                    return;
+                }
+                drop(inner);
+                if !self.0.reconfigure_surface() {
+                    return;
+                }
+            }
+        }
         let mut inner = self.0.state.borrow_mut();
         let inner = &mut *inner;
         let Some(renderer) = &mut inner.renderer else {

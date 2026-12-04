@@ -30,6 +30,58 @@ use std::rc::Rc;
 
 use gpui::WindowingModes;
 
+/// Attempts to initialize `gpu_context` with a Vulkan-only `wgpu::Instance` so
+/// Linux Wayland/X11 windows do not eagerly initialize Mesa's OpenGL/EGL
+/// backend (which spawns ~9 GL threads and maps `libLLVM.so`). Falls back to
+/// `WgpuRenderer::new`'s default `VULKAN | GL` path on error.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(crate) fn try_init_vulkan_gpu_context<W>(
+    gpu_context: &gpui_wgpu::GpuContext,
+    window: &W,
+    compositor_gpu: Option<gpui_wgpu::CompositorGpuHint>,
+) where
+    W: raw_window_handle::HasWindowHandle
+        + raw_window_handle::HasDisplayHandle
+        + std::fmt::Debug
+        + Send
+        + Sync
+        + Clone
+        + 'static,
+{
+    if gpu_context.borrow().is_some() {
+        return;
+    }
+    let Ok(window_handle) = window.window_handle() else {
+        return;
+    };
+    let instance = gpui_wgpu::wgpu::Instance::new(gpui_wgpu::wgpu::InstanceDescriptor {
+        backends: gpui_wgpu::wgpu::Backends::VULKAN,
+        flags: gpui_wgpu::wgpu::InstanceFlags::default(),
+        backend_options: gpui_wgpu::wgpu::BackendOptions::default(),
+        memory_budget_thresholds: gpui_wgpu::wgpu::MemoryBudgetThresholds::default(),
+        display: Some(Box::new(window.clone())),
+    });
+    let target = gpui_wgpu::wgpu::SurfaceTargetUnsafe::RawHandle {
+        raw_display_handle: None,
+        raw_window_handle: window_handle.as_raw(),
+    };
+    // SAFETY: `window` holds live Wayland/X11 handles for the duration of this
+    // temporary probe surface, which is dropped before this function returns.
+    let Ok(surface) = (unsafe { instance.create_surface_unsafe(target) }) else {
+        return;
+    };
+    match gpui_wgpu::WgpuContext::new(instance, &surface, compositor_gpu) {
+        Ok(context) => {
+            *gpu_context.borrow_mut() = Some(context);
+        }
+        Err(err) => {
+            log::info!(
+                "Vulkan-only wgpu initialization unavailable ({err:#}); falling back to Vulkan | GL"
+            );
+        }
+    }
+}
+
 /// Returns the default platform implementation for the current OS.
 ///
 /// A windowed platform connects to the display server the process environment names, or starts

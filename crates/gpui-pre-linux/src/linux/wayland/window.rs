@@ -32,7 +32,9 @@ use wayland_protocols_plasma::blur::client::org_kde_kwin_blur;
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1;
 
 use crate::linux::wayland::{display::WaylandDisplay, serial::SerialKind};
-use crate::linux::{Globals, Output, WaylandClientStatePtr, get_window};
+use crate::linux::{
+    Globals, Output, WaylandClientStatePtr, get_window, try_init_vulkan_gpu_context,
+};
 use gpui::{
     AnyWindowHandle, Bounds, Capslock, Decorations, DevicePixels, ExternalDragPayload,
     FrameRequestSource, GpuSpecs, Modifiers, Pixels, PlatformAtlas, PlatformDisplay,
@@ -110,12 +112,15 @@ pub struct WaylandWindowState {
     appearance: WindowAppearance,
     blur: Option<org_kde_kwin_blur::OrgKdeKwinBlur>,
     viewport: Option<wp_viewport::WpViewport>,
+    fractional_scale: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
     outputs: HashMap<ObjectId, Output>,
     display: Option<(ObjectId, Output)>,
     globals: Globals,
+    gpu_context: gpui_wgpu::GpuContext,
     /// Taken when the window is dropped. Its GPU objects use the Wayland connection, so they
     /// mustn't outlive the window, which a display mode switch relies on.
     renderer: Option<WgpuRenderer>,
+    surface_unconfigured: bool,
     bounds: Bounds<Pixels>,
     scale: f32,
     input_handler: Option<PlatformInputHandler>,
@@ -558,6 +563,7 @@ impl WaylandWindowState {
         surface_state: WaylandSurfaceState,
         appearance: WindowAppearance,
         viewport: Option<wp_viewport::WpViewport>,
+        fractional_scale: Option<wp_fractional_scale_v1::WpFractionalScaleV1>,
         client: WaylandClientStatePtr,
         globals: Globals,
         gpu_context: gpui_wgpu::GpuContext,
@@ -566,15 +572,15 @@ impl WaylandWindowState {
         parent: Option<WaylandWindowStatePtr>,
     ) -> anyhow::Result<Self> {
         let renderer = {
+            let backend = surface
+                .backend()
+                .upgrade()
+                .ok_or_else(|| anyhow::anyhow!("Wayland connection closed before window init"))?;
             let raw_window = RawWindow {
                 window: surface.id().as_ptr().cast::<c_void>(),
-                display: surface
-                    .backend()
-                    .upgrade()
-                    .unwrap()
-                    .display_ptr()
-                    .cast::<c_void>(),
+                display: backend.display_ptr().cast::<c_void>(),
             };
+            try_init_vulkan_gpu_context(&gpu_context, &raw_window, compositor_gpu);
             let config = WgpuSurfaceConfig {
                 size: Size {
                     width: DevicePixels(f32::from(options.bounds.size.width) as i32),
@@ -584,7 +590,7 @@ impl WaylandWindowState {
                 // Prefer Mailbox to avoid blocking. Falls back to FIFO if Mailbox is unsupported.
                 preferred_present_mode: Some(wgpu::PresentMode::Mailbox),
             };
-            WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?
+            WgpuRenderer::new(gpu_context.clone(), &raw_window, config, compositor_gpu)?
         };
 
         if let WaylandSurfaceState::Xdg(ref xdg_state) = surface_state {
@@ -612,10 +618,13 @@ impl WaylandWindowState {
             app_id: options.app_id,
             blur: None,
             viewport,
+            fractional_scale,
             globals,
+            gpu_context,
             outputs: HashMap::default(),
             display: None,
             renderer: Some(renderer),
+            surface_unconfigured: false,
             bounds: options.bounds,
             scale: 1.0,
             input_handler: None,
@@ -646,6 +655,62 @@ impl WaylandWindowState {
     pub fn is_transparent(&self) -> bool {
         self.decorations == WindowDecorations::Client
             || self.background_appearance != WindowBackgroundAppearance::Opaque
+    }
+
+    fn unconfigure_surface(&mut self) {
+        if self.surface_unconfigured {
+            return;
+        }
+        if let Some(renderer) = &mut self.renderer {
+            renderer.unconfigure_surface();
+            self.surface_unconfigured = true;
+        }
+    }
+
+    fn reconfigure_surface(&mut self) -> bool {
+        if !self.surface_unconfigured {
+            return true;
+        }
+        let Some(backend) = self.surface.backend().upgrade() else {
+            return false;
+        };
+        let Some(instance) = self
+            .gpu_context
+            .borrow()
+            .as_ref()
+            .map(|ctx| ctx.instance.clone())
+        else {
+            return false;
+        };
+        let is_transparent = self.is_transparent();
+        let device_size = self.bounds.to_device_pixels(self.scale).size;
+        let Some(renderer) = &mut self.renderer else {
+            return false;
+        };
+        let max_dim = renderer.max_texture_size() as i32;
+        let clamped_size = Size {
+            width: DevicePixels(device_size.width.0.clamp(1, max_dim)),
+            height: DevicePixels(device_size.height.0.clamp(1, max_dim)),
+        };
+        let raw_window = RawWindow {
+            window: self.surface.id().as_ptr().cast::<c_void>(),
+            display: backend.display_ptr().cast::<c_void>(),
+        };
+        let config = WgpuSurfaceConfig {
+            size: clamped_size,
+            transparent: is_transparent,
+            preferred_present_mode: Some(wgpu::PresentMode::Mailbox),
+        };
+        match renderer.replace_surface(&raw_window, config, &instance) {
+            Ok(()) => {
+                self.surface_unconfigured = false;
+                true
+            }
+            Err(err) => {
+                log::warn!("Wayland: failed to recreate surface on restore: {err:#}");
+                false
+            }
+        }
     }
 
     fn update_subpixel_layout(&mut self) {
@@ -797,8 +862,11 @@ impl Drop for WaylandWindow {
         // decorations are gone. layer_surface has no dependencies.
         state.surface_state.destroy();
 
-        // Viewport must be destroyed before the wl_surface.
+        // Viewport and fractional scale must be destroyed before the wl_surface.
         // See https://wayland.app/protocols/viewporter#wp_viewport
+        if let Some(fractional_scale) = &state.fractional_scale {
+            fractional_scale.destroy();
+        }
         if let Some(viewport) = &state.viewport {
             viewport.destroy();
         }
@@ -850,9 +918,17 @@ impl WaylandWindow {
             target_output,
         )?;
 
-        if let Some(fractional_scale_manager) = globals.fractional_scale_manager.as_ref() {
-            fractional_scale_manager.get_fractional_scale(&surface, &globals.qh, surface.id());
-        }
+        let fractional_scale =
+            globals
+                .fractional_scale_manager
+                .as_ref()
+                .map(|fractional_scale_manager| {
+                    fractional_scale_manager.get_fractional_scale(
+                        &surface,
+                        &globals.qh,
+                        surface.id(),
+                    )
+                });
 
         let viewport = globals
             .viewporter
@@ -867,6 +943,7 @@ impl WaylandWindow {
                 surface_state,
                 appearance,
                 viewport,
+                fractional_scale,
                 client,
                 globals,
                 gpu_context,
@@ -1055,7 +1132,12 @@ impl WaylandWindowStatePtr {
     }
 
     fn request_redraw(&self) {
-        self.state.borrow_mut().redraw_requested = true;
+        let mut state = self.state.borrow_mut();
+        if state.visibility == WindowVisibility::Hidden && state.surface_unconfigured {
+            return;
+        }
+        state.redraw_requested = true;
+        drop(state);
         self.schedule_frame();
     }
 
@@ -1143,7 +1225,7 @@ impl WaylandWindowStatePtr {
                     }
                 }
             }
-            let state = self.state.borrow_mut();
+            let mut state = self.state.borrow_mut();
             state.surface_state.ack_configure(serial);
 
             let window_geometry = inset_by_tiling(
@@ -1162,6 +1244,18 @@ impl WaylandWindowStatePtr {
             );
 
             let initial_configure = self.frame_loop.get() == FrameLoop::Unconfigured;
+            let is_hidden = state.visibility == WindowVisibility::Hidden;
+            if is_hidden && !initial_configure {
+                state.unconfigure_surface();
+                state.redraw_requested = false;
+                state.pending_frame_callback = None;
+                self.frame_loop.set(FrameLoop::Parked);
+                state.surface.commit();
+                return;
+            }
+            if !is_hidden && state.surface_unconfigured {
+                state.reconfigure_surface();
+            }
             drop(state);
             if initial_configure {
                 self.frame(None, FrameRequestSource::NativeCallback);
@@ -2011,6 +2105,16 @@ impl PlatformWindow for WaylandWindow {
     fn draw(&self, scene: &Scene) {
         let mut state = self.borrow_mut();
         let state = &mut *state;
+        if state.surface_unconfigured {
+            if state.visibility == WindowVisibility::Hidden {
+                state.redraw_requested = false;
+                return;
+            }
+            if !state.reconfigure_surface() {
+                state.redraw_requested = true;
+                return;
+            }
+        }
         let Some(renderer) = &mut state.renderer else {
             return;
         };
