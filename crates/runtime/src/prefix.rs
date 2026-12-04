@@ -258,7 +258,22 @@ pub async fn prepare_wine_spec(
                 .await
                 .with_context(|| format!("creating {}", wc.prefix.display()))?;
         }
-        Box::pin(verify_prefix(app, settings, wc, ctx)).await?;
+        let created = Box::pin(verify_prefix(app, settings, wc, ctx)).await?;
+        if created
+            && let Err(e) = Box::pin(crate::tools::apply_configured_prefix_profile(
+                app,
+                settings,
+                wc,
+                &cmd.game_id,
+                ctx,
+            ))
+            .await
+        {
+            if crate::is_cancelled(&e) {
+                return Err(e);
+            }
+            tracing::warn!("applying prefix profile: {e:#}");
+        }
     }
     Ok(wine_spec(app, settings, wc, cmd, &HostEnv::current()).wrapped(&cmd.wrappers))
 }

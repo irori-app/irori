@@ -56,7 +56,7 @@ pub use download::{Cancelled, is_cancelled};
 pub use hooks::{LaunchHooks, set_hooks};
 pub use manager::{Release, ReleaseKind, available_releases};
 pub use prefix::WineContext;
-pub use tools::DxTool;
+pub use tools::{DxTool, PrefixProfileReport, VerbOutcome};
 
 use env::HostEnv;
 use prefix::WineCommand;
@@ -799,6 +799,40 @@ async fn set_up_prefix(
             outcome: PrepareStepOutcome::Installed,
             interactive: false,
         });
+        match Box::pin(tools::apply_configured_prefix_profile(
+            app,
+            &effective,
+            wc,
+            &target.id.app_name,
+            ctx,
+        ))
+        .await
+        {
+            Ok(Some(report)) => {
+                if report.has_failures() {
+                    note(
+                        ctx,
+                        &format!(
+                            "Some {} profile components failed: {}",
+                            report.profile_name,
+                            report.failed_verbs().join(", ")
+                        ),
+                    );
+                }
+                steps.extend(report.to_prepare_steps());
+            }
+            Ok(None) => {}
+            Err(e) if is_cancelled(&e) => return Err(e),
+            Err(e) => {
+                let reason = format!("{e:#}");
+                note(ctx, &format!("Could not apply prefix profile: {reason}"));
+                steps.push(PrepareStep {
+                    label: "Prefix profile".into(),
+                    outcome: PrepareStepOutcome::Failed { reason },
+                    interactive: false,
+                });
+            }
+        }
     }
     if cfg!(target_os = "macos")
         && let Err(e) =
@@ -1582,6 +1616,30 @@ pub async fn winetricks(
     let effective = with_wine(settings, &wc.wine);
     prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
     tools::run_winetricks(app, &effective, &wc, &target.id.app_name, &verbs, &ctx).await
+}
+
+/// Apply `profile_id` (`"gaming"`, or a custom profile from
+/// `app.prefix_profiles`) to the game's prefix, installing only the verbs
+/// missing from `winetricks.log` and updating `.irori-prefix-profile.json`.
+pub async fn apply_prefix_profile(
+    app: &AppSettings,
+    settings: &GameSettings,
+    target: Target<'_>,
+    profile_id: &str,
+    ctx: OpContext,
+) -> Result<PrefixProfileReport> {
+    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let effective = with_wine(settings, &wc.wine);
+    prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
+    Box::pin(tools::apply_prefix_profile_to_prefix(
+        app,
+        &effective,
+        &wc,
+        &target.id.app_name,
+        profile_id,
+        &ctx,
+    ))
+    .await
 }
 
 /// Whether a path holds a valid initialised prefix.

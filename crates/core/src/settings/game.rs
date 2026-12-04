@@ -416,6 +416,15 @@ pub struct GameSettings {
     /// a custom profile id forces that profile. Irori-only.
     #[serde(rename = "iroriControllerProfile", default)]
     pub controller_profile: String,
+    /// Winetricks prefix profile applied once when a new Wine/Proton prefix is
+    /// created (`"none"`, `"gaming"`, or a saved custom profile id from
+    /// `iroriPrefixProfiles`). Irori-only.
+    #[serde(rename = "iroriPrefixProfile", default = "default_prefix_profile")]
+    pub prefix_profile: String,
+}
+
+fn default_prefix_profile() -> String {
+    crate::prefix_profiles::PROFILE_NONE_ID.to_string()
 }
 
 /// The sandbox a game runs in (`iroriSandbox`). Off when nothing is blocked.
@@ -667,6 +676,7 @@ impl Default for GameSettings {
             game_hud: crate::hud::GameHudSettings::default(),
             optiscaler: super::OptiscalerDefaults::default(),
             controller_profile: String::new(),
+            prefix_profile: default_prefix_profile(),
         }
     }
 }

@@ -21,6 +21,15 @@ use crate::locations;
 use crate::prefix::{self, WineCommand, WineContext};
 use crate::sysinfo;
 
+mod prefix_profile;
+
+pub use prefix_profile::{
+    PrefixProfileReport, VerbOutcome, apply_configured_prefix_profile,
+    apply_prefix_profile_to_prefix, build_marker, has_prefix_profile_marker, parse_winetricks_log,
+    read_prefix_profile_marker, read_winetricks_log, read_winetricks_log_sync,
+    write_prefix_profile_marker, write_prefix_profile_marker_async,
+};
+
 /// A DLL-replacement tool installed into Wine prefixes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DxTool {
@@ -894,6 +903,9 @@ pub async fn run_winetricks(
     ctx: &OpContext,
 ) -> Result<ExecResult> {
     let gui = verbs.is_empty();
+    for verb in verbs {
+        prefix_profile::validate_winetricks_arg(verb)?;
+    }
     let (program, args): (PathBuf, Vec<String>) = if wc.uses_umu {
         if gui {
             (wc.umu.clone(), vec![String::new()])
@@ -979,17 +991,7 @@ pub async fn run_winetricks(
 
 /// Verbs recorded in the prefix's `winetricks.log`.
 pub async fn winetricks_installed(wc: &WineContext) -> Vec<String> {
-    let (_, prefix) = prefix::wine_from_proton(wc);
-    tokio::fs::read_to_string(prefix.join("winetricks.log"))
-        .await
-        .map(|s| {
-            s.lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+    read_winetricks_log(&wc.prefix).await
 }
 
 /// Parse `winetricks dlls list` / `fonts list` output: the first token of

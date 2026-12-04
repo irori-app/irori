@@ -469,6 +469,46 @@ impl LogViewer {
                     });
                 }));
             }
+            Fix::ApplyGamingProfile => {
+                self.applying_fix = Some(fix);
+                self.fix_succeeded = false;
+                cx.notify();
+                let gid = id.clone();
+                let task = crate::run(cx, async move {
+                    let report = b
+                        .apply_prefix_profile(
+                            &gid,
+                            irori_core::prefix_profiles::PROFILE_GAMING_ID,
+                            irori_core::process::CancellationToken::new(),
+                        )
+                        .await?;
+                    if report.has_failures() && report.installed_count() == 0 {
+                        anyhow::bail!(
+                            "Failed to install Gaming profile components: {}",
+                            report.failed_verbs().join(", ")
+                        );
+                    }
+                    Ok(())
+                });
+                self.fix_task = Some(cx.spawn_in(window, async move |this, cx| {
+                    let res = task.await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.applying_fix = None;
+                        this.fix_task = None;
+                        match res {
+                            Ok(()) => this.finish_sync_fix(&id, and_retry, window, cx),
+                            Err(e) => {
+                                window.push_notification(
+                                    Notification::error(format!("{e:#}"))
+                                        .title(t("ui.logs.fix_failed")),
+                                    cx,
+                                );
+                                cx.notify();
+                            }
+                        }
+                    });
+                }));
+            }
             Fix::Winetricks(verbs) => {
                 let verb_list: Vec<String> = verbs.iter().map(|v| (*v).to_string()).collect();
                 self.applying_fix = Some(fix);

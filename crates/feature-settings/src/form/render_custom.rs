@@ -128,12 +128,13 @@ impl SettingsForm {
                     .into_any_element(),
                 None => div().into_any_element(),
             },
-            CustomKind::ThemeName | CustomKind::AccentColor | CustomKind::FontFamily => {
-                match self.panels.get(path) {
-                    Some(view) => view.clone().into_any_element(),
-                    None => div().into_any_element(),
-                }
-            }
+            CustomKind::ThemeName
+            | CustomKind::AccentColor
+            | CustomKind::FontFamily
+            | CustomKind::PrefixProfile => match self.panels.get(path) {
+                Some(view) => view.clone().into_any_element(),
+                None => div().into_any_element(),
+            },
             CustomKind::FontSize | CustomKind::Percent => {
                 let Some(state) = self.sliders.get(path) else {
                     return div().into_any_element();

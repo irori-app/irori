@@ -2,7 +2,7 @@
 //! Linux shared-library extraction, and official Windows redistributable links
 //! used by [`super::analysis`].
 
-use super::analysis::Family;
+use super::distro::Family;
 
 /// A missing Windows runtime dependency detected in a game log or PE header.
 #[derive(Debug, Clone, PartialEq, Eq)]
