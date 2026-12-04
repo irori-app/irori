@@ -72,6 +72,39 @@ impl SteamTagsService {
     }
 
     /// Fill in the tags of a game whose Steam app is `app`, named in
+    /// Whether [`Self::complete`] would modify `game.store_tags`.
+    pub fn would_complete(
+        &self,
+        game: &GameInfo,
+        language: &str,
+        app: Option<u32>,
+        limit: u32,
+    ) -> bool {
+        let Some(id) = app else {
+            return false;
+        };
+        let cache = self.cache.read();
+        let Some(app) = cache.apps.get(&id) else {
+            return false;
+        };
+        let local = cache.names.get(language).map(|n| &n.names);
+        let english = cache.names.get("english").map(|n| &n.names);
+        let mut iter = kept(&app.ids, &app.votes, limit)
+            .into_iter()
+            .filter_map(|tag| {
+                local
+                    .and_then(|n| n.get(&tag))
+                    .or_else(|| english.and_then(|n| n.get(&tag)))
+                    .map(String::as_str)
+            });
+        for existing in &game.store_tags {
+            if iter.next() != Some(existing.as_str()) {
+                return true;
+            }
+        }
+        iter.next().is_some()
+    }
+
     /// `language`, from what is known: at most `limit` (see [`kept`]). Tags
     /// without a name in that language fall back to English.
     pub fn complete(&self, game: &mut GameInfo, language: &str, app: Option<u32>, limit: u32) {

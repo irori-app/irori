@@ -475,65 +475,108 @@ impl Backend {
             irori_steam_api::achievements::steam_language(&self.settings.app().ui_language);
         let program_icons = self.settings.app().ui.program_icon_art;
         let tag_limit = self.settings.app().steam_tag_limit;
+        let has_field_rules = !user.field_rules.is_empty();
         let games: Vec<Arc<GameInfo>> = self
             .stores
             .values()
             .flat_map(|s| s.games())
             .filter(|g| !g.is_dlc)
-            .map(|g| match user.overrides.get(&g.id().key()) {
-                Some(o) => {
-                    let mut g = (*g).clone();
+            .map(|g| {
+                let key = g.id().key();
+                let override_entry = user.overrides.get(&key);
+                let mut owned: Option<GameInfo> = override_entry.map(|o| {
+                    let mut cloned = (*g).clone();
                     if let Some(t) = &o.title
-                        && *t != g.title
+                        && *t != cloned.title
                     {
-                        g.alt_titles
-                            .push(std::mem::replace(&mut g.title, t.clone()));
+                        cloned
+                            .alt_titles
+                            .push(std::mem::replace(&mut cloned.title, t.clone()));
                     }
                     if let Some(c) = &o.art_cover {
-                        g.art_cover = Some(c.clone());
+                        cloned.art_cover = Some(c.clone());
                     }
                     if let Some(s) = &o.art_square {
-                        g.art_square = Some(s.clone());
+                        cloned.art_square = Some(s.clone());
                     }
                     if let Some(w) = &o.art_wide {
-                        g.art_wide = Some(w.clone());
+                        cloned.art_wide = Some(w.clone());
                     }
                     if let Some(b) = &o.art_background {
-                        g.art_background = Some(b.clone());
+                        cloned.art_background = Some(b.clone());
                     }
                     if let Some(l) = &o.art_logo {
-                        g.art_logo = Some(l.clone());
+                        cloned.art_logo = Some(l.clone());
                     }
-                    self.facts.complete(&mut g);
-                    self.store_facts.complete(&mut g);
-                    user.field_rules.apply(&mut g);
-                    // After what was learned elsewhere: the user's details win.
-                    o.apply_metadata(&mut g);
-                    let app = self.steam_links.linked(&g).app_id();
-                    self.steam_tags
-                        .complete(&mut g, tag_language, app, tag_limit);
-                    if let Some(modes) = &o.game_modes {
-                        g.game_modes = irori_core::game_mode::normalized(modes.clone());
-                    }
-                    if program_icons {
-                        self.program_icons.complete(&mut g);
-                    }
-                    Arc::new(g.finalize())
+                    cloned
+                });
+
+                let current = owned.as_ref().unwrap_or(g.as_ref());
+                if self.facts.would_complete(&key, current) {
+                    self.facts
+                        .complete(owned.get_or_insert_with(|| (*g).clone()));
                 }
-                None => {
-                    let mut g = (*g).clone();
-                    self.facts.complete(&mut g);
-                    self.store_facts.complete(&mut g);
-                    user.field_rules.apply(&mut g);
-                    let app = self.steam_links.linked(&g).app_id();
-                    self.steam_tags
-                        .complete(&mut g, tag_language, app, tag_limit);
-                    if program_icons {
-                        self.program_icons.complete(&mut g);
+                let current = owned.as_ref().unwrap_or(g.as_ref());
+                if self.store_facts.would_complete(&key, current) {
+                    self.store_facts
+                        .complete(owned.get_or_insert_with(|| (*g).clone()));
+                }
+                if has_field_rules {
+                    user.field_rules
+                        .apply(owned.get_or_insert_with(|| (*g).clone()));
+                }
+                if let Some(o) = override_entry {
+                    // After what was learned elsewhere: the user's details win.
+                    o.apply_metadata(owned.get_or_insert_with(|| (*g).clone()));
+                }
+                let app = self
+                    .steam_links
+                    .linked(owned.as_ref().unwrap_or(g.as_ref()))
+                    .app_id();
+                let current = owned.as_ref().unwrap_or(g.as_ref());
+                if self
+                    .steam_tags
+                    .would_complete(current, tag_language, app, tag_limit)
+                {
+                    self.steam_tags.complete(
+                        owned.get_or_insert_with(|| (*g).clone()),
+                        tag_language,
+                        app,
+                        tag_limit,
+                    );
+                }
+                if let Some(modes) = override_entry.and_then(|o| o.game_modes.as_ref()) {
+                    owned.get_or_insert_with(|| (*g).clone()).game_modes =
+                        irori_core::game_mode::normalized(modes.clone());
+                }
+                if program_icons {
+                    let current = owned.as_ref().unwrap_or(g.as_ref());
+                    if self.program_icons.would_complete(&key, current) {
+                        self.program_icons
+                            .complete(owned.get_or_insert_with(|| (*g).clone()));
                     }
-                    // Always again: a store's cache may hold a key made
-                    // by an older Irori.
-                    Arc::new(g.finalize())
+                }
+
+                match owned {
+                    Some(mut modified) => {
+                        let expected = irori_core::sort_key(&modified.title);
+                        if modified.sort_title != expected {
+                            modified.sort_title = expected;
+                        }
+                        Arc::new(modified)
+                    }
+                    None => {
+                        // Reuse the store's `Arc<GameInfo>` without cloning when nothing
+                        // changed and its sort key is already current.
+                        let expected = irori_core::sort_key(&g.title);
+                        if g.sort_title == expected {
+                            g
+                        } else {
+                            let mut modified = (*g).clone();
+                            modified.sort_title = expected;
+                            Arc::new(modified)
+                        }
+                    }
                 }
             })
             .collect();
@@ -600,6 +643,9 @@ impl Backend {
         let mut snapshot = LibrarySnapshot::new(revision, grouped, owners);
         snapshot.hidden_locked = self.hidden_locked();
         *self.library.write() = Arc::new(snapshot);
+        if self.refresh_in_progress.load(Ordering::Acquire) > 0 {
+            self.last_refresh_rev.store(revision, Ordering::Release);
+        }
         self.bus.emit(Event::LibraryUpdated(revision));
     }
 }

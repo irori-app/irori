@@ -316,6 +316,13 @@ pub struct Inner {
     vndb: vndb::VndbState,
     /// Optional personal GG.deals API key.
     ggdeals: ggdeals::GgDealsState,
+    /// Number of active `refresh_all` calls; suppresses redundant event-loop
+    /// `rebuild_library` calls until `refresh_all` performs a single rebuild.
+    refresh_in_progress: std::sync::atomic::AtomicUsize,
+    /// Library revision produced by the most recent `refresh_all` rebuild, so
+    /// trailing `LibraryChanged` events from that refresh are not rebuilt twice
+    /// without letting non-rebuild `LibraryUpdated` pokes suppress real changes.
+    last_refresh_rev: std::sync::atomic::AtomicU64,
     /// Optional personal SteamGridDB API key (`irori_secrets`).
     steamgrid: steamgrid::SteamGridState,
 }
@@ -449,6 +456,8 @@ impl Backend {
             igdb: Default::default(),
             vndb: Default::default(),
             ggdeals: Default::default(),
+            refresh_in_progress: std::sync::atomic::AtomicUsize::new(0),
+            last_refresh_rev: std::sync::atomic::AtomicU64::new(0),
             steamgrid: Default::default(),
             bus,
         }));
@@ -768,13 +777,31 @@ impl Backend {
             let mut max_download_speed = b.settings.app().max_download_speed;
             let mut web_bittorrent = b.settings.app().web_downloads.bittorrent;
             let mut web_max_concurrent = b.settings.app().web_downloads.max_concurrent;
+            let mut pending = std::collections::VecDeque::new();
             loop {
-                match rx.recv().await {
+                let next = match pending.pop_front() {
+                    Some(event) => Ok(event),
+                    None => rx.recv().await,
+                };
+                match next {
                     Ok(Event::LibraryChanged(_) | Event::GameChanged(_)) => {
-                        // Coalesce bursts (a refresh touches many games).
+                        if b.refresh_in_progress.load(Ordering::Acquire) > 0 {
+                            continue;
+                        }
+                        // Coalesce bursts of library/game changes while keeping all
+                        // unrelated events (SettingsChanged, WineVersionsChanged, …).
                         tokio::time::sleep(Duration::from_millis(30)).await;
-                        while rx.try_recv().is_ok() {}
-                        b.rebuild_library();
+                        let (should_rebuild, closed) = drain_library_burst(
+                            &mut rx,
+                            &mut pending,
+                            b.last_refresh_rev.load(Ordering::Acquire),
+                        );
+                        if should_rebuild && b.refresh_in_progress.load(Ordering::Acquire) == 0 {
+                            b.rebuild_library();
+                        }
+                        if closed && pending.is_empty() {
+                            break;
+                        }
                     }
                     Ok(Event::GameSettingsChanged(id)) => b.follow_steam_link_setting(&id),
                     Ok(Event::WineVersionsChanged) => {
@@ -1095,7 +1122,7 @@ impl Backend {
     /// Update the anticheat and known-fixes databases when their published
     /// checksums change.
     pub async fn refresh_compat_data(&self) {
-        if self.working_offline() {
+        if cfg!(windows) || self.working_offline() {
             return;
         }
         match irori_extras::releases::fetch().await {
@@ -1198,10 +1225,10 @@ impl Backend {
         ok
     }
 
-    /// Refresh every logged-in store's catalogue.
     /// Take stores' own playtime totals and last-played times (time played
-    /// in their launchers) into Irori's.
-    async fn sync_store_playtime(&self) {
+    /// in their launchers) into Irori's. Returns whether anything changed.
+    async fn sync_store_playtime(&self) -> bool {
+        let mut changed = false;
         for store in self.stores.values().filter(|s| s.is_logged_in()) {
             match store.remote_playtime().await {
                 Ok(totals) if !totals.is_empty() => {
@@ -1209,6 +1236,7 @@ impl Backend {
                         self.userdata
                             .merge_store_playtime(store.runner(), &store.games(), &totals);
                     if grown > 0 {
+                        changed = true;
                         tracing::info!(
                             "{} playtime: {grown} games had more time recorded there",
                             store.runner().store_name()
@@ -1220,16 +1248,32 @@ impl Backend {
             }
             match store.remote_last_played().await {
                 Ok(times) if !times.is_empty() => {
-                    self.userdata
-                        .merge_store_last_played(store.runner(), &store.games(), &times);
+                    if self
+                        .userdata
+                        .merge_store_last_played(store.runner(), &store.games(), &times)
+                        > 0
+                    {
+                        changed = true;
+                    }
                 }
                 Ok(_) => {}
                 Err(e) => tracing::warn!("{} last played: {e:#}", store.runner().store_name()),
             }
         }
+        changed
     }
 
     pub async fn refresh_all(&self, full: bool) {
+        struct RefreshGuard<'a>(&'a std::sync::atomic::AtomicUsize);
+        impl Drop for RefreshGuard<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Release);
+            }
+        }
+        self.refresh_in_progress.fetch_add(1, Ordering::Acquire);
+        let _guard = RefreshGuard(&self.refresh_in_progress);
+        let mut rx = self.subscribe();
+
         let offline = self.working_offline();
         let jobs = self
             .stores
@@ -1248,10 +1292,26 @@ impl Backend {
                 }
             });
         futures::future::join_all(jobs).await;
-        if !offline {
-            self.sync_store_playtime().await;
+        let playtime_changed = if !offline {
+            self.sync_store_playtime().await
+        } else {
+            false
+        };
+        let mut saw_change = full || playtime_changed;
+        loop {
+            match rx.try_recv() {
+                Ok(Event::LibraryChanged(_) | Event::GameChanged(_)) => saw_change = true,
+                Ok(_) => {}
+                Err(broadcast::error::TryRecvError::Lagged(_)) => saw_change = true,
+                Err(
+                    broadcast::error::TryRecvError::Empty | broadcast::error::TryRecvError::Closed,
+                ) => break,
+            }
         }
-        self.rebuild_library();
+        if saw_change {
+            self.rebuild_library();
+        }
+        drop(_guard);
         if !offline {
             self.refresh_updates().await;
         }
@@ -1501,6 +1561,46 @@ impl Backend {
                 .account(runner),
         );
     }
+}
+
+/// Drain queued events after a `LibraryChanged` / `GameChanged` burst.
+///
+/// Duplicate `LibraryChanged` and `GameChanged` events are coalesced; all other
+/// events (`SettingsChanged`, `WineVersionsChanged`, `GameSettingsChanged`, …)
+/// are preserved in `pending` in arrival order. Returns `(should_rebuild, closed)`:
+/// if the `LibraryUpdated(rev)` emitted by `refresh_all` (`rev == last_refresh_rev`)
+/// already arrived with no subsequent `LibraryChanged` / `GameChanged`,
+/// `should_rebuild` is `false` so a `refresh_all` rebuild is not duplicated.
+pub(crate) fn drain_library_burst(
+    rx: &mut broadcast::Receiver<Event>,
+    pending: &mut std::collections::VecDeque<Event>,
+    last_refresh_rev: u64,
+) -> (bool, bool) {
+    let mut should_rebuild = true;
+    let mut closed = false;
+    loop {
+        match rx.try_recv() {
+            Ok(Event::LibraryChanged(_) | Event::GameChanged(_)) => {
+                should_rebuild = true;
+            }
+            Ok(Event::LibraryUpdated(rev)) if rev != 0 && rev == last_refresh_rev => {
+                should_rebuild = false;
+            }
+            Ok(Event::LibraryUpdated(_)) => {}
+            Ok(other) => {
+                pending.push_back(other);
+            }
+            Err(broadcast::error::TryRecvError::Lagged(_)) => {
+                should_rebuild = true;
+            }
+            Err(broadcast::error::TryRecvError::Empty) => break,
+            Err(broadcast::error::TryRecvError::Closed) => {
+                closed = true;
+                break;
+            }
+        }
+    }
+    (should_rebuild, closed)
 }
 
 pub(crate) use downloads::split_bandwidth_budget;

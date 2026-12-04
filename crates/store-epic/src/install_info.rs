@@ -210,7 +210,7 @@ mod tests {
         GameRecord {
             app_name: app.into(),
             app_title: metadata["title"].as_str().unwrap_or(app).into(),
-            metadata,
+            metadata: irori_epic_api::library::CatalogMetadata::from_value(metadata),
             ..Default::default()
         }
     }
