@@ -195,7 +195,7 @@ fn bench_search_index_score(c: &mut Criterion) {
 fn bench_category_index_build(c: &mut Criterion) {
     let user = synthetic_user();
     let games = synthetic_games(1_000);
-    let snapshot = LibrarySnapshot::new(1, copies::group(games, &user, true, None), HashMap::new());
+    let snapshot = LibrarySnapshot::new(1, copies::group(games, &user, true, &[]), HashMap::new());
     let inputs = Inputs::default();
     let key = IndexKey {
         revision: snapshot.revision,

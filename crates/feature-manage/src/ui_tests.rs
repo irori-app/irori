@@ -1396,11 +1396,12 @@ fn accounts_page_caps_available_grid_columns_on_ultrawide(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAppContext) {
+fn connected_stores_rail_orders_by_priority_and_resets(cx: &mut TestAppContext) {
     setup_with(cx, || {
         vec![
             TestStore::signed_in(Runner::Legendary, "EpicPlayer"),
             TestStore::signed_in(Runner::Gog, "GogPlayer"),
+            TestStore::signed_in(Runner::Nile, "AmazonPlayer"),
         ]
     });
     let _settings_guard = SHARED_SETTINGS_LOCK
@@ -1409,7 +1410,7 @@ fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAp
     cx.update(|cx| {
         irori_ui::backend(cx)
             .settings
-            .update_app(|s| s.ui.primary_store = None);
+            .update_app(|s| s.ui.reset_store_priority());
     });
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -1419,65 +1420,101 @@ fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAp
         ))),
         ..Default::default()
     });
-    let (handle, _view) = cx.update(|cx| {
+    let (handle, view) = cx.update(|cx| {
         gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| AccountsView::new(window, cx))
         })
         .expect("window opens")
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
-    vcx.run_until_parked();
-    vcx.update(|window, cx| {
-        let _ = window.draw(cx);
-    });
-    vcx.run_until_parked();
+    let settle = |vcx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            vcx.update(|window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+        }
+    };
+    settle(&mut vcx);
 
-    // Select GOG in the rail and verify its install folder card and primary-store star.
+    // Primary store star controls are removed from both detail canvas and rail.
     click(&mut vcx, "account-gog");
     assert!(vcx.debug_bounds("store-install-folder-gog").is_some());
-    assert!(vcx.debug_bounds("primary-store-gog").is_some());
+    assert!(vcx.debug_bounds("primary-store-gog").is_none());
     assert!(vcx.debug_bounds("rail-primary-star-gog").is_none());
 
-    // 1-click star marks GOG as primary store.
-    click(&mut vcx, "primary-store-gog");
+    // Default order matches Runner::ALL, with the reorder hint shown and Reset hidden.
+    assert!(vcx.debug_bounds("stores-priority-hint").is_some());
+    assert!(vcx.debug_bounds("stores-priority-reset").is_none());
+    let epic = vcx.debug_bounds("account-legendary").expect("epic row");
+    let gog = vcx.debug_bounds("account-gog").expect("gog row");
+    let nile = vcx.debug_bounds("account-nile").expect("amazon row");
+    assert!(epic.top() < gog.top());
+    assert!(gog.top() < nile.top());
+
+    // Dropping Amazon Games onto Epic Games promotes Amazon to the top and saves store_priority.
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.drop_connected_store(Runner::Nile, Runner::Legendary, cx);
+        });
+    });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while vcx.update(|_, cx| irori_ui::backend(cx).settings.app().ui.primary_store)
-        != Some(Runner::Gog)
+    while vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .ui
+            .store_priority
+            .first()
+            .copied()
+    }) != Some(Runner::Nile)
     {
         assert!(
             std::time::Instant::now() < deadline,
-            "clicking the primary store star saves ui.primary_store"
+            "dropping a connected store saves ui.store_priority"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
         vcx.run_until_parked();
     }
-    vcx.update(|window, cx| {
-        window.refresh();
-        let _ = window.draw(cx);
-    });
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("rail-primary-star-gog").is_some());
+    settle(&mut vcx);
 
-    // Clicking the active star again clears primary_store back to None.
-    click(&mut vcx, "primary-store-gog");
+    let nile_after = vcx.debug_bounds("account-nile").expect("amazon row");
+    let epic_after = vcx.debug_bounds("account-legendary").expect("epic row");
+    let gog_after = vcx.debug_bounds("account-gog").expect("gog row");
+    assert!(
+        nile_after.top() < epic_after.top() && epic_after.top() < gog_after.top(),
+        "connected stores rail renders in saved store_priority order"
+    );
+    assert!(vcx.debug_bounds("rail-primary-star-nile").is_none());
+    assert!(vcx.debug_bounds("stores-priority-reset").is_some());
+
+    // Clicking Reset restores default Runner::ALL order and clears custom priority.
+    click(&mut vcx, "stores-priority-reset");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while vcx
-        .update(|_, cx| irori_ui::backend(cx).settings.app().ui.primary_store)
-        .is_some()
-    {
+    while !vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .ui
+            .store_priority
+            .is_empty()
+    }) {
         assert!(
             std::time::Instant::now() < deadline,
-            "clicking the active primary store star clears ui.primary_store"
+            "clicking Reset clears ui.store_priority"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
         vcx.run_until_parked();
     }
-    vcx.update(|window, cx| {
-        window.refresh();
-        let _ = window.draw(cx);
-    });
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("rail-primary-star-gog").is_none());
+    settle(&mut vcx);
+
+    let epic_reset = vcx.debug_bounds("account-legendary").expect("epic row");
+    let gog_reset = vcx.debug_bounds("account-gog").expect("gog row");
+    let nile_reset = vcx.debug_bounds("account-nile").expect("amazon row");
+    assert!(epic_reset.top() < gog_reset.top());
+    assert!(gog_reset.top() < nile_reset.top());
+    assert!(vcx.debug_bounds("stores-priority-reset").is_none());
 }
 
 #[gpui_kit::test]

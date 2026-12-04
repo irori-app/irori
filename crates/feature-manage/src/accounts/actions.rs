@@ -12,7 +12,8 @@ use crate::common::{backend_op, notify_error, notify_success};
 use super::AccountsView;
 use super::importers::{self, ExternalLauncher};
 use super::model::{
-    AccountSection, STORE_WIDE, SourceSelection, account_name, classify_card, store_cards,
+    AccountSection, STORE_WIDE, SourceSelection, account_name, classify_card, reordered_after_drop,
+    reordered_after_shift, store_cards, store_priority_rank,
 };
 
 impl AccountsView {
@@ -80,10 +81,17 @@ impl AccountsView {
         if valid {
             return;
         }
+        let priority = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .effective_store_priority();
         let next = self
             .cards
             .iter()
-            .find(|c| classify_card(c) == AccountSection::Connected)
+            .filter(|c| classify_card(c) == AccountSection::Connected)
+            .min_by_key(|c| store_priority_rank(&priority, c.runner))
             .or_else(|| {
                 self.cards
                     .iter()
@@ -125,16 +133,85 @@ impl AccountsView {
         .detach();
     }
 
-    /// Issue #484: toggle `runner` as the primary store for multi-store copy grouping.
-    pub(super) fn toggle_primary_store(&mut self, runner: Runner, cx: &mut Context<Self>) {
-        let current = models(cx).settings.read(cx).app.ui.primary_store;
-        let next = if current == Some(runner) {
-            None
-        } else {
-            Some(runner)
+    fn connected_runners_ordered(&self, priority: &[Runner]) -> Vec<Runner> {
+        let mut connected: Vec<Runner> = self
+            .cards
+            .iter()
+            .filter(|c| classify_card(c) == AccountSection::Connected)
+            .map(|c| c.runner)
+            .collect();
+        connected.sort_by_key(|&r| store_priority_rank(priority, r));
+        connected
+    }
+
+    /// Reorder connected stores after dropping `from` onto `to` in the rail.
+    pub(crate) fn drop_connected_store(
+        &mut self,
+        from: Runner,
+        to: Runner,
+        cx: &mut Context<Self>,
+    ) {
+        let full = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .effective_store_priority();
+        let visible = self.connected_runners_ordered(&full);
+        let Some(next) = reordered_after_drop(&full, &visible, from, to) else {
+            return;
         };
         backend_op(cx, move |b| {
-            b.settings.update_app(|s| s.ui.primary_store = next);
+            b.settings.update_app(|s| s.ui.set_store_priority(next));
+        });
+    }
+
+    /// Shift `runner` by `delta` (`-1` up, `+1` down) among connected stores.
+    pub(super) fn shift_connected_store(
+        &mut self,
+        runner: Runner,
+        delta: isize,
+        cx: &mut Context<Self>,
+    ) {
+        let full = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .effective_store_priority();
+        let visible = self.connected_runners_ordered(&full);
+        let Some(next) = reordered_after_shift(&full, &visible, runner, delta) else {
+            return;
+        };
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| s.ui.set_store_priority(next));
+        });
+    }
+
+    /// Move `runner` to the top of connected stores (highest copy priority).
+    pub(super) fn move_connected_store_to_top(&mut self, runner: Runner, cx: &mut Context<Self>) {
+        let full = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .effective_store_priority();
+        let visible = self.connected_runners_ordered(&full);
+        let Some(&first) = visible.first() else {
+            return;
+        };
+        let Some(next) = reordered_after_drop(&full, &visible, runner, first) else {
+            return;
+        };
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| s.ui.set_store_priority(next));
+        });
+    }
+
+    /// Clear custom store priority back to Irori's default order.
+    pub(super) fn reset_store_priority(&mut self, cx: &mut Context<Self>) {
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| s.ui.reset_store_priority());
         });
     }
 

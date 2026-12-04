@@ -29,10 +29,66 @@ pub(crate) enum SourceSelection {
     WineLauncher(irori_launchers::LauncherKind),
 }
 
-/// Whether `runner` participates in automatic multi-store copy grouping and
-/// can be marked as the primary store (issue #484).
-pub(crate) fn supports_primary_store(runner: Runner) -> bool {
-    !matches!(runner, Runner::Sideload | Runner::Emulation)
+/// Priority rank of `runner` inside `priority` (runners not listed fall back
+/// to the tail so ordering is always total and deterministic).
+pub(crate) fn store_priority_rank(priority: &[Runner], runner: Runner) -> usize {
+    priority
+        .iter()
+        .position(|&r| r == runner)
+        .unwrap_or(priority.len())
+}
+
+/// Sort connected store cards to match the user's effective store priority.
+pub(crate) fn sort_connected_by_priority(cards: &mut [StoreCard], priority: &[Runner]) {
+    cards.sort_by_key(|c| store_priority_rank(priority, c.runner));
+}
+
+/// Build the full store priority order after dropping `from` onto `to` inside
+/// the visible connected stores list, preserving all other runners below in
+/// their previous relative order.
+pub(crate) fn reordered_after_drop(
+    full: &[Runner],
+    visible: &[Runner],
+    from: Runner,
+    to: Runner,
+) -> Option<Vec<Runner>> {
+    if from == to {
+        return None;
+    }
+    let from_ix = visible.iter().position(|&r| r == from)?;
+    let to_ix = visible.iter().position(|&r| r == to)?;
+    let mut moved = visible.to_vec();
+    let item = moved.remove(from_ix);
+    moved.insert(to_ix, item);
+
+    let mut next = Vec::with_capacity(full.len());
+    for runner in moved {
+        if !next.contains(&runner) {
+            next.push(runner);
+        }
+    }
+    for &runner in full {
+        if !next.contains(&runner) {
+            next.push(runner);
+        }
+    }
+    Some(next)
+}
+
+/// Build the full store priority order after shifting `runner` by `delta`
+/// (`-1` up, `+1` down) inside the visible connected stores list.
+pub(crate) fn reordered_after_shift(
+    full: &[Runner],
+    visible: &[Runner],
+    runner: Runner,
+    delta: isize,
+) -> Option<Vec<Runner>> {
+    let from_ix = visible.iter().position(|&r| r == runner)?;
+    let to_ix = from_ix.checked_add_signed(delta)?;
+    if to_ix >= visible.len() {
+        return None;
+    }
+    reordered_after_drop(full, visible, runner, visible[to_ix])
 }
 
 /// Format `path` with a leading `~/` when it sits under the user's home folder.

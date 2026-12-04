@@ -1,7 +1,7 @@
 //! Right-hand Obsidian Studio detail canvas for the Stores Hub:
-//! atmospheric brand hero banner, 1-click primary store star (issue #484),
-//! multi-account management (issue #479), per-store install/data folders,
-//! Steam unified sources, and external launcher auto-sync controls.
+//! atmospheric brand hero banner, multi-account management (issue #479),
+//! per-store install/data folders, Steam unified sources, and external
+//! launcher auto-sync controls.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -44,7 +44,6 @@ impl AccountsView {
         let hairline = irori_ui::surface::hairline_color(cx);
         let accent = store_accent(runner, cx);
         let app = models(cx).settings.read(cx).app.clone();
-        let is_primary = app.ui.primary_store == Some(runner);
 
         #[cfg(target_os = "linux")]
         let xbox_live_expired = runner == Runner::Xbox && self.xbox_live.expired.is_some();
@@ -90,38 +89,6 @@ impl AccountsView {
         let blurb = website_url_and_blurb(runner)
             .map(|(_, b)| b)
             .unwrap_or_else(|| t("manage.accounts.steam_available_hint"));
-
-        // Issue #484: 1-click Primary Store star on connected stores (excluding Sideload/Emulation).
-        let primary_star = (is_connected && supports_primary_store(runner)).then(|| {
-            let star_id = format!("primary-store-{}", runner.id());
-            let tip = if is_primary {
-                t("manage.accounts.primary_store.tooltip_active")
-            } else {
-                t("manage.accounts.primary_store.tooltip")
-            };
-            let label = if is_primary {
-                t("manage.accounts.primary_store.active")
-            } else {
-                t("manage.accounts.primary_store.set")
-            };
-            div()
-                .id(ElementId::Name(format!("{star_id}-tip").into()))
-                .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
-                .child(
-                    Button::new(ElementId::Name(star_id.clone().into()))
-                        .debug_selector(move || star_id.clone())
-                        .small()
-                        .rounded(PILL)
-                        .when(is_primary, |b| b.primary())
-                        .when(!is_primary, |b| b.outline())
-                        .icon(IconName::Star)
-                        .label(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_primary_store(runner, cx);
-                        })),
-                )
-                .into_any_element()
-        });
 
         let open_store = render_storefront_buttons(runner, StorefrontStyle::Full, cx);
 
@@ -340,7 +307,6 @@ impl AccountsView {
                                     .items_center()
                                     .gap_2()
                                     .flex_shrink_0()
-                                    .children(primary_star)
                                     .children(open_store)
                                     .child(primary_cta)
                                     .children(turn_off),

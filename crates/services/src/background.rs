@@ -120,7 +120,7 @@ impl Backend {
             let switches = |a: &irori_core::AppSettings| [a.zoom_platform, a.itch_io, a.xbox];
             let mut on = switches(&b.settings.app());
             let mut copies = b.settings.app().ui.group_copies;
-            let mut primary_store = b.settings.app().ui.primary_store;
+            let mut store_priority = b.settings.app().ui.effective_store_priority();
             let mut icons = b.settings.app().ui.program_icon_art;
             let mut tag_limit = b.settings.app().steam_tag_limit;
             let mut proton_to_steam = b.settings.app().download_proton_to_steam;
@@ -216,15 +216,16 @@ impl Backend {
                                 });
                             }
                         }
+                        let next_store_priority = app.ui.effective_store_priority();
                         if now != on
                             || app.ui.group_copies != copies
-                            || app.ui.primary_store != primary_store
+                            || next_store_priority != store_priority
                             || app.ui.program_icon_art != icons
                             || app.steam_tag_limit != tag_limit
                         {
                             on = now;
                             copies = app.ui.group_copies;
-                            primary_store = app.ui.primary_store;
+                            store_priority = next_store_priority;
                             icons = app.ui.program_icon_art;
                             tag_limit = app.steam_tag_limit;
                             b.rebuild_library();

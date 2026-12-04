@@ -910,3 +910,72 @@ fn overlay_chord_remapping_swaps_clears_and_round_trips() {
     let back: OverlayPrefs = serde_json::from_str(&json).unwrap();
     assert_eq!(back, prefs);
 }
+
+#[test]
+fn store_priority_defaults_migrates_primary_store_and_stays_in_sync() {
+    // Default uses Runner::ALL and reports no custom priority.
+    let mut ui = UiPrefs::default();
+    assert!(!ui.has_custom_store_priority());
+    assert_eq!(ui.effective_store_priority(), Runner::ALL.to_vec());
+
+    // Legacy config with primaryStore only migrates it to index 0.
+    let legacy: UiPrefs = serde_json::from_str(r#"{"primaryStore":"steam"}"#).unwrap();
+    assert!(legacy.store_priority.is_empty());
+    assert_eq!(legacy.primary_store, Some(Runner::Steam));
+    assert!(legacy.has_custom_store_priority());
+    let migrated = legacy.effective_store_priority();
+    assert_eq!(migrated.len(), Runner::ALL.len());
+    assert_eq!(migrated[0], Runner::Steam);
+    assert_eq!(migrated[1], Runner::Legendary);
+    assert_eq!(migrated[2], Runner::Gog);
+
+    // Partial storePriority missing primary_store puts primary_store at index 0
+    // and appends remaining runners in Runner::ALL order without duplicates.
+    let mixed: UiPrefs =
+        serde_json::from_str(r#"{"primaryStore":"nile","storePriority":["steam","gog","steam"]}"#)
+            .unwrap();
+    let order = mixed.effective_store_priority();
+    assert_eq!(order.len(), Runner::ALL.len());
+    assert_eq!(
+        &order[..4],
+        &[Runner::Nile, Runner::Steam, Runner::Gog, Runner::Legendary]
+    );
+
+    // set_store_priority normalises order and keeps legacy primary_store at index 0.
+    ui.set_store_priority(vec![Runner::Gog, Runner::Steam]);
+    assert!(ui.has_custom_store_priority());
+    assert_eq!(ui.primary_store, Some(Runner::Gog));
+    assert_eq!(
+        &ui.store_priority[..3],
+        &[Runner::Gog, Runner::Steam, Runner::Legendary]
+    );
+
+    // JSON round-trip uses camelCase `storePriority`.
+    let json = serde_json::to_value(&ui).unwrap();
+    assert_eq!(json["primaryStore"], "gog");
+    assert_eq!(json["storePriority"][0], "gog");
+    assert_eq!(json["storePriority"][1], "steam");
+    assert_eq!(json["storePriority"][2], "legendary");
+    let reloaded: UiPrefs = serde_json::from_value(json).unwrap();
+    assert_eq!(reloaded, ui);
+
+    // Reordering via set_store_priority updates primary_store to index 0.
+    ui.set_store_priority(vec![Runner::Steam, Runner::Gog]);
+    assert_eq!(ui.primary_store, Some(Runner::Steam));
+    assert_eq!(ui.store_priority[0], Runner::Steam);
+    assert_eq!(ui.store_priority[1], Runner::Gog);
+
+    // Setting back to Runner::ALL or calling reset_store_priority clears custom state.
+    ui.set_store_priority(Runner::ALL.to_vec());
+    assert!(!ui.has_custom_store_priority());
+    assert_eq!(ui.primary_store, None);
+    assert!(ui.store_priority.is_empty());
+    assert_eq!(ui.effective_store_priority(), Runner::ALL.to_vec());
+
+    ui.set_store_priority(vec![Runner::Gog]);
+    assert!(ui.has_custom_store_priority());
+    ui.reset_store_priority();
+    assert!(!ui.has_custom_store_priority());
+    assert_eq!(ui.primary_store, None);
+    assert!(ui.store_priority.is_empty());
+}

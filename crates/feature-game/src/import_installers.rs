@@ -350,7 +350,7 @@ mod tests {
             vec![epic, gog],
             &irori_services::UserData::default(),
             true,
-            None,
+            &[],
         );
         let library = irori_services::LibrarySnapshot::new(1, grouped, Default::default());
         // Epic comes first in Irori's order, so the entry shows its copy.
