@@ -421,6 +421,31 @@ async fn launchbox_off_never_downloads_on_its_own() {
 }
 
 #[tokio::test]
+async fn init_preserves_game_added_before_disk_load_finishes() {
+    let dir = test_dir("init-merge-added");
+    let rom = dir.join("chrono.sfc");
+    touch(&rom, b"snes");
+    let s = store(&dir, AppSettings::default());
+    let id = s
+        .add_game(&rom, Some("snes"), Some("Chrono".into()))
+        .await
+        .unwrap();
+    s.publish_file(LibraryFile::default(), true);
+    assert!(s.games().iter().any(|g| g.id() == id));
+    let e = s.state.read().added[0].clone();
+    s.publish(vec![e.clone()], Vec::new(), Default::default());
+    s.uninstall(&id.app_name, RemoveArgs::default())
+        .await
+        .unwrap();
+    let stale = LibraryFile {
+        entries: vec![e],
+        ..Default::default()
+    };
+    s.publish_file(stale, true);
+    assert!(s.games().is_empty());
+}
+
+#[tokio::test]
 async fn test_stores_never_download_launchbox() {
     let dir = test_dir("launchbox-offline");
     let roms = dir.join("roms");

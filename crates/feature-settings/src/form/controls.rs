@@ -523,7 +523,7 @@ impl SettingsForm {
                     },
                 );
             }
-            CustomKind::ToolVersion(_) => {
+            CustomKind::ToolVersion(_) | CustomKind::DxmtVersion => {
                 let items = self.tool_version_items(spec.path);
                 let state = cx.new(|cx| {
                     SelectState::new(items, Some(IndexPath::default()), window, cx).searchable(true)
@@ -715,7 +715,7 @@ impl SettingsForm {
         for (path, state) in &self.choices {
             let items = match registry::find(path).map(|f| f.kind) {
                 Some(FieldKind::Choice(options)) => choice_items(options),
-                Some(FieldKind::Custom(CustomKind::ToolVersion(_))) => {
+                Some(FieldKind::Custom(CustomKind::ToolVersion(_) | CustomKind::DxmtVersion)) => {
                     self.tool_version_items(path)
                 }
                 _ => continue,

@@ -70,6 +70,7 @@ pub(super) fn source_group(kind: ReleaseKind) -> SourceGroup {
         | ReleaseKind::ProtonCachyOs
         | ReleaseKind::UmuProton
         | ReleaseKind::GamePortingToolkit
+        | ReleaseKind::Sikarugir
         | ReleaseKind::WineCrossover
         | ReleaseKind::WineStagingMac => SourceGroup::Recommended,
         ReleaseKind::DwProton
@@ -96,6 +97,7 @@ pub(super) fn source_badge(kind: ReleaseKind) -> Option<SourceBadge> {
         ReleaseKind::DwProton
         | ReleaseKind::UmuProton
         | ReleaseKind::WineKron4ek
+        | ReleaseKind::Sikarugir
         | ReleaseKind::WineCrossover
         | ReleaseKind::WineStagingMac => None,
     }
@@ -117,13 +119,14 @@ pub(super) fn source_description(kind: ReleaseKind) -> SharedString {
         ReleaseKind::WineCrossover => t("manage.wine.source.wine_crossover"),
         ReleaseKind::WineStagingMac => t("manage.wine.source.wine_staging_mac"),
         ReleaseKind::GamePortingToolkit => t("manage.wine.source.game_porting_toolkit"),
+        ReleaseKind::Sikarugir => t("manage.wine.source.sikarugir"),
     }
 }
 
-/// Sources shown directly as primary quick-pick buttons. When three or fewer exist (macOS),
+/// Sources shown directly as primary quick-pick buttons. When four or fewer exist (macOS),
 /// all of them fit without a secondary group or dropdown menu.
 pub(super) fn quick_sources(available: &[ReleaseKind]) -> Vec<ReleaseKind> {
-    if available.len() <= 3 {
+    if available.len() <= 4 {
         return available.to_vec();
     }
     [ReleaseKind::GeProton, ReleaseKind::ProtonCachyOs]
@@ -135,7 +138,7 @@ pub(super) fn quick_sources(available: &[ReleaseKind]) -> Vec<ReleaseKind> {
 /// Additional Proton sources displayed after a subtle divider on platforms
 /// with many downloadable builds (Linux).
 pub(super) fn secondary_quick_sources(available: &[ReleaseKind]) -> Vec<ReleaseKind> {
-    if available.len() <= 3 {
+    if available.len() <= 4 {
         return Vec::new();
     }
     [

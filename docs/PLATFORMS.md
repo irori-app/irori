@@ -9,8 +9,8 @@ different native OS is rejected before launch.
 | --- | --- | --- | --- |
 | Linux x86-64 | Linux, browser | Wine / Proton / umu | GE-Proton, CachyOS, Wineland, DW-Proton, UMU-Proton, Proton-EM, Proton-Sarek, Wine-GE, Kron4ek |
 | Linux arm64 | Linux, browser | Wine / Proton / umu | The arm64 builds of GE-Proton and CachyOS |
-| macOS Intel | macOS, browser | macOS Wine / CrossOver | Wine-Crossover, Wine-Staging-macOS |
-| macOS Apple silicon | macOS, browser | macOS Wine / CrossOver / Whisky / GPTK | Game-Porting-Toolkit, Wine-Crossover, Wine-Staging-macOS |
+| macOS Intel | macOS, browser | macOS Wine / CrossOver | Sikarugir, Wine-Crossover, Wine-Staging-macOS |
+| macOS Apple silicon | macOS, browser | macOS Wine / CrossOver / Whisky / GPTK | Game-Porting-Toolkit, Sikarugir, Wine-Crossover, Wine-Staging-macOS |
 | Windows x64 | Windows, browser | Native execution | No Wine download required |
 | Windows arm64 | Windows, browser | Native execution (x64 games through Windows' own emulation) | No Wine download required |
 
@@ -34,11 +34,14 @@ Related platform guides split out for focused lookup:
 
 ## macOS compatibility layers
 
-The manager downloads the same three macOS source families used by Heroic:
+The manager downloads four macOS source families:
 
 - [Game Porting Toolkit](https://github.com/Gcenx/game-porting-toolkit/releases).
+- [Sikarugir](https://github.com/Sikarugir-App/Engines/releases/tag/v1.0) (`WS12` Wine engines listed in `EngineList.txt`; legacy `WS11` engines are filtered out). Installing a Sikarugir engine on macOS also caches the required support dylibs and `GStreamer.framework` from [Sikarugir Template](https://github.com/Sikarugir-App/Template/releases/tag/v1.0) under `<tools>/sikarugir-template`, wires `DYLD_FALLBACK_LIBRARY_PATH` (and `GST_PLUGIN_PATH`) for `wine` and `wineserver`, and sets `SikarugirAppWine11=1` automatically when `ntdll.so` requires it.
 - [Wine-Crossover](https://github.com/Heroic-Games-Launcher/wine-crossover/releases).
-- [Wine-Staging-macOS](https://github.com/Gcenx/macOS_Wine_builds/releases).
+- [Wine-Staging-macOS](https://github.com/Gcenx/macOS_Wine_builds/releases) (`macos-x64` and legacy `osx64` builds).
+
+Extracted macOS runtimes have `com.apple.quarantine` cleared with `/usr/bin/xattr` and any unsigned Mach-O binaries or shared libraries ad-hoc signed with `/usr/bin/codesign` while leaving validly signed binaries untouched.
 
 Wine-Crossover is a downloadable Wine distribution. It is distinct from the
 commercial CrossOver application and does not create CrossOver bottles.
@@ -72,6 +75,26 @@ After a Mac account is renamed, saved paths under the old `/Users/<old>` home
 store) read as the current home when that old home no longer exists, and the
 next save keeps them. Other users' homes, `/Users/Shared` and other disks are
 left alone (`irori_core::home_rename`, turned on by `main.rs` only).
+
+DXMT (a game's Wine › Graphics translation, `iroriUseDxmt` and `iroriDxmtVersion`)
+downloads [`3Shain/dxmt`](https://github.com/3Shain/dxmt/releases) `-builtin`
+tarballs (`x86_64-unix/winemetal.so`, `x86_64-windows/*.dll`, and
+`i386-windows/*.dll`) into `<tools>/dxmt` and wires them into compatible macOS
+Wine builds through `WINEDLLPATH_DXMT` and builtin (`=b`) `WINEDLLOVERRIDES`
+without modifying files inside the prefix (Sikarugir engines already ship the
+builtin stub names in `system32`/`syswow64`, and `WINEDLLPATH_DXMT` resolves
+DXMT's PE DLLs and `winemetal.so` directly from `<tools>/dxmt/<version>/`;
+turning DXMT off stops setting `WINEDLLPATH_DXMT`). Before enabling DXMT, Irori
+checks that the selected Wine build's `ntdll.so` reads `WINEDLLPATH_DXMT` ahead
+of Wine's own builtin directory (as Sikarugir `WS12` engines do); builds that
+read upstream `WINEDLLPATH` (such as Wine-Staging-macOS and Wine-Crossover
+23.7.1, where Wine's own `dll_dir` takes precedence over `WINEDLLPATH`),
+CrossOver bottles, and D3DMetal builds (Game Porting Toolkit, Whisky) are
+skipped with a status message explaining why. Stale native DXVK entries for
+DXMT's DLLs are overridden to builtin (`=b`). When `iroriMetalFxDlss` is also
+enabled on a DXMT-active launch, MetalFX picks up DXMT's `nvngx.dll` and
+`nvapi64.dll`, sets `DXMT_ENABLE_NVEXT=1`, and uses `=n,b` overrides so Wine
+loads DXMT's builtin-marked NVIDIA extension DLLs.
 
 DLSS through MetalFX (a game's Wine › Display, `iroriMetalFxDlss`) works with
 builds that ship the translation: D3DMetal 3's `nvngx-on-metalfx.dll` (Game
