@@ -3024,3 +3024,87 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         });
     }
 }
+
+#[gpui_kit::test]
+fn store_priority_panel_toggles_all_reorders_and_resets(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, view) = open(cx, |window, cx| {
+        SettingsView::new("general/library".into(), window, cx)
+    });
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.ui.group_copies = true;
+            s.ui.reset_store_priority();
+        });
+    });
+    cx.run_until_parked();
+
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let draw = |vcx: &mut gpui_kit::VisualTestContext| {
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.run_until_parked();
+    };
+    draw(&mut vcx);
+
+    // Panel renders under General > Library; with no connected stores, individual rows stay hidden until toggled.
+    assert!(vcx.debug_bounds("panel-store-priority").is_some());
+    assert!(vcx.debug_bounds("store-priority-row-gog").is_none());
+    let toggle_bounds = vcx
+        .debug_bounds("store-priority-toggle-all")
+        .expect("Show all stores toggle renders");
+    vcx.simulate_click(toggle_bounds.center(), Default::default());
+    vcx.run_until_parked();
+    draw(&mut vcx);
+
+    assert!(vcx.debug_bounds("store-priority-row-legendary").is_some());
+    assert!(vcx.debug_bounds("store-priority-row-gog").is_some());
+
+    // Moving GOG up promotes it to index 0 and synchronises primary_store.
+    let gog_up = vcx
+        .debug_bounds("store-priority-up-gog")
+        .expect("GOG move-up button renders");
+    vcx.simulate_click(gog_up.center(), Default::default());
+    vcx.run_until_parked();
+    draw(&mut vcx);
+    vcx.read(|cx| {
+        let ui = &irori_ui::backend(cx).settings.app().ui;
+        assert_eq!(ui.primary_store, Some(Runner::Gog));
+        assert_eq!(ui.store_priority.first().copied(), Some(Runner::Gog));
+    });
+
+    // Clicking Reset restores default order and clears primary_store.
+    let reset_bounds = vcx
+        .debug_bounds("store-priority-reset")
+        .expect("Reset button renders");
+    vcx.simulate_click(reset_bounds.center(), Default::default());
+    vcx.run_until_parked();
+    draw(&mut vcx);
+    vcx.read(|cx| {
+        let ui = &irori_ui::backend(cx).settings.app().ui;
+        assert_eq!(ui.primary_store, None);
+        assert!(ui.store_priority.is_empty());
+    });
+
+    // Turning off groupCopies hides the Store priority panel cleanly.
+    vcx.update(|w, cx| {
+        let form = view.read(cx).app_form().clone();
+        form.update(cx, |f, cx| {
+            f.write_for_test("iroriUi.groupCopies", Value::Bool(false), w, cx);
+        });
+    });
+    vcx.run_until_parked();
+    draw(&mut vcx);
+    assert!(vcx.debug_bounds("panel-store-priority").is_none());
+
+    // Restore groupCopies so shared settings state stays clean.
+    vcx.update(|w, cx| {
+        let form = view.read(cx).app_form().clone();
+        form.update(cx, |f, cx| {
+            f.write_for_test("iroriUi.groupCopies", Value::Bool(true), w, cx);
+        });
+    });
+    vcx.run_until_parked();
+}

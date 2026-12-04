@@ -125,16 +125,22 @@ impl AccountsView {
         .detach();
     }
 
-    /// Issue #484: toggle `runner` as the primary store for multi-store copy grouping.
+    /// Toggle `runner` as the primary store, moving it to index 0 of
+    /// `store_priority` or clearing custom priority back to default.
     pub(super) fn toggle_primary_store(&mut self, runner: Runner, cx: &mut Context<Self>) {
-        let current = models(cx).settings.read(cx).app.ui.primary_store;
+        let current = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .effective_primary_store();
         let next = if current == Some(runner) {
             None
         } else {
             Some(runner)
         };
         backend_op(cx, move |b| {
-            b.settings.update_app(|s| s.ui.primary_store = next);
+            b.settings.update_app(|s| s.ui.set_primary_store(next));
         });
     }
 

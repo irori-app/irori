@@ -194,7 +194,7 @@ impl Render for AccountsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = self.cards.clone();
         let app = models(cx).settings.read(cx).app.clone();
-        let primary_store = app.ui.primary_store;
+        let primary_store = app.ui.effective_primary_store();
 
         #[cfg(target_os = "linux")]
         let xbox_live_expired = self.xbox_live.expired.is_some();

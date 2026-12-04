@@ -44,7 +44,7 @@ impl AccountsView {
         let hairline = irori_ui::surface::hairline_color(cx);
         let accent = store_accent(runner, cx);
         let app = models(cx).settings.read(cx).app.clone();
-        let is_primary = app.ui.primary_store == Some(runner);
+        let is_primary = app.ui.effective_primary_store() == Some(runner);
 
         #[cfg(target_os = "linux")]
         let xbox_live_expired = runner == Runner::Xbox && self.xbox_live.expired.is_some();

@@ -34,7 +34,7 @@ fn an_entry_of_several_copies_shows_each_by_its_store() {
     ];
     let lib = LibrarySnapshot::new(
         1,
-        crate::copies::group(games, &UserData::default(), true, None),
+        crate::copies::group(games, &UserData::default(), true, &[]),
         HashMap::new(),
     );
     let (steam, epic) = (
@@ -241,7 +241,7 @@ fn category_terms_narrow_a_search_by_any_copy() {
     );
     let lib = LibrarySnapshot::new(
         1,
-        crate::copies::group(games, &user, true, None),
+        crate::copies::group(games, &user, true, &[]),
         HashMap::new(),
     );
     let none = HashSet::new();

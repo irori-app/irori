@@ -552,6 +552,7 @@ fn appearance_deduplication_and_relocations() {
 
     for path in [
         "iroriUi.groupCopies",
+        "panel.store-priority",
         "iroriUi.showAgeRatings",
         "iroriUi.ageRatingBoard",
         "iroriUi.trailerAutoplay",

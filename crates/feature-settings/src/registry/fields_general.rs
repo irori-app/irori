@@ -346,6 +346,27 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .tooltip("settings.field.ui_group_copies.tip")
     .keywords(&["copies", "duplicate", "stores", "merge", "combine", "group"]),
     app(
+        "panel.store-priority",
+        "settings.field.store_priority.label",
+        General,
+        "settings.group.library",
+        Panel(PanelKind::StorePriority),
+    )
+    .help("settings.field.store_priority.help")
+    .keywords(&[
+        "store",
+        "priority",
+        "order",
+        "primary",
+        "copies",
+        "duplicate",
+        "preferred",
+        "default",
+        "steam",
+        "epic",
+        "gog",
+    ]),
+    app(
         "iroriUi.showAgeRatings",
         "settings.field.ui_show_age_ratings.label",
         General,
