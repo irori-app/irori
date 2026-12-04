@@ -21,6 +21,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{EditorState, Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
@@ -29,7 +30,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Render, SharedString, Styled as _,
-    StyledImage as _, Subscription, Task, Window, div, linear_color_stop, linear_gradient, rems,
+    StyledImage as _, Subscription, Task, UniformListScrollHandle, Window, div, linear_color_stop,
+    linear_gradient, rems,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_services::{
@@ -37,6 +39,7 @@ use irori_services::{
     ModStoreSearchPage, ModsView, RemovedModUndo, StoreInstallOutcome, StoreModProviderKind,
     StoreModSort, StoreModSource, StoreModUpdateInfo, StoreNexusUser,
 };
+use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::components::{CapsuleTab, CapsuleTabs, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models, run};
@@ -112,6 +115,8 @@ pub(crate) struct ModStoreSection {
     config_raw_input: Entity<EditorState>,
     config_entry_inputs: HashMap<(String, String), Entity<InputState>>,
     config_entry_subs: Vec<Subscription>,
+    catalog_scroll: UniformListScrollHandle,
+    images: Entity<LruImageCache>,
     _search_debounce: Option<Task<()>>,
     _events: Task<()>,
     _subs: Vec<Subscription>,
@@ -158,7 +163,9 @@ impl ModStoreSection {
         });
 
         let m = models(cx).clone();
+        let art = art_store(cx);
         let subs = vec![
+            cx.observe(&art, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &game_select,
                 window,
@@ -272,6 +279,8 @@ impl ModStoreSection {
             config_raw_input,
             config_entry_inputs: HashMap::new(),
             config_entry_subs: Vec::new(),
+            catalog_scroll: UniformListScrollHandle::new(),
+            images: LruImageCache::new(48, cx),
             _search_debounce: None,
             _events: events,
             _subs: subs,
@@ -932,7 +941,7 @@ impl ModStoreSection {
                     .filter(|s| !s.is_empty())
                     .or_else(|| g.art_wide.as_deref().filter(|s| !s.is_empty()))
                     .or_else(|| g.art_cover.as_deref().filter(|s| !s.is_empty()))?;
-                art_img(url, physical_width(rems(84.0), window), false, cx)
+                art_img(url, physical_width(rems(42.0), window).min(720), false, cx)
             });
 
         let installed_count = self.mods_view.as_ref().map_or(0, |v| v.list.mods.len());
@@ -1092,8 +1101,10 @@ impl Render for ModStoreSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let running = self.is_selected_running(cx);
         let mut root = v_flex()
+            .image_cache(self.images.clone())
             .id("mod-store-root")
-            .w_full()
+            .size_full()
+            .min_h_0()
             .gap_3()
             .on_drop(cx.listener(Self::on_paths_dropped))
             .drag_over::<ExternalPaths>(|style, _, _, cx| {
@@ -1229,8 +1240,22 @@ impl Render for ModStoreSection {
 
         let body = match self.sub_view {
             ModStoreSubView::Catalog => self.render_catalog(window, cx),
-            ModStoreSubView::Installed => self.render_installed(window, cx),
-            ModStoreSubView::Config => self.render_config_editor(window, cx),
+            ModStoreSubView::Installed => div()
+                .id("mod-store-installed-scroll")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scrollbar()
+                .child(self.render_installed(window, cx))
+                .into_any_element(),
+            ModStoreSubView::Config => div()
+                .id("mod-store-config-scroll")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scrollbar()
+                .child(self.render_config_editor(window, cx))
+                .into_any_element(),
         };
         root.child(body).into_any_element()
     }

@@ -1,14 +1,14 @@
 //! The page's trailer player ([`irori_ui::trailer`]), created once the store
 //! page names trailers and kept alive across re-renders for [`super::media`].
 
-use gpui_kit::{AppContext as _, Context};
+use gpui_kit::{AppContext as _, Context, Window};
 use irori_ui::trailer::TrailerPlayer;
 
 use super::GamePage;
 
 impl GamePage {
     /// Make or update the player from the store page's trailers.
-    pub(super) fn sync_trailer(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn sync_trailer(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
         let videos = self
             .extra
             .ready()
@@ -16,7 +16,7 @@ impl GamePage {
             .unwrap_or_default();
         self.trailer_index = 0;
         match &self.trailer {
-            Some(player) => player.update(cx, |p, cx| p.set_videos(videos, cx)),
+            Some(player) => player.update(cx, |p, cx| p.set_videos(videos, window, cx)),
             None if !videos.is_empty() => {
                 let id = self.id.clone();
                 self.trailer = Some(cx.new(|cx| TrailerPlayer::new(id, videos, cx)));
@@ -47,11 +47,16 @@ impl GamePage {
     }
 
     /// Switch the trailer player to `index` and focus it in the media stage.
-    pub(super) fn select_trailer(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn select_trailer(
+        &mut self,
+        index: usize,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(player) = &self.trailer {
             let delta = index as isize - self.trailer_index as isize;
             if delta != 0 {
-                player.update(cx, |p, cx| p.step(delta, cx));
+                player.update(cx, |p, cx| p.step(delta, window, cx));
                 self.trailer_index = index;
             }
         }

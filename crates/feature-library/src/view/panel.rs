@@ -28,8 +28,8 @@ use irori_ui::style::{KeyboardFocusable as _, reduce_motion};
 use super::{LibraryView, persist_ui};
 use crate::layouts;
 
-/// Views kept per shape, newest last.
-const KEPT: usize = 4;
+/// Views kept for the active shape, newest last.
+const KEPT: usize = 2;
 /// How long the keyboard must rest on a game before its view is made.
 const SETTLE: Duration = Duration::from_millis(140);
 /// Width of the drawer's grab handle, in pixels.
@@ -141,6 +141,7 @@ impl LibraryView {
         let Some(kind) = self.panel_kind() else {
             self.panels.shown = None;
             self.panels.leaving = None;
+            self.panels.kept.clear();
             return;
         };
         // While the keys are moving, the last game stays on screen.
@@ -176,17 +177,10 @@ impl LibraryView {
                 }
             },
         };
+        self.panels.kept.retain(|(_, k, _)| *k == kind);
         self.panels.kept.push(entry.clone());
-        let same_kind = self
-            .panels
-            .kept
-            .iter()
-            .filter(|(_, k, _)| *k == kind)
-            .count();
-        if same_kind > KEPT
-            && let Some(oldest) = self.panels.kept.iter().position(|(_, k, _)| *k == kind)
-        {
-            self.panels.kept.remove(oldest);
+        while self.panels.kept.len() > KEPT {
+            self.panels.kept.remove(0);
         }
         let previous = self.panels.shown.replace(entry);
         self.panels.shown_count += 1;
@@ -232,6 +226,7 @@ impl LibraryView {
         self.panels.drawer_open = false;
         self.panels.shown = None;
         self.panels.leaving = None;
+        self.panels.kept.retain(|(_, k, _)| *k != GamePanel::Drawer);
         cx.notify();
         true
     }

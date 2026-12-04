@@ -40,8 +40,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels,
-    Rems, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Subscription, Task, Window, canvas, div, rems,
+    Rems, Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Subscription, Task, UniformListScrollHandle, Window, canvas, div, rems,
+    uniform_list,
 };
 use irori_core::{GameId, Runner};
 use irori_emulation::LaunchBoxStatus;
@@ -479,9 +480,10 @@ pub struct ArtPicker {
     cursor: Option<usize>,
     /// Holds the keyboard while the arrows move between pictures.
     focus: FocusHandle,
-    results: ScrollHandle,
+    results: UniformListScrollHandle,
     /// Width of the pictures' area as last drawn, for the arrows' rows.
     results_width: Rc<Cell<Pixels>>,
+    images: Entity<irori_ui::art::LruImageCache>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -701,8 +703,9 @@ impl ArtPicker {
             _sizes_task: None,
             cursor: None,
             focus: cx.focus_handle(),
-            results: ScrollHandle::new(),
+            results: UniformListScrollHandle::new(),
             results_width: Rc::default(),
+            images: irori_ui::art::LruImageCache::new(48, cx),
             _subscriptions: subscriptions,
         };
         if !title.trim().is_empty() || this.source == ArtSource::LaunchBox {
@@ -1582,11 +1585,13 @@ impl ArtPicker {
             cx.propagate();
             return;
         }
-        match step_cursor(self.cursor, len, self.columns(window), step) {
+        let cols = self.columns(window);
+        match step_cursor(self.cursor, len, cols, step) {
             Some(ix) => {
                 self.cursor = Some(ix);
                 self.focus.focus(window, cx);
-                self.results.scroll_to_item(ix);
+                self.results
+                    .scroll_to_item(ix / cols, ScrollStrategy::Nearest);
             }
             None => {
                 self.cursor = None;
@@ -1769,15 +1774,15 @@ impl ArtPicker {
         Some(row.into_any_element())
     }
 
-    /// One tile per picture shown: the direct children of the scrolled area,
-    /// so the cursor's tile can be scrolled to. The cursor's tile carries a
-    /// ring while the picker holds the keyboard.
-    fn render_images(
+    /// Render a single tile for the virtualized picker rows.
+    fn render_image_tile(
         &self,
-        found: &[Found],
+        ix: usize,
+        f: &Found,
+        any_caption: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> AnyElement {
         let (w, h) = self.kind.thumb_rem();
         let width: Rems = rems(w);
         let max_caption_chars = ((w * 2.4).round() as usize).max(12);
@@ -1792,111 +1797,98 @@ impl ArtPicker {
             theme.accent
         };
         let active_bg = theme.accent;
-        let mut tiles = Vec::with_capacity(found.len());
-        for (ix, f) in shown(found, self.filter).enumerate() {
-            let image = &f.image;
-            let size = self.sizes.get(&image.url).map(|(w, h)| {
-                t_args(
-                    "library.art.size",
-                    &[("width", &w.to_string()), ("height", &h.to_string())],
-                )
+        let image = &f.image;
+        let size = self.sizes.get(&image.url).map(|(w, h)| {
+            t_args(
+                "library.art.size",
+                &[("width", &w.to_string()), ("height", &h.to_string())],
+            )
+        });
+        let caption = self.captions.get(&image.url).cloned();
+        let label = match &caption {
+            Some(c) => t_args(
+                "library.art.image_label_captioned",
+                &[("number", &(ix + 1).to_string()), ("caption", c)],
+            ),
+            None => t_args(
+                "library.art.image_label",
+                &[("number", &(ix + 1).to_string())],
+            ),
+        };
+        // Logos keep their transparency and are shown whole.
+        let logo = self.kind == ArtKind::Logo;
+        let thumb = art_img(&image.thumb, pixels, logo, cx);
+        let url = image.url.clone();
+        // Avoid nested `overflow_hidden()` inside the scrolled grid: GPUI's
+        // `cover_bounds` expands an empty intersected content mask at a
+        // fractional y coordinate to a 1px strip, leaking off-screen rows
+        // below the dialog. `Img` already clips `ObjectFit::Cover` and
+        // applies `rounded(radius)` directly.
+        let frame = div()
+            .w(width)
+            .h(rems(h))
+            .rounded(radius)
+            .bg(muted_bg)
+            .map(|el| match thumb {
+                Some(img) => el.child(img.size_full().rounded(radius).object_fit(if logo {
+                    ObjectFit::Contain
+                } else {
+                    ObjectFit::Cover
+                })),
+                None => el.child(
+                    v_flex()
+                        .size_full()
+                        .items_center()
+                        .justify_center()
+                        .text_color(muted)
+                        .child(Icon::new(IconName::Image)),
+                ),
             });
-            let caption = self.captions.get(&image.url).cloned();
-            let label = match &caption {
-                Some(c) => t_args(
-                    "library.art.image_label_captioned",
-                    &[("number", &(ix + 1).to_string()), ("caption", c)],
-                ),
-                None => t_args(
-                    "library.art.image_label",
-                    &[("number", &(ix + 1).to_string())],
-                ),
-            };
-            // Logos keep their transparency and are shown whole.
-            let logo = self.kind == ArtKind::Logo;
-            let thumb = art_img(&image.thumb, pixels, logo, cx);
-            let url = image.url.clone();
-            // Avoid nested `overflow_hidden()` inside the scrolled grid: GPUI's
-            // `cover_bounds` expands an empty intersected content mask at a
-            // fractional y coordinate to a 1px strip, leaking off-screen rows
-            // below the dialog. `Img` already clips `ObjectFit::Cover` and
-            // applies `rounded(radius)` directly.
-            let frame =
-                div()
+        let tile = gpui_kit::base::Button::new(ElementId::Name(format!("sgdb-image-{ix}").into()))
+            .cursor_pointer()
+            .rounded(radius)
+            .p_1()
+            .hover(move |s| s.bg(hover_bg))
+            .active(move |s| s.bg(active_bg))
+            .accessibility_label(label)
+            .child(
+                v_flex()
                     .w(width)
-                    .h(rems(h))
-                    .rounded(radius)
-                    .bg(muted_bg)
-                    .map(|el| match thumb {
-                        Some(img) => {
-                            el.child(img.size_full().rounded(radius).object_fit(if logo {
-                                ObjectFit::Contain
-                            } else {
-                                ObjectFit::Cover
-                            }))
-                        }
-                        None => el.child(
-                            v_flex()
-                                .size_full()
-                                .items_center()
-                                .justify_center()
+                    .gap_0p5()
+                    .child(frame)
+                    .when(any_caption, |el| {
+                        el.child(
+                            div()
+                                .h(rems(1.))
+                                .min_w_0()
+                                .text_xs()
                                 .text_color(muted)
-                                .child(Icon::new(IconName::Image)),
-                        ),
-                    });
-            let tile =
-                gpui_kit::base::Button::new(ElementId::Name(format!("sgdb-image-{ix}").into()))
-                    .cursor_pointer()
-                    .rounded(radius)
-                    .p_1()
-                    .hover(move |s| s.bg(hover_bg))
-                    .active(move |s| s.bg(active_bg))
-                    .accessibility_label(label)
-                    .child(
-                        v_flex()
-                            .w(width)
-                            .gap_0p5()
-                            .child(frame)
-                            .when_some(caption, |el, c| {
-                                el.child(
-                                    div()
-                                        .min_w_0()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .whitespace_nowrap()
-                                        .child(ellipsize_caption(c, max_caption_chars)),
-                                )
-                            })
-                            // The line keeps its height before the size is known,
-                            // so the grid doesn't shift when it arrives.
-                            .child(
-                                div()
-                                    .h(rems(1.))
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .whitespace_nowrap()
-                                    .children(size),
-                            ),
-                    )
-                    .on_click(
-                        cx.listener(move |_, _, _, cx| {
-                            cx.emit(ArtPickerEvent::Picked(url.clone()))
-                        }),
-                    );
-            tiles.push(
-                div()
-                    .rounded(radius)
-                    .border_2()
-                    .border_color(if cursor == Some(ix) {
-                        ring
-                    } else {
-                        gpui_kit::transparent_black()
+                                .whitespace_nowrap()
+                                .children(caption.map(|c| ellipsize_caption(c, max_caption_chars))),
+                        )
                     })
-                    .child(tile)
-                    .into_any_element(),
-            );
-        }
-        tiles
+                    // The line keeps its height before the size is known,
+                    // so the grid doesn't shift when it arrives.
+                    .child(
+                        div()
+                            .h(rems(1.))
+                            .text_xs()
+                            .text_color(muted)
+                            .whitespace_nowrap()
+                            .children(size),
+                    ),
+            )
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(ArtPickerEvent::Picked(url.clone()))));
+        div()
+            .rounded(radius)
+            .border_2()
+            .border_color(if cursor == Some(ix) {
+                ring
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .child(tile)
+            .into_any_element()
     }
 }
 
@@ -1946,19 +1938,60 @@ impl Render for ArtPicker {
                         .into_any_element(),
                 );
                 let width = self.results_width.clone();
-                h_flex()
-                    .id("art-picker-results")
+                let cols = self.columns(window);
+                let visible_count = shown(&found, self.filter).count();
+                let row_count = visible_count.div_ceil(cols);
+                let any_caption = !self.captions.is_empty();
+                let (_, tile_h) = self.kind.thumb_rem();
+                let row_h_est = tile_h + if any_caption { 3.5 } else { 2.5 };
+                let list_h = ((row_count.max(1) as f32) * row_h_est).min(24.0);
+                let list = uniform_list(
+                    "art-picker-results",
+                    row_count,
+                    cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                        let Phase::Images(_, found) = &this.phase else {
+                            return Vec::new();
+                        };
+                        let visible: Vec<Found> = shown(found, this.filter).cloned().collect();
+                        range
+                            .map(|row_ix| {
+                                let start = row_ix * cols;
+                                let end = (start + cols).min(visible.len());
+                                let tiles: Vec<AnyElement> = (start..end)
+                                    .map(|ix| {
+                                        this.render_image_tile(
+                                            ix,
+                                            &visible[ix],
+                                            any_caption,
+                                            window,
+                                            cx,
+                                        )
+                                    })
+                                    .collect();
+                                h_flex()
+                                    .w_full()
+                                    .gap_1()
+                                    .pb_1()
+                                    .children(tiles)
+                                    .into_any_element()
+                            })
+                            .collect()
+                    }),
+                )
+                .size_full()
+                .track_scroll(&self.results);
+                div()
                     .relative()
-                    .max_h(rems(24.))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.results)
-                    .flex_wrap()
-                    .gap_1()
-                    .children(self.render_images(&found, window, cx))
+                    .w_full()
+                    .h(rems(list_h))
                     // Measures the area's width, for the arrows' rows.
                     .child(
                         canvas(
-                            move |bounds, _, _| width.set(bounds.size.width),
+                            move |bounds, window, _| {
+                                if width.replace(bounds.size.width) != bounds.size.width {
+                                    window.refresh();
+                                }
+                            },
                             |_, _, _, _| {},
                         )
                         .absolute()
@@ -1966,6 +1999,7 @@ impl Render for ArtPicker {
                         .left_0()
                         .size_full(),
                     )
+                    .child(list)
                     .into_any_element()
             }
             Phase::NoKey => self.render_no_key(cx),
@@ -2025,6 +2059,7 @@ impl Render for ArtPicker {
         };
 
         v_flex()
+            .image_cache(self.images.clone())
             .id("art-picker")
             .key_context(ART_PICKER_CONTEXT)
             .track_focus(&self.focus)

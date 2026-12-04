@@ -16,12 +16,14 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled, StyledImage as _,
-    WeakEntity, Window, div, img, rems,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled,
+    StyledImage as _, Subscription, WeakEntity, Window, div, rems,
 };
 use irori_services::FomodPrompt;
 use irori_services::mod_fomod::{Choices, GroupKind, ModuleConfig, PluginType};
+use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::components::{art_img_path, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, run};
 
@@ -36,7 +38,7 @@ pub(super) fn open_fomod_dialog(
 ) {
     let token = prompt.token;
     let title: SharedString = prompt.mod_name.clone().into();
-    let wizard = cx.new(|_| Wizard::new(prompt, section));
+    let wizard = cx.new(|cx| Wizard::new(prompt, section, cx));
     window.open_dialog(cx, move |dialog, window, _| {
         dialog
             .title(title.clone())
@@ -54,13 +56,21 @@ struct Wizard {
     seen: Vec<bool>,
     focused: Option<(usize, usize)>,
     installing: bool,
+    images: Entity<LruImageCache>,
+    _art: Subscription,
 }
 
 impl Wizard {
-    fn new(prompt: FomodPrompt, section: WeakEntity<ModStoreSection>) -> Self {
+    fn new(
+        prompt: FomodPrompt,
+        section: WeakEntity<ModStoreSection>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let p = prompt.clone();
         let choices = prompt.config.default_choices(&|f| p.file_state(f));
         let steps = prompt.config.steps.len();
+        let store = art_store(cx);
+        let _art = cx.observe(&store, |_, _, cx| cx.notify());
         let mut this = Self {
             prompt,
             section,
@@ -69,6 +79,8 @@ impl Wizard {
             seen: vec![false; steps],
             focused: None,
             installing: false,
+            images: LruImageCache::new(16, cx),
+            _art,
         };
         this.step = this.next_visible(0).unwrap_or(0);
         this.visit();
@@ -211,8 +223,7 @@ impl Wizard {
         .detach();
     }
 
-    fn render_preview(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
+    fn render_preview(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let step = self.config().steps.get(self.step);
         let (group, plugin) = self
             .focused
@@ -228,17 +239,19 @@ impl Wizard {
         let plugin = step
             .and_then(|s| s.groups.get(group))
             .and_then(|g| g.plugins.get(plugin));
+        let preview_px = physical_width(rems(18.), window);
         let image = plugin
             .and_then(|p| p.image.as_deref())
             .or(self.config().image.as_deref())
             .and_then(|path| self.prompt.image(path))
-            .map(|p| p.to_path_buf());
+            .and_then(|path| art_img_path(path, preview_px, false, cx));
+        let theme = cx.theme();
         v_flex()
             .w(rems(18.))
             .flex_shrink_0()
             .gap_3()
             .child(match image {
-                Some(path) => img(path)
+                Some(img) => img
                     .w_full()
                     .h(rems(11.))
                     .rounded(theme.radius_lg)
@@ -389,7 +402,7 @@ impl Wizard {
 }
 
 impl Render for Wizard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let visible: Vec<usize> = (0..self.config().steps.len())
             .filter(|s| self.visible(*s))
@@ -405,6 +418,7 @@ impl Render for Wizard {
             .unwrap_or_default();
         let valid = self.step_valid();
         v_flex()
+            .image_cache(self.images.clone())
             .gap_4()
             .child(
                 h_flex()
@@ -445,7 +459,7 @@ impl Render for Wizard {
                             .overflow_y_scrollbar()
                             .child(self.render_groups(cx)),
                     )
-                    .child(self.render_preview(cx)),
+                    .child(self.render_preview(window, cx)),
             )
             .child(
                 DialogFooter::new()

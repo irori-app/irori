@@ -22,9 +22,9 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, Styled as _, Subscription,
-    Window, div, px, rems,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, Styled as _, Subscription, UniformListScrollHandle, Window,
+    div, px, rems,
 };
 use irori_services::{NewsFeedSnapshot, NewsScope};
 use irori_ui::art::{LruImageCache, art_store};
@@ -47,9 +47,9 @@ pub(crate) enum NewsSubTab {
 }
 
 /// Base image cache capacity for Steam CDN banners and covers inside News.
-pub(crate) const NEWS_IMAGE_CACHE_CAPACITY: usize = 64;
-/// Upper bound for dynamic image cache growth when many News cards are mounted.
-pub(crate) const MAX_NEWS_IMAGE_CACHE: usize = 256;
+pub(crate) const NEWS_IMAGE_CACHE_CAPACITY: usize = 48;
+/// Upper bound for dynamic image cache growth across virtualized News grids.
+pub(crate) const MAX_NEWS_IMAGE_CACHE: usize = 80;
 
 /// Compute bounded LRU image cache capacity so mounted cards never evict each
 /// other within the same paint pass.
@@ -90,8 +90,8 @@ pub struct NewsSection {
     pub(crate) body_width: Rc<Cell<Pixels>>,
     pub(crate) grid_width: Rc<Cell<Pixels>>,
     pub(crate) releases_width: Rc<Cell<Pixels>>,
-    pub(crate) gaming_scroll: ScrollHandle,
-    pub(crate) gaming_card_handles: Vec<FocusHandle>,
+    pub(crate) gaming_scroll: UniformListScrollHandle,
+    pub(crate) releases_scroll: UniformListScrollHandle,
     pub(crate) images: Entity<LruImageCache>,
     pub(crate) news_video: Entity<NewsVideoHost>,
     image_cache_capacity: usize,
@@ -174,8 +174,8 @@ impl NewsSection {
             body_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
             releases_width: Rc::new(Cell::new(px(0.))),
-            gaming_scroll: ScrollHandle::new(),
-            gaming_card_handles: Vec::new(),
+            gaming_scroll: UniformListScrollHandle::new(),
+            releases_scroll: UniformListScrollHandle::new(),
             images: LruImageCache::new(NEWS_IMAGE_CACHE_CAPACITY, cx),
             news_video,
             image_cache_capacity: NEWS_IMAGE_CACHE_CAPACITY,
@@ -198,7 +198,8 @@ impl NewsSection {
         if self.my_games.scope == scope {
             return;
         }
-        self.news_video.update(cx, |host, cx| host.stop(cx));
+        self.news_video
+            .update(cx, |host, cx| host.stop(Some(window), cx));
         self.my_games.scope = scope;
         self.my_games.selected_gid = None;
         self.my_games.expanded_groups.clear();
@@ -335,13 +336,15 @@ impl NewsSection {
     pub(crate) fn sync_image_cache_capacity(
         &mut self,
         visible_cards: usize,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let capacity = image_cache_capacity_for(visible_cards);
         if capacity != self.image_cache_capacity {
             self.image_cache_capacity = capacity;
-            self.images
-                .update(cx, |images, cx| images.set_capacity(capacity, cx));
+            self.images.update(cx, |images, cx| {
+                images.set_capacity(capacity, Some(window), cx)
+            });
         }
     }
 }
@@ -377,7 +380,8 @@ impl Render for NewsSection {
                     _ => NewsSubTab::Releases,
                 };
                 if this.subtab != target {
-                    this.news_video.update(cx, |host, cx| host.stop(cx));
+                    this.news_video
+                        .update(cx, |host, cx| host.stop(Some(window), cx));
                     this.subtab = target;
                     if target == NewsSubTab::GamingNews
                         && !this.gaming.loaded
@@ -393,7 +397,8 @@ impl Render for NewsSection {
                     cx.notify();
                 } else if target == NewsSubTab::GamingNews && this.gaming.selected_article.is_some()
                 {
-                    this.news_video.update(cx, |host, cx| host.stop(cx));
+                    this.news_video
+                        .update(cx, |host, cx| host.stop(Some(window), cx));
                     this.gaming.selected_article = None;
                     this.gaming.reader_content = None;
                     this.gaming.reader_loading = false;

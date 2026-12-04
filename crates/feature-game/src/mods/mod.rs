@@ -26,12 +26,13 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement, Pixels, Render, SharedString, Size, Styled, Task, Window, div, px,
+    ParentElement, Pixels, Render, SharedString, Size, Styled, Subscription, Task, Window, div, px,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_mods::DeployMethod;
 use irori_mods::thunderstore::Community;
 use irori_services::{InstallOutcome, ModProgress, ModsView, ScriptExtender};
+use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
@@ -62,6 +63,8 @@ pub struct ModsPanel {
     community: Load<Option<Community>>,
     sizes: Rc<Vec<Size<Pixels>>>,
     sized_for: (usize, Pixels),
+    images: Entity<LruImageCache>,
+    _art: Subscription,
     _events: Task<()>,
     /// Redraws while a download runs, so its bar moves.
     _ticker: Option<Task<()>>,
@@ -89,6 +92,8 @@ impl ModsPanel {
                 }
             }
         });
+        let store = art_store(cx);
+        let _art = cx.observe(&store, |_, _, cx| cx.notify());
         let mut this = Self {
             id,
             view: Load::Idle,
@@ -97,6 +102,8 @@ impl ModsPanel {
             community: Load::Idle,
             sizes: Rc::new(Vec::new()),
             sized_for: (usize::MAX, px(0.)),
+            images: LruImageCache::new(32, cx),
+            _art,
             _events: events,
             _ticker: None,
         };
@@ -876,6 +883,7 @@ impl Render for ModsPanel {
             }
         };
         v_flex()
+            .image_cache(self.images.clone())
             .id("mods-panel")
             .w_full()
             .max_w(gpui_kit::rems(52.))

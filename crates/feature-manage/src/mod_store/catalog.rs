@@ -17,7 +17,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems,
+    StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems, uniform_list,
 };
 use irori_services::{ModStoreAction, ModStoreCard, StoreModProviderKind, format_compact_count};
 use irori_ui::components::{CapsuleTab, CapsuleTabs, art_img, physical_width};
@@ -102,7 +102,12 @@ impl ModStoreSection {
                 )
             });
 
-        let mut col = v_flex().w_full().gap_3().child(controls_row);
+        let mut col = v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .gap_3()
+            .child(controls_row);
 
         let vp_w: f32 = window.viewport_size().width.into();
         let cols = if vp_w >= 1550.0 {
@@ -241,20 +246,40 @@ impl ModStoreSection {
                             }),
                     );
                 } else {
-                    let cards_el: Vec<AnyElement> = page
-                        .cards
-                        .iter()
-                        .enumerate()
-                        .map(|(ix, item)| self.render_card(ix, item, window, cx))
-                        .collect();
-                    col = col.child(
-                        div()
-                            .w_full()
-                            .grid()
-                            .grid_cols(cols)
-                            .gap_3p5()
-                            .children(cards_el),
-                    );
+                    let cols_usize = (cols as usize).max(1);
+                    let row_count = page.cards.len().div_ceil(cols_usize);
+                    let list = uniform_list(
+                        "mod-store-catalog-rows",
+                        row_count,
+                        cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                            let CatalogLoad::Ready(page) = &this.catalog else {
+                                return Vec::new();
+                            };
+                            let cards = page.cards.clone();
+                            range
+                                .map(|row_ix| {
+                                    let start = row_ix * cols_usize;
+                                    let end = (start + cols_usize).min(cards.len());
+                                    let row_cards: Vec<AnyElement> = (start..end)
+                                        .map(|ix| this.render_card(ix, &cards[ix], window, cx))
+                                        .collect();
+                                    div()
+                                        .w_full()
+                                        .pb_3p5()
+                                        .grid()
+                                        .grid_cols(cols)
+                                        .gap_3p5()
+                                        .children(row_cards)
+                                        .into_any_element()
+                                })
+                                .collect()
+                        }),
+                    )
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .track_scroll(&self.catalog_scroll);
+                    col = col.child(list);
                 }
 
                 if page.has_more {
@@ -534,6 +559,7 @@ impl ModStoreSection {
         let title = SharedString::from(item.name.clone());
         let is_free_nexus = matches!(item.action, ModStoreAction::NexusBrowser { .. });
         let width = window.rem_size() * 38.;
+        let images = self.images.clone();
 
         window.open_dialog(cx, move |dialog, w, cx| {
             let art = item
@@ -696,6 +722,7 @@ impl ModStoreSection {
 
             dialog.title(title.clone()).width(width).child(
                 v_flex()
+                    .image_cache(images.clone())
                     .w_full()
                     .gap_3p5()
                     .child(

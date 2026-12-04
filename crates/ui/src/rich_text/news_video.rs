@@ -107,6 +107,7 @@ impl NewsVideoHost {
         slot_key: String,
         source: NewsVideoSource,
         image_cache: Option<Entity<LruImageCache>>,
+        window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
         if let Some((current, player)) = &self.active
@@ -115,17 +116,17 @@ impl NewsVideoHost {
             player.update(cx, |p, cx| p.toggle(cx));
             return;
         }
-        self.stop(cx);
+        self.stop(window, cx);
         let host_weak = cx.weak_entity();
         let close_key = slot_key.clone();
         let player = cx.new(|cx| {
             NewsVideoPlayer::new(
                 source,
                 image_cache,
-                Rc::new(move |cx: &mut App| {
+                Rc::new(move |window: &mut Window, cx: &mut App| {
                     let _ = host_weak.update(cx, |host, cx| {
                         if host.active.as_ref().is_some_and(|(k, _)| k == &close_key) {
-                            host.stop(cx);
+                            host.stop(Some(window), cx);
                         }
                     });
                 }),
@@ -137,9 +138,9 @@ impl NewsVideoHost {
     }
 
     /// Stop any active inline video and release its `ffmpeg` process.
-    pub fn stop(&mut self, cx: &mut Context<Self>) {
+    pub fn stop(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
         if let Some((_, player)) = self.active.take() {
-            player.update(cx, |p, cx| p.halt_and_clear(cx));
+            player.update(cx, |p, cx| p.halt_and_clear(window, cx));
             cx.notify();
         }
     }
@@ -157,7 +158,7 @@ enum PlayerState {
     Failed(SharedString),
 }
 
-type CloseFn = Rc<dyn Fn(&mut App)>;
+type CloseFn = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// Inline 16:9 GPUI video player backed by Irori's `ffmpeg` trailer pipeline.
 pub struct NewsVideoPlayer {
@@ -191,7 +192,7 @@ impl NewsVideoPlayer {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.on_release(|this: &mut Self, cx| {
-            this.halt_and_clear(cx);
+            this.halt_and_clear(None, cx);
         })
         .detach();
 
@@ -336,10 +337,10 @@ impl NewsVideoPlayer {
         cx.notify();
     }
 
-    fn halt_and_clear(&mut self, cx: &mut App) {
+    fn halt_and_clear(&mut self, mut window: Option<&mut Window>, cx: &mut App) {
         self.halt();
         for image in self.frame.take().into_iter().chain(self.retired.take()) {
-            cx.drop_image(image, None);
+            cx.drop_image(image, window.as_deref_mut());
         }
     }
 
@@ -879,10 +880,12 @@ impl Render for NewsVideoPlayer {
                         .ghost()
                         .icon(IconName::X)
                         .tooltip(t("ui.news.video_close"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.exit_theater(cx);
-                            on_close(cx);
-                        })),
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.exit_theater(cx);
+                                on_close(window, cx);
+                            },
+                        )),
                     ),
             )
             .when_some(open_url, |r, url| {

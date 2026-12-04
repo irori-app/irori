@@ -407,8 +407,9 @@ impl LibraryView {
         );
         if capacity != self.image_capacity {
             self.image_capacity = capacity;
-            self.images
-                .update(cx, |images, cx| images.set_capacity(capacity, cx));
+            self.images.update(cx, |images, cx| {
+                images.set_capacity(capacity, Some(window), cx)
+            });
         }
     }
 

@@ -721,9 +721,10 @@ impl NewsSection {
             .border_1()
             .border_color(border)
             .bg(bg)
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
                 if this.my_games.selected_gid.as_deref() != Some(gid.as_str()) {
-                    this.news_video.update(cx, |host, cx| host.stop(cx));
+                    this.news_video
+                        .update(cx, |host, cx| host.stop(Some(window), cx));
                     this.my_games.selected_gid = Some(gid.clone());
                     cx.notify();
                 }

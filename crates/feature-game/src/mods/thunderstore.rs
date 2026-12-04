@@ -67,6 +67,7 @@ struct Browser {
     total: u64,
     loading_more: bool,
     search: Option<Task<()>>,
+    images: Entity<irori_ui::art::LruImageCache>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -78,15 +79,19 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Self {
         let query = cx.new(|cx| InputState::new(window, cx).placeholder(t("game.mods.ts_search")));
-        let subscriptions = vec![cx.subscribe_in(
-            &query,
-            window,
-            |this: &mut Self, _, event, window, cx| match event {
-                InputEvent::Change => this.schedule_search(window, cx),
-                InputEvent::PressEnter { .. } => this.search_now(window, cx),
-                _ => {}
-            },
-        )];
+        let art = irori_ui::art::art_store(cx);
+        let subscriptions = vec![
+            cx.subscribe_in(
+                &query,
+                window,
+                |this: &mut Self, _, event, window, cx| match event {
+                    InputEvent::Change => this.schedule_search(window, cx),
+                    InputEvent::PressEnter { .. } => this.search_now(window, cx),
+                    _ => {}
+                },
+            ),
+            cx.observe(&art, |_, _, cx| cx.notify()),
+        ];
         let mut this = Self {
             panel,
             community,
@@ -98,6 +103,7 @@ impl Browser {
             total: 0,
             loading_more: false,
             search: None,
+            images: irori_ui::art::LruImageCache::new(32, cx),
             _subscriptions: subscriptions,
         };
         if this.community.is_some() {
@@ -423,6 +429,7 @@ impl Browser {
                 .into_any_element(),
         };
         v_flex()
+            .image_cache(self.images.clone())
             .gap_3()
             .child(
                 div()
@@ -553,6 +560,7 @@ impl Render for Browser {
         };
         let note: SharedString = t("game.mods.ts_note");
         v_flex()
+            .image_cache(self.images.clone())
             .gap_3()
             .child(header)
             .child(Input::new(&self.query).prefix(Icon::new(IconName::Search).small()))

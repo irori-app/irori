@@ -59,11 +59,13 @@ impl StatsView {
             Self::today(),
         ));
         let title = SharedString::from(game.title.clone());
+        let images = self.images.clone();
         window.open_sheet(cx, move |sheet, _, cx| {
-            sheet
-                .title(title.clone())
-                .size(rems(30.))
-                .child(body(&data, &game, cx))
+            sheet.title(title.clone()).size(rems(30.)).child(
+                div()
+                    .image_cache(images.clone())
+                    .child(body(&data, &game, cx)),
+            )
         });
     }
 }
