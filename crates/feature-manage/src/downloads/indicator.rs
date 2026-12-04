@@ -60,6 +60,8 @@ pub(crate) struct Indicator {
     pub pending_updates: usize,
     /// The countdown to sleeping or powering off, once the queue is done.
     pub countdown: Option<PowerCountdown>,
+    /// Viewer mode is active: hide download creation actions.
+    pub viewer_mode: bool,
 }
 
 /// The presentation state of [`DownloadsPill`] in the title bar.
@@ -193,6 +195,7 @@ impl Indicator {
             waiting,
             pending_updates,
             countdown: queue.countdown,
+            viewer_mode: false,
         }
     }
 
@@ -282,12 +285,14 @@ impl Indicator {
             .count();
         let pending_components = m.components.read(cx).report.pending().count();
         let pending_app = usize::from(m.app_update.read(cx).status.has_update());
-        Self::from_snapshots(
+        let mut indicator = Self::from_snapshots(
             queue,
             web,
             progress,
             pending_games + pending_components + pending_app,
-        )
+        );
+        indicator.viewer_mode = irori_ui::models::viewer_mode(cx);
+        indicator
     }
 }
 
@@ -309,6 +314,7 @@ fn follow<V: 'static>(cx: &mut Context<V>, get: fn(&mut V) -> &mut Indicator) ->
         cx.observe(&m.library, move |this, _, cx| refresh(this, cx)),
         cx.observe(&m.components, move |this, _, cx| refresh(this, cx)),
         cx.observe(&m.app_update, move |this, _, cx| refresh(this, cx)),
+        cx.observe(&m.settings, move |this, _, cx| refresh(this, cx)),
     ]
 }
 
@@ -464,6 +470,7 @@ impl Render for DownloadsPill {
                     )
                 }
             }
+            PillMode::Idle if s.viewer_mode => t("manage.downloads.pill.title"),
             PillMode::Idle => t("manage.downloads.add.title"),
             _ => t("manage.downloads.pill.title"),
         };
@@ -602,6 +609,9 @@ impl Render for DownloadsPill {
             PillMode::Idle => Icon::new(IconName::Download).xsmall().into_any_element(),
         };
         let direct_action: Option<PillClickHandler> = match mode {
+            PillMode::Idle if s.viewer_mode => {
+                Some(Rc::new(|_, cx| navigate(Route::Downloads, cx)))
+            }
             PillMode::Idle => Some(Rc::new(|window, cx| {
                 open_add_download_dialog(None, window, cx)
             })),
@@ -766,17 +776,19 @@ impl Render for DownloadsPanel {
                                         }),
                                 )
                             })
-                            .child(
-                                Button::new("title-downloads-add")
-                                    .small()
-                                    .primary()
-                                    .icon(IconName::Plus)
-                                    .label(t("manage.downloads.pill.add"))
-                                    .on_click(move |_, window, cx| {
-                                        close_add(cx);
-                                        open_add_download_dialog(None, window, cx);
-                                    }),
-                            ),
+                            .when(!s.viewer_mode, |row| {
+                                row.child(
+                                    Button::new("title-downloads-add")
+                                        .small()
+                                        .primary()
+                                        .icon(IconName::Plus)
+                                        .label(t("manage.downloads.pill.add"))
+                                        .on_click(move |_, window, cx| {
+                                            close_add(cx);
+                                            open_add_download_dialog(None, window, cx);
+                                        }),
+                                )
+                            }),
                     )
                     .child(
                         Button::new("title-downloads-open")

@@ -253,6 +253,7 @@ impl AppShell {
                         crate::autostart::Trigger::Changed,
                     );
                 }
+                cx.notify();
             }),
             // Entering or leaving fullscreen; moving or resizing.
             cx.observe_window_bounds(window, |this, window, cx| {
@@ -1111,8 +1112,34 @@ pub fn initial_glass(route: &Route, cx: &App) -> Glass {
     }
 }
 
+struct ViewerModeBlockedNote;
+
+/// Notify the user that Viewer mode blocked a launch or install action, with a
+/// one-click button to exit Viewer mode immediately.
+pub fn notify_viewer_mode_blocked(window: &mut Window, cx: &mut App) {
+    let note = Notification::info(t("shell.viewer_mode.blocked_body"))
+        .id::<ViewerModeBlockedNote>()
+        .title(t("shell.viewer_mode.blocked_title"))
+        .action(|_, _, _| {
+            Button::new("viewer-mode-exit-notice")
+                .small()
+                .outline()
+                .label(t("shell.viewer_mode.exit_action"))
+                .on_click(|_, window, cx| {
+                    cx.stop_propagation();
+                    irori_ui::models::set_viewer_mode(false, cx);
+                    window.remove_notification::<ViewerModeBlockedNote>(cx);
+                })
+        });
+    window.push_notification(note, cx);
+}
+
 /// Launch a game, reporting failures as a notification.
 pub fn launch_game(id: GameId, window: &mut Window, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) {
+        notify_viewer_mode_blocked(window, cx);
+        return;
+    }
     let b = irori_ui::backend(cx);
     let busy = models(cx)
         .statuses
@@ -1191,6 +1218,8 @@ fn route_once_loaded(current: &Route, wants_onboarding: bool) -> Option<Route> {
 
 #[cfg(test)]
 mod start_tests;
+#[cfg(test)]
+mod viewer_mode_tests;
 
 /// The title bar row laid out in a real window, so a change to the flex tracks
 /// is measured where it ships.

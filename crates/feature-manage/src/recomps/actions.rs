@@ -347,10 +347,14 @@ pub(crate) fn action_button(
     state: GroupState<'_>,
     id_prefix: &str,
     primary_install: bool,
-) -> AnyElement {
+    cx: &App,
+) -> Option<AnyElement> {
+    if irori_ui::models::viewer_mode(cx) {
+        return None;
+    }
     let entry = state.active_entry;
     let btn_id = ElementId::Name(format!("{id_prefix}-act-{}", entry.id).into());
-    match state.status {
+    Some(match state.status {
         CardStatus::Installed => {
             let gid = GameId::new(Runner::Recomp, entry.id.clone());
             Button::new(btn_id)
@@ -387,13 +391,16 @@ pub(crate) fn action_button(
             };
             btn.into_any_element()
         }
-    }
+    })
 }
 
 /// Smart 1-click install: queues immediately with defaults when native or when
 /// Wine/Proton is already present on Linux/macOS; opens `InstallSheet` (with
 /// 1-click GE-Proton install) only if a Windows-only port lacks a Wine runtime.
 pub(crate) fn trigger_one_click_install(entry: CatalogEntry, window: &mut Window, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) {
+        return;
+    }
     let id = GameId::new(Runner::Recomp, entry.id.clone());
     let title = entry.name.clone();
     let needs_wine = !is_native_on_host(&entry) && !cfg!(windows);
@@ -483,6 +490,7 @@ pub(crate) fn build_card_menu(
     pending_setup: bool,
     cx: &App,
 ) -> PopupMenu {
+    let viewer = irori_ui::models::viewer_mode(cx);
     let id = GameId::new(Runner::Recomp, active_entry.id.clone());
     let detail_group = group.clone();
     let detail_origin = origin_label.clone();
@@ -505,12 +513,14 @@ pub(crate) fn build_card_menu(
             let uninstall_id = id.clone();
             let install_dir = recomp_store(cx).and_then(|s| s.install_dir(&active_entry.id));
 
-            menu = menu
-                .item(PopupMenuItem::new(play_label).icon(play_icon).on_click(
+            if !viewer {
+                menu = menu.item(PopupMenuItem::new(play_label).icon(play_icon).on_click(
                     move |_, window, cx| {
                         irori_ui::hooks::play_game(play_id.clone(), window, cx);
                     },
-                ))
+                ));
+            }
+            menu = menu
                 .item(
                     PopupMenuItem::new(t("manage.recomps.detail.open_page"))
                         .icon(IconName::Gamepad2)
@@ -546,44 +556,43 @@ pub(crate) fn build_card_menu(
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 );
             }
-            menu = menu.item(
-                PopupMenuItem::new(t("manage.recomps.menu.uninstall"))
-                    .icon(IconName::Trash)
-                    .on_click(move |_, window, cx| {
-                        irori_ui::hooks::uninstall(uninstall_id.clone(), window, cx);
-                    }),
-            );
+            if !viewer {
+                menu = menu.item(
+                    PopupMenuItem::new(t("manage.recomps.menu.uninstall"))
+                        .icon(IconName::Trash)
+                        .on_click(move |_, window, cx| {
+                            irori_ui::hooks::uninstall(uninstall_id.clone(), window, cx);
+                        }),
+                );
+            }
         }
         CardStatus::Available => {
-            let entry_install = active_entry.clone();
-            let opts_id = id.clone();
-            menu = menu
-                .item(
-                    PopupMenuItem::new(t("manage.recomps.action.install"))
-                        .icon(IconName::Download)
-                        .on_click(move |_, window, cx| {
-                            trigger_one_click_install(entry_install.clone(), window, cx);
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(t("manage.recomps.detail.install_options")).on_click(
-                        move |_, window, cx| {
-                            irori_ui::hooks::install_game(opts_id.clone(), window, cx);
-                        },
-                    ),
-                )
-                .item(
-                    PopupMenuItem::new(t("manage.recomps.menu.details")).on_click(
-                        move |_, window, cx| {
-                            open_detail_dialog(
-                                detail_group.clone(),
-                                detail_origin.clone(),
-                                window,
-                                cx,
-                            );
-                        },
-                    ),
-                );
+            if !viewer {
+                let entry_install = active_entry.clone();
+                let opts_id = id.clone();
+                menu = menu
+                    .item(
+                        PopupMenuItem::new(t("manage.recomps.action.install"))
+                            .icon(IconName::Download)
+                            .on_click(move |_, window, cx| {
+                                trigger_one_click_install(entry_install.clone(), window, cx);
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(t("manage.recomps.detail.install_options")).on_click(
+                            move |_, window, cx| {
+                                irori_ui::hooks::install_game(opts_id.clone(), window, cx);
+                            },
+                        ),
+                    );
+            }
+            menu = menu.item(
+                PopupMenuItem::new(t("manage.recomps.menu.details")).on_click(
+                    move |_, window, cx| {
+                        open_detail_dialog(detail_group.clone(), detail_origin.clone(), window, cx);
+                    },
+                ),
+            );
             if let Some(url) = repo_url {
                 menu = menu.separator().item(
                     PopupMenuItem::new(t("manage.recomps.detail.source_repo"))

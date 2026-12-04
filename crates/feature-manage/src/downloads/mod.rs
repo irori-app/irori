@@ -92,8 +92,7 @@ pub struct DownloadsView {
     estimates: Estimates,
     /// The queue the disks were last read for.
     space_key: space::SpaceKey,
-    /// Finished download count last seen, so idle disk pills refresh after
-    /// an install completes.
+    /// Finished download count last seen, so idle disk pills refresh after install.
     finished_count: usize,
     /// What the queue still downloads to each disk, and what is free there.
     disks: Vec<irori_services::QueueDisk>,
@@ -106,8 +105,7 @@ pub struct DownloadsView {
     /// Measured width of this view's own content area (excludes the sidebar).
     pub(super) viewport_width: Rc<Cell<Pixels>>,
     images: Entity<LruImageCache>,
-    /// Redraws the countdown to sleeping or powering off every second while
-    /// it runs, and only then.
+    /// Redraws the countdown to sleeping or powering off every second.
     countdown_tick: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -138,6 +136,7 @@ impl DownloadsView {
             cx.observe(&m.app_update, |_, _, cx| cx.notify()),
             cx.observe(&m.settings, |this, _, cx| {
                 this.sync_install_disks(cx);
+                cx.notify();
             }),
             cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
             // Progress while downloading, and the history's Play following a
@@ -411,17 +410,21 @@ impl DownloadsView {
         let all_paused = self.all_active_paused(&web);
         let power_btn = when_done::power_menu_button(&queue, &web, cx);
 
-        let mut primary_actions: Vec<AnyElement> = vec![
-            Button::new("downloads-add")
-                .debug_selector(|| "downloads-add".into())
-                .small()
-                .outline()
-                .icon(IconName::Plus)
-                .label(t("manage.downloads.add.button"))
-                .on_click(|_, window, cx| open_add_download_dialog(None, window, cx))
-                .into_any_element(),
-        ];
-        if self.pending_updates > 0 {
+        let viewer = irori_ui::models::viewer_mode(cx);
+        let mut primary_actions: Vec<AnyElement> = Vec::new();
+        if !viewer {
+            primary_actions.push(
+                Button::new("downloads-add")
+                    .debug_selector(|| "downloads-add".into())
+                    .small()
+                    .outline()
+                    .icon(IconName::Plus)
+                    .label(t("manage.downloads.add.button"))
+                    .on_click(|_, window, cx| open_add_download_dialog(None, window, cx))
+                    .into_any_element(),
+            );
+        }
+        if !viewer && self.pending_updates > 0 {
             primary_actions.push(
                 Button::new("update-all")
                     .small()
@@ -539,9 +542,7 @@ impl DownloadsView {
             )
     }
 
-    /// Compact horizontal idle card shown above History/Files when nothing is
-    /// downloading and no updates are pending, keeping the warm hearth mark and
-    /// configured drive space pills visible post-download.
+    /// Compact horizontal idle card shown above History/Files when idle.
     fn render_idle_banner(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         card(cx)
@@ -591,8 +592,7 @@ impl DownloadsView {
             )
     }
 
-    /// Cozy idle empty state with the static Irori bonfire mark (~72 px, 0%
-    /// idle CPU), warm subtle halo, OS-neutral copy and configured drive pills.
+    /// Cozy idle empty state with the static Irori bonfire mark.
     fn render_empty(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         v_flex()

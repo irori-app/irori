@@ -133,20 +133,25 @@ impl GamePage {
         };
         let top_left = top_left.outline().small().rounded(PILL);
         let top_right = self.render_hero_store_pill(game, store, cx);
+        let viewer = irori_ui::models::viewer_mode(cx);
         let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
-        let mut primary = div().rounded(PILL);
-        if matches!(action, PrimaryAction::Play)
-            && let Some(tint) = self.art_tint(game, cx)
-        {
-            primary = primary.shadow(vec![BoxShadow {
-                color: tint.opacity(0.42),
-                offset: point(px(0.), px(4.)),
-                blur_radius: px(22.),
-                spread_radius: px(0.),
-                inset: false,
-            }]);
-        }
-        let primary = primary.child(self.render_primary(action, game, false, cx));
+        let primary = (!viewer || matches!(action, PrimaryAction::Stop)).then(|| {
+            let mut primary = div()
+                .debug_selector(|| "game-primary-action".into())
+                .rounded(PILL);
+            if matches!(action, PrimaryAction::Play)
+                && let Some(tint) = self.art_tint(game, cx)
+            {
+                primary = primary.shadow(vec![BoxShadow {
+                    color: tint.opacity(0.42),
+                    offset: point(px(0.), px(4.)),
+                    blur_radius: px(22.),
+                    spread_radius: px(0.),
+                    inset: false,
+                }]);
+            }
+            primary.child(self.render_primary(action, game, false, cx))
+        });
         let tools = self.render_tools(game, cx);
         let (measure, scroll) = (Rc::clone(&self.header_height), self.scroll.clone());
         let marker = canvas(
@@ -184,7 +189,7 @@ impl GamePage {
             .items_center()
             .gap_2p5()
             .flex_wrap()
-            .child(primary)
+            .children(primary)
             .children(account_pill);
         let mut id_col = v_flex().flex_1().min_w_0().gap_2p5();
         id_col = id_col
@@ -649,11 +654,12 @@ impl GamePage {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let viewer = irori_ui::models::viewer_mode(cx);
         let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
-        let primary = match action {
+        let primary = (!viewer || matches!(action, PrimaryAction::Stop)).then(|| match action {
             PrimaryAction::Play => self.render_play_pill(false, true, cx),
             other => self.render_primary(other, game, false, cx),
-        };
+        });
         let thumb = game.cover_art().and_then(|u| art_img(u, 96, false, cx));
         let fav = models(cx).library.read(cx).is_favourite(&self.id);
         let th = cx.theme();
@@ -700,7 +706,7 @@ impl GamePage {
         let mut bar = div().id("game-sticky-bar").absolute().top_0();
         bar = bar.left_0().right_0().bg(bg).border_b_1();
         bar = bar.border_color(border).shadow_md();
-        bar = bar.child(inner.child(meta).child(acts.child(primary)));
+        bar = bar.child(inner.child(meta).child(acts.children(primary)));
         irori_ui::motion::drop_in("game-sticky-bar-in", bar, STICKY_DROP_PX)
     }
 

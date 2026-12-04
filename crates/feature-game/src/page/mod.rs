@@ -775,6 +775,9 @@ impl GamePage {
         let Some(action) = self.primary_action(cx) else {
             return;
         };
+        if irori_ui::models::viewer_mode(cx) && !matches!(action, PrimaryAction::Stop) {
+            return;
+        }
         match action {
             PrimaryAction::Install => crate::open_install_sheet(self.id.clone(), window, cx),
             PrimaryAction::Play => self.play(self.selected_option.clone(), window, cx),
@@ -814,7 +817,7 @@ impl GamePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.launch_pending {
+        if self.launch_pending || irori_ui::models::viewer_mode(cx) {
             return;
         }
         let online = models(cx).accounts.read(cx).online;

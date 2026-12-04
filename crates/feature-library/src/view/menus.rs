@@ -81,7 +81,8 @@ pub(super) fn game_menu(
     for command in plan.primary {
         menu = menu.item(command_item(view, &id, command, &state));
     }
-    if game.is_installed && !irori_ui::user_actions::list(&id, cx).is_empty() {
+    if !state.viewer_mode && game.is_installed && !irori_ui::user_actions::list(&id, cx).is_empty()
+    {
         let actions_id = id.clone();
         menu = menu.submenu_with_icon(
             Some(Icon::new(IconName::SquareTerminal)),
@@ -97,7 +98,7 @@ pub(super) fn game_menu(
     if let Some(fav) = plan.favourite {
         menu = menu.item(command_item(view, &id, fav, &state));
     }
-    if !state.browser && game.system.is_none() {
+    if !state.viewer_mode && !state.browser && game.system.is_none() {
         let mods_id = id.clone();
         menu = menu.item(
             PopupMenuItem::element(move |_, _| {
@@ -238,7 +239,9 @@ pub(super) fn game_menu(
             .then(|| v.removal_plan(cx).remove.len())
             .filter(|n| *n > 0)
     });
-    if let Some(count) = picked_removable {
+    if !state.viewer_mode
+        && let Some(count) = picked_removable
+    {
         let view = view.clone();
         menu = menu.separator().item(
             PopupMenuItem::new(t_args(

@@ -351,5 +351,13 @@
   "shell.window.close": "Close",
   "shell.window.maximize": "Maximize",
   "shell.window.minimize": "Minimize",
-  "shell.window.restore": "Restore"
+  "shell.window.restore": "Restore",
+  "shell.viewer_mode": "Viewer mode",
+  "shell.viewer_mode.tooltip": "Viewer mode is on. Launch and install actions are hidden. Click to exit Viewer mode.",
+  "shell.viewer_mode.blocked_title": "Viewer mode is on",
+  "shell.viewer_mode.blocked_body": "Game launches and installs are disabled while Viewer mode is active.",
+  "shell.viewer_mode.exit_action": "Exit Viewer mode",
+  "shell.palette.viewer_mode_on": "Turn on Viewer mode",
+  "shell.palette.viewer_mode_off": "Exit Viewer mode",
+  "shell.palette.viewer_mode_keywords": "viewer mode read-only browse hide play launch install showcase"
 }

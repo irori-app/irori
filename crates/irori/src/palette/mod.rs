@@ -119,6 +119,8 @@ pub(crate) enum PaletteTarget {
     XboxFriends,
     /// Work offline (`true`) or follow the connection again.
     WorkOffline(bool),
+    /// Turn Viewer mode on (`true`) or off (`false`).
+    ViewerMode(bool),
     /// Show a store's website in the store window.
     OpenStore(Runner),
     LutrisScript,
@@ -1186,26 +1188,8 @@ fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
             PaletteTarget::XboxOfflinePlay,
         );
     }
-    {
-        let offline = irori_ui::models::working_offline(cx);
-        let key = if offline {
-            "shell.palette.work_online"
-        } else {
-            "shell.palette.work_offline"
-        };
-        push_extra(
-            Entry::new()
-                .label(t(key))
-                .english_label(english(key))
-                .keywords(kw("shell.palette.work_offline_keywords"))
-                .icon(if offline {
-                    IconName::Wifi
-                } else {
-                    IconName::WifiOff
-                })
-                .show_when_empty(true),
-            PaletteTarget::WorkOffline(!offline),
-        );
+    for (entry, target) in viewer::mode_entries(cx) {
+        push_extra(entry, target);
     }
     for (label, icon, command) in irori_manage::download_commands(cx) {
         push_extra(
@@ -1230,9 +1214,11 @@ fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
             PaletteTarget::LatestCrashReport(latest.path),
         );
     }
+    let viewer_mode = irori_ui::models::viewer_mode(cx);
     let mut rows: Vec<Row> = items
         .into_iter()
         .zip(targets)
+        .filter(|(_, target)| !viewer_mode || viewer::allowed_in_viewer_mode(target))
         .map(|(entry, target)| Row::command(entry, target))
         .collect();
     rows.extend(settings::rows(cx));
@@ -1240,6 +1226,10 @@ fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
 }
 
 pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) && !viewer::allowed_in_viewer_mode(&target) {
+        crate::shell::notify_viewer_mode_blocked(window, cx);
+        return;
+    }
     match target {
         PaletteTarget::Open(id) => irori_ui::navigate(Route::Game(id), cx),
         PaletteTarget::OpenGameSettings(id) => {
@@ -1279,6 +1269,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         PaletteTarget::SteamFriends => irori_manage::open_steam_friends_dialog(window, cx),
         PaletteTarget::XboxOfflinePlay => irori_manage::open_offline_play_dialog(window, cx),
         PaletteTarget::WorkOffline(offline) => irori_ui::models::set_working_offline(offline, cx),
+        PaletteTarget::ViewerMode(on) => irori_ui::models::set_viewer_mode(on, cx),
         PaletteTarget::XboxFriends => {
             irori_manage::open_friends_dialog(irori_manage::FriendsSource::Xbox, window, cx)
         }
@@ -1479,3 +1470,4 @@ mod settings;
 #[cfg(test)]
 mod tests;
 mod view;
+mod viewer;

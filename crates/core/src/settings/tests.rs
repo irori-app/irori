@@ -891,3 +891,22 @@ fn overlay_chord_remapping_swaps_clears_and_round_trips() {
     let back: OverlayPrefs = serde_json::from_str(&json).unwrap();
     assert_eq!(back, prefs);
 }
+
+#[test]
+fn viewer_mode_defaults_off_and_round_trips() {
+    let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert!(!ui.viewer_mode, "viewerMode defaults to false");
+
+    let custom = UiPrefs {
+        viewer_mode: true,
+        ..UiPrefs::default()
+    };
+    let json = serde_json::to_value(&custom).unwrap();
+    assert_eq!(json["viewerMode"], Value::Bool(true));
+
+    let back: UiPrefs = serde_json::from_value(json).unwrap();
+    assert!(back.viewer_mode);
+
+    let app: AppSettings = serde_json::from_str(r#"{"iroriUi":{"viewerMode":true}}"#).unwrap();
+    assert!(app.ui.viewer_mode);
+}

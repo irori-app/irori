@@ -149,6 +149,7 @@ impl LaunchersSection {
         // The note sits straight in the card, so it wraps at the card's
         // width; inside the buttons' row it kept its own length and ran
         // out of the card.
+        let viewer = irori_ui::models::viewer_mode(cx);
         let footer: AnyElement = if !status.supported {
             div()
                 .debug_selector(|| "launcher-xbox-windows-only".to_string())
@@ -174,20 +175,22 @@ impl LaunchersSection {
                             cx.listener(|this, _, window, cx| this.xbox_act(false, window, cx)),
                         ),
                 )
-                .child(if status.app_installed {
-                    Button::new("launcher-xbox-open")
-                        .debug_selector(|| "launcher-xbox-open".to_string())
-                        .icon(IconName::ExternalLink)
-                        .label(t("manage.launchers.open"))
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.xbox_act(true, window, cx)),
-                        )
-                } else {
-                    Button::new("launcher-xbox-get")
-                        .primary()
-                        .icon(IconName::ExternalLink)
-                        .label(t("manage.launchers.xbox.get_app"))
-                        .on_click(|_, _, cx| cx.open_url(XBOX_APP_PAGE))
+                .when(!viewer, |row| {
+                    row.child(if status.app_installed {
+                        Button::new("launcher-xbox-open")
+                            .debug_selector(|| "launcher-xbox-open".to_string())
+                            .icon(IconName::ExternalLink)
+                            .label(t("manage.launchers.open"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.xbox_act(true, window, cx)),
+                            )
+                    } else {
+                        Button::new("launcher-xbox-get")
+                            .primary()
+                            .icon(IconName::ExternalLink)
+                            .label(t("manage.launchers.xbox.get_app"))
+                            .on_click(|_, _, cx| cx.open_url(XBOX_APP_PAGE))
+                    })
                 })
                 .into_any_element()
         };
@@ -284,7 +287,8 @@ impl LaunchersSection {
             ),
             _ => None,
         };
-        let remove = (!cfg!(windows) && status.setup.is_some()).then(|| {
+        let viewer = irori_ui::models::viewer_mode(cx);
+        let remove = (!viewer && !cfg!(windows) && status.setup.is_some()).then(|| {
             Button::new("launcher-remove")
                 .debug_selector(move || format!("launcher-{}-remove", launcher.id()))
                 .ghost()
@@ -337,64 +341,65 @@ impl LaunchersSection {
                             this.act(launcher, Action::Scan, window, cx)
                         })),
                 )
-                .child(
-                    Button::new("launcher-close")
-                        .debug_selector(move || format!("launcher-{}-close", launcher.id()))
-                        .ghost()
-                        .icon(IconName::Power)
-                        .label(t("manage.launchers.close"))
-                        .on_click(
-                            cx.listener(move |this, _, window, cx| {
+                .when(!viewer, |row| {
+                    row.child(
+                        Button::new("launcher-close")
+                            .debug_selector(move || format!("launcher-{}-close", launcher.id()))
+                            .ghost()
+                            .icon(IconName::Power)
+                            .label(t("manage.launchers.close"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
                                 this.close(launcher, window, cx)
-                            }),
-                        ),
-                )
-                .child(
-                    Button::new("launcher-more")
-                        .debug_selector(move || format!("launcher-{}-more", launcher.id()))
-                        .ghost()
-                        .icon(IconName::Ellipsis)
-                        .accessibility_label(t("manage.launchers.more"))
-                        .tooltip(t("manage.launchers.more"))
-                        .dropdown_menu(move |menu, _, _| {
-                            let menu = if wine_settings {
+                            })),
+                    )
+                    .child(
+                        Button::new("launcher-more")
+                            .debug_selector(move || format!("launcher-{}-more", launcher.id()))
+                            .ghost()
+                            .icon(IconName::Ellipsis)
+                            .accessibility_label(t("manage.launchers.more"))
+                            .tooltip(t("manage.launchers.more"))
+                            .dropdown_menu(move |menu, _, _| {
+                                let menu = if wine_settings {
+                                    menu.item(
+                                        PopupMenuItem::new(t("manage.launchers.wine_settings"))
+                                            .icon(IconName::Wine)
+                                            .on_click(move |_, window, cx| {
+                                                crate::launcher_wine::open_launcher_wine_dialog(
+                                                    launcher, window, cx,
+                                                )
+                                            }),
+                                    )
+                                } else {
+                                    menu
+                                };
                                 menu.item(
-                                    PopupMenuItem::new(t("manage.launchers.wine_settings"))
-                                        .icon(IconName::Wine)
+                                    PopupMenuItem::new(t("manage.launchers.add_shortcut"))
+                                        .icon(IconName::Link)
                                         .on_click(move |_, window, cx| {
-                                            crate::launcher_wine::open_launcher_wine_dialog(
-                                                launcher, window, cx,
-                                            )
+                                            launcher_shortcut(launcher, true, window, cx)
                                         }),
                                 )
-                            } else {
-                                menu
-                            };
-                            menu.item(
-                                PopupMenuItem::new(t("manage.launchers.add_shortcut"))
-                                    .icon(IconName::Link)
-                                    .on_click(move |_, window, cx| {
-                                        launcher_shortcut(launcher, true, window, cx)
-                                    }),
-                            )
-                            .item(
-                                PopupMenuItem::new(t("manage.launchers.remove_shortcut")).on_click(
-                                    move |_, window, cx| {
-                                        launcher_shortcut(launcher, false, window, cx)
-                                    },
-                                ),
-                            )
-                        }),
-                )
-                .child(
-                    Button::new("launcher-open")
-                        .icon(IconName::ExternalLink)
-                        .label(t("manage.launchers.open"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.act(launcher, Action::Open, window, cx)
-                        })),
-                )
+                                .item(
+                                    PopupMenuItem::new(t("manage.launchers.remove_shortcut"))
+                                        .on_click(move |_, window, cx| {
+                                            launcher_shortcut(launcher, false, window, cx)
+                                        }),
+                                )
+                            }),
+                    )
+                    .child(
+                        Button::new("launcher-open")
+                            .icon(IconName::ExternalLink)
+                            .label(t("manage.launchers.open"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.act(launcher, Action::Open, window, cx)
+                            })),
+                    )
+                })
                 .into_any_element()
+        } else if viewer {
+            div().into_any_element()
         } else {
             let no_wine = !cfg!(windows) && self.wines.is_empty();
             h_flex()

@@ -343,6 +343,9 @@ impl BigPictureView {
         let main_hint = |out: &mut Vec<Hint>, game: Option<&irori_core::GameInfo>| {
             if let Some(game) = game {
                 let state = Self::game_state(game, cx);
+                if state.viewer_mode {
+                    return;
+                }
                 match main_action(state) {
                     GameAction::Play => out.push(one(Alt, "bigpicture.hint.play")),
                     GameAction::Install if state.installable => {

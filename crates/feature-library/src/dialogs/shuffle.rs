@@ -823,7 +823,9 @@ impl ShuffleDialog {
         let winner_id = self.winner.id();
         let missing =
             self.winner.is_installed && crate::view::remove::is_game_unavailable(&winner_id, cx);
-        let action = shuffle_primary_action(&self.winner, missing);
+        let action = (!irori_ui::models::viewer_mode(cx))
+            .then(|| shuffle_primary_action(&self.winner, missing))
+            .flatten();
         window.close_dialog(cx);
         match action {
             Some(ShufflePrimary::Play) => {
@@ -906,7 +908,9 @@ impl Render for ShuffleDialog {
         let winner_id = winner.id();
         let missing =
             winner.is_installed && crate::view::remove::is_game_unavailable(&winner_id, cx);
-        let primary_action = shuffle_primary_action(&winner, missing);
+        let primary_action = (!irori_ui::models::viewer_mode(cx))
+            .then(|| shuffle_primary_action(&winner, missing))
+            .flatten();
         let minutes = models(cx).library.read(cx).playtime_minutes(&winner_id);
 
         let extra = self.extra.as_ref();

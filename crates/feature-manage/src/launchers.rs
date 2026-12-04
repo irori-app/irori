@@ -79,6 +79,9 @@ pub fn known_launchers(cx: &App) -> Vec<Launcher> {
 
 /// Start a launcher, reporting a failure.
 pub fn open_launcher(launcher: Launcher, window: &mut Window, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) {
+        return;
+    }
     crate::i18n::register();
     let Some(store) = launchers_store(cx) else {
         return;
@@ -106,6 +109,9 @@ pub fn open_launcher(launcher: Launcher, window: &mut Window, cx: &mut App) {
 /// Add (or with `add` false remove) the desktop and application menu
 /// shortcuts that open `launcher` through Irori, with its program's icon.
 pub fn launcher_shortcut(launcher: Launcher, add: bool, window: &mut Window, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) {
+        return;
+    }
     crate::i18n::register();
     let Some(store) = launchers_store(cx) else {
         return;

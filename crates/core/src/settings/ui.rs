@@ -373,6 +373,10 @@ pub struct UiPrefs {
     pub library_list_columns: ListColumns,
     /// Row height in the library's List view (`libraryListRowSize`).
     pub library_list_row_size: ListRowSize,
+    /// Hide all launch, play, install, update, repair, uninstall, and shortcut
+    /// controls so Irori acts as a read-only library browser (`viewerMode`, off
+    /// unless turned on).
+    pub viewer_mode: bool,
     /// Persisted layout, sort, and quick-filter preferences for `Stores -> Recomp`.
     pub recomps: RecompStorePrefs,
 }
@@ -555,6 +559,7 @@ impl Default for UiPrefs {
             hidden_detail_rows: Vec::new(),
             library_list_columns: ListColumns::default(),
             library_list_row_size: ListRowSize::Medium,
+            viewer_mode: false,
             recomps: RecompStorePrefs::default(),
         }
     }

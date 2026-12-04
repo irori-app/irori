@@ -3139,5 +3139,8 @@
   "settings.controller_map.overview.dpad_or_stick": "D-pad / Left stick",
   "settings.controller_map.overview.buttons_short": "Buttons",
   "settings.controller_map.overview.confirm_short": "Confirm",
-  "settings.controller_map.overview.remap_short": "Remap"
+  "settings.controller_map.overview.remap_short": "Remap",
+  "settings.field.ui_viewer_mode.label": "Viewer mode",
+  "settings.field.ui_viewer_mode.help": "Hide Play, Install, Update, Repair, Uninstall, and shortcut actions across Irori so you can browse and organize your library without launching games.",
+  "settings.field.ui_viewer_mode.tip": "Turn on to use Irori as a catalog and library browser on any machine. Click the Viewer mode pill in the title bar or use the Command Palette to exit at any time."
 }

@@ -385,7 +385,8 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "addStartMenuShortcuts"
         | "iroriShortcutIconFromExe"
         | "addSteamShortcuts" => Some("basics"),
-        "iroriUi.groupCopies"
+        "iroriUi.viewerMode"
+        | "iroriUi.groupCopies"
         | "iroriUi.showAgeRatings"
         | "iroriUi.ageRatingBoard"
         | "iroriUi.trailerAutoplay"

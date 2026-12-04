@@ -31,6 +31,7 @@ impl DownloadsView {
         if files.is_empty() {
             return None;
         }
+        let viewer = irori_ui::models::viewer_mode(cx);
         let library = models(cx).library.read(cx).snapshot.clone();
         let any_finished = files.iter().any(|f| !f.is_active());
         let rows = files.iter().rev().enumerate().map(|(ix, f)| {
@@ -65,7 +66,7 @@ impl DownloadsView {
             .collect::<Vec<_>>()
             .join(" · ");
             let path = f.path().filter(|_| f.state == FileState::Done);
-            let retry = (matches!(f.state, FileState::Failed | FileState::Canceled))
+            let retry = (!viewer && matches!(f.state, FileState::Failed | FileState::Canceled))
                 .then(|| (f.game.clone(), f.file.clone(), f.folder.clone()));
             let cancel_key = key.clone();
             h_flex()
@@ -297,7 +298,8 @@ impl DownloadsView {
         let (retry_id, remove_id, page_id, open_id, play_id) =
             (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
         let play_title = row.item.title.clone();
-        let retryable = row.is_retryable();
+        let viewer = irori_ui::models::viewer_mode(cx);
+        let retryable = !viewer && row.is_retryable();
         let is_done = row.item.state == DownloadState::Done;
         let open_key = format!("history-open-{key}");
         let open_sel = open_key.clone();
@@ -393,7 +395,7 @@ impl DownloadsView {
                                 ),
                         )
                     })
-                    .when(playable, |this| {
+                    .when(!viewer && playable, |this| {
                         this.child(
                             Button::new("play")
                                 .small()
