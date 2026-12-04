@@ -362,11 +362,20 @@ impl Backend {
         self.screenshots().folder_of(&keys)
     }
 
-    /// Refuse to touch the files of a game another launcher manages (Steam),
-    /// before anything moves or is deleted.
-    pub(super) fn ensure_managed(id: &GameId) -> Result<()> {
+    /// Whether `runner` currently installs, updates, repairs, and removes games
+    /// itself. Queries the registered [`Store::manages_installs`] dynamically,
+    /// falling back to [`Runner::manages_installs`].
+    pub fn store_manages_installs(&self, runner: irori_core::Runner) -> bool {
+        self.stores
+            .get(&runner)
+            .map_or_else(|| runner.manages_installs(), |s| s.manages_installs())
+    }
+
+    /// Refuse to touch the files of a game another launcher manages (Steam
+    /// without Aurelia), before anything moves or is deleted.
+    pub(super) fn ensure_managed(&self, id: &GameId) -> Result<()> {
         anyhow::ensure!(
-            id.runner.manages_installs(),
+            self.store_manages_installs(id.runner),
             "{} installs, updates and removes its own games. Use {} for that.",
             id.runner.store_name(),
             id.runner.store_name()
@@ -378,7 +387,7 @@ impl Backend {
     /// install, remove, verify or show `id`. Irori's files are untouched.
     pub async fn client_action(&self, id: &GameId, action: irori_core::ClientAction) -> Result<()> {
         anyhow::ensure!(
-            !id.runner.manages_installs(),
+            !self.store_manages_installs(id.runner),
             "Irori installs {} games itself",
             id.runner.store_name()
         );

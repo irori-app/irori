@@ -217,6 +217,21 @@ pub struct AppSettings {
     /// Steam in onboarding, Stores, or Accounts. Irori-only.
     #[serde(rename = "iroriSteamLocal")]
     pub steam_local: bool,
+    /// Optional external Aurelia backend for Steam installs, updates, cloud
+    /// saves, and Steam Workshop (off by default). Irori-only.
+    #[serde(rename = "iroriSteamUseAurelia")]
+    pub steam_use_aurelia: bool,
+    /// Launch non-VAC/non-anti-cheat Steam games through Aurelia when
+    /// `iroriSteamUseAurelia` is on (off by default). Irori-only.
+    #[serde(rename = "iroriSteamAureliaLaunch")]
+    pub steam_aurelia_launch: bool,
+    /// Custom path to an `aurelia` binary (`None` searches managed tools and `PATH`).
+    #[serde(
+        rename = "iroriAureliaPath",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub aurelia_path: Option<PathBuf>,
     /// UI language code ("en", "de", …).
     #[serde(rename = "uiLanguage")]
     pub ui_language: String,
@@ -562,6 +577,9 @@ impl Default for AppSettings {
             xbox: false,
             xbox_market: String::new(),
             steam_local: true,
+            steam_use_aurelia: false,
+            steam_aurelia_launch: false,
+            aurelia_path: None,
             ui_language: "en".into(),
             ui: UiPrefs::default(),
         }

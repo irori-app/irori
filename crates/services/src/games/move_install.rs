@@ -64,7 +64,7 @@ impl Backend {
     /// Move one game; `false` when it was there already. Announces nothing
     /// but leftovers.
     async fn move_install_quietly(&self, id: &GameId, new_base: &Path) -> Result<bool> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         let game = self.installed_game(id)?;
         let store = self.store(id.runner).context("store not available")?;
         let src = game.install_path().context("unknown install location")?;

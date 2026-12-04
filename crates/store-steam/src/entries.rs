@@ -139,6 +139,7 @@ pub(crate) fn owned(
 ) -> GameInfo {
     GameInfo {
         installable: true,
+        has_workshop: game.has_workshop,
         ..base(
             &game.app_id,
             &game.name,
@@ -155,6 +156,8 @@ pub(crate) fn same(a: &GameInfo, b: &GameInfo) -> bool {
         && a.is_installed == b.is_installed
         && a.is_linux_native == b.is_linux_native
         && a.store_hidden == b.store_hidden
+        && a.has_workshop == b.has_workshop
+        && a.has_vac == b.has_vac
         && (
             &a.art_cover,
             &a.art_background,
@@ -248,6 +251,14 @@ pub(crate) fn extra_info(id: &str, details: &AppDetails) -> ExtraInfo {
         age_ratings: age_ratings(details),
         game_modes: game_modes(details.categories.iter().map(|c| c.id)),
         developers: Vec::new(),
+        has_workshop: details
+            .categories
+            .iter()
+            .any(|c| c.id == crate::aurelia::ops::STEAM_WORKSHOP_CATEGORY_ID),
+        has_vac: details
+            .categories
+            .iter()
+            .any(|c| c.id == crate::aurelia::ops::STEAM_VAC_CATEGORY_ID),
         details_from: None,
         score: metacritic(details),
         controller_support: details

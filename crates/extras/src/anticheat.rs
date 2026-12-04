@@ -330,6 +330,22 @@ pub fn cached_broken_anticheat(title: &str, steam_app_id: Option<&str>) -> bool 
     resolve(Some(db), &q).is_some_and(|info| info.status.is_broken() && info.online_only.is_none())
 }
 
+/// Non-blocking check returning active anti-cheat product names from the
+/// already-loaded AreWeAntiCheatYet cache (plus built-in `KNOWN` entries),
+/// used by the Game Page to explain when official Steam is used for launch
+/// safety instead of Aurelia.
+pub fn cached_active_anticheat(title: &str, steam_app_id: Option<&str>) -> Vec<String> {
+    let guard = DB.read();
+    let q = AntiCheatQuery {
+        title,
+        steam_app_id,
+        ..Default::default()
+    };
+    resolve(guard.as_deref(), &q)
+        .map(|info| info.anticheats)
+        .unwrap_or_default()
+}
+
 /// Result of the anticheat install check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallGate {

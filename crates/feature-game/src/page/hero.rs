@@ -382,6 +382,46 @@ impl GamePage {
             }
             out.push(el.into_any_element());
         }
+        let extra_has_vac = self.extra.ready().is_some_and(|e| e.has_vac);
+        if let Some(reason) = backend(cx).steam_aurelia_vac_fallback(&self.id, extra_has_vac) {
+            let fg = legible(warn, &[ink.panel], TEXT_CONTRAST, cx);
+            let lbl = t("game.hero.aurelia_vac_fallback_badge");
+            let tip = match reason {
+                irori_services::workshop::SteamVacFallback::Vac => {
+                    t("game.hero.aurelia_vac_fallback_tip")
+                }
+                irori_services::workshop::SteamVacFallback::AntiCheat(products) => t_args(
+                    "game.hero.aurelia_anticheat_fallback_tip",
+                    &[("products", &products.join(", "))],
+                ),
+            };
+            let ic = Icon::new(IconName::ShieldCheck)
+                .xsmall()
+                .text_color(fg)
+                .into_any_element();
+            out.push(
+                h_flex()
+                    .id("hero-badge-aurelia-vac-fallback")
+                    .debug_selector(|| "hero-badge-aurelia-vac-fallback".into())
+                    .items_center()
+                    .gap_1p5()
+                    .px_2p5()
+                    .py_0p5()
+                    .rounded(rad)
+                    .bg(ink.panel)
+                    .border_1()
+                    .border_color(warn.opacity(0.45))
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(fg)
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .child(ic)
+                    .child(lbl)
+                    .into_any_element(),
+            );
+        }
         if backend(cx).last_crash_diagnosis(&self.id).is_some() {
             let fg = legible(bad, &[ink.panel], TEXT_CONTRAST, cx);
             let lbl = t("game.hero.last_crash_fix");
@@ -743,7 +783,7 @@ impl GamePage {
                         .primary()
                         .large()
                         .icon(IconName::Download)
-                        .label(if id.runner.manages_installs() {
+                        .label(if backend(cx).store_manages_installs(id.runner) {
                             t("game.common.install_ellipsis")
                         } else {
                             t_args(

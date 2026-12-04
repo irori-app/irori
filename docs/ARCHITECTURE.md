@@ -111,7 +111,7 @@ When upstream store endpoints, anti-tamper rules, or third-party launchers chang
 - Degrade cleanly with typed, actionable user-facing errors (`SessionExpired`, `SaveConflict`, `GameFilesMissing`, `RateLimited`, `ClientLibraryError::NotSteam`, `LauncherMissing`, `XboxUnavailable`) instead of panicking or silently corrupting local state.
 - Keep cached libraries, installed games, local playtime, saves, and offline launches working whenever a store API is unreachable or retired.
 - Never decrypt private proprietary client databases or spoof private first-party client identities where no public or readable interface exists (for example, EA app's encrypted installation state and private GraphQL service, Rockstar's encrypted profiles, or Discord's restricted friends scope). Explain the limitation clearly in the UI.
-- Never bundle proprietary runtimes, emulators, BIOS files, ROMs, `ffmpeg`, `rclone`, `ludusavi`, `gpu-screen-recorder`, or ReShade/RenoDX/OptiScaler binaries in Irori releases. Fetch only from official upstream sources on explicit user action with digest verification.
+- Never bundle proprietary runtimes, emulators, BIOS files, ROMs, `ffmpeg`, `rclone`, `ludusavi`, `aurelia`, `gpu-screen-recorder`, or ReShade/RenoDX/OptiScaler binaries in Irori releases. Fetch only from official upstream sources on explicit user action with digest verification.
 
 ## 3. Core contracts (`irori-core`)
 
@@ -126,7 +126,7 @@ Read `crates/core/src/{store,events,paths,settings,process,launch}.rs` before mo
 - `LoginFlow`: `Browser { url, capture, instructions }` (`capture` regex group 1 extracts the token for both sign-in window and clipboard fallback), `InApp` (Steam), `MicrosoftAccount` (Xbox CloudExperienceHost mode), or `None`.
 - `OpContext` bundles a progress sink, `CancellationToken`, step reporter, optional log file, and effective settings (`OpContext::detached()` for no-op calls).
 - Typed cross-boundary errors propagated via `anyhow`: `SessionExpired` (400/401 from token service, never transient network errors) and `SaveConflict` (both local and cloud saves modified; prompts `irori_ui::save_conflict`).
-- `Runner` serialized IDs preserve Heroic naming (`legendary`, `gog`, `nile`, plus `zoom`, `itch`, `xbox`, `steam`, `sideload`, `emulation`, `launchers`, `recomp`; `from_id` also accepts `epic`, `amazon`, and `recomps`). `Runner::manages_installs()` is false for Steam and Launchers; `Runner::has_optional_account()` marks Steam's optional login.
+- `Runner` serialized IDs preserve Heroic naming (`legendary`, `gog`, `nile`, plus `zoom`, `itch`, `xbox`, `steam`, `sideload`, `emulation`, `launchers`, `recomp`; `from_id` also accepts `epic`, `amazon`, and `recomps`). `Runner::manages_installs()` is false for Steam and Launchers; `Store::manages_installs()` allows dynamic runtime overrides (Steam returns true when opt-in Aurelia support is enabled and available). `Runner::has_optional_account()` marks Steam's optional login.
 - `LaunchPlan::watch` (`Arc<dyn GameWatch>`) tracks games owned by external clients (Steam, third-party launchers, Windows Xbox apps).
 - `GameId { runner, app_name: Arc<str> }` produces `key() == "runner:app"` used across all user-data maps.
 
@@ -232,13 +232,14 @@ Key environment variables: `IRORI_HOME` (relocate config/data/cache), `IRORI_LOG
 - Launches use `process::open_detached` with Windows argument quoting (`split_program_args`) for Windows/Proton titles; `SteamGameWatch` narrows to direct game-folder PIDs and waits on `pidfd` on Linux.
 - Compatibility tools (`config/config.vdf`) and launch options (`localconfig.vdf`) splice exact byte ranges with full-file parsing, `.irori-backup`, and read-back verification, strictly while Steam is closed (`SteamRunning`, never closing Steam in Game Mode).
 - Friends use `IFriendsListService/GetFriendsList` and `IPlayerService/GetPlayerLinkDetails` with the account token (never shipping a Web API key); 401/403 maps to `SteamError::NotShared`, never `SessionRejected`.
+- Optional external Aurelia extension (`aurelia/`, `iroriSteamUseAurelia` default `false`): never bundled and zero startup network calls or subprocesses when disabled. On explicit user opt-in (beside a mandatory risk notice in `Stores > Steam`), discovers a custom `iroriAureliaPath`, managed `<data>/tools/aurelia/`, or `PATH` binary, or downloads the official `Drackrath/Aurelia` GitHub release with fail-closed `SHA256SUMS` verification. Wires `install_info`, `install`, `update`, `updatable_games`, `repair`, `uninstall`, `sync_saves`, Steam Workshop (`workshop`), and optional `play` launches (`iroriSteamAureliaLaunch`) with an automatic 0-click anti-VAC (Steam category 8) and AreWeAntiCheatYet fallback to the official Steam client.
 
 ### Mods (`irori-mods`)
 
 - Stored under `<data>/mods/<runner>/<app>/` (`mods.json`, `<mod>/files/`, `.written/`, `deployment.json`) with `[a-z0-9-]` IDs only. On Windows cross-drive installs, `crates/mods/src/mirror.rs` incrementally mirrors enabled mods into `<game_parent>/.irori-mods/<runner>/<app>/` so launches use instant NTFS hard links while preserving `<data>/mods` untouched and capturing in-place game edits into `.written/`.
 - Applied right before `store.launch` and restored after session exit (`recover_mods` cleans crash leftovers at app start, never during CLI runs).
 - Never delete game files: link deployment writes the full manifest first, renames replaced files to `<name>.irori-original`, validates `fs_guard::ensure_deletable`, retries Windows sharing locks up to 5 s, and preserves game writes in `.written/`. Linux `fuse-overlayfs` leaves the game directory untouched as a lower layer.
-- Supports Bethesda `Plugins.txt`/`ini` management (`bethesda.json`), Unreal Engine `~mods` layouts, Wine proxy DLL overrides (`PROXY_DLLS`), safe archive extraction (`archive_guard`, zero symlinks), data-only FOMOD XML, Thunderstore (`ror2mm://`), and Nexus Mods (`nxm://`, personal API key in `irori_secrets`).
+- Supports Bethesda `Plugins.txt`/`ini` management (`bethesda.json`), Unreal Engine `~mods` layouts, Wine proxy DLL overrides (`PROXY_DLLS`), safe archive extraction (`archive_guard`, zero symlinks), data-only FOMOD XML, Thunderstore (`ror2mm://`), Nexus Mods (`nxm://`, personal API key in `irori_secrets`), and opt-in Steam Workshop (`workshop.rs`, `ModSource::SteamWorkshop`) backed by Aurelia when enabled for Steam games with `has_workshop`.
 
 ### ReShade, RenoDX, and OptiScaler (`irori-reshade`)
 

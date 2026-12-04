@@ -229,7 +229,7 @@ impl Backend {
         id: &GameId,
         rel_paths: Vec<PathBuf>,
     ) -> Result<PrepareReport> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         anyhow::ensure!(!rel_paths.is_empty(), "No prerequisites were selected");
         if self.is_running(id) {
             bail!("already running");
@@ -431,7 +431,7 @@ impl Backend {
     /// Prepare `id`'s Wine prefix and store prerequisites without starting the
     /// game (skipping cloud saves, before-launch scripts, mods, and playtime).
     pub async fn prepare_game(&self, id: &GameId, mode: PrepareMode) -> Result<PrepareReport> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         if self.is_running(id) {
             bail!("already running");
         }

@@ -20,7 +20,7 @@ impl Backend {
         let game = self
             .game(id)
             .with_context(|| format!("{} is not in the library", id.app_name))?;
-        if !id.runner.manages_installs() {
+        if !self.store_manages_installs(id.runner) {
             return self
                 .client_action(id, irori_core::ClientAction::Install)
                 .await;
@@ -120,7 +120,7 @@ impl Backend {
     }
 
     pub async fn uninstall(&self, id: &GameId, args: RemoveArgs) -> Result<()> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         // An added game whose program is gone is not installed, yet removing
         // it from the library must still work.
         let game = match id.runner {
@@ -191,7 +191,7 @@ impl Backend {
 
     /// Move an installed game to another directory (`new_base/<folder>`).
     pub async fn repair(&self, id: &GameId) -> Result<()> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         let game = self.installed_game(id)?;
         let store = self.store(id.runner).context("store not available")?;
         let _guard = self.statuses.guard(id, StatusKind::Repairing);
@@ -218,7 +218,7 @@ impl Backend {
     }
 
     pub async fn import(&self, id: &GameId, path: &Path, platform: InstallPlatform) -> Result<()> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         let store = self.store(id.runner).context("store not available")?;
         let _guard = self.statuses.guard(id, StatusKind::Importing);
         store.import(&id.app_name, path, platform).await?;
@@ -228,7 +228,7 @@ impl Backend {
 
     /// Record that a game's files now live at `path` (files already moved).
     pub async fn set_install_path(&self, id: &GameId, path: &Path) -> Result<()> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         let store = self.store(id.runner).context("store not available")?;
         store.set_install_path(&id.app_name, path).await?;
         self.bus.emit(Event::LibraryChanged(id.runner));

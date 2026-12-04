@@ -281,6 +281,8 @@ impl GogStore {
             // GOG's own score is the library entry's (`GameInfo::rating`).
             score: None,
             controller_support: v2.as_ref().and_then(controller_from_v2),
+            has_workshop: false,
+            has_vac: false,
         };
         if v2.is_some() || product.is_some() {
             cache.insert(
