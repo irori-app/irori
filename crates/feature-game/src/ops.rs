@@ -52,10 +52,11 @@ pub(crate) fn notify_error(
     title: impl Into<SharedString>,
     error: &anyhow::Error,
 ) {
-    window.push_notification(
-        Notification::error(format!("{error:#}")).title(title.into()),
-        cx,
-    );
+    let title = title.into();
+    if irori_ui::steam_switch_problem::resolve_with_title(title.clone(), error, window, cx) {
+        return;
+    }
+    window.push_notification(Notification::error(format!("{error:#}")).title(title), cx);
 }
 
 pub(crate) fn notify_success(window: &mut Window, cx: &mut App, message: impl Into<SharedString>) {

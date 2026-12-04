@@ -1006,6 +1006,24 @@ impl SteamStore {
             .await
             .context("Steam didn't open")
     }
+
+    /// Switch the local Steam client to the account resolved for `app_name`
+    /// when more than one Steam account is signed in to Irori.
+    async fn prepare_account_for_app(&self, app_name: &str) -> Result<()> {
+        if self.account_slots.read().len() > 1
+            && matches!(self.opener, client::Opener::System)
+            && let Some(target_slot) = self.resolve_launch_account(app_name)
+        {
+            let other_running = self.active_watches.load(Ordering::SeqCst) > 0;
+            compat::prepare_account_for_launch(
+                &self.steam_dir(),
+                &target_slot.session.steamid,
+                other_running,
+            )
+            .await?;
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -1529,18 +1547,7 @@ impl Store for SteamStore {
             cfg!(windows) || windows_build,
         );
         let install_path = game.install.as_ref().map(|i| i.install_path.clone());
-        if self.account_slots.read().len() > 1
-            && matches!(self.opener, client::Opener::System)
-            && let Some(target_slot) = self.resolve_launch_account(app_name)
-        {
-            let other_running = self.active_watches.load(Ordering::SeqCst) > 0;
-            compat::prepare_account_for_launch(
-                &self.steam_dir(),
-                &target_slot.session.steamid,
-                other_running,
-            )
-            .await?;
-        }
+        self.prepare_account_for_app(app_name).await?;
         // Steam is handed the game here, detached, rather than started as the
         // session's program: a Steam this starts must not end with the
         // session or depend on Irori.
@@ -1567,6 +1574,7 @@ impl Store for SteamStore {
 
     /// Opens the matching `steam://` link; Steam asks the user itself.
     async fn client_action(&self, app_name: &str, action: ClientAction) -> Result<()> {
+        self.prepare_account_for_app(app_name).await?;
         let link = match action {
             ClientAction::Install => ClientLink::Install,
             ClientAction::Uninstall => ClientLink::Uninstall,

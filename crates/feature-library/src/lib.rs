@@ -566,12 +566,13 @@ pub(crate) fn notify_error(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let title = title.into();
+    if irori_ui::steam_switch_problem::resolve_with_title(title.clone(), error, window, cx) {
+        return;
+    }
     use gpui_kit::component::WindowExt as _;
     use gpui_kit::component::notification::Notification;
-    window.push_notification(
-        Notification::error(format!("{error:#}")).title(title.into()),
-        cx,
-    );
+    window.push_notification(Notification::error(format!("{error:#}")).title(title), cx);
 }
 
 #[cfg(test)]

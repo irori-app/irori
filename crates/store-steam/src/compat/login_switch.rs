@@ -1,14 +1,23 @@
-//! Safe Steam client account switching via `config/loginusers.vdf`.
+//! Safe Steam client account switching via `config/loginusers.vdf` and
+//! `registry.vdf` (or the Windows registry `AutoLoginUser` key).
 //!
-//! Steam reads `config/loginusers.vdf` at startup to decide which remembered
-//! account logs in automatically (`MostRecent` + `AllowAutoLogin`). Splicing
-//! only those keys while Steam is closed, backed up as
-//! `loginusers.vdf.irori-backup`, lets Irori launch a game under the right
-//! Steam account without touching passwords, tokens, or other accounts.
+//! Steam reads both `config/loginusers.vdf` (`MostRecent` + `AllowAutoLogin`)
+//! and `AutoLoginUser` (`registry.vdf` on macOS/Linux, `HKCU\Software\Valve\Steam`
+//! on Windows) at startup to decide which remembered account logs in
+//! automatically. Splicing only those keys while Steam is closed, with
+//! `.irori-backup` copies and read-back verification, lets Irori launch a game
+//! under the right Steam account without touching passwords, tokens, or other
+//! accounts.
+
+#[cfg(any(not(windows), test))]
+mod registry;
+#[cfg(test)]
+mod tests;
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use irori_core::SteamAutoLoginRequired;
 use irori_runtime::vdf::{self, Vdf};
 
 use super::mapping::{Node, Splice, Value, find, insert_before_close, leaf, parse_strict, quote};
@@ -101,9 +110,7 @@ pub(crate) fn set_most_recent_user(
     };
 
     let Some(target_node) = find(user_entries, target_steamid) else {
-        bail!(
-            "Sign in to this account once in the Steam client with “Remember my password” enabled to switch to it automatically."
-        );
+        return Err(SteamAutoLoginRequired::new(None).into());
     };
     let Value::Obj {
         children: target_fields,
@@ -115,9 +122,13 @@ pub(crate) fn set_most_recent_user(
     let remembered = find(target_fields, "RememberPassword")
         .is_some_and(|n| matches!(&n.value, Value::Str { text, .. } if text.trim() == "1"));
     if !remembered {
-        bail!(
-            "This Steam account does not have “Remember my password” enabled in Steam. Sign in to it in Steam with “Remember my password” checked to enable automatic switching."
-        );
+        let display = find(target_fields, "PersonaName")
+            .and_then(|n| match &n.value {
+                Value::Str { text, .. } if !text.trim().is_empty() => Some(text.trim().to_string()),
+                _ => None,
+            })
+            .unwrap_or_else(|| target_steamid.to_string());
+        return Err(SteamAutoLoginRequired::new(Some(display)).into());
     }
 
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -216,14 +227,88 @@ fn verify_switched(edited: &str, target_steamid: &str) -> Result<()> {
     Ok(())
 }
 
-/// Prepare the local Steam client to launch a game as `target_steamid`.
+trait SwitchHost {
+    async fn is_steam_running(&self) -> Result<bool>;
+    async fn shutdown_steam(&self, steam_dir: &Path) -> Result<()>;
+    async fn current_auto_login_user(&self, steam_dir: &Path) -> Result<Option<String>>;
+    async fn apply_auto_login_user(&self, steam_dir: &Path, account_name: &str) -> Result<bool>;
+}
+
+struct SystemHost;
+
+impl SwitchHost for SystemHost {
+    async fn is_steam_running(&self) -> Result<bool> {
+        steam_running().await
+    }
+
+    async fn shutdown_steam(&self, steam_dir: &Path) -> Result<()> {
+        close_steam(steam_dir).await
+    }
+
+    async fn current_auto_login_user(&self, steam_dir: &Path) -> Result<Option<String>> {
+        #[cfg(windows)]
+        {
+            let _ = steam_dir;
+            Ok(query_windows_auto_login_user().await)
+        }
+        #[cfg(not(windows))]
+        {
+            let dir = steam_dir.to_path_buf();
+            Ok(
+                tokio::task::spawn_blocking(move || registry::read_registry_auto_login_user(&dir))
+                    .await?,
+            )
+        }
+    }
+
+    async fn apply_auto_login_user(&self, steam_dir: &Path, account_name: &str) -> Result<bool> {
+        #[cfg(windows)]
+        {
+            let _ = steam_dir;
+            Ok(set_windows_auto_login_user(account_name).await)
+        }
+        #[cfg(not(windows))]
+        {
+            let dir = steam_dir.to_path_buf();
+            let account = account_name.to_string();
+            tokio::task::spawn_blocking(move || {
+                registry::write_registry_auto_login_user(&dir, &account)
+            })
+            .await?
+        }
+    }
+}
+
+/// Prepare the local Steam client to launch a game or run a client action as
+/// `target_steamid`.
 ///
-/// Returns `Ok(false)` if `target_steamid` is already Steam's `MostRecent`
-/// account, or `Ok(true)` if Steam was switched to `target_steamid`.
+/// Returns `Ok(false)` when both `loginusers.vdf` (`MostRecent == "1"`) and
+/// `AutoLoginUser` (`registry.vdf` on macOS/Linux, Windows registry on Windows)
+/// already match `target_steamid`, or `Ok(true)` when Steam's files were
+/// updated to switch accounts.
 pub(crate) async fn prepare_account_for_launch(
     steam_dir: &Path,
     target_steamid: &str,
     other_steam_game_running: bool,
+) -> Result<bool> {
+    prepare_account_for_launch_with(
+        steam_dir,
+        target_steamid,
+        other_steam_game_running,
+        irori_core::platform::in_steam_gamepad_ui(),
+        irori_core::util::unix_now(),
+        &SystemHost,
+    )
+    .await
+}
+
+async fn prepare_account_for_launch_with<H: SwitchHost>(
+    steam_dir: &Path,
+    target_steamid: &str,
+    other_steam_game_running: bool,
+    in_gamepad_ui: bool,
+    now: u64,
+    host: &H,
 ) -> Result<bool> {
     let dir = steam_dir.to_path_buf();
     let target_id = target_steamid.to_string();
@@ -235,68 +320,138 @@ pub(crate) async fn prepare_account_for_launch(
     .await?;
 
     let Some(target_user) = target_user else {
-        bail!(
-            "Sign in to this account once in the Steam client with “Remember my password” enabled to switch to it automatically."
-        );
+        return Err(SteamAutoLoginRequired::new(None).into());
     };
-    if target_user.most_recent {
+
+    let auto_login_matches = if target_user.account_name.is_empty() {
+        true
+    } else {
+        host.current_auto_login_user(steam_dir).await?.as_deref()
+            == Some(target_user.account_name.as_str())
+    };
+    if target_user.most_recent
+        && auto_login_matches
+        && (!target_user.remember_password || target_user.allow_auto_login)
+    {
         return Ok(false);
     }
+
     if !target_user.remember_password {
-        bail!(
-            "“{}” does not have “Remember my password” enabled in Steam. Sign in to it in Steam with “Remember my password” checked to enable automatic switching.",
-            if target_user.persona_name.is_empty() {
-                target_user.steamid.as_str()
-            } else {
-                target_user.persona_name.as_str()
-            }
-        );
+        let display = if target_user.persona_name.is_empty() {
+            target_user.steamid.clone()
+        } else {
+            target_user.persona_name.clone()
+        };
+        return Err(SteamAutoLoginRequired::new(Some(display)).into());
     }
     if other_steam_game_running {
         bail!("Another Steam game is currently running. Close it before switching Steam accounts.");
     }
-    if irori_core::platform::in_steam_gamepad_ui() {
+    if in_gamepad_ui {
         bail!(
             "Steam runs this session (Game Mode), so Irori can't switch Steam accounts automatically."
         );
     }
 
-    if steam_running().await? {
+    if host.is_steam_running().await? {
         tracing::info!(
             "Closing Steam to switch active account to {}",
             target_user.steamid
         );
-        close_steam(steam_dir).await?;
+        host.shutdown_steam(steam_dir).await?;
     }
 
     let file = loginusers_file(steam_dir);
     let backup = loginusers_backup(steam_dir);
     let target_id = target_user.steamid.clone();
-    let now = irori_core::util::unix_now();
-    let changed = tokio::task::spawn_blocking(move || {
+    let login_changed = tokio::task::spawn_blocking(move || {
         edit_file(&file, &backup, |text| {
             set_most_recent_user(text, &target_id, now)
         })
     })
     .await??;
 
-    #[cfg(windows)]
-    if changed && !target_user.account_name.is_empty() {
-        set_windows_auto_login_user(&target_user.account_name).await;
-    }
+    let registry_changed = if !target_user.account_name.is_empty() {
+        host.apply_auto_login_user(steam_dir, &target_user.account_name)
+            .await?
+    } else {
+        false
+    };
 
+    let changed = login_changed || registry_changed;
     if changed {
         tracing::info!(
-            "Switched local Steam loginusers.vdf to {}",
-            target_user.steamid
+            "Switched local Steam account to {} (loginusers={}, auto_login={})",
+            target_user.steamid,
+            login_changed,
+            registry_changed
         );
     }
     Ok(changed)
 }
 
+#[cfg(any(windows, test))]
+fn parse_reg_query_auto_login_user(stdout: &str) -> Option<String> {
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        let Some(name) = trimmed.split_whitespace().next() else {
+            continue;
+        };
+        if !name.eq_ignore_ascii_case("AutoLoginUser") {
+            continue;
+        }
+        let rest = trimmed[name.len()..].trim_start();
+        let Some(ty) = rest.split_whitespace().next() else {
+            continue;
+        };
+        if !ty.eq_ignore_ascii_case("REG_SZ") {
+            continue;
+        }
+        let value = rest[ty.len()..].trim();
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
 #[cfg(windows)]
-async fn set_windows_auto_login_user(account_name: &str) {
-    let mut cmd = tokio::process::Command::new("reg");
+const REG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+#[cfg(windows)]
+async fn query_windows_auto_login_user() -> Option<String> {
+    let mut cmd = tokio::process::Command::new("reg.exe");
+    cmd.args(["query", r"HKCU\Software\Valve\Steam", "/v", "AutoLoginUser"])
+        .kill_on_drop(true);
+    irori_core::process::hide_console(cmd.as_std_mut());
+    match tokio::time::timeout(REG_TIMEOUT, cmd.output()).await {
+        Ok(Ok(output)) if output.status.success() => {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            parse_reg_query_auto_login_user(&stdout)
+        }
+        Ok(Ok(output)) => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            tracing::debug!(
+                status = %output.status,
+                stderr = stderr.trim(),
+                "reading Windows Steam AutoLoginUser registry key returned non-zero"
+            );
+            None
+        }
+        Ok(Err(e)) => {
+            tracing::warn!("reading Windows Steam AutoLoginUser registry key: {e}");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("timed out reading Windows Steam AutoLoginUser registry key");
+            None
+        }
+    }
+}
+
+#[cfg(windows)]
+async fn set_windows_auto_login_user(account_name: &str) -> bool {
+    let mut cmd = tokio::process::Command::new("reg.exe");
     cmd.args([
         "add",
         r"HKCU\Software\Valve\Steam",
@@ -307,114 +462,27 @@ async fn set_windows_auto_login_user(account_name: &str) {
         "/d",
         account_name,
         "/f",
-    ]);
-    if let Err(e) = cmd.output().await {
-        tracing::warn!("updating Windows Steam AutoLoginUser registry key: {e}");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SAMPLE_VDF: &str = r#""users"
-{
-	"76561198000000001"
-	{
-		"AccountName"		"alice_main"
-		"PersonaName"		"Alice"
-		"RememberPassword"		"1"
-		"WantsOfflineMode"		"0"
-		"AllowAutoLogin"		"1"
-		"MostRecent"		"1"
-		"Timestamp"		"1700000000"
-	}
-	"76561198000000002"
-	{
-		"AccountName"		"bob_alt"
-		"PersonaName"		"Bob"
-		"RememberPassword"		"1"
-		"MostRecent"		"0"
-		"Timestamp"		"1690000000"
-	}
-	"76561198000000003"
-	{
-		"AccountName"		"charlie_noremem"
-		"PersonaName"		"Charlie"
-		"RememberPassword"		"0"
-		"MostRecent"		"0"
-		"Timestamp"		"1680000000"
-	}
-}
-"#;
-
-    #[test]
-    fn parses_local_users_and_remembered_flags() {
-        let users = parse_local_users(SAMPLE_VDF);
-        assert_eq!(users.len(), 3);
-        assert!(users[0].most_recent);
-        assert!(users[0].remember_password);
-        assert_eq!(users[1].account_name, "bob_alt");
-        assert!(users[1].remember_password);
-        assert!(!users[1].most_recent);
-        assert!(!users[2].remember_password);
-    }
-
-    #[test]
-    fn switches_most_recent_and_preserves_other_fields() {
-        let edited = set_most_recent_user(SAMPLE_VDF, "76561198000000002", 1800000000).unwrap();
-        let users = parse_local_users(&edited);
-        let alice = users
-            .iter()
-            .find(|u| u.steamid == "76561198000000001")
-            .unwrap();
-        let bob = users
-            .iter()
-            .find(|u| u.steamid == "76561198000000002")
-            .unwrap();
-        let charlie = users
-            .iter()
-            .find(|u| u.steamid == "76561198000000003")
-            .unwrap();
-        assert!(!alice.most_recent);
-        assert!(bob.most_recent);
-        assert!(bob.allow_auto_login);
-        assert!(!charlie.most_recent);
-        assert!(edited.contains("\"WantsOfflineMode\"\t\t\"0\""));
-        assert!(edited.contains("\"1800000000\""));
-    }
-
-    #[test]
-    fn refuses_account_without_remember_password_or_missing_account() {
-        let err = set_most_recent_user(SAMPLE_VDF, "76561198000000003", 1800000000).unwrap_err();
-        assert!(err.to_string().contains("Remember my password"));
-
-        let err2 = set_most_recent_user(SAMPLE_VDF, "76561198999999999", 1800000000).unwrap_err();
-        assert!(err2.to_string().contains("Remember my password"));
-    }
-
-    #[test]
-    fn edit_file_writes_backup_on_switch() {
-        let dir = tempfile::tempdir().unwrap();
-        let cfg = dir.path().join("config");
-        std::fs::create_dir_all(&cfg).unwrap();
-        let file = cfg.join("loginusers.vdf");
-        let backup = cfg.join("loginusers.vdf.irori-backup");
-        std::fs::write(&file, SAMPLE_VDF).unwrap();
-
-        let changed = edit_file(&file, &backup, |text| {
-            set_most_recent_user(text, "76561198000000002", 1800000000)
-        })
-        .unwrap();
-        assert!(changed);
-        assert_eq!(std::fs::read_to_string(&backup).unwrap(), SAMPLE_VDF);
-        let updated = parse_local_users(&std::fs::read_to_string(&file).unwrap());
-        assert!(
-            updated
-                .iter()
-                .find(|u| u.steamid == "76561198000000002")
-                .unwrap()
-                .most_recent
-        );
+    ])
+    .kill_on_drop(true);
+    irori_core::process::hide_console(cmd.as_std_mut());
+    match tokio::time::timeout(REG_TIMEOUT, cmd.output()).await {
+        Ok(Ok(output)) if output.status.success() => true,
+        Ok(Ok(output)) => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            tracing::warn!(
+                status = %output.status,
+                stderr = stderr.trim(),
+                "updating Windows Steam AutoLoginUser registry key failed"
+            );
+            false
+        }
+        Ok(Err(e)) => {
+            tracing::warn!("updating Windows Steam AutoLoginUser registry key: {e}");
+            false
+        }
+        Err(_) => {
+            tracing::warn!("timed out updating Windows Steam AutoLoginUser registry key");
+            false
+        }
     }
 }

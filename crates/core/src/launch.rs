@@ -361,6 +361,40 @@ impl XboxUnavailable {
     }
 }
 
+/// Switching the local Steam client to the account that owns a game failed
+/// because that account does not have "Remember my password" enabled in Steam
+/// (either it has not signed in locally yet or `RememberPassword` is off).
+/// The UI surfaces an inline 1-click "Open Steam" button on the notification.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{}", self.message())]
+pub struct SteamAutoLoginRequired {
+    /// Display name (or SteamID64) of the target account when known from
+    /// `loginusers.vdf`; `None` when the account is not present locally.
+    pub account_name: Option<String>,
+}
+
+impl SteamAutoLoginRequired {
+    pub fn new(account_name: Option<String>) -> Self {
+        Self { account_name }
+    }
+
+    /// The Steam auto-login problem behind `error`, if that is what it is.
+    pub fn of(error: &anyhow::Error) -> Option<&SteamAutoLoginRequired> {
+        error.chain().find_map(|e| e.downcast_ref())
+    }
+
+    /// Plain English explanation for logs and the command line; the UI shows
+    /// its own localized text alongside a 1-click "Open Steam" action.
+    pub fn message(&self) -> String {
+        match self.account_name.as_deref().filter(|s| !s.is_empty()) {
+            Some(name) => format!(
+                "“{name}” does not have “Remember my password” enabled in Steam. Open Steam and sign in to this account with “Remember my password” checked to enable automatic switching."
+            ),
+            None => "Sign in to this account once in the Steam client with “Remember my password” enabled to switch to it automatically.".into(),
+        }
+    }
+}
+
 impl fmt::Debug for dyn GameWatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("GameWatch")
