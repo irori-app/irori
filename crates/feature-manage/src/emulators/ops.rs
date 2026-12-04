@@ -11,7 +11,7 @@ use irori_core::process::CancellationToken;
 use irori_core::{InstallProgress, Notice, NoticeLevel, OpContext};
 use irori_engines::releases::Release;
 use irori_ui::backend;
-use irori_ui::i18n::t_args;
+use irori_ui::i18n::{t, t_args};
 
 /// Live state of one install, written from the backend runtime.
 #[derive(Debug, Clone, Default)]
@@ -140,14 +140,20 @@ pub fn start_install(target: InstallTarget, cx: &mut App) {
                     )),
                     Ok(None) => {}
                     Err(_) if ctx.cancel.is_cancelled() => {}
-                    Err(e) => b.bus.notice(
-                        Notice::new(
+                    Err(e) => {
+                        let mut notice = Notice::new(
                             NoticeLevel::Error,
                             t_args("manage.emulators.install_failed", &[("engine", &name)])
                                 .to_string(),
                         )
-                        .message(format!("{e:#}")),
-                    ),
+                        .message(format!("{e:#}"));
+                        if irori_core::github_releases::rate_limited(&e).is_some()
+                            || irori_core::github_releases::invalid_token(&e)
+                        {
+                            notice = notice.with_github_token_action();
+                        }
+                        b.bus.notice(notice);
+                    }
                 }
             }
             InstallTarget::Core { id } => {
@@ -182,6 +188,34 @@ pub fn start_install(target: InstallTarget, cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// Build the plain-language attention summary items for the Emulators page.
+pub(super) fn attention_summary(missing_emulators: usize, missing_bios: usize) -> String {
+    let mut parts = Vec::new();
+    if missing_emulators == 1 {
+        parts.push(t("manage.emulators.attention.missing_emulators_one").to_string());
+    } else if missing_emulators > 1 {
+        parts.push(
+            t_args(
+                "manage.emulators.attention.missing_emulators_other",
+                &[("count", &missing_emulators.to_string())],
+            )
+            .to_string(),
+        );
+    }
+    if missing_bios == 1 {
+        parts.push(t("manage.emulators.attention.missing_bios_one").to_string());
+    } else if missing_bios > 1 {
+        parts.push(
+            t_args(
+                "manage.emulators.attention.missing_bios_other",
+                &[("count", &missing_bios.to_string())],
+            )
+            .to_string(),
+        );
+    }
+    parts.join(" · ")
 }
 
 /// The display name of a RetroArch core.

@@ -182,6 +182,7 @@ impl DownloadsView {
         &self,
         report: &ComponentReport,
         failed_stores: &[Runner],
+        cx: &App,
     ) -> Vec<AnyElement> {
         let mut alerts = Vec::new();
         if let Some(hold) = report.auto_hold.as_ref() {
@@ -199,20 +200,13 @@ impl DownloadsView {
                 .into_any_element(),
             );
         }
-        if let Some(reset) = report.rate_limited_until {
-            let minutes = irori_core::github_releases::RateLimited { reset }
-                .minutes_left(irori_core::util::unix_now());
-            alerts.push(
-                Alert::warning(
-                    "component-rate-limit",
-                    t_args(
-                        "manage.wine.rate_limited",
-                        &[("minutes", &minutes.to_string())],
-                    ),
-                )
-                .title(t("manage.updates.component_check_failed"))
-                .into_any_element(),
-            );
+        if let Some(banner) = crate::common::github_rate_limit_banner_for_reset(
+            "component-rate-limit",
+            report.rate_limited_until,
+            Some(t("manage.updates.component_check_failed")),
+            cx,
+        ) {
+            alerts.push(banner);
         }
         if let Some(err) = report.check_errors.first() {
             alerts.push(

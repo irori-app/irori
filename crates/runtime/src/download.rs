@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use irori_core::InstallProgress;
 use irori_core::archive_guard;
+use irori_core::github_releases;
 use irori_core::install::ProgressSink;
 use irori_core::process::CancellationToken;
 use sha2::{Digest, Sha256, Sha512};
@@ -46,14 +47,11 @@ fn api_timeout() -> Duration {
 
 /// GET a JSON document with a short timeout.
 pub async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
-    irori_core::http::client()
-        .get(url)
-        .timeout(api_timeout())
-        .header("Accept", "application/json")
-        .send()
-        .await
-        .with_context(|| format!("could not reach {}", host_of(url)))?
-        .error_for_status()
+    let resp = api_get(url).await?;
+    if github_releases::is_github(url) && resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(anyhow::Error::new(github_releases::InvalidToken));
+    }
+    resp.error_for_status()
         .with_context(|| format!("request to {} failed", host_of(url)))?
         .json()
         .await
@@ -63,10 +61,11 @@ pub async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
 /// GET an API address with a short timeout, leaving the status and headers
 /// to the caller (rate limits are read from them).
 pub async fn api_get(url: &str) -> Result<reqwest::Response> {
-    irori_core::http::client()
+    let req = irori_core::http::client()
         .get(url)
         .timeout(api_timeout())
-        .header("Accept", "application/json")
+        .header("Accept", "application/json");
+    github_releases::attach_github_auth(req, url)
         .send()
         .await
         .with_context(|| format!("could not reach {}", host_of(url)))

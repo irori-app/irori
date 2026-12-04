@@ -82,9 +82,8 @@ impl Backend {
             if !interactive || b.isolated {
                 return;
             }
-            // Migrate or warm any saved SteamGridDB key off the UI thread.
-            let sgdb = b.clone();
-            b.spawn(async move { sgdb.preload_steamgrid_key().await });
+            let warm = b.clone();
+            b.spawn(async move { warm.preload_optional_secrets().await });
             // Repair stale Linux `.desktop` handler entries (for example old
             // `/nix/store/` paths) without creating entries the user never enabled.
             #[cfg(target_os = "linux")]

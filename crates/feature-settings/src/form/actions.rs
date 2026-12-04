@@ -124,7 +124,8 @@ impl SettingsForm {
             })
             .await
             .context("resetting settings")?;
-            b.set_steamgrid_api_key(None).await
+            b.set_steamgrid_api_key(None).await?;
+            b.set_github_api_token(None).await
         });
         self.finish_action(
             ActionKind::ResetSettings,

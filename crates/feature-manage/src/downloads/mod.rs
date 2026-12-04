@@ -651,7 +651,7 @@ impl Render for DownloadsView {
             (a, b) => a.or(b),
         };
 
-        let alerts = self.render_update_alerts(&report, &failed_stores);
+        let alerts = self.render_update_alerts(&report, &failed_stores, cx);
         let irori = self.render_irori(cx);
         let current = self.render_current(window, cx);
         let telemetry = self.render_telemetry(window, cx);

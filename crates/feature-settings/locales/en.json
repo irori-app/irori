@@ -3420,5 +3420,17 @@
   "settings.framegen.install_failed": "Could not install {name}",
   "settings.framegen.status.lsfg_needs_dll": "LSFG-VK needs Lossless Scaling (Steam)",
   "settings.steam_bar.scope_global": "Global",
-  "settings.steam_bar.scope_global_note": "Applies your global defaults (Controller and HUD). For games with their own Frame Generation, vkBasalt, or HUD settings, copy or save from that game's Settings."
+  "settings.steam_bar.scope_global_note": "Applies your global defaults (Controller and HUD). For games with their own Frame Generation, vkBasalt, or HUD settings, copy or save from that game's Settings.",
+  "settings.group.github": "GitHub",
+  "settings.field.github_api_token.label": "GitHub API token",
+  "settings.field.github_api_token.help": "Optional personal access token that raises GitHub's release-check limit from 60 to 5,000 requests per hour across Wine, Proton, emulators, and updates. Stored encrypted in your system keyring.",
+  "settings.field.github_api_token.tip": "A read-only fine-grained personal access token with public repository access is enough. Irori sends it only to api.github.com and also falls back to GITHUB_TOKEN when no token is saved here.",
+  "settings.field.github_api_token.placeholder": "Paste a GitHub personal access token",
+  "settings.github.configured": "Configured",
+  "settings.github.from_env": "From GITHUB_TOKEN",
+  "settings.github.not_set": "Not set",
+  "settings.github.generate_token": "Generate token on GitHub",
+  "settings.github.test_token": "Test token",
+  "settings.github.clear": "Clear",
+  "settings.github.test_ok": "{remaining} / {limit} remaining"
 }

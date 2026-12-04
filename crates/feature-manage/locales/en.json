@@ -1610,5 +1610,6 @@
   "manage.importers.folder_custom_source": "Custom data folder",
   "manage.importers.folder_saved": "Saved custom folder for {launcher}.",
   "manage.importers.folder_invalid": "That folder doesn’t look like a {launcher} data folder.",
-  "manage.importers.folder_reset": "Reset {launcher} to automatic detection."
+  "manage.importers.folder_reset": "Reset {launcher} to automatic detection.",
+  "manage.github.add_token": "Add GitHub token…"
 }
