@@ -40,6 +40,8 @@ export const SCREENS = {
   'bigpicture-osk': { light: false },
   accounts: { light: true },
   'settings-appearance': { light: true },
+  mods: { light: true },
+  controller: { light: true },
 } as const satisfies Record<string, { light: boolean }>
 
 export type ScreenId = keyof typeof SCREENS

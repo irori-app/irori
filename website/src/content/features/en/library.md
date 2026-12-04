@@ -1,108 +1,73 @@
 ---
 title: One library for every game you own
 seoTitle: 'Unified game library for Epic, GOG, Steam and more'
-description: 'Irori puts Epic Games, GOG, Amazon, ZOOM, itch.io, Steam, ROMs and PC recompilations in one fast library, with hybrid collections and grouped copies.'
+description: 'Put Epic Games, GOG, Amazon, ZOOM, itch.io, Steam, ROMs and PC recompilations in one fast library with hybrid collections, grouped copies and Display studio.'
 tag: Library
 summary: Every store, your ROMs, PC recompilations and added games in one grid that stays smooth at thousands of covers.
 icon: library
 screen: library
 order: 1
-updated: 2026-12-01
+updated: 2026-12-03
 related: [stores, emulators, recomp]
 highlights:
   - title: Capsule collection tabs
-    body: Switch between All, Installed and custom collections with 64 icons, 14 colors and sidebar pinning.
+    body: Switch between All, Installed, Favorites and custom collections with 64 categorized icons, live hex colors and sidebar pinning.
   - title: Hybrid By tag collections
-    body: Mix automatic rules (store, tags, play status, mode, HLTB length) with manual picks in one collection.
+    body: Mix automatic rules (store, tags, play status, mode, HLTB length) with manual picks and exclusions in one collection.
   - title: One entry per game
-    body: A game you own on several stores stays grouped as one card that launches the installed copy.
-  - title: Removable filter chips
-    body: Narrow by store, genre, game mode or age rating, clear any chip in one click, or let Surprise me pick.
-  - title: Display popover
-    body: Switch between Grid, List and Focus views, adjust cover size, badges and captions from one compact popover.
-  - title: Many games at once
-    body: Pick several games to install, uninstall, hide, categorize or add to Steam in one go.
+    body: Games owned on several stores stay grouped as one card, remembering whichever store copy you prefer to launch.
+  - title: Tabbed Display studio
+    body: Tune Layout, Cards, Backdrop and Window glass from one frosted popover across Grid, sortable List and Focus views.
+  - title: Collapsible filters and Surprise me
+    body: Narrow by store, account, tag, game mode or age rating with removable chips, or roll a random pick with Surprise me.
+  - title: Batch actions and one-click imports
+    body: Select many games at once to install, hide or add to Steam, and import Heroic, Lutris, Bottles, Faugus or Playnite libraries.
 ---
 
 ## Everything in one place
 
-Irori gathers your **Epic Games**, **GOG**, **Amazon Games**, **ZOOM Platform** and **itch.io**
-libraries, your **Steam** games, your emulated ROMs, installed **PC recompilations** and anything you add yourself into one
-library. Games from Battle.net, the EA app, Ubisoft Connect and the Rockstar Games Launcher join
-it too, once you set those launchers up. On Linux your Microsoft Store and PC Game Pass games join
-it once you sign in, and on Windows so do the games the Xbox app installed.
+Irori gathers your **Epic Games**, **GOG**, **Amazon Games**, **ZOOM Platform** and **itch.io** libraries, your **Steam** games, your emulated ROMs, installed **PC recompilations**, local eXo packs and anything you add yourself into one fast library. Games from Battle.net, the EA app, Ubisoft Connect and the Rockstar Games Launcher join automatically as they install or update. On Linux your Microsoft Store and PC Game Pass games join once you sign in, and on Windows the games installed by the Xbox app appear automatically.
 
-Each game keeps one page with its playtime, last session, settings, art and logs, whichever store
-it came from.
+Each game keeps one page with its playtime, last session, settings, art, mods and launch logs, whichever store it came from.
 
 ## One entry per game
 
-A game you own on more than one store shows up once with a grouped copy badge. It plays the installed copy, its page
-switches between the Steam, Epic Games or GOG copies, and each copy keeps its own playtime and
-achievements. Irori matches copies by title only across different stores, and you can combine or
-separate copies yourself, or turn the grouping off.
+A game you own on more than one store shows up once with a grouped copy badge. Picking a copy in the game page or library drawer saves your preferred store across restarts, and each copy keeps its own playtime and achievements. Irori matches copies by title only across different stores, and you can combine or separate copies yourself or turn grouping off.
 
-## Compact header, filters and Surprise me
+## Command bar, capsule tabs and tabbed Display studio
 
-Search is fuzzy, so "moth carto" finds *The Moth Cartographer*, and you can start typing anywhere
-in the grid or the list. The compact capsule bar holds your top collection tabs (**All**, **Installed** and your custom tabs), while **Sort**, **Filters**, **Surprise me**, view switching (**Grid**, **List**, **Focus**) and the **Display** popover sit in one clean row underneath. Active filters appear as removable chips so you can clear any constraint in one click, and
-<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd> or **Surprise me** picks a random game when you can’t choose.
+Search is fuzzy, so "moth carto" finds *The Moth Cartographer*, and you can start typing anywhere in the grid or list. The compact capsule bar holds your top collection tabs (**All**, **Installed**, **Favorites** and your custom tabs) alongside a `+` button to build a new collection and an **Edit tabs** drawer to drag them into order.
 
-If you enable **Continue playing** at the top of the library, up to five recently played games sit in proportional horizontal cards with one-click Play buttons.
+Right beside **Filters**, **Surprise me** (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd>) rolls a random pick with cover art, score and synopsis. Collapsible filter sections keep long lists tidy, active filters appear as removable chips, and an account filter appears automatically whenever a store has two or more signed-in accounts.
 
-The command palette (<kbd>Ctrl</kbd> <kbd>K</kbd>, <kbd>Cmd</kbd> <kbd>K</kbd> on a Mac) goes
-further: it finds games and actions, so you can play, install, jump to OptiScaler or MangoHud, or open any setting without touching
-the mouse.
+Open the frosted **Display** popover to switch between **Grid**, sortable **List** and **Focus** views (<kbd>Alt</kbd> <kbd>1</kbd> to <kbd>3</kbd>) and tune **Layout**, **Cards**, **Backdrop** and **Window glass** live. Turn on **Continue playing** or **Favourites** at the top of the library to pin up to five proportional spotlight cards with one-click Play buttons. When you have emulated consoles, a contextual **Emulated** tab adds inline console filter chips and ambient-backdrop framing so horizontal and square box art is never cropped in portrait tiles.
+
+Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>Cmd</kbd> <kbd>K</kbd> on macOS) anywhere for the command palette to launch games, jump to OptiScaler, MangoHud or the Mod Store, or open any setting directly from the keyboard.
 
 ## Collections that fill themselves
 
-Collections can hold manual picks, automatic rules or both through hybrid **By tag** collections. Rules match store,
-tags, game mode, play status, age rating, installed state, playtime, last played, HowLongToBeat length,
-system, another collection or a search, with exclusion rows when you want to leave games
-out. Pick from 64 icons and 14 colors (plus a full color wheel), pin collections to the sidebar or header tabs, and every pinned collection gets its own shelf on Big Picture’s horizontal collection rail. Collections travel with backups and sync.
+Collections hold manual picks, automatic rules or both through hybrid **By tag** collections. Rules match store, tags, game mode, play status, age rating, installed state, playtime, last played, HowLongToBeat length, system, another collection or a search, with quick exclusion buttons when you want to leave games out. Pick from 64 categorized icons with live badge previews and 14 preset colors plus a live hex color wheel, pin collections to the sidebar or header tabs, and every non-empty custom collection gets its own shelf on Big Picture’s horizontal rail.
 
 ## Many games at once
 
-<kbd>Ctrl</kbd>-click, <kbd>Shift</kbd>-click or <kbd>Ctrl</kbd> <kbd>A</kbd> picks several games,
-then install, uninstall, hide, categorize or add them to Steam together. <kbd>Delete</kbd>
-removes added games and ROMs from the library: ROM files are never deleted, and an added game’s
-files only when you ask.
+<kbd>Ctrl</kbd>-click, <kbd>Shift</kbd>-click or <kbd>Ctrl</kbd> <kbd>A</kbd> selects multiple games in a frosted bulk action dock so you can install, uninstall, hide, categorize, edit metadata (with Undo) or add them to Steam together. Pressing <kbd>Delete</kbd> removes added games and ROMs from the library without touching ROM files on disk.
 
 ## Game modes and age ratings
 
-Games know how they are played: single player, co-op, split screen and local, online and MMO,
-from Steam, GOG and PCGamingWiki. Filter or group by them, search with `mode:coop`, and correct a
-game’s modes yourself when the data is wrong.
+Games carry single-player, co-op, split-screen, local and online tags from Steam, GOG and PCGamingWiki. Filter or group by them, search with `mode:coop`, and correct a game’s modes yourself when store data is incomplete.
 
-Age ratings (ESRB, PEGI, USK, CERO, ClassInd, GRAC, ACB and more) show on each game’s page in
-your region’s board, with their content descriptors, and a library filter keeps to games suitable
-at an age you pick. Ratings come from the stores’ own data; Steam and GOG ratings are learned
-when you open a game’s page, and unrated games are left out unless you include them.
+Age ratings (ESRB, PEGI, USK, CERO, ClassInd, GRAC, ACB and more) show on each game’s page using your regional board with content descriptors, and a library filter keeps the grid within the age threshold you choose.
 
-## Your own games, your own art
+## Your own games, installers and art
 
-Add any program as a game: a native app, a Windows game run through Wine, or a browser game, or
-drop its program, shortcut or folder onto the library. Added games keep their own description,
-developer, release date and genres, and you can change the title or the art of any game in the
-library. With your own free Twitch application, IGDB fills in the descriptions, genres, release
-dates and screenshots that store pages leave out, added games and ROMs above all, and adds its
-covers and artworks to the art picker. It is off by default, and a game is looked up only when
-you open it. VNDB does the same for visual novels without an account: descriptions without
-spoilers, release dates, developers, screenshots and covers, never a picture its users flag as
-explicit. Libraries from Heroic, Lutris, Bottles and Faugus Launcher import in one click, and on
-Windows so does Playnite’s.
+Click the **+ Add game** split button (or drag and drop a folder, shortcut or binary onto the library) to add native programs, Windows `.exe` or `.msi` installers, emulated ROMs or browser games. When you run a standalone Windows setup file inside a prefix, Irori scans the installed folder afterward, skips uninstallers and crash handlers, identifies the game executable (or offers a quick picker), infers clean titles from parent folders, and fills cover and hero art from Steam, Web search, local files or encrypted SteamGridDB credentials.
 
-## Your colours, your size
+With your own free Twitch app, opt-in IGDB lookups enrich missing descriptions, genres, dates and screenshots on demand; anonymous VNDB lookups do the same for visual novels with spoilers and explicit artwork filtered out. Libraries from Heroic (with optional 15-minute auto-sync), Lutris, Bottles, Faugus Launcher and Playnite (on Windows) import in one click.
 
-On KDE Plasma, COSMIC and Omarchy Irori follows your desktop’s theme; elsewhere it takes the
-system’s accent colour. Turn it on, and it follows the colours pywal, wallust or matugen take from
-your wallpaper. An `appearance.json` in the config folder lays your own colours over any theme,
-applied as you save it. <kbd>Ctrl</kbd> and <kbd>+</kbd>, <kbd>−</kbd> or <kbd>0</kbd> change the
-interface size, on top of the text size Linux or Windows asks for.
+## Your colors, your size
+
+On KDE Plasma, COSMIC and Omarchy Irori follows your desktop theme; elsewhere it adopts your system accent color. Optional wallpaper color sync works with pywal, wallust and matugen, and `appearance.json` lets you layer custom colors live. Press <kbd>Ctrl</kbd> with <kbd>+</kbd>, <kbd>-</kbd> or <kbd>0</kbd> to scale the interface cleanly.
 
 ## Built for big libraries
 
-Every long list in Irori is virtualized, so only the covers on screen exist at any moment. Cover
-art is decoded once into thumbnails on disk and held in a bounded GPU cache, and filtered and
-sorted lists are rebuilt only when the library changes, so scrolling through thousands of games
-stays smooth and memory stays flat.
+Every long list in Irori is virtualized so only visible covers exist in memory. Cover art is decoded once into disk thumbnails inside a bounded GPU cache, and filtered or sorted views rebuild only when inputs change, keeping scrolling smooth at thousands of games.

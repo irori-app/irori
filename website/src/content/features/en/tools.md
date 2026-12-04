@@ -1,51 +1,57 @@
 ---
-title: MangoHud, OptiScaler, ReShade and save backups
-seoTitle: 'Built-in MangoHud editor, OptiScaler setup, ReShade, RenoDX HDR and Ludusavi'
-description: 'Configure MangoHud with a live preview, install OptiScaler, ReShade and RenoDX HDR per game, and back up saves with one-click Ludusavi setup.'
+title: Split Studio MangoHud, Bento OptiScaler, ReShade and saves
+seoTitle: 'Built-in MangoHud studio, OptiScaler bento UI, ReShade, RenoDX HDR and Ludusavi'
+description: 'Tune MangoHud in a live Split Studio with one-click install, swap upscalers and frame gen in Bento OptiScaler, and install ReShade, RenoDX HDR and Ludusavi.'
 tag: Built-in tools
-summary: Live MangoHud editor, per-game OptiScaler and ReShade setup, RenoDX HDR mods and one-click Ludusavi save backups.
+summary: Split Studio MangoHud with live preview, Bento OptiScaler upscaler and frame gen setup, ReShade, RenoDX HDR and Ludusavi.
 icon: sliders
 screen: mangohud
-order: 8
-updated: 2026-12-01
-related: [playing, wine, performance]
+order: 6
+updated: 2026-12-03
+related: [playing, mods, wine]
 highlights:
-  - title: Live MangoHud editor
-    body: Tune FPS limits, presets, metrics and colors beside a pinned preview, with Steam launch option copy and paste help.
-  - title: Dedicated OptiScaler tab
-    body: Switch between DLSS, XeSS and FSR per game with Stable or Nightly releases, Mesa Auto FakeNVAPI and OptiPatcher.
+  - title: Split Studio MangoHud
+    body: Pinned live preview beside Metrics, Layout & shortcuts and Colors & hardware sub-tabs, with one-click Linux install.
+  - title: Bento OptiScaler UI
+    body: Swap DX12 and DX11/Vulkan upscalers, enable FSR 4 upgrades, toggle frame generation, FakeNVAPI and OptiPatcher per game.
+  - title: Frame pacing and FPS colors
+    body: Set Late or Early frame pacing, Vulkan/OpenGL VSync overrides and editable FPS color thresholds on a WCAG-checked hex wheel.
   - title: ReShade and RenoDX HDR
-    body: Install ReShade with automatic DLL selection or add native-grade HDR to older titles from RenoDX’s verified catalog.
-  - title: One-click Ludusavi setup
-    body: Install Ludusavi directly from Settings › Saves & backup and back up saves on demand, after sessions or mid-run.
-  - title: Smart Windows installers
-    body: Run .exe and .msi installers inside a dedicated prefix and let Irori detect the game executable automatically.
-  - title: Clean uninstall tracking
-    body: Every file Irori writes for OptiScaler, ReShade or RenoDX is hashed, so removing a tool leaves your own files intact.
+    body: Install ReShade with automatic DLL detection or add native-grade HDR from RenoDX’s digest-verified catalog.
+  - title: One-click Ludusavi backups
+    body: Install Ludusavi directly inside Settings › Saves & backup to back up and restore saves inside Wine and Proton prefixes.
+  - title: SHA-256 clean removal
+    body: Every file Irori writes for OptiScaler, ReShade or RenoDX is hashed so removing a tool leaves your own files untouched.
 ---
 
-## Live MangoHud editor
+## Split Studio MangoHud editor
 
-Under **Settings › In-game stats**, Irori includes a visual editor for MangoHud on Linux with a live preview pinned at the top of the page. Switch between dark, scene and bright preview backdrops, cycle through presets (`Minimal`, `Horizontal`, `Balanced`, `Full` or custom profiles), cap frame rates and toggle GPU, CPU, VRAM, RAM and frametime metrics without editing text config files by hand.
+Under **Settings › In-game stats** (and per game as **Inherit global**, **Custom** or **Disabled**), Irori gives Linux players a Split Studio MangoHud editor (plus Metal HUD configuration on macOS). A live HUD preview stays pinned beside three capsule sub-tabs (**Metrics**, **Layout & shortcuts** and **Colors & hardware**) with Dark, Scene and Bright backdrops and a preset cycle stepper.
 
-Games launched by Irori receive your MangoHud configuration automatically, and you can override profiles per game. For Steam games, the editor generates the exact launch options string with a copy button and a built-in paste guide.
+Pick from six quick presets (**Minimal (FPS)**, **Horizontal**, **Balanced**, **Full**, **Custom** and **Custom Horizontal**), cap frame rates with **Late** or **Early** frame pacing, override Vulkan or OpenGL VSync, set low and high FPS color thresholds on a live hex color wheel with WCAG contrast warnings, position the HUD on a visual monitor grid and cycle presets in game with a shortcut.
 
-## Dedicated OptiScaler sub-tab
+If MangoHud is not installed yet on Linux, click the one-click install button right inside the studio: Irori installs the Freedesktop Flatpak Vulkan layer inside Flatpak, or opens your distro’s package manager in a terminal with **Check again** on mutable desktops. For Steam games, ready-to-paste launch options sit stacked cleanly above copy and paste-guide buttons.
 
-Every Windows game’s **Performance** settings include a dedicated **OptiScaler** sub-tab (also reachable directly from <kbd>Ctrl</kbd> <kbd>K</kbd>). Install the Stable or Nightly release with one click, pick your GPU driver mode (`Mesa (Auto)` on AMD and Intel so games expose DLSS options, or `NVIDIA` on NVIDIA GPUs), choose the proxy DLL (`dxgi.dll` or an alternate file when ReShade already claims it), toggle **OptiPatcher** compatibility fixes and customize the overlay shortcut key.
+## Bento OptiScaler per-game setup
 
-Irori records hashes for the files it installs, so removing OptiScaler cleanly restores the game directory without touching your presets or mods.
+Open any Windows game’s **Performance › OptiScaler** sub-tab (or jump straight there with <kbd>Ctrl</kbd> <kbd>K</kbd>) to configure upscaling and frame generation inside three structured bento cards:
 
-## ReShade, RenoDX HDR and mod manager
+- The **Main** card picks **Stable** or **Nightly** releases, chooses your proxy DLL (`dxgi.dll` or an alternate file when ReShade already uses it, with a confirmation prompt before overwriting an existing proxy), toggles **Mesa (Auto)** with **FakeNVAPI** on AMD and Intel GPUs, turns on **OptiPatcher** (with a direct supported games link), detects Unity render APIs via `UnityPlayer.dll` and customizes the overlay key.
+- The **Upscaler** card swaps DX12 and DX11/Vulkan backends independently across **DLSS**, **FSR 2.1 / 2.2 / 3.1** and **XeSS**, toggles **Spoof DLSS (DXGI)** and enables **FSR 4 upgrade (Proton)** on RDNA 4 hardware.
+- The **Frame generation** card configures **FG Input** and **FG Output** across **DLSS-G**, **FSR FG**, **XeFG**, **OptiFG**, **Nukem’s** and NVIDIA Streamline spoofing.
 
-For Windows games Irori manages, you can install **ReShade** or **RenoDX** HDR mods directly from the game’s settings. Irori detects the right DLL from the game executable, checks ReShade’s compatibility list, warns when anticheat is present and verifies RenoDX release digests before writing anything.
+OptiScaler works on Irori-managed games and Steam Windows builds on Linux. Every written file is tracked by SHA-256 digest so removing OptiScaler restores the game folder cleanly without disturbing your presets or mods.
 
-The built-in mod manager installs archives, FOMOD packages, Thunderstore packs and Nexus Mods into isolated per-game folders with custom load order, using `fuse-overlayfs` on Linux when available so the base game folder stays untouched.
+## ReShade and RenoDX HDR
+
+Install **ReShade** or **RenoDX HDR** directly from a Windows game’s settings, including taking over existing manual ReShade installs and Steam titles. Irori inspects the game binary to choose the matching DLL, follows ReShade’s compatibility list, warns when anticheat is present and verifies RenoDX release digests before writing a file. Turning a tool off leaves your custom shader presets intact.
+
+Looking for full PC game modding across Thunderstore, GameBanana and Nexus Mods? See the dedicated [PC Mod Store](/features/mods/) page.
 
 ## One-click Ludusavi save backups
 
-In **Settings › Saves & backup**, click **Install Ludusavi** to fetch and wire up [Ludusavi](https://github.com/mtkennerly/ludusavi) inside Irori without leaving the app. Once installed, back up any game’s saves manually, automatically after each session or on an interval while you play, alongside full library backup and sync.
+Open **Settings › Saves & backup** and click **Install Ludusavi** on Linux x86-64, Apple silicon macOS or Windows to fetch and wire up [Ludusavi](https://github.com/mtkennerly/ludusavi) inside Irori. Back up any game’s saves on demand, after every session or on a timer while playing, restore straight into active Wine or Proton prefixes, export library backups as CSV or JSON, and sync your library across machines via a folder, WebDAV or rclone.
 
-## Guided Windows installers
+## Replay clips on Linux
 
-When you add a DRM-free Windows game from an `.exe` or `.msi` installer on Linux or macOS, Irori creates its Wine prefix, runs the setup program, watches the installed directory and identifies the main game executable for you automatically.
+Every game’s **Performance › Replay** sub-tab (and global defaults) configures [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/) to keep the last 15 seconds to 10 minutes in memory so you can save clips with a hotkey or controller Guide chord and play them back beside your screenshots.

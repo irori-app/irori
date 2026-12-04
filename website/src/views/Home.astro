@@ -5,6 +5,7 @@ import CoverWall from '../components/CoverWall.astro'
 import DownloadCta from '../components/DownloadCta.astro'
 import Faq from '../components/Faq.astro'
 import FeatureCard from '../components/FeatureCard.astro'
+import FlowShowcase from '../components/FlowShowcase.vue'
 import Handheld from '../components/Handheld.vue'
 import Hotspots from '../components/Hotspots.astro'
 import InstallTabs from '../components/InstallTabs.vue'
@@ -26,6 +27,7 @@ const latest = await getLatestRelease()
 const features = await entries('features', locale)
 const { themes, layouts, ...handheldLabels } = h.bigpicture.handheld
 const handheldShots = BIG_PICTURE_SHOTS.map((shot) => ({ ...shot, theme: themes[shot.theme], layout: layouts[shot.layout] }))
+const flowItems = h.flows.items.map((item) => ({ ...item, href: p(item.href) }))
 const guides = (await entries('guides', locale)).slice(0, 4)
 
 const figures = [
@@ -139,8 +141,27 @@ const website = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'I
     <Hotspots locale={locale} />
   </section>
 
+  <!-- Flows -->
+  <section id="flows" class="border-y border-grain bg-soot/60" aria-labelledby="flows-title">
+    <div class="gutter mx-auto max-w-7xl py-24 lg:py-32">
+      <div class="mb-10 flex max-w-2xl flex-col gap-3" data-reveal>
+        <p class="font-mono text-xs tracking-wide text-tatami">{h.flows.tag}</p>
+        <h2 id="flows-title" class="section-title">{h.flows.title}</h2>
+        <p class="text-smoke">{h.flows.body}</p>
+      </div>
+      <FlowShowcase
+        client:visible
+        label={h.flows.title}
+        items={flowItems}
+        pauseLabel={h.flows.pause}
+        playLabel={h.flows.play}
+        readMoreLabel={t.features.read}
+      />
+    </div>
+  </section>
+
   <!-- Features -->
-  <section class="gutter mx-auto max-w-7xl py-12 lg:py-16" aria-labelledby="features-title">
+  <section class="gutter mx-auto max-w-7xl py-20 lg:py-24" aria-labelledby="features-title">
     <div class="mb-10 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div class="flex max-w-2xl flex-col gap-3" data-reveal>
         <p class="tag">{h.features.tag}</p>

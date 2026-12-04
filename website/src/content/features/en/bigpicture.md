@@ -1,80 +1,66 @@
 ---
 title: Big Picture, made for the couch
-seoTitle: 'Big Picture mode, controller OSK and remapping for TV and Steam Deck'
-description: 'Irori’s Big Picture mode runs the launcher with a gamepad, adding a horizontal collection rail, virtual keyboard (OSK), 17-button remapping and 8 themes.'
+seoTitle: 'Big Picture mode with Obsidian glass UI, controller OSK and inline mods'
+description: 'Run your entire library from the couch with Obsidian glass Big Picture, a horizontal collection rail, docked OSK search, inline Mods, Prepare and eight themes.'
 tag: Big Picture
-summary: Full controller UI with translucent top bar, horizontal collection rail, virtual keyboard (OSK) and guided remapping.
+summary: Obsidian glass 10-foot UI with tabular clock, horizontal collection rail, docked OSK search, inline Mods and eight themes.
 icon: tv
 screen: bigpicture
-order: 9
-updated: 2026-12-01
-related: [emulators, library, playing]
+order: 11
+updated: 2026-12-03
+related: [controller, emulators, library]
 highlights:
-  - title: Eight themes, six layouts
-    body: Shelves, Spotlight, Cinema, Wall, Carousel or Compact, with a translucent top bar and shareable custom themes.
+  - title: Obsidian glass and eight themes
+    body: Translucent LB / Home / Library / RB top bar, tabular clock, ember tabs, eight themes, six layouts and TV scaling up to 200%.
   - title: Horizontal collection rail
-    body: Move along Continue playing, Installed and your pinned collections with their custom icons and colors.
-  - title: Controller virtual keyboard
-    body: Press Y to open a docked OSK that filters your active shelf or library live as you type with a gamepad.
-  - title: Guided 17-button remapping
-    body: Calibrate any controller interactively under Settings › Controller, with Xbox, PlayStation, DualSense, Switch Pro and Steam Deck hints.
-  - title: 2D desktop navigation
-    body: Drive the regular desktop window with a controller too, moving across the grid, header, sidebar and game page.
-  - title: In-game overlay (beta)
-    body: Adjust volume, view session screenshots, check achievements and add journal notes over the game without leaving it.
+    body: Glide across Continue playing, Installed, per-system shelves and your pinned collections with their custom icons and colors.
+  - title: Docked controller keyboard
+    body: Press Y in Home or Library to open an input-aware OSK with Alpha and Symbols layers that filters your games live.
+  - title: Inline Mods and Prepare
+    body: Toggle Vanilla mode, cycle mod profiles, switch individual mods and run Prepare for first launch straight from Game Details.
+  - title: Tabbed 10-foot Game Details
+    body: Cycle Overview & Media, Achievements, Compatibility and Details with LB and RB beside a left action dock and 16:9 media preview.
+  - title: In-game overlay and Steam Deck
+    body: Open automatically in Steam Deck Game Mode, and use the Guide overlay for volume, frame limits, replay clips and achievements.
 ---
 
-## The whole launcher, with a controller
+## The whole launcher, built for a controller
 
-Big Picture isn’t a separate app. Its translucent top-bar capsule switches between **Home** and **Library**, while the horizontal collection rail on **Cinema**, **Spotlight** and **Carousel** layouts moves directly across **Continue playing**, **Installed**, per-system shelves and your pinned custom collections with their icons and colors. Every screen stays usable with a controller, the arrow keys, Enter and Escape. Press the Guide button, or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd>, to open or close it from anywhere.
+Big Picture runs inside Irori itself, framed in Obsidian glass chrome with a translucent **LB / Home / Library / RB** top bar, a tabular clock and ember tab accents. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd>, press or hold Guide, or connect a controller to open it on a living-room TV or handheld.
 
-Press **Y** in Home or Library to open the docked **virtual keyboard (OSK)**, which adapts to your active input method and filters your current shelf or the full library live as you type. Game Details packs compatibility badges, collection pills, three KPI cards, 16:9 media previews and a left action dock onto one couch-readable screen.
+A horizontal collection rail puts **Continue playing**, **Installed**, per-system shelves and every non-empty custom collection (with its icon and color) on one sweep. Eight built-in themes, six layouts (**Shelves**, **Spotlight**, **Cinema**, **Wall**, **Carousel** and **Compact**), a theme editor with undo and redo, and TV scaling up to 200% adapt the screen to any display distance.
 
-Where Steam, the Xbox Game Bar or the pad itself keeps the Guide button, hold Start (or Select)
-for a second instead, or let a controller you connect open Big Picture. A mouse and its wheel work too, moving along each layout’s shelves. Its quick menu switches the
-sound output, and powers off, restarts, sleeps or logs out, after it stops running games so their sessions and
-saves are kept.
+## Live OSK search and 10-foot Game Details
 
-Outside Big Picture, full 2D controller navigation drives the desktop window, moving cleanly between the library grid, header controls, sidebar and settings. Under **Settings › Controller**, a guided 17-button remapping wizard lets you calibrate non-standard gamepads interactively.
+Press **Y** in Home or Library to bring up the docked **virtual keyboard (OSK)** with Alpha and Symbols layers that filters your active collection or full library live as you type with a gamepad.
 
-A game’s settings open over its page without leaving Big Picture, and its live log pages with
-the shoulder buttons and filters down to errors and warnings or the text you type.
+Open any title for a tabbed 10-foot **Game Details** screen (**Overview & Media**, **Achievements**, **Compatibility** and **Details** switched with `LB`/`RB`) featuring compatibility badges, collection pills, three KPI tiles, a 16:9 media preview and a left action dock. Right on the game page, use the inline **Mods** row to switch to **Vanilla**, cycle mod profiles or toggle individual mods without touching a mouse, and trigger **Prepare for first launch** before starting a Windows game.
 
-## The in-game overlay (beta)
+Game settings and live logs open cleanly over the page without leaving Big Picture, and the quick menu switches audio outputs or puts the machine to sleep, restarts or shuts down only after stopping running games cleanly so saves stay safe.
 
-Turn it on in Settings › Controller. Then the Guide button over a game Irori started
-opens a panel above the game instead of Big Picture; on Windows and macOS
-<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd> opens it too.
+## In-game overlay and Guide chords
 
-- Home controls the system volume and the game’s own volume, takes a screenshot, returns to Irori, or quits the game after confirming.
-- Screenshots displays every capture taken during the current session.
-- Achievements shows total progress, unlocks from this session and what is coming up next.
-- Journal holds today’s note for the running game.
+Turn on the in-game overlay in **Settings › Controller** (configured through the unified [Controller Hub](/features/controller/)) so pressing Guide or a custom Guide chord (including `Back + Start` on Windows, or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd> on Windows and macOS) opens a specular panel over your running game.
 
-Without opening it, Guide and RB takes a screenshot and Guide with Up or Down changes the
-volume. The overlay costs nothing while it is closed.
+- Adjust system volume, per-game volume and microphone levels directly from the overlay.
+- Control frame limits, save `gpu-screen-recorder` replay clips or press **Mark this moment** to bookmark a highlight.
+- Check session screenshots, earned achievements (with live in-game achievement toasts) and today’s play journal note.
 
-Where it can appear depends on the system:
+The overlay uses zero resources while closed. Where it can appear above a game depends on your OS:
 
 | | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| Over a fullscreen game | Yes on KDE Plasma, sway, Hyprland, COSMIC, niri and labwc; GNOME may keep it behind | Yes | Windowed and borderless games only; not over exclusive fullscreen Direct3D games |
-| Opens with | Guide | Guide, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd> | Guide (not on Xbox controllers, whose Guide belongs to the Game Bar), <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd> |
-| The game sees presses made in it | No, except games that read controllers through Steam Input or SDL’s HIDAPI | Yes | Yes |
-| Game volume | Yes | No, only the system’s | Yes |
+| Over a fullscreen game | Yes on KDE Plasma, sway, Hyprland, COSMIC, niri and labwc; GNOME may keep it behind | Yes | Windowed and borderless games; not exclusive fullscreen Direct3D |
+| Opens with | Guide or custom Guide chord | Guide, chord or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd> | Guide (non-Xbox), `Back + Start` or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd> |
+| Game sees overlay input | No, except games reading via Steam Input or SDL HIDAPI | Yes | Yes |
+| Per-game volume | Yes | System volume only | Yes |
 
-In Steam’s Game Mode Steam decides what is on screen, so the overlay isn’t visible there; use
-Steam’s overlay. On Linux, games Steam or another launcher starts get only the system volume.
+Inside Steam’s Game Mode, Steam controls overlay compositing so Steam’s own overlay handles that layer.
 
-## Steam Deck
+## Steam Deck and handhelds
 
-When Steam’s controller interface starts Irori (the Deck’s Game Mode, or Steam Big Picture),
-Irori opens in Big Picture and never starts hidden in the tray. A setting turns that off. Irori
-reads each press once alongside Steam Input: controllers Steam drives through its virtual
-controller are left alone, and key presses that echo a controller press are dropped.
+When launched from Steam Deck Game Mode or Steam Big Picture, Irori opens directly into Big Picture and skips hiding in the tray. Irori coordinates cleanly with Steam Input so controller presses are never double-counted, and desktop mode also supports full 2D controller navigation whenever you want to drive the regular window from a gamepad.
 
-## Calm by design
+## Quiet while you browse
 
-Controllers are read on a dedicated thread that blocks until an event arrives, so Big Picture uses
-no CPU while you decide what to play. The window is opaque in Big Picture, which also spares your
-compositor the work of blurring what is behind it.
+Controller input runs on a dedicated blocking thread that wakes only on actual input events, keeping idle CPU near zero while you pick a game.

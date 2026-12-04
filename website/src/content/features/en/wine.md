@@ -1,92 +1,67 @@
 ---
 title: Wine, Proton and Game Porting Toolkit, managed for you
 seoTitle: 'Wine and Proton manager for Linux, CrossOver and GPTK on macOS'
-description: 'Manage GE-Proton, Proton-CachyOS, UMU-Proton, DW-Proton, Proton-EM, Proton-Sarek and Wine on Linux, plus GPTK and CrossOver on macOS, with rollback.'
+description: 'Manage GE-Proton, Proton-CachyOS, Proton-Wineland, UMU-Proton, DW-Proton, Proton-EM, Proton-Sarek and macOS GPTK builds with Steam linking and rollback.'
 tag: Wine and Proton
-summary: Two-view Wine manager with GE-Proton, Proton-CachyOS, UMU-Proton, Steam linking, auto-updates and rollback.
+summary: Responsive Wine manager with nine Linux runtime families, macOS GPTK, Steam linking, -latest auto-updates and rollback.
 icon: wine
 screen: wine
-order: 4
-updated: 2026-12-01
+order: 5
+updated: 2026-12-03
 related: [playing, tools, downloads]
 highlights:
-  - title: Eight Linux runtime families
-    body: Download GE-Proton, Proton-CachyOS, UMU-Proton, DW-Proton, Proton-EM, Proton-Sarek, Wine-GE and Kron4ek directly.
-  - title: Two-view manager
-    body: Switch cleanly between Builds and Prefixes, with Folders & options right in the header.
+  - title: Nine Linux runtime families
+    body: Download GE-Proton, Proton-CachyOS, Proton-Wineland, UMU-Proton, DW-Proton, Proton-EM, Proton-Sarek, Wine-GE and Kron4ek directly.
+  - title: Responsive Builds and Prefixes
+    body: Side-by-side installed and downloadable catalogs adapted for wide displays, plus searchable prefix management and cleanup.
   - title: Share Proton with Steam
-    body: Link your Irori-managed Proton builds into Steam’s compatibilitytools.d with one toggle.
-  - title: Auto-update with rollback
-    body: Keep -latest builds updated daily in place while keeping the previous build ready for one-click rollback.
+    body: Link Irori-managed Proton builds into Steam’s compatibilitytools.d using stable names for -latest channels.
+  - title: Rolling -latest with rollback
+    body: Pinned -latest builds update automatically while saving the previous version beside them for one-click rollback.
   - title: macOS, three ways
-    body: Game Porting Toolkit, Wine-Crossover and Wine-Staging-macOS, or your CrossOver and Whisky installs.
-  - title: Windows programs in a prefix
-    body: Open an .exe, .msi, .bat or .reg file with Irori and pick which game’s prefix runs it.
+    body: Game Porting Toolkit, Wine-Crossover and Wine-Staging-macOS, plus CrossOver bottle support and Rosetta checks.
+  - title: Prefix runner with live logs
+    body: Open .exe, .msi, .bat or .reg files in any game’s prefix and track them as active sessions with live logs.
 ---
 
 ## The right runtime on every system
 
-Irori keeps the system running the launcher apart from each game’s own platform. A Windows game
-needs Wine on Linux and macOS and runs directly on Windows. Native macOS, Linux and browser games
-skip Wine entirely, and a game built for another native system is refused before launch instead
-of failing mysteriously.
+Irori separates the OS running the launcher from each game’s target platform. Windows games run through Wine, Proton or umu on Linux and macOS and run natively on Windows. Native Linux, macOS and browser games skip Wine completely, and a native build for another OS is blocked before launch with a clear message instead of failing silently.
 
 | System | Native games | Windows games | Builds Irori downloads |
 | --- | --- | --- | --- |
-| Linux x86-64 | Linux, browser | Wine, Proton or umu | GE-Proton, Proton-CachyOS, UMU-Proton, DW-Proton, Proton-EM, Proton-Sarek, Wine-GE, Kron4ek |
-| Linux arm64 | Linux, browser; x86 programs through FEX, Box64 or qemu-user | Proton with FEX built in | GE-Proton, Proton-CachyOS |
+| Linux x86-64 | Linux, browser | Wine, Proton or umu | GE-Proton, Proton-CachyOS, Proton-Wineland, UMU-Proton, DW-Proton, Proton-EM, Proton-Sarek, Wine-GE, Kron4ek |
+| Linux arm64 | Linux, browser; x86 through FEX, Box64 or qemu-user | Proton with FEX built in | GE-Proton, Proton-CachyOS |
 | macOS on Intel | macOS, browser | Wine, CrossOver | Wine-Crossover, Wine-Staging-macOS |
 | macOS on Apple silicon | macOS, browser | Wine, CrossOver, Whisky, Game Porting Toolkit | Game Porting Toolkit, Wine-Crossover, Wine-Staging-macOS |
 | Windows x64 and arm64 | Windows, browser | Runs natively | None needed |
 
-## Linux
+## Linux Wine Manager
 
-The two-view **Wine manager** separates **Builds** (installed and downloadable runtimes side by side) from **Prefixes**, with **Folders & options** right in the header. Download **GE-Proton**, **Proton-CachyOS**, **UMU-Proton**, **DW-Proton**, **Proton-EM**, **Proton-Sarek**, **Wine-GE** and **Kron4ek** builds, alongside builds already installed by your system, Steam, Lutris and Bottles.
+The **Wine manager** splits cleanly into **Builds** and **Prefixes**, topped with a quick-controls strip for your default runner, Steam Proton sharing, `-latest` auto-updates and **Folders & options**. On standard and ultrawide monitors (`16:9`, `21:9` and `32:9`), installed builds sit beside a responsive downloadable catalog with a pinned rolling `-latest` channel card.
 
-Turn on **Share Proton with Steam** to link Irori-managed Proton builds directly into `compatibilitytools.d` so Steam games can use them too. DXVK, VKD3D-Proton, DXVK-NVAPI, gamescope, MangoHud, GameMode, umu and the Steam runtime are handled for you.
+Irori downloads **GE-Proton** (including RTSP builds), **Proton-CachyOS**, **Proton-Wineland**, **UMU-Proton**, **DW-Proton**, **Proton-EM**, **Proton-Sarek**, **Wine-GE** and **Kron4ek**, while also discovering system, Steam, Lutris and Bottles runtimes through origin filters and watched folder chips.
 
-On arm64, Windows games run with the arm64 builds of GE-Proton and Proton-CachyOS, which carry
-FEX inside Wine. An x86 program, a native Linux game or an x86 Wine build, needs an emulator
-registered with the system, such as FEX, Box64 or qemu-user; without one, Irori says so and
-links to FEX instead of starting a program that can only fail.
+Turn on **Share Proton with Steam** to register Irori-managed Proton builds inside `compatibilitytools.d` with stable names for `-latest` builds so Steam games keep working after updates. DXVK, VKD3D-Proton, DXVK-NVAPI, umu, NTSync, 10 GB shader cache sizing, gamescope, MangoHud and GameMode are wired in for you.
+
+On Linux arm64, Windows games run on arm64 builds of GE-Proton and Proton-CachyOS carrying FEX inside Wine. For native x86 binaries, Irori checks for FEX, Box64 or qemu-user before launch and explains what is missing instead of failing blindly.
 
 ## macOS
 
-Irori downloads Game Porting Toolkit, Wine-Crossover and Wine-Staging-macOS, and discovers Wine
-app bundles, Homebrew installs, CrossOver and CrossOver Preview, and Whisky’s Wine. Game Porting
-Toolkit builds need Apple silicon and macOS 14 or later; Intel Wine on Apple silicon needs
-Rosetta 2, which Irori checks before it sets up a prefix.
+Irori downloads **Game Porting Toolkit**, **Wine-Crossover** and **Wine-Staging-macOS**, and detects Homebrew Wine, CrossOver, CrossOver Preview and Whisky installations. Game Porting Toolkit builds require Apple silicon and macOS 14 or later, and Intel Wine builds verify Rosetta 2 before creating a prefix.
 
-To use the CrossOver app, create a bottle in CrossOver first and name it in the game’s Wine
-settings. Irori runs the game in that bottle and never deletes a shared CrossOver bottle.
-Retina mode makes Wine, CrossOver and Game Porting Toolkit render at your display’s full
-resolution.
+Standalone Windows installers launched from `Downloads`, `Desktop` or `Documents` stage into Irori’s cache directory (stripping `com.apple.quarantine`) with proper macOS folder access prompts, cancellable `wineserver --wait` handling and an **Open log** button if an installer fails. CrossOver bottles stay untouched when you remove a game, and Retina mode renders supported builds at full display resolution.
 
-## Windows files and links in a game’s prefix
+## Windows files and links inside a prefix
 
-On Linux and macOS, a Windows program, installer, batch or registry file (`.exe`, `.msi`, `.bat`,
-`.cmd`, `.reg`) opened with Irori asks which installed Windows game’s prefix should run it, most
-recently played first, then runs it there with that game’s Wine build and settings. Irori shows
-up under Open With; on Linux a button in Settings makes it the default for these files, and on
-a Mac Finder’s Get Info does.
+On Linux and macOS, opening a Windows `.exe`, `.msi`, `.bat`, `.cmd`, `.reg` file or a prefix-registered URI with Irori asks which installed Windows game’s prefix should run it (most recently played first), then launches it with that game’s Wine build and environment.
 
-A link that a Windows program registered in its prefix, such as a game client’s own `someapp://`
-invite, works the same way: hand it to Irori and pick the game whose prefix opens it. Nothing
-runs until you pick a game, and Irori never takes over a link type for itself. Steam, third-party
-launcher and emulated games aren’t offered, because their prefixes belong to someone else.
+Irori tracks that launch as an active session on the game’s page, exposing live logs, a working **Stop** button and log appending if you open a second file in the same prefix.
 
 ## Windows
 
-Windows games run as they are, on x64 and arm64. Added apps, before- and after-launch scripts
-and programs started alongside a game may also be PowerShell (`.ps1`) or Windows Script Host
-(`.vbs`, `.js`, `.wsf`) scripts. A Windows game’s arguments are split by Windows’ own rules
-everywhere, so paths with backslashes survive under Wine too.
+Windows games run directly on x64 and arm64 with zero compatibility layers. Pre-launch scripts, post-launch scripts and companion apps also support PowerShell (`.ps1`) and Windows Script Host (`.vbs`, `.js`, `.wsf`) files, and Windows argument quoting rules are preserved everywhere.
 
-## Updates you can undo
+## Rolling updates with one-click rollback
 
-Wine builds, DXVK, VKD3D-Proton, DXVK-NVAPI, umu and the anticheat runtimes are checked once a
-session and daily in **Downloads** and inside the **Wine manager**. Turn on **Auto-update -latest builds** to keep rolling builds fresh automatically; whenever a build updates in place, Irori keeps the previous version beside it so you can click **Roll back** if a game stops working.
-
-A runtime being available doesn’t guarantee a game works: DRM, anticheat, graphics APIs and the
-chosen runtime still matter. Irori shows ProtonDB, Steam Deck and anticheat information on each
-game’s page to help you decide, and its launch troubleshooter explains the most common failures.
+Wine builds, DXVK, VKD3D-Proton, DXVK-NVAPI, umu and anticheat runtimes check for updates once per session and daily in **Downloads** and the **Wine manager**. With **Auto-update -latest builds** turned on, rolling channels update in place while marking **Previous build saved for rollback** beside them so you can revert in one click if a new build causes a regression.
