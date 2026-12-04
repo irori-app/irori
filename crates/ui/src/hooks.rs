@@ -161,6 +161,9 @@ pub struct Hooks {
     pub open_log_sheet: Option<GameFn>,
     /// Open the unified PC Mod Store pre-focused on one game (the manage feature).
     pub open_mod_store: Option<GameFn>,
+    /// Navigate directly to `Stores > Steam` (for example from a Windows-only
+    /// Steam game's macOS bottle setup CTA).
+    pub open_steam_store: Option<OpenFn>,
     /// Open the "Add game" dialog pre-filled for a local file or folder
     /// (lives in the library feature, which the manage feature doesn't depend on).
     pub add_to_library: Option<PathFn>,
@@ -501,6 +504,19 @@ pub fn open_mod_store(id: GameId, window: &mut Window, cx: &mut App) {
         .and_then(|h| h.open_mod_store.clone())
     {
         open(id, window, cx);
+    } else {
+        crate::navigate(crate::Route::Stores, cx);
+    }
+}
+
+/// Navigate directly to `Stores > Steam` when the manage feature hook is
+/// installed, falling back to `Route::Stores`.
+pub fn open_steam_store(window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_steam_store.clone())
+    {
+        open(window, cx);
     } else {
         crate::navigate(crate::Route::Stores, cx);
     }

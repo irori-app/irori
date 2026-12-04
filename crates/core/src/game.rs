@@ -429,6 +429,9 @@ pub struct ExtraInfo {
     /// (Steam's Metacritic, IGDB's critics' rating).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub score: Option<CriticScore>,
+    /// Operating systems the store page lists builds for (Steam `platforms`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_platforms: Vec<InstallPlatform>,
 }
 
 /// A critics' score, 0–100, and who gives it.

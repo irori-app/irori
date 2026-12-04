@@ -160,10 +160,16 @@ impl StoresTab {
     }
 }
 
-struct StoresTabSignal(Entity<Option<(StoresTab, Option<GameId>)>>);
+struct StoresTabRequest {
+    tab: StoresTab,
+    game: Option<GameId>,
+    runner: Option<Runner>,
+}
+
+struct StoresTabSignal(Entity<Option<StoresTabRequest>>);
 impl gpui_kit::Global for StoresTabSignal {}
 
-fn tab_signal(cx: &mut gpui_kit::App) -> Entity<Option<(StoresTab, Option<GameId>)>> {
+fn tab_signal(cx: &mut gpui_kit::App) -> Entity<Option<StoresTabRequest>> {
     if let Some(h) = cx.try_global::<StoresTabSignal>() {
         return h.0.clone();
     }
@@ -181,7 +187,25 @@ pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
     };
     let sig = tab_signal(cx);
     sig.update(cx, |pending, cx| {
-        *pending = Some((parsed, None));
+        *pending = Some(StoresTabRequest {
+            tab: parsed,
+            game: None,
+            runner: None,
+        });
+        cx.notify();
+    });
+}
+
+/// Open `Stores > Stores` pre-selected on `runner` (for example `Runner::Steam`
+/// from the Game Page's macOS Steam bottle CTA).
+pub fn request_store_runner(runner: Runner, cx: &mut gpui_kit::App) {
+    let sig = tab_signal(cx);
+    sig.update(cx, |pending, cx| {
+        *pending = Some(StoresTabRequest {
+            tab: StoresTab::Stores,
+            game: None,
+            runner: Some(runner),
+        });
         cx.notify();
     });
 }
@@ -190,7 +214,11 @@ pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
 pub fn request_mod_store(game: Option<GameId>, cx: &mut gpui_kit::App) {
     let sig = tab_signal(cx);
     sig.update(cx, |pending, cx| {
-        *pending = Some((StoresTab::Mods, game));
+        *pending = Some(StoresTabRequest {
+            tab: StoresTab::Mods,
+            game,
+            runner: None,
+        });
         cx.notify();
     });
 }
@@ -230,8 +258,8 @@ impl StoresView {
                 this.sync_mod_store(cx);
             }),
             cx.observe_in(&sig, window, |this, sig, window, cx| {
-                if let Some((tab, game)) = sig.update(cx, |p, _| p.take()) {
-                    this.select_tab_with_game(tab, game, window, cx);
+                if let Some(req) = sig.update(cx, |p, _| p.take()) {
+                    this.select_tab_with_target(req.tab, req.game, req.runner, window, cx);
                 }
             }),
         ];
@@ -245,25 +273,32 @@ impl StoresView {
             mod_store: None,
             _subscriptions: subscriptions,
         };
-        if let Some((tab, game)) = sig.update(cx, |p, _| p.take()) {
-            this.select_tab_with_game(tab, game, window, cx);
+        if let Some(req) = sig.update(cx, |p, _| p.take()) {
+            this.select_tab_with_target(req.tab, req.game, req.runner, window, cx);
         }
         this
     }
 
     fn select_tab(&mut self, tab: StoresTab, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_tab_with_game(tab, None, window, cx);
+        self.select_tab_with_target(tab, None, None, window, cx);
     }
 
-    fn select_tab_with_game(
+    fn select_tab_with_target(
         &mut self,
         tab: StoresTab,
         game: Option<GameId>,
+        runner: Option<Runner>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match tab {
-            StoresTab::Stores => self.tab = StoresTab::Stores,
+            StoresTab::Stores => {
+                self.tab = StoresTab::Stores;
+                if let Some(runner) = runner {
+                    self.accounts
+                        .update(cx, |a, cx| a.select_store_runner(runner, cx));
+                }
+            }
             StoresTab::Deals if self.deals.is_some() => self.tab = StoresTab::Deals,
             StoresTab::News if news_shown(cx) => {
                 self.tab = StoresTab::News;

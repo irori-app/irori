@@ -116,7 +116,7 @@ Irori collects zero telemetry, embeds no analytics SDKs, and does not upload cra
 Network requests fall into four categories (enforced in CI by [`.github/scripts/check_security_domains.py`](.github/scripts/check_security_domains.py)):
 
 1. Store backends and third-party launchers you sign in to or enable:
-   - Steam (`store.steampowered.com`, `api.steampowered.com`, `login.steampowered.com`, `steamcommunity.com`, `steamstatic.com`, `steamdb.info`)
+   - Steam (`store.steampowered.com`, `api.steampowered.com`, `login.steampowered.com`, `steamcommunity.com`, `steamstatic.com`, `steamdb.info`), including explicit 1-click download of Valve's official Windows `SteamSetup.exe` (`cdn.fastly.steamstatic.com`) on macOS when the user creates a managed Windows Steam prefix (never downloaded silently; bottle `libraryfolders.vdf` translation rejects `..` traversal and scoped bottle shutdown never touches native macOS Steam)
    - Epic Games (`epicgames.com`, `heroic.legendary.gl`)
    - GOG (`gog.com`, `gog-statics.com`)
    - Amazon Games (`amazon.com`, `gaming.amazon.com`)

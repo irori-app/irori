@@ -5,9 +5,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, IntoElement, ParentElement, Styled, Window, div, rems,
+    AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement,
+    Styled, Window, div, rems,
 };
-use irori_core::{GameInfo, StatusKind};
+use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner, StatusKind};
 use irori_ui::components::ProgressSummary;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
@@ -151,6 +152,47 @@ impl GamePage {
                     .into_any_element(),
             );
         }
+        let bottle_active = m
+            .settings
+            .read(cx)
+            .app
+            .mac_steam_bottle
+            .as_ref()
+            .is_some_and(|b| b.is_active());
+        if needs_mac_steam_bottle_cta(
+            cfg!(target_os = "macos"),
+            game,
+            self.extra.ready(),
+            bottle_active,
+        ) {
+            return Some(
+                h_flex()
+                    .debug_selector(|| "game-mac-steam-bottle-cta".into())
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(t("game.steam_bottle.cta_hint")),
+                    )
+                    .child(
+                        Button::new("setup-mac-steam-bottle")
+                            .small()
+                            .outline()
+                            .icon(IconName::Package)
+                            .label(t("game.steam_bottle.cta_button"))
+                            .on_click(|_, window, cx| {
+                                irori_ui::hooks::open_steam_store(window, cx);
+                            }),
+                    )
+                    .into_any_element(),
+            );
+        }
         let lib = m.library.read(cx);
         let played_before = lib.playtime_minutes(&self.id) > 0
             || lib
@@ -245,5 +287,127 @@ impl GamePage {
             );
         }
         None
+    }
+}
+
+/// Whether the Game Page should show the 1-click "Set up Windows Steam bottle"
+/// CTA: on macOS, when viewing a Windows-only Steam game and no Windows Steam
+/// bottle is currently active.
+pub(crate) fn needs_mac_steam_bottle_cta(
+    is_macos: bool,
+    game: &GameInfo,
+    extra: Option<&ExtraInfo>,
+    bottle_active: bool,
+) -> bool {
+    if !is_macos || bottle_active || game.runner() != Runner::Steam {
+        return false;
+    }
+    if game.is_installed && game.installed_platform() == Some(InstallPlatform::Windows) {
+        return true;
+    }
+    if let Some(info) = extra {
+        if !info.supported_platforms.is_empty() {
+            return info.supported_platforms.contains(&InstallPlatform::Windows)
+                && !info.supported_platforms.contains(&InstallPlatform::Mac);
+        }
+        if !info.requirements.is_empty() {
+            let has_win = info
+                .requirements
+                .iter()
+                .any(|r| r.title.eq_ignore_ascii_case("Windows"));
+            let has_mac = info
+                .requirements
+                .iter()
+                .any(|r| r.title.eq_ignore_ascii_case("macOS"));
+            if has_win && !has_mac {
+                return true;
+            }
+        }
+    }
+    !game.platforms.is_empty()
+        && game.platforms.contains(&InstallPlatform::Windows)
+        && !game.platforms.contains(&InstallPlatform::Mac)
+}
+
+#[cfg(test)]
+mod tests {
+    use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Requirement, Runner};
+
+    use super::needs_mac_steam_bottle_cta;
+
+    fn steam_game() -> GameInfo {
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "1245620".into(),
+            title: "ELDEN RING".into(),
+            platforms: vec![InstallPlatform::Mac],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn shows_cta_only_for_windows_only_steam_games_on_macos_without_bottle() {
+        let game = steam_game();
+        let win_only = ExtraInfo {
+            supported_platforms: vec![InstallPlatform::Windows],
+            ..Default::default()
+        };
+        let mac_and_win = ExtraInfo {
+            supported_platforms: vec![InstallPlatform::Windows, InstallPlatform::Mac],
+            ..Default::default()
+        };
+
+        assert!(needs_mac_steam_bottle_cta(
+            true,
+            &game,
+            Some(&win_only),
+            false
+        ));
+        assert!(!needs_mac_steam_bottle_cta(
+            false,
+            &game,
+            Some(&win_only),
+            false
+        ));
+        assert!(!needs_mac_steam_bottle_cta(
+            true,
+            &game,
+            Some(&win_only),
+            true
+        ));
+        assert!(!needs_mac_steam_bottle_cta(
+            true,
+            &game,
+            Some(&mac_and_win),
+            false
+        ));
+
+        // Falls back to store requirements when supported_platforms is absent.
+        let req_win_only = ExtraInfo {
+            requirements: vec![Requirement {
+                title: "Windows".into(),
+                minimum: "Windows 10".into(),
+                recommended: String::new(),
+            }],
+            ..Default::default()
+        };
+        assert!(needs_mac_steam_bottle_cta(
+            true,
+            &game,
+            Some(&req_win_only),
+            false
+        ));
+
+        // Non-Steam games never show the Steam bottle CTA.
+        let gog = GameInfo {
+            runner: Some(Runner::Gog),
+            ..game
+        };
+        assert!(!needs_mac_steam_bottle_cta(
+            true,
+            &gog,
+            Some(&win_only),
+            false
+        ));
     }
 }

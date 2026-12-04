@@ -24,6 +24,7 @@
 
 mod account;
 mod achievements;
+pub mod bottle;
 mod client;
 mod client_library;
 mod compat;
@@ -45,14 +46,15 @@ use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use irori_core::{
     ClientAction, Event, EventBus, ExtraInfo, GameId, GameInfo, InstallInfo, InstallInfoQuery,
-    InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, MAIN_ACCOUNT, OpContext,
-    Outcome, Paths, RemoveArgs, Runner, SessionExpired, SettingsFn, Store, StoreAccount,
-    UpdateRequest, UserInfo,
+    InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, MAIN_ACCOUNT,
+    MacSteamBottleConfig, OpContext, Outcome, Paths, RemoveArgs, Runner, SessionExpired,
+    SettingsFn, Store, StoreAccount, UpdateRequest, UserInfo,
 };
 use irori_steam_api::{Client, Endpoints};
 use parking_lot::{Mutex, RwLock};
 
 use account::{AccountFiles, LibraryCache, LibraryGame, RemoteArt, Session};
+pub use bottle::DetectedBottle;
 use client::ClientLink;
 use client_library::{ClientCache, ClientFiles, ClientSettings};
 pub use client_library::{ClientLibraryError, ClientLibraryMode, ClientLibraryState};
@@ -89,8 +91,11 @@ struct Library {
     by_app: HashMap<String, Arc<GameInfo>>,
     /// Manifest of each installed game, by app ID.
     manifests: HashMap<String, PathBuf>,
-    /// Installed games Steam runs as Windows builds through Proton.
+    /// Installed games Steam runs as Windows builds through Proton or a macOS
+    /// Windows Steam bottle.
     windows_builds: HashSet<String>,
+    /// Installed games located inside the configured macOS Windows Steam bottle.
+    bottle_apps: HashSet<String>,
     /// Games Steam's cache has no cover for.
     missing_art: Vec<String>,
     /// Irori could read which games are hidden in Steam.
@@ -272,6 +277,55 @@ impl SteamStore {
     /// platform's default location.
     pub fn steam_dir_path(&self) -> PathBuf {
         self.steam_dir()
+    }
+
+    /// Configured and enabled macOS Windows Steam bottle (active on macOS, or
+    /// in offline unit tests that explicitly configure one).
+    pub fn active_mac_bottle_config(&self) -> Option<MacSteamBottleConfig> {
+        if !(cfg!(target_os = "macos") || cfg!(test)) {
+            return None;
+        }
+        bottle::active_bottle_config(&(self.settings)())
+    }
+
+    /// Auto-detect existing macOS Windows Steam bottles (CrossOver, Whisky,
+    /// and Irori-managed `<prefixes>/Steam`) off the UI/async worker thread.
+    pub async fn detect_mac_bottles(&self) -> Vec<DetectedBottle> {
+        let app = (self.settings)();
+        tokio::task::spawn_blocking(move || bottle::detect_bottles(&app))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Open the Windows Steam client inside the configured macOS Steam bottle.
+    pub async fn open_mac_bottle_steam(&self) -> Result<()> {
+        let app = (self.settings)();
+        let cfg = self
+            .active_mac_bottle_config()
+            .context("No Windows Steam bottle is configured")?;
+        let runtime = bottle::select_runtime_for_bottle(&app, &cfg)?;
+        let cmd = bottle::open_steam_command(&cfg, &app, &runtime)?;
+        self.opener
+            .open(&cmd)
+            .await
+            .context("Windows Steam in the bottle did not open")
+    }
+
+    /// Politely shut down ONLY the Windows Steam instance inside the configured
+    /// macOS bottle without affecting native macOS Steam.
+    pub async fn shutdown_mac_bottle_steam(&self) -> Result<()> {
+        let app = (self.settings)();
+        let cfg = self
+            .active_mac_bottle_config()
+            .context("No Windows Steam bottle is configured")?;
+        bottle::shutdown_bottle_steam(&cfg, &app).await
+    }
+
+    /// Explicitly download `SteamSetup.exe` and install Windows Steam into a
+    /// managed `<prefixes>/Steam` prefix using the best available macOS runtime.
+    pub async fn create_managed_mac_bottle(&self, ctx: &OpContext) -> Result<MacSteamBottleConfig> {
+        let app = (self.settings)();
+        bottle::create_managed_bottle(&app, None, ctx).await
     }
 
     /// SteamID64s in Steam's local `loginusers.vdf` that have "Remember my
@@ -485,6 +539,9 @@ impl SteamStore {
         let dir = self.steam_dir();
         let local_enabled = self.local_enabled();
         let installs = self.steam_installs();
+        let bottle_prefix = self
+            .active_mac_bottle_config()
+            .map(|c| c.expanded_prefix_path());
         let account_games = self.merged_account_games();
         let client = self.client_games();
         let steamids: Vec<String> = self
@@ -494,15 +551,27 @@ impl SteamStore {
             .map(|s| s.session.steamid.clone())
             .collect();
         let (found, apps, art, hidden, local_users) = tokio::task::spawn_blocking(move || {
-            let local_users: HashMap<String, LocalSteamUser> =
+            let bottle_steam_dir = bottle_prefix
+                .as_deref()
+                .and_then(bottle::steam_dir_in_bottle);
+            let mut local_users: HashMap<String, LocalSteamUser> =
                 compat::login_switch::local_users(&dir)
                     .into_iter()
                     .map(|u| (u.steamid.clone(), u))
                     .collect();
+            if let Some(bdir) = &bottle_steam_dir {
+                for u in compat::login_switch::local_users(bdir) {
+                    local_users.entry(u.steamid.clone()).or_insert(u);
+                }
+            }
             if !local_enabled {
                 return (false, Vec::new(), HashMap::new(), None, local_users);
             }
-            let found = dir.join("steamapps").is_dir();
+            let native_found = dir.join("steamapps").is_dir();
+            let bottle_found = bottle_steam_dir
+                .as_deref()
+                .is_some_and(|d| bottle::resolve_case_insensitive(d, &["steamapps"]).is_dir());
+            let found = native_found || bottle_found;
             let hidden = if steamids.is_empty() {
                 hidden::user_dir(&dir, None).and_then(|u| hidden::hidden_apps(&u))
             } else {
@@ -516,14 +585,31 @@ impl SteamStore {
                 }
                 combined
             };
-            let apps = scan::installed_apps(&installs);
+            let native_apps = scan::installed_apps(&installs);
+            let bottle_apps = bottle_prefix
+                .as_deref()
+                .map(scan::installed_apps_in_bottle)
+                .unwrap_or_default();
+            let apps = scan::merge_installed_apps(native_apps, bottle_apps);
             let ids = apps
                 .iter()
                 .map(|a| a.app_id.as_str())
                 .chain(account_games.iter().map(|g| g.app_id.as_str()))
                 .chain(client.games.iter().map(|g| g.app_id.as_str()));
             let art: HashMap<String, LocalArt> = ids
-                .map(|id| (id.to_string(), scan::local_art(&dir, id)))
+                .map(|id| {
+                    let mut local = scan::local_art(&dir, id);
+                    if let Some(bdir) = &bottle_steam_dir
+                        && local.cover.is_none()
+                    {
+                        let b_art = scan::local_art(bdir, id);
+                        local.cover = local.cover.or(b_art.cover);
+                        local.hero = local.hero.or(b_art.hero);
+                        local.logo = local.logo.or(b_art.logo);
+                        local.header = local.header.or(b_art.header);
+                    }
+                    (id.to_string(), local)
+                })
                 .collect();
             (found, apps, art, hidden, local_users)
         })
@@ -605,12 +691,18 @@ impl SteamStore {
             .filter(|a| a.windows_build)
             .map(|a| a.app_id.clone())
             .collect();
+        let bottle_apps = apps
+            .iter()
+            .filter(|a| a.in_bottle)
+            .map(|a| a.app_id.clone())
+            .collect();
         *self.library.write() = Arc::new(Library {
             found,
             games,
             by_app,
             manifests,
             windows_builds,
+            bottle_apps,
             missing_art,
             hidden_known,
         });
@@ -834,10 +926,18 @@ impl SteamStore {
             *self.watcher.lock() = None;
             return;
         }
-        let folders: Vec<PathBuf> = scan::libraries(&self.steam_installs())
+        let mut folders: Vec<PathBuf> = scan::libraries(&self.steam_installs())
             .into_iter()
             .map(|l| l.join("steamapps"))
             .collect();
+        if let Some(cfg) = self.active_mac_bottle_config() {
+            for lib in bottle::bottle_libraries(&cfg.expanded_prefix_path()) {
+                let sa = bottle::resolve_case_insensitive(&lib, &["steamapps"]);
+                if sa.is_dir() && !folders.contains(&sa) {
+                    folders.push(sa);
+                }
+            }
+        }
         let mut slot = self.watcher.lock();
         if slot.as_ref().is_some_and(|(f, _)| *f == folders) {
             return;
@@ -1516,11 +1616,12 @@ impl Store for SteamStore {
         if !game.is_installed {
             bail!("{} isn't installed. Install it in Steam first.", game.title);
         }
-        let (manifest, windows_build) = {
+        let (manifest, windows_build, in_bottle) = {
             let library = self.library.read();
             (
                 library.manifests.get(app_name).cloned().unwrap_or_default(),
                 library.windows_builds.contains(app_name),
+                library.bottle_apps.contains(app_name),
             )
         };
         let args = client::game_args(
@@ -1529,22 +1630,43 @@ impl Store for SteamStore {
             cfg!(windows) || windows_build,
         );
         let install_path = game.install.as_ref().map(|i| i.install_path.clone());
-        if self.account_slots.read().len() > 1
-            && matches!(self.opener, client::Opener::System)
-            && let Some(target_slot) = self.resolve_launch_account(app_name)
-        {
-            let other_running = self.active_watches.load(Ordering::SeqCst) > 0;
-            compat::prepare_account_for_launch(
-                &self.steam_dir(),
-                &target_slot.session.steamid,
-                other_running,
-            )
-            .await?;
-        }
-        // Steam is handed the game here, detached, rather than started as the
-        // session's program: a Steam this starts must not end with the
-        // session or depend on Irori.
-        let commands = client::launch_commands(&self.steam_dir(), &game.app_name, &args).await;
+        let commands = if in_bottle {
+            let app_settings = (self.settings)();
+            let cfg = self.active_mac_bottle_config().context(
+                "This game is installed in a Windows Steam bottle that is no longer configured.",
+            )?;
+            if self.account_slots.read().len() > 1
+                && matches!(self.opener, client::Opener::System)
+                && let Some(target_slot) = self.resolve_launch_account(app_name)
+            {
+                let other_running = self.active_watches.load(Ordering::SeqCst) > 0;
+                bottle::prepare_bottle_account_for_launch(
+                    &cfg,
+                    &app_settings,
+                    &target_slot.session.steamid,
+                    other_running,
+                )
+                .await?;
+            }
+            client::bottle_launch_commands(&cfg, &app_settings, &game.app_name, &args)?
+        } else {
+            if self.account_slots.read().len() > 1
+                && matches!(self.opener, client::Opener::System)
+                && let Some(target_slot) = self.resolve_launch_account(app_name)
+            {
+                let other_running = self.active_watches.load(Ordering::SeqCst) > 0;
+                compat::prepare_account_for_launch(
+                    &self.steam_dir(),
+                    &target_slot.session.steamid,
+                    other_running,
+                )
+                .await?;
+            }
+            // Steam is handed the game here, detached, rather than started as the
+            // session's program: a Steam this starts must not end with the
+            // session or depend on Irori.
+            client::launch_commands(&self.steam_dir(), &game.app_name, &args).await
+        };
         let command = self
             .opener
             .hand_over(commands)
@@ -1565,7 +1687,9 @@ impl Store for SteamStore {
         })
     }
 
-    /// Opens the matching `steam://` link; Steam asks the user itself.
+    /// Opens the matching `steam://` link; Steam asks the user itself. On macOS,
+    /// games installed in (or Windows-only installs targeting) the configured
+    /// Windows Steam bottle route through the bottle's Windows Steam client.
     async fn client_action(&self, app_name: &str, action: ClientAction) -> Result<()> {
         let link = match action {
             ClientAction::Install => ClientLink::Install,
@@ -1573,8 +1697,27 @@ impl Store for SteamStore {
             ClientAction::Verify => ClientLink::Verify,
             ClientAction::Show => ClientLink::Details,
         };
+        let url = link.url(app_name);
+        let in_bottle = self.library.read().bottle_apps.contains(app_name);
+        let windows_only_install = action == ClientAction::Install
+            && !self.library.read().manifests.contains_key(app_name)
+            && self.details.lock().get(app_name).is_some_and(|d| {
+                d.supported_platforms.contains(&InstallPlatform::Windows)
+                    && !d.supported_platforms.contains(&InstallPlatform::Mac)
+            });
+        if (in_bottle || windows_only_install)
+            && let Some(cfg) = self.active_mac_bottle_config()
+        {
+            let app_settings = (self.settings)();
+            let commands = client::bottle_link_commands(&cfg, &app_settings, &url)?;
+            self.opener
+                .hand_over(commands)
+                .await
+                .context("Windows Steam in the bottle didn't open")?;
+            return Ok(());
+        }
         self.opener
-            .open_link(&self.steam_dir(), &link.url(app_name))
+            .open_link(&self.steam_dir(), &url)
             .await
             .context("Steam didn't open")
     }
@@ -1608,6 +1751,9 @@ impl Store for SteamStore {
             return Ok(HashMap::new());
         }
         let dir = self.steam_dir();
+        let bottle_prefix = self
+            .active_mac_bottle_config()
+            .map(|c| c.expanded_prefix_path());
         let steamids: Vec<String> = self
             .account_slots
             .read()
@@ -1615,14 +1761,27 @@ impl Store for SteamStore {
             .map(|s| s.session.steamid.clone())
             .collect();
         let mut minutes = tokio::task::spawn_blocking(move || {
-            if steamids.is_empty() {
-                return scan::playtime_minutes(&dir, None);
+            let mut dirs = vec![dir];
+            if let Some(bdir) = bottle_prefix
+                .as_deref()
+                .and_then(bottle::steam_dir_in_bottle)
+            {
+                dirs.push(bdir);
             }
             let mut combined: HashMap<String, u64> = HashMap::new();
-            for sid in &steamids {
-                for (app, mins) in scan::playtime_minutes(&dir, Some(sid)) {
-                    let entry = combined.entry(app).or_default();
-                    *entry = (*entry).max(mins);
+            for d in &dirs {
+                if steamids.is_empty() {
+                    for (app, mins) in scan::playtime_minutes(d, None) {
+                        let entry = combined.entry(app).or_default();
+                        *entry = (*entry).max(mins);
+                    }
+                } else {
+                    for sid in &steamids {
+                        for (app, mins) in scan::playtime_minutes(d, Some(sid)) {
+                            let entry = combined.entry(app).or_default();
+                            *entry = (*entry).max(mins);
+                        }
+                    }
                 }
             }
             combined
