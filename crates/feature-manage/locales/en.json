@@ -85,6 +85,8 @@
   "manage.stores.blurb.zoom": "DRM-free retro and indie catalog.",
   "manage.stores.blurb.itch": "Indie games and creator bundles.",
   "manage.stores.blurb.xbox": "Microsoft PC & Game Pass catalog.",
+  "manage.stores.blurb.psn": "Read-only PlayStation 4 & 5 library and playtime tracking.",
+  "manage.accounts.psn_notice": "Unofficial API. Rate-limited to 300 requests/15 min. Occasional use recommended.",
   "manage.stores.open_store": "Open store",
   "manage.store_window.back": "Back",
   "manage.store_window.forward": "Forward",

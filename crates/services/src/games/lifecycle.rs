@@ -20,7 +20,13 @@ impl Backend {
         let game = self
             .game(id)
             .with_context(|| format!("{} is not in the library", id.app_name))?;
-        if !id.runner.manages_installs() {
+        if id.runner.is_read_only() {
+            bail!(
+                "{} is a read-only library source; its games cannot be installed here.",
+                id.runner.store_name()
+            );
+        }
+        if id.runner.has_client() {
             return self
                 .client_action(id, irori_core::ClientAction::Install)
                 .await;

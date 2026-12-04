@@ -362,9 +362,15 @@ impl Backend {
         self.screenshots().folder_of(&keys)
     }
 
-    /// Refuse to touch the files of a game another launcher manages (Steam),
-    /// before anything moves or is deleted.
+    /// Refuse to touch the files of a game another launcher manages (Steam) or
+    /// a read-only source (PlayStation Network), before anything moves or is deleted.
     pub(super) fn ensure_managed(id: &GameId) -> Result<()> {
+        if id.runner.is_read_only() {
+            bail!(
+                "{} is a read-only library source; its games cannot be installed or modified here.",
+                id.runner.store_name()
+            );
+        }
         anyhow::ensure!(
             id.runner.manages_installs(),
             "{} installs, updates and removes its own games. Use {} for that.",
@@ -374,11 +380,17 @@ impl Backend {
         Ok(())
     }
 
-    /// Ask the client of a store that installs its own games (Steam) to
-    /// install, remove, verify or show `id`. Irori's files are untouched.
+    /// Ask the client of a store that installs its own games (Steam, third-party
+    /// launchers) to install, remove, verify or show `id`. Irori's files are untouched.
     pub async fn client_action(&self, id: &GameId, action: irori_core::ClientAction) -> Result<()> {
+        if id.runner.is_read_only() {
+            bail!(
+                "{} is a read-only library source and has no desktop client.",
+                id.runner.store_name()
+            );
+        }
         anyhow::ensure!(
-            !id.runner.manages_installs(),
+            id.runner.has_client(),
             "Irori installs {} games itself",
             id.runner.store_name()
         );

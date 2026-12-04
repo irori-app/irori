@@ -32,7 +32,7 @@ pub(crate) enum SourceSelection {
 /// Whether `runner` participates in automatic multi-store copy grouping and
 /// can be marked as the primary store (issue #484).
 pub(crate) fn supports_primary_store(runner: Runner) -> bool {
-    !matches!(runner, Runner::Sideload | Runner::Emulation)
+    !matches!(runner, Runner::Sideload | Runner::Emulation | Runner::Psn)
 }
 
 /// Format `path` with a leading `~/` when it sits under the user's home folder.
@@ -51,7 +51,7 @@ pub(crate) fn shorten_home_path(path: &std::path::Path) -> String {
 pub(super) fn store_accent(runner: Runner, cx: &App) -> gpui_kit::Hsla {
     let theme = cx.theme();
     match runner {
-        Runner::Steam => theme.info,
+        Runner::Steam | Runner::Psn => theme.info,
         Runner::Xbox => theme.success,
         Runner::Legendary | Runner::Gog | Runner::Nile | Runner::Zoom | Runner::Itch => {
             theme.primary
@@ -202,13 +202,17 @@ pub(crate) fn store_icon(runner: Runner) -> Icon {
             Runner::Emulation => IconName::Gamepad,
             Runner::Launchers => IconName::Rocket,
             Runner::Recomp => IconName::Cpu,
+            Runner::Psn => IconName::Gamepad2,
         },
     )
 }
 
 /// Whether a store is opt-in (turned on or off rather than shown or hidden).
 pub(super) fn store_is_opt_in(runner: Runner) -> bool {
-    matches!(runner, Runner::Zoom | Runner::Itch | Runner::Xbox)
+    matches!(
+        runner,
+        Runner::Zoom | Runner::Itch | Runner::Xbox | Runner::Psn
+    )
 }
 
 /// Whether an opt-in store is turned on (stores without a switch always are).
@@ -217,6 +221,7 @@ pub(crate) fn store_enabled(app: &irori_core::AppSettings, runner: Runner) -> bo
         Runner::Zoom => app.zoom_platform,
         Runner::Itch => app.itch_io,
         Runner::Xbox => app.xbox,
+        Runner::Psn => app.psn,
         _ => true,
     }
 }
@@ -226,6 +231,7 @@ pub(crate) fn set_store_enabled(app: &mut irori_core::AppSettings, runner: Runne
         Runner::Zoom => app.zoom_platform = on,
         Runner::Itch => app.itch_io = on,
         Runner::Xbox => app.xbox = on,
+        Runner::Psn => app.psn = on,
         _ => {}
     }
 }

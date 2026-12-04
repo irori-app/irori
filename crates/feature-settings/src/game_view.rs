@@ -461,6 +461,9 @@ impl GameSettingsView {
     /// Tools (ReShade and RenoDX for Windows builds) appear as dedicated
     /// sidebar items.
     fn sections(&self, cx: &Context<Self>) -> Vec<GameSection> {
+        if self.id.runner.is_read_only() {
+            return vec![GameSection::Changed, GameSection::Artwork];
+        }
         let supports_mods = backend(cx)
             .game(&self.id)
             .is_some_and(|g| irori_services::supports_mods(&g));

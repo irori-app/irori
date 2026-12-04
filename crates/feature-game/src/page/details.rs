@@ -585,6 +585,17 @@ impl GamePage {
                 muted,
             ));
         }
+        if let Some(count) = record
+            .as_ref()
+            .and_then(|r| r.play_count)
+            .filter(|&c| c > 0)
+        {
+            rows.push(row(
+                t("game.info.play_count"),
+                text(count.to_string()),
+                muted,
+            ));
+        }
         rows
     }
 
@@ -667,7 +678,7 @@ impl GamePage {
             _ => {}
         }
         if !managed {
-            if shows(DetailRow::Launcher) {
+            if shows(DetailRow::Launcher) && self.id.runner.has_client() {
                 rows.push(row(
                     t("game.info.launcher"),
                     text(self.id.runner.store_name()),

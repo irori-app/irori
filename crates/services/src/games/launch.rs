@@ -58,6 +58,12 @@ impl Backend {
             steam,
             skip_save_download,
         } = params;
+        if id.runner.is_read_only() {
+            bail!(
+                "{} is a read-only library source; its games cannot be launched from Irori.",
+                id.runner.store_name()
+            );
+        }
         if self.is_running(id) {
             bail!("already running");
         }

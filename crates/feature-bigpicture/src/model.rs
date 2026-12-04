@@ -607,6 +607,8 @@ pub struct GameState {
     pub needs_prepare: bool,
     /// Another launcher (Steam) installs and removes it.
     pub external: bool,
+    /// Read-only source (PlayStation Network): no install, launch, or game settings.
+    pub read_only: bool,
 }
 
 /// A command that runs through the backend.
@@ -818,6 +820,9 @@ pub fn page_rows(
     mods_count: usize,
     mods_expanded: bool,
 ) -> Vec<PageRow> {
+    if state.read_only {
+        return vec![PageRow::Favourite, PageRow::Hidden];
+    }
     let main = main_action(state);
     let mut out = vec![PageRow::Action(main)];
     if state.playing {
@@ -891,6 +896,9 @@ pub fn click_acts(click_count: usize) -> bool {
 /// under the mouse, and Alt): Play or Install when it can run now. Anything
 /// else (Stop, a download, a busy game) is left to the page.
 pub fn cover_action(state: GameState) -> Option<GameAction> {
+    if state.read_only {
+        return None;
+    }
     let main = main_action(state);
     (matches!(main, GameAction::Play | GameAction::Install)
         && disabled_reason(main, state).is_none())

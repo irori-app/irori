@@ -206,6 +206,10 @@ pub struct AppSettings {
     /// (off until turned on). Irori-only.
     #[serde(rename = "iroriXbox")]
     pub xbox: bool,
+    /// PlayStation Network read-only library tracking (off until turned on).
+    /// Irori-only.
+    #[serde(rename = "iroriPsn", default)]
+    pub psn: bool,
     /// The Microsoft Store market (two-letter region) the Xbox store's
     /// library, catalog and licences use; empty follows the interface
     /// language's region, else `US`. Irori-only.
@@ -560,6 +564,7 @@ impl Default for AppSettings {
             zoom_platform: true,
             itch_io: true,
             xbox: false,
+            psn: false,
             xbox_market: String::new(),
             steam_local: true,
             ui_language: "en".into(),

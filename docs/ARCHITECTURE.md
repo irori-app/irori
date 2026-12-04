@@ -24,6 +24,7 @@ Directory names and Cargo package names differ; always pass the package name to 
 | `crates/msstore` | `irori-msstore-api` | Microsoft Store and Xbox Live protocol (port of Xodus): device registration, RST2 with XML-DSig, CLEP/SPLicense, SISU/XSTS, display catalog, package plans, content licenses, offline leases, Game Pass, offline PC |
 | `crates/msixvc` | `irori-msixvc` | MSIXVC packages (port of Xodus): XVD and NTFS volume, AES-XTS, hash tree, streaming downloads with resume checkpoints |
 | `crates/recomp` | `irori-recomp-api` | PC recompilations catalog protocol: tolerant `pc-catalog.json` schema, competing-port title grouping, declarative `recomplauncher.json` manifest parser, and release asset matcher (`#![forbid(unsafe_code)]`, zero `irori-core` dep) |
+| `crates/psn` | `irori-psn-api` | Unofficial PlayStation Network API client: NPSSO OAuth exchange, token refresh, paginated game list, and ISO-8601 duration parser (`#![forbid(unsafe_code)]`, zero `irori-core` dep) |
 | `crates/gog-galaxy` | `irori-gog-galaxy` | Hosts comet (Galaxy achievements, stats, leaderboards) on `127.0.0.1:9977` for games Irori started |
 | `crates/comet` | `comet` | Vendored fork of comet (Apache-2.0); `README.md` lists changes from upstream |
 | `crates/store-epic` | `irori-epic` | Epic `Store` (`Runner::Legendary`) |
@@ -38,6 +39,7 @@ Directory names and Cargo package names differ; always pass the package name to 
 | `crates/store-launchers` | `irori-launchers` | Battle.net, EA app, Ubisoft Connect, Rockstar, and Windows Xbox app (`Runner::Launchers`) plus optional Xbox account, opt-in through `iroriThirdPartyLaunchers` |
 | `crates/store-emulation` | `irori-emulation` | ROM library (`Runner::Emulation`): scanned folders played via emulators |
 | `crates/store-recomp` | `irori-recomp` | PC recompilations `Store` (`Runner::Recomp`): lazy disk-cached catalog, GitHub release downloads with SHA-256 verification, safe multi-format unpacking, BYOD ROM linking, and save-preserving uninstall |
+| `crates/store-psn` | `irori-psn` | PlayStation Network read-only `Store` (`Runner::Psn`), opt-in through `iroriPsn`; NPSSO login via `irori-secrets`, cached played titles, playtime, last-played timestamps, and play counts |
 | `crates/mods` | `irori-mods` | Per-game mod manager: storage, load order, overlay or link deployment/undeployment, per-file exclusions, conflicts, profiles, visual config editor, archives, FOMOD, Thunderstore, GameBanana, Nexus Mods |
 | `crates/reshade` | `irori-reshade` | Per-game graphics mods: PE header reader, API detection, ReShade `Compatibility.ini`, ReShade/RenoDX/OptiScaler downloads and journaled installs |
 | `crates/app-update` | `irori-app-update` | Application update checker, Linux terminal package-manager handoff, and staged self-updater (`#![forbid(unsafe_code)]`) |
@@ -85,11 +87,11 @@ irori-core                        (zero internal deps)
   |- irori-troubleshoot (extras; safe PE import reader, log analysis, and launch fix recommendations)
   |- protocol crates: irori-epic-api, irori-gog-api, irori-amazon-api, irori-itch-api,
   |                   irori-steam-api, irori-retroachievements-api, irori-xbox-api,
-  |                   irori-msstore-api, irori-msixvc, irori-recomp-api
+  |                   irori-msstore-api, irori-msixvc, irori-recomp-api, irori-psn-api
   |                   (never depend directly on irori-core; epic/gog/amazon use depot, gog uses secrets)
   |- store crates:    irori-epic, irori-gog, irori-amazon, irori-zoom, irori-itch,
   |                   irori-steam, irori-sideload, irori-xbox, irori-emulation,
-  |                   irori-launchers, irori-recomp
+  |                   irori-launchers, irori-recomp, irori-psn
   `- irori-services   (core, secrets, depot, runtime, extras, engines, scripts, mods, reshade,
                        irori-steam-api for public achievement schemas; drives stores via DynStore)
 irori-ui          (services, core, runtime, engines)
@@ -126,7 +128,7 @@ Read `crates/core/src/{store,events,paths,settings,process,launch}.rs` before mo
 - `LoginFlow`: `Browser { url, capture, instructions }` (`capture` regex group 1 extracts the token for both sign-in window and clipboard fallback), `InApp` (Steam), `MicrosoftAccount` (Xbox CloudExperienceHost mode), or `None`.
 - `OpContext` bundles a progress sink, `CancellationToken`, step reporter, optional log file, and effective settings (`OpContext::detached()` for no-op calls).
 - Typed cross-boundary errors propagated via `anyhow`: `SessionExpired` (400/401 from token service, never transient network errors) and `SaveConflict` (both local and cloud saves modified; prompts `irori_ui::save_conflict`).
-- `Runner` serialized IDs preserve Heroic naming (`legendary`, `gog`, `nile`, plus `zoom`, `itch`, `xbox`, `steam`, `sideload`, `emulation`, `launchers`, `recomp`; `from_id` also accepts `epic`, `amazon`, and `recomps`). `Runner::manages_installs()` is false for Steam and Launchers; `Runner::has_optional_account()` marks Steam's optional login.
+- `Runner` serialized IDs preserve Heroic naming (`legendary`, `gog`, `nile`, plus `zoom`, `itch`, `xbox`, `steam`, `sideload`, `emulation`, `launchers`, `recomp`, `psn`; `from_id` also accepts `epic`, `amazon`, `recomps`, and `playstation`). `Runner::manages_installs()` is false for Steam, Launchers, and PSN; `Runner::has_client()` is true for Steam and Launchers; `Runner::is_read_only()` is true for PSN; `Runner::has_optional_account()` marks Steam's optional login.
 - `LaunchPlan::watch` (`Arc<dyn GameWatch>`) tracks games owned by external clients (Steam, third-party launchers, Windows Xbox apps).
 - `GameId { runner, app_name: Arc<str> }` produces `key() == "runner:app"` used across all user-data maps.
 
@@ -261,7 +263,7 @@ Key environment variables: `IRORI_HOME` (relocate config/data/cache), `IRORI_LOG
 - Platform code: isolate OS-specific logic in dedicated modules gated with `#[cfg(target_os = "...")]` and ensure every branch builds on Linux, macOS, and Windows.
 - Docs and naming: start modules with `//!`, document public items with `///`, avoid TODOs without issues, and follow `irori-<area>` / `*View` / `*Event` / `open_*_dialog` / `init(cx)` naming.
 - Comment hygiene: write comments only to explain *why* a non-obvious decision, OS quirk, protocol invariant, or `// SAFETY:` block exists. Never write comments that merely narrate the next line or record historical archaeology (`// moved from ...`, `// was ...`, `// Phase 2`, `// added for PR #...`); git history holds that context.
-- Workspace lints (`[workspace.lints]` in root `Cargo.toml`, inherited by all non-vendored crates via `[lints] workspace = true`): `[workspace.lints.rust]` enforces `unsafe_code = "forbid"` by default across 42 of 48 crates (only the 6 OS FFI crates listed in `SECURITY.md` opt out for audited OS calls), and `[workspace.lints.clippy]` enforces `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`, `unwrap_used = "deny"`, `large_futures = "warn"`, and `needless_collect = "warn"`. Avoid unchecked UTF-8 byte slicing (`&s[a..b]`, `split_at`) in production code; use `.get(a..b)` or `.char_indices()`. Root `clippy.toml` sets `allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`, and `future-size-threshold = 12288` so Linux CI catches borderline async state machines with `Box::pin(...)` before Windows MSVC crosses 16 KiB.
+- Workspace lints (`[workspace.lints]` in root `Cargo.toml`, inherited by all non-vendored crates via `[lints] workspace = true`): `[workspace.lints.rust]` enforces `unsafe_code = "forbid"` by default across 44 of 50 crates (only the 6 OS FFI crates listed in `SECURITY.md` opt out for audited OS calls), and `[workspace.lints.clippy]` enforces `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`, `unwrap_used = "deny"`, `large_futures = "warn"`, and `needless_collect = "warn"`. Avoid unchecked UTF-8 byte slicing (`&s[a..b]`, `split_at`) in production code; use `.get(a..b)` or `.char_indices()`. Root `clippy.toml` sets `allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`, and `future-size-threshold = 12288` so Linux CI catches borderline async state machines with `Box::pin(...)` before Windows MSVC crosses 16 KiB.
 
 ### Splitting large modules into submodules
 
