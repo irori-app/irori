@@ -396,6 +396,7 @@ fn reset_display_defaults(cx: &App) {
         u.cover_hover = defaults.cover_hover;
         u.density = defaults.density;
         u.cover_favourite = defaults.cover_favourite;
+        u.cover_playtime = defaults.cover_playtime;
         u.show_store_badges = defaults.show_store_badges;
         u.store_badges_always = defaults.store_badges_always;
         u.store_badges_one_store = defaults.store_badges_one_store;
@@ -573,6 +574,7 @@ impl LibraryView {
                                     .gap_1()
                                     .child(
                                         Button::new("library-look-reset")
+                                            .debug_selector(|| "library-look-reset".into())
                                             .xsmall()
                                             .ghost()
                                             .icon(IconName::RotateCcw)

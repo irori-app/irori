@@ -54,12 +54,33 @@ pub fn format_duration(secs: u64) -> String {
     }
 }
 
-/// Minutes of playtime as `"12 h 5 min"`.
+/// Format an unsigned integer with its digits grouped in threes by `separator`.
+pub fn format_grouped(n: u64, separator: &str) -> String {
+    let digits = n.to_string();
+    if digits.len() <= 3 || separator.is_empty() {
+        return digits;
+    }
+    let mut out = String::with_capacity(digits.len() + (digits.len() - 1) / 3 * separator.len());
+    for (i, b) in digits.bytes().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push_str(separator);
+        }
+        out.push(b as char);
+    }
+    out
+}
+
+/// Format an unsigned integer with ASCII comma thousands separators (`1234` -> `"1,234"`).
+pub fn format_thousands(n: u64) -> String {
+    format_grouped(n, ",")
+}
+
+/// Minutes of playtime as `"12 h 5 min"` or `"1,234 h"`.
 pub fn format_playtime(minutes: u64) -> String {
     match (minutes / 60, minutes % 60) {
         (0, m) => format!("{m} min"),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m} min"),
+        (h, 0) => format!("{} h", format_thousands(h)),
+        (h, m) => format!("{} h {m} min", format_thousands(h)),
     }
 }
 
@@ -158,6 +179,14 @@ mod tests {
     fn durations() {
         assert_eq!(format_duration(3725), "1h 2m");
         assert_eq!(format_playtime(125), "2 h 5 min");
+        assert_eq!(format_playtime(999 * 60), "999 h");
+        assert_eq!(format_playtime(1_000 * 60), "1,000 h");
+        assert_eq!(format_playtime(1_234 * 60), "1,234 h");
+        assert_eq!(format_playtime(1_234 * 60 + 5), "1,234 h 5 min");
+        assert_eq!(format_grouped(0, ","), "0");
+        assert_eq!(format_grouped(999, ","), "999");
+        assert_eq!(format_grouped(1_234_567, "."), "1.234.567");
+        assert_eq!(format_grouped(1_000, ""), "1000");
     }
 
     #[test]

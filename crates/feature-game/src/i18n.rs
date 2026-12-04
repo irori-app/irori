@@ -78,17 +78,14 @@ pub(crate) fn playtime_label(minutes: u64, played: bool) -> SharedString {
     }
 }
 
-/// Playtime such as "2 h 5 min".
+/// Playtime such as "2 h 5 min" or "1,234 h".
 pub(crate) fn format_playtime(minutes: u64) -> SharedString {
-    let (h, m) = ((minutes / 60).to_string(), (minutes % 60).to_string());
-    match (minutes / 60, minutes % 60) {
-        (0, _) => t_args("game.duration.minutes", &[("minutes", &m)]),
-        (_, 0) => t_args("game.duration.hours", &[("hours", &h)]),
-        _ => t_args(
-            "game.duration.hours_minutes",
-            &[("hours", &h), ("minutes", &m)],
-        ),
-    }
+    irori_ui::i18n::format_playtime_keys(
+        minutes,
+        "game.duration.minutes",
+        "game.duration.hours",
+        "game.duration.hours_minutes",
+    )
 }
 
 /// "{store} is not available" for a store without a backend.
@@ -195,5 +192,9 @@ mod tests {
         assert_eq!(format_playtime(5), "5 min");
         assert_eq!(format_playtime(120), "2 h");
         assert_eq!(format_playtime(125), "2 h 5 min");
+        assert_eq!(format_playtime(999 * 60), "999 h");
+        assert_eq!(format_playtime(1_000 * 60), "1,000 h");
+        assert_eq!(format_playtime(1_234 * 60), "1,234 h");
+        assert_eq!(format_playtime(1_234 * 60 + 5), "1,234 h 5 min");
     }
 }

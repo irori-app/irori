@@ -120,6 +120,70 @@ pub fn sort_value(
     }
 }
 
+/// Minimum grid or Focus card width (in rem) at which the ambient per-game
+/// playtime readout renders on the metadata row; narrower tiles hide it so
+/// text never clips or overflows.
+pub const CARD_PLAYTIME_MIN_TILE_REM: f32 = 8.5;
+
+/// Display options that govern a grid/focus card's metadata row.
+#[derive(Debug, Clone, Copy)]
+pub struct CardMetadataOptions {
+    pub sort: irori_services::LibrarySort,
+    pub backlog_grouped: bool,
+    pub cover_playtime: bool,
+    pub tile_width_rem: f32,
+}
+
+/// Leading metadata for a cover card's secondary row (`CoverCaption::Full`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CardMetadata {
+    /// Active sort readout, or playtime fallback when grouped by status/playtime.
+    pub sorted_by: Option<(gpui_kit::assets::IconName, String)>,
+    /// Per-game playtime readout when `cover_playtime` is enabled, the card is
+    /// wide enough, and playtime is not already shown in `sorted_by`.
+    pub playtime: Option<String>,
+}
+
+/// Resolve the sort readout and optional per-game playtime for a library card.
+///
+/// Playtime is never duplicated when `sort == LibrarySort::Playtime` or when
+/// `backlog_grouped` (Status/Playtime grouping) already displays playtime as
+/// `sorted_by`, and is automatically hidden below [`CARD_PLAYTIME_MIN_TILE_REM`].
+pub fn card_metadata(
+    opts: CardMetadataOptions,
+    game: &GameInfo,
+    minutes: u64,
+    last_played: Option<&str>,
+    added: Option<&str>,
+    now: i64,
+) -> CardMetadata {
+    use gpui_kit::assets::IconName;
+    use irori_services::LibrarySort;
+
+    let mut playtime_text = playtime(minutes);
+    let (sorted_by, sorted_by_is_playtime) = if opts.sort == LibrarySort::Playtime {
+        (playtime_text.take().map(|p| (IconName::Clock, p)), true)
+    } else if let Some(val) = sort_value(opts.sort, game, minutes, last_played, added, now) {
+        (Some(val), false)
+    } else if opts.backlog_grouped {
+        (playtime_text.take().map(|p| (IconName::Clock, p)), true)
+    } else {
+        (None, false)
+    };
+    let card_playtime = if opts.cover_playtime
+        && opts.tile_width_rem >= CARD_PLAYTIME_MIN_TILE_REM
+        && !sorted_by_is_playtime
+    {
+        playtime_text
+    } else {
+        None
+    };
+    CardMetadata {
+        sorted_by,
+        playtime: card_playtime,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,5 +281,115 @@ mod tests {
         assert_eq!(install_size(&g).as_deref(), Some("12.3 GiB"));
         g.runner = Some(Runner::Sideload);
         assert_eq!(install_size(&g), None);
+    }
+
+    #[test]
+    fn card_metadata_shows_playtime_without_duplication_and_respects_width() {
+        use gpui_kit::assets::IconName;
+        use irori_services::LibrarySort;
+        crate::i18n::register();
+        let now = 1_000_000_000;
+        let game = GameInfo {
+            runner: Some(Runner::Gog),
+            release_date: Some("2020-01-01".into()),
+            rating: Some(90),
+            install: Some(InstalledInfo {
+                install_size_bytes: 1536,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let eval = |sort, backlog_grouped, cover_playtime, tile_width_rem, minutes| {
+            card_metadata(
+                CardMetadataOptions {
+                    sort,
+                    backlog_grouped,
+                    cover_playtime,
+                    tile_width_rem,
+                },
+                &game,
+                minutes,
+                Some("2001-09-08T00:00:00Z"),
+                Some("2001-09-01"),
+                now,
+            )
+        };
+
+        // Title sort shows per-game playtime when enabled and wide enough.
+        let meta = eval(LibrarySort::Title, false, true, 11.0, 125);
+        assert_eq!(meta.sorted_by, None);
+        assert_eq!(meta.playtime.as_deref(), Some("2 h 5 min"));
+
+        // Non-playtime sorts keep their sort value and also show playtime.
+        let by_size = eval(LibrarySort::InstallSize, false, true, 11.0, 1_234 * 60);
+        assert_eq!(
+            by_size.sorted_by,
+            Some((IconName::HardDrive, "1.5 KiB".into()))
+        );
+        assert_eq!(by_size.playtime.as_deref(), Some("1,234 h"));
+
+        // Zero playtime never shows a playtime readout.
+        assert_eq!(
+            eval(LibrarySort::Title, false, true, 11.0, 0).playtime,
+            None
+        );
+
+        // Toggle off hides ambient playtime, while explicit Playtime sort stays.
+        assert_eq!(
+            eval(LibrarySort::Title, false, false, 11.0, 125).playtime,
+            None
+        );
+        let play_sort_off = eval(LibrarySort::Playtime, false, false, 11.0, 125);
+        assert_eq!(
+            play_sort_off.sorted_by,
+            Some((IconName::Clock, "2 h 5 min".into()))
+        );
+        assert_eq!(play_sort_off.playtime, None);
+
+        // Playtime sort never duplicates playtime.
+        let play_sort = eval(LibrarySort::Playtime, false, true, 11.0, 125);
+        assert_eq!(
+            play_sort.sorted_by,
+            Some((IconName::Clock, "2 h 5 min".into()))
+        );
+        assert_eq!(play_sort.playtime, None);
+
+        // Status/Playtime grouping never duplicates playtime when it fills sorted_by.
+        let grouped = eval(LibrarySort::Title, true, true, 11.0, 125);
+        assert_eq!(
+            grouped.sorted_by,
+            Some((IconName::Clock, "2 h 5 min".into()))
+        );
+        assert_eq!(grouped.playtime, None);
+
+        // Status/Playtime grouping with another sort value still shows playtime once.
+        let grouped_size = eval(LibrarySort::InstallSize, true, true, 11.0, 125);
+        assert_eq!(
+            grouped_size.sorted_by,
+            Some((IconName::HardDrive, "1.5 KiB".into()))
+        );
+        assert_eq!(grouped_size.playtime.as_deref(), Some("2 h 5 min"));
+
+        // Narrow tiles (< 8.5 rem) automatically hide the ambient playtime readout.
+        assert_eq!(
+            eval(LibrarySort::Title, false, true, 8.49, 125).playtime,
+            None
+        );
+        assert_eq!(
+            eval(
+                LibrarySort::Title,
+                false,
+                true,
+                CARD_PLAYTIME_MIN_TILE_REM,
+                125
+            )
+            .playtime
+            .as_deref(),
+            Some("2 h 5 min")
+        );
+        assert_eq!(
+            eval(LibrarySort::Title, false, true, f32::NAN, 125).playtime,
+            None
+        );
     }
 }

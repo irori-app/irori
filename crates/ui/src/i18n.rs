@@ -362,6 +362,42 @@ pub fn t_args(key: &str, args: &[(&str, &str)]) -> SharedString {
     STATE.read().t_args(key, args)
 }
 
+/// Thousands separator for an interface language code (`en` -> `","`, `de` -> `"."`,
+/// `fr` -> narrow no-break space, etc.).
+pub fn thousands_separator(lang: &str) -> &'static str {
+    match lang {
+        "de" | "es" | "it" | "nl" | "pt_BR" | "ro" | "tr" => ".",
+        "fr" => "\u{202f}",
+        "cs" | "pl" | "pt" | "ru" | "sv" | "uk" => "\u{a0}",
+        _ => ",",
+    }
+}
+
+/// Format `n` with the active interface language's thousands separator
+/// (e.g. `1,234` in English, `1.234` in German).
+pub fn format_int(n: u64) -> String {
+    irori_core::util::format_grouped(n, thousands_separator(&language()))
+}
+
+/// Format `minutes` of playtime using a crate's `{minutes}`, `{hours}`, and
+/// `{hours}`/`{minutes}` translation keys, grouping hours `>= 1,000`.
+pub fn format_playtime_keys(
+    minutes: u64,
+    minutes_key: &str,
+    hours_key: &str,
+    hours_minutes_key: &str,
+) -> SharedString {
+    let (h, m) = (minutes / 60, minutes % 60);
+    match (h, m) {
+        (0, _) => t_args(minutes_key, &[("minutes", &m.to_string())]),
+        (_, 0) => t_args(hours_key, &[("hours", &format_int(h))]),
+        _ => t_args(
+            hours_minutes_key,
+            &[("hours", &format_int(h)), ("minutes", &m.to_string())],
+        ),
+    }
+}
+
 /// Keys present in English but missing in `code` (for catalog tests).
 pub fn missing_keys(catalogs: Catalogs, code: &str) -> Vec<String> {
     let en = load(&[catalogs], "en");
@@ -515,5 +551,21 @@ mod tests {
         assert_eq!(resolve_locale("en-US"), "en");
         assert_eq!(resolve_locale("xx"), "en");
         assert_eq!(resolve_locale(""), "en");
+    }
+
+    #[test]
+    fn thousands_separator_matches_language_conventions() {
+        assert_eq!(thousands_separator("en"), ",");
+        assert_eq!(thousands_separator("de"), ".");
+        assert_eq!(thousands_separator("fr"), "\u{202f}");
+        assert_eq!(thousands_separator("pl"), "\u{a0}");
+        assert_eq!(
+            irori_core::util::format_grouped(1_234, thousands_separator("en")),
+            "1,234"
+        );
+        assert_eq!(
+            irori_core::util::format_grouped(1_234, thousands_separator("de")),
+            "1.234"
+        );
     }
 }

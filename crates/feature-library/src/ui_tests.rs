@@ -4112,6 +4112,43 @@ fn look_popover_categories_pill_and_open_look_helper(cx: &mut TestAppContext) {
         settle(cx);
     }
     assert!(!backend.settings.app().ui.cover_categories);
+
+    // Playtime pill toggles coverPlaytime off, and Reset restores it to true.
+    assert!(backend.settings.app().ui.cover_playtime);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let pill = vcx
+            .debug_bounds("look-playtime")
+            .expect("Playtime pill rendered in Grid Look popover");
+        vcx.simulate_click(pill.center(), Default::default());
+    }
+    settle(cx);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while backend.settings.app().ui.cover_playtime && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        settle(cx);
+    }
+    assert!(
+        !backend.settings.app().ui.cover_playtime,
+        "clicking Playtime pill in Look must disable coverPlaytime"
+    );
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let reset = vcx
+            .debug_bounds("library-look-reset")
+            .expect("Reset button rendered in Grid Look popover");
+        vcx.simulate_click(reset.center(), Default::default());
+    }
+    settle(cx);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !backend.settings.app().ui.cover_playtime && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        settle(cx);
+    }
+    assert!(
+        backend.settings.app().ui.cover_playtime,
+        "clicking Reset in Look must restore coverPlaytime default (true)"
+    );
 }
 
 #[gpui_kit::test]

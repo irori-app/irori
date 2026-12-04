@@ -86,18 +86,14 @@ pub(crate) fn sort_label(sort: LibrarySort) -> String {
     t(key).to_string()
 }
 
-/// "45 min", "2 h", "2 h 5 min".
+/// "45 min", "2 h", "2 h 5 min", "1,234 h".
 pub(crate) fn playtime(minutes: u64) -> String {
-    let (h, m) = (minutes / 60, minutes % 60);
-    let (hours, mins) = (h.to_string(), m.to_string());
-    match (h, m) {
-        (0, _) => t_args("library.playtime.minutes", &[("minutes", &mins)]),
-        (_, 0) => t_args("library.playtime.hours", &[("hours", &hours)]),
-        _ => t_args(
-            "library.playtime.hours_minutes",
-            &[("hours", &hours), ("minutes", &mins)],
-        ),
-    }
+    irori_ui::i18n::format_playtime_keys(
+        minutes,
+        "library.playtime.minutes",
+        "library.playtime.hours",
+        "library.playtime.hours_minutes",
+    )
     .to_string()
 }
 
@@ -192,5 +188,18 @@ mod tests {
             }
         }
         assert!(used > 100, "only {used} keys found; is the pattern stale?");
+    }
+
+    #[test]
+    fn playtime_formats_thousands_separators_for_large_hours() {
+        super::register();
+        assert_eq!(super::playtime(45), "45 min");
+        assert_eq!(super::playtime(120), "2 h");
+        assert_eq!(super::playtime(125), "2 h 5 min");
+        assert_eq!(super::playtime(999 * 60), "999 h");
+        assert_eq!(super::playtime(1_000 * 60), "1,000 h");
+        assert_eq!(super::playtime(1_234 * 60), "1,234 h");
+        assert_eq!(super::playtime(1_234 * 60 + 5), "1,234 h 5 min");
+        assert_eq!(super::playtime(12_345 * 60 + 30), "12,345 h 30 min");
     }
 }
