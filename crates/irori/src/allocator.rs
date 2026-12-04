@@ -71,14 +71,14 @@ fn format_stats_summary(json: &str) -> Option<String> {
     let arenas = counter("arena_count").unwrap_or(0);
 
     Some(format!(
-        "mimalloc: committed={} (peak={}), reserved={}, purged={}, arenas={}, pages={} (abandoned={})",
+        "mimalloc: pages={} (abandoned={}), purged_total={}, committed={} (peak={}, unchanged by Linux MADV_DONTNEED), reserved={}, arenas={}",
+        pages,
+        abandoned,
+        irori_core::util::format_bytes(purged),
         irori_core::util::format_bytes(committed),
         irori_core::util::format_bytes(committed_peak),
         irori_core::util::format_bytes(reserved),
-        irori_core::util::format_bytes(purged),
         arenas,
-        pages,
-        abandoned,
     ))
 }
 
@@ -99,7 +99,7 @@ mod tests {
         let summary = format_stats_summary(sample).expect("valid stats JSON should format");
         assert_eq!(
             summary,
-            "mimalloc: committed=10.0 MiB (peak=20.0 MiB), reserved=64.0 MiB, purged=5.0 MiB, arenas=2, pages=42 (abandoned=0)"
+            "mimalloc: pages=42 (abandoned=0), purged_total=5.0 MiB, committed=10.0 MiB (peak=20.0 MiB, unchanged by Linux MADV_DONTNEED), reserved=64.0 MiB, arenas=2"
         );
         assert!(format_stats_summary("not json").is_none());
     }
@@ -111,6 +111,8 @@ mod tests {
         let raw = mimalloc::MiMalloc::stats_json().expect("mimalloc stats_json should succeed");
         let json = raw.to_str().expect("stats_json should be valid UTF-8");
         let summary = format_stats_summary(json).expect("live stats_json should parse");
-        assert!(summary.starts_with("mimalloc: committed="));
+        assert!(summary.starts_with("mimalloc: pages="));
+        assert!(summary.contains("purged_total="));
+        assert!(summary.contains("unchanged by Linux MADV_DONTNEED"));
     }
 }

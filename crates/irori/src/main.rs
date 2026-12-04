@@ -419,6 +419,9 @@ fn restrict_logs_dir() {
 fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     #[cfg(target_os = "macos")]
     cx.activate(true);
+    // Cancel any pending or active tray-hide memory reclaim sweep so GPUI
+    // background workers are immediately available for the reopened window.
+    tray_hide::cancel_reclaim(cx);
     // Opened for any reason, the window is no longer waiting in the tray
     // for a game to end.
     app.lock().hidden = None;
