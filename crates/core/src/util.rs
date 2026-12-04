@@ -1,6 +1,9 @@
 //! Formatting and parsing helpers shared by stores and UI.
 
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static MEMORY_COLLECTOR: OnceLock<fn()> = OnceLock::new();
 
 /// `1536` → `"1.5 KiB"`.
 pub fn format_bytes(bytes: u64) -> String {
@@ -119,13 +122,23 @@ pub fn rfc3339_from_unix(secs: i64) -> Option<String> {
         .ok()
 }
 
-/// Hand freed heap pages back to the OS on Linux/glibc.
+/// Register the global allocator's memory-collection hook (for example,
+/// `mimalloc`'s `mi_collect`). Only the first registration takes effect.
+pub fn register_memory_collector(collector: fn()) {
+    let _ = MEMORY_COLLECTOR.set(collector);
+}
+
+/// Hand freed heap pages back to the OS.
 ///
-/// glibc otherwise retains freed pages across arenas after bursty workloads
-/// such as library refreshes and image decodes. `malloc_trim` walks every
-/// arena, so callers should run it on a blocking worker thread rather than
-/// the UI thread.
+/// Invokes any collector registered via [`register_memory_collector`] (such as
+/// `mimalloc`'s `mi_collect(true)`) and, on Linux/glibc, also calls
+/// `malloc_trim(0)` for C library arenas (e.g. Mesa/Vulkan) and
+/// `--no-default-features` builds. Callers doing background work should run
+/// this on a blocking worker thread rather than the UI thread.
 pub fn release_freed_memory() {
+    if let Some(collect) = MEMORY_COLLECTOR.get() {
+        collect();
+    }
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: `malloc_trim(0)` only releases free pages back to the OS and is thread-safe.
     unsafe {
@@ -165,5 +178,36 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(is_dir_writable(dir.path()));
         assert!(!is_dir_writable(&dir.path().join("does-not-exist")));
+    }
+
+    #[test]
+    fn memory_collector_registration_and_release() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static FIRST_CALLS: AtomicUsize = AtomicUsize::new(0);
+        static SECOND_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+        fn first_collector() {
+            FIRST_CALLS.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn second_collector() {
+            SECOND_CALLS.fetch_add(1, Ordering::SeqCst);
+        }
+
+        // Calling release before registration is safe and must not panic.
+        release_freed_memory();
+        assert_eq!(FIRST_CALLS.load(Ordering::SeqCst), 0);
+
+        register_memory_collector(first_collector);
+        release_freed_memory();
+        release_freed_memory();
+        assert_eq!(FIRST_CALLS.load(Ordering::SeqCst), 2);
+
+        // Subsequent registrations are ignored (first registration wins).
+        register_memory_collector(second_collector);
+        release_freed_memory();
+        assert_eq!(FIRST_CALLS.load(Ordering::SeqCst), 3);
+        assert_eq!(SECOND_CALLS.load(Ordering::SeqCst), 0);
     }
 }

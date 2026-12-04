@@ -28,7 +28,6 @@ tracing.workspace = true
 image.workspace = true
 hex.workspace = true
 open.workspace = true
-libc = "0.2"
 notify.workspace = true
 ron = { version = "0.12", default-features = false }
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
