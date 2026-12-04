@@ -699,7 +699,10 @@ impl WaylandWindowState {
         let config = WgpuSurfaceConfig {
             size: clamped_size,
             transparent: is_transparent,
-            preferred_present_mode: Some(wgpu::PresentMode::Mailbox),
+            // Preserve the present mode validated against surface capabilities
+            // in `WgpuRenderer::new`; `replace_surface` writes `Some(mode)`
+            // unconditionally and aborts on GL or FIFO-only Wayland surfaces.
+            preferred_present_mode: None,
         };
         match renderer.replace_surface(&raw_window, config, &instance) {
             Ok(()) => {

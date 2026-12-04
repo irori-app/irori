@@ -56,7 +56,11 @@ Now:
   armed; commit `ack_configure`, call `renderer.unconfigure_surface()` to
   release swapchain and intermediate/MSAA VRAM, and restore via
   `renderer.replace_surface(...)` on un-suspend (guarding `draw` while
-  unconfigured).
+  unconfigured). `reconfigure_surface` passes `preferred_present_mode: None`
+  (matching `x11/window.rs`) so `WgpuRenderer::replace_surface` preserves the
+  capability-validated present mode from `WgpuRenderer::new()` instead of
+  forcing `PresentMode::Mailbox` unconditionally (which triggers `SIGABRT` in
+  `wgpu` on GL fallback or FIFO-only Wayland surfaces).
 - `x11/window.rs`: on `WindowVisibility::Hidden` (`UnmapNotify` /
   `FULLY_OBSCURED`), call `renderer.unconfigure_surface()` and restore via
   `renderer.replace_surface(...)` when visible again.
