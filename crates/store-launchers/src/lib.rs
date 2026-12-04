@@ -229,8 +229,9 @@ impl LaunchersStore {
 
     /// Where a launcher's prefix goes: beside the other prefixes.
     pub fn default_prefix(&self, launcher: Launcher) -> PathBuf {
-        let app = (self.settings)();
-        irori_core::paths::expand_home(&app.default_wine_prefix_dir).join(launcher.display_name())
+        (self.settings)()
+            .wine_prefixes_root()
+            .join(launcher.display_name())
     }
 
     /// Every launcher with its setup and game count.
