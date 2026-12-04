@@ -55,8 +55,11 @@ pub struct WindowsPlatform {
     raw_window_handles: Arc<RwLock<SmallVec<[TrackedWindow; 4]>>>,
     /// The windowing mode to start in, applied when `run` starts. Windowed when unset.
     initial_windowing: RefCell<Option<WindowingRequest>>,
-    /// Set to stop the current `VSyncProvider` thread, which runs while windowed.
-    vsync_stop: RefCell<Option<Arc<AtomicBool>>>,
+    /// Set when the platform is explicitly placed into headless mode (via `headless()`,
+    /// `set_initial_windowing(Headless)`, a non-interactive window station, or
+    /// `request_windowing(Headless)`), distinct from auto-detaching the GPU when all
+    /// windows close to the tray.
+    explicit_headless: Cell<bool>,
     // The below members will never change throughout the entire lifecycle of the app.
     /// Created with `headless()`: never windowed, and without a real text system.
     headless: bool,
@@ -84,6 +87,7 @@ struct WindowsPlatformInner {
     validation_number: usize,
     main_receiver: PriorityQueueReceiver<RunnableVariant>,
     dispatcher: Arc<WindowsDispatcher>,
+    direct_write_text_system: Option<Arc<DirectWriteTextSystem>>,
 }
 
 pub(crate) struct WindowsPlatformState {
@@ -98,6 +102,8 @@ pub(crate) struct WindowsPlatformState {
     /// thread; see [`DrawCoordinator`].
     pub(crate) draw_coordinator: Rc<DrawCoordinator>,
     directx_devices: RefCell<Option<DirectXDevices>>,
+    /// Set to stop the current `VSyncProvider` thread, which runs while the GPU is attached.
+    vsync_stop: RefCell<Option<Arc<AtomicBool>>>,
 }
 
 #[derive(Default)]
@@ -127,6 +133,7 @@ impl WindowsPlatformState {
             cursor_visible: Arc::new(AtomicBool::new(true)),
             draw_coordinator: Rc::new(DrawCoordinator::new()),
             directx_devices: RefCell::new(directx_devices),
+            vsync_stop: RefCell::new(None),
             menus: RefCell::new(Vec::new()),
         }
     }
@@ -216,6 +223,7 @@ impl WindowsPlatform {
             main_receiver: Some(main_receiver),
             directx_devices: None,
             dispatcher: None,
+            direct_write_text_system: direct_write_text_system.clone(),
         };
         // A hidden top-level window rather than a message-only one, since only
         // top-level windows receive system broadcasts such as `WM_DISPLAYCHANGE`
@@ -270,7 +278,7 @@ impl WindowsPlatform {
             handle,
             raw_window_handles,
             initial_windowing: RefCell::new(None),
-            vsync_stop: RefCell::new(None),
+            explicit_headless: Cell::new(headless),
             headless,
             icon,
             background_executor,
@@ -305,21 +313,30 @@ impl WindowsPlatform {
             });
     }
 
-    fn generate_creation_info(&self) -> WindowCreationInfo {
-        WindowCreationInfo {
+    fn generate_creation_info(&self) -> Result<WindowCreationInfo> {
+        Ok(WindowCreationInfo {
             icon: self.icon,
             executor: self.foreground_executor.clone(),
             current_cursor: self.inner.state.current_cursor.get(),
             cursor_visible: self.inner.state.cursor_visible.clone(),
-            drop_target_helper: self.drop_target_helper.clone().unwrap(),
+            drop_target_helper: self
+                .drop_target_helper
+                .clone()
+                .context("missing drop target helper")?,
             validation_number: self.inner.validation_number,
             main_receiver: self.inner.main_receiver.clone(),
             platform_window_handle: self.handle,
             disable_direct_composition: self.disable_direct_composition,
-            directx_devices: self.inner.state.directx_devices.borrow().clone().unwrap(),
+            directx_devices: self
+                .inner
+                .state
+                .directx_devices
+                .borrow()
+                .clone()
+                .context("missing DirectX devices")?,
             invalidate_devices: self.invalidate_devices.clone(),
             draw_coordinator: self.inner.state.draw_coordinator.clone(),
-        }
+        })
     }
 
     fn set_dock_menus(&self, menus: Vec<MenuItem>) {
@@ -400,10 +417,12 @@ impl WindowsPlatform {
             .take()
             .unwrap_or_else(|| WindowingRequest::Windowed(GraphicalEnvironment::detect()));
         let WindowingRequest::Windowed(environment) = request else {
+            self.explicit_headless.set(true);
             return;
         };
         if let Err(error) = check_can_show_windows(&environment) {
             log::info!("starting headless: {error:#}");
+            self.explicit_headless.set(true);
             return;
         }
         self.attach_gpu()
@@ -417,32 +436,35 @@ impl WindowsPlatform {
             text_system.handle_gpu_lost(&devices)?;
         }
         *self.inner.state.directx_devices.borrow_mut() = Some(devices);
-        self.begin_vsync_thread();
+        if let Err(error) = self.begin_vsync_thread() {
+            self.detach_gpu();
+            return Err(error);
+        }
         Ok(())
     }
 
     /// Stops vsync and releases the DirectX devices. No window may be open.
     fn detach_gpu(&self) {
-        if let Some(stop) = self.vsync_stop.borrow_mut().take() {
-            // Not joined: the thread can be sending this thread a message. It exits after its
-            // next vsync, and drops its reference to the devices then.
-            stop.store(true, Ordering::Release);
-        }
-        if let Some(text_system) = &self.direct_write_text_system {
-            text_system.release_gpu();
-        }
-        self.inner.state.directx_devices.borrow_mut().take();
+        self.inner.detach_gpu();
     }
 
-    fn begin_vsync_thread(&self) {
+    fn begin_vsync_thread(&self) -> Result<()> {
         let Some(directx_devices) = self.inner.state.directx_devices.borrow().clone() else {
-            return;
+            return Ok(());
         };
         let Some(direct_write_text_system) = &self.direct_write_text_system else {
-            return;
+            return Ok(());
         };
         let stop = Arc::new(AtomicBool::new(false));
-        *self.vsync_stop.borrow_mut() = Some(stop.clone());
+        if let Some(previous) = self
+            .inner
+            .state
+            .vsync_stop
+            .borrow_mut()
+            .replace(stop.clone())
+        {
+            previous.store(true, Ordering::Release);
+        }
         let mut directx_device = directx_devices;
         let platform_window: SafeHwnd = self.handle.into();
         let validation_number = self.inner.validation_number;
@@ -495,7 +517,8 @@ impl WindowsPlatform {
                     }
                 }
             })
-            .unwrap();
+            .context("spawning VSyncProvider thread")?;
+        Ok(())
     }
 }
 
@@ -634,22 +657,29 @@ impl Platform for WindowsPlatform {
                 "a platform created headless can't switch windowing modes"
             )));
         }
-        let windowed = self.is_windowed();
+        let explicit_headless = self.explicit_headless.get();
         Task::ready(match request {
-            WindowingRequest::Headless if !windowed => Err(anyhow!("already headless")),
+            WindowingRequest::Headless if explicit_headless => Err(anyhow!("already headless")),
             WindowingRequest::Headless => {
+                self.explicit_headless.set(true);
                 self.detach_gpu();
                 Ok(())
             }
-            WindowingRequest::Windowed(_) if windowed => Err(anyhow!("already windowed")),
+            WindowingRequest::Windowed(_) if !explicit_headless => Err(anyhow!("already windowed")),
             WindowingRequest::Windowed(environment) => {
-                check_can_show_windows(&environment).and_then(|()| self.attach_gpu())
+                check_can_show_windows(&environment).and_then(|()| {
+                    self.explicit_headless.set(false);
+                    if !self.is_windowed() {
+                        self.attach_gpu()?;
+                    }
+                    Ok(())
+                })
             }
         })
     }
 
     fn graphical_environment(&self) -> Option<GraphicalEnvironment> {
-        self.is_windowed().then(GraphicalEnvironment::detect)
+        (!self.headless && !self.explicit_headless.get()).then(GraphicalEnvironment::detect)
     }
 
     fn restart(&self, binary_path: Option<PathBuf>, arguments: Vec<OsString>) {
@@ -766,10 +796,22 @@ impl Platform for WindowsPlatform {
         handle: AnyWindowHandle,
         options: WindowParams,
     ) -> Result<Box<dyn PlatformWindow>> {
-        if !self.is_windowed() {
+        if self.headless || self.explicit_headless.get() {
             return Err(anyhow!("cannot open windows while headless"));
         }
-        let window = WindowsWindow::new(handle, options, self.generate_creation_info())?;
+        if !self.is_windowed() {
+            self.attach_gpu()?;
+        }
+        let creation_info = self.generate_creation_info()?;
+        let window = match WindowsWindow::new(handle, options, creation_info) {
+            Ok(window) => window,
+            Err(error) => {
+                if self.raw_window_handles.read().is_empty() {
+                    self.detach_gpu();
+                }
+                return Err(error);
+            }
+        };
         let handle = window.get_raw_handle();
         self.raw_window_handles.write().push(TrackedWindow {
             handle: handle.into(),
@@ -1163,7 +1205,30 @@ impl WindowsPlatformInner {
                 .main_receiver
                 .take()
                 .context("missing main receiver")?,
+            direct_write_text_system: context.direct_write_text_system.take(),
         }))
+    }
+
+    /// Stops vsync, clears and flushes the D3D11 immediate context, and releases
+    /// the DirectX devices. No window may be open.
+    fn detach_gpu(&self) {
+        if let Some(stop) = self.state.vsync_stop.borrow_mut().take() {
+            // Not joined: the thread can be sending this thread a message. It exits after its
+            // next vsync, and drops its reference to the devices then.
+            stop.store(true, Ordering::Release);
+        }
+        if let Some(text_system) = &self.direct_write_text_system {
+            text_system.release_gpu();
+        }
+        if let Some(devices) = self.state.directx_devices.borrow_mut().take() {
+            // SAFETY: Called on the UI thread (owner of the D3D11 immediate context) when no
+            // windows remain open, so unbinding pipeline slots and flushing executes deferred
+            // resource destructions immediately without affecting any active window.
+            unsafe {
+                devices.device_context.ClearState();
+                devices.device_context.Flush();
+            }
+        }
     }
 
     /// Calls `project` to project to the corresponding callback field, removes it from callbacks, calls `f` with the callback and then puts the callback back.
@@ -1213,7 +1278,9 @@ impl WindowsPlatformInner {
         }
         match message {
             WM_GPUI_CLOSE_ONE_WINDOW => {
-                self.close_one_window(HWND(lparam.0 as _));
+                if self.close_one_window(HWND(lparam.0 as _)) {
+                    self.detach_gpu();
+                }
                 Some(0)
             }
             WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD => self.run_foreground_task(),
@@ -1272,10 +1339,13 @@ impl WindowsPlatformInner {
             return false;
         };
         let mut lock = all_windows.write();
-        let index = lock
+        let Some(index) = lock
             .iter()
             .position(|handle| handle.as_raw() == target_window)
-            .unwrap();
+        else {
+            log::warn!("WM_GPUI_CLOSE_ONE_WINDOW received for untracked window {target_window:?}");
+            return false;
+        };
         lock.remove(index);
 
         lock.is_empty()
@@ -1403,9 +1473,7 @@ impl WindowsPlatformInner {
 
 impl Drop for WindowsPlatform {
     fn drop(&mut self) {
-        if let Some(stop) = self.vsync_stop.borrow_mut().take() {
-            stop.store(true, Ordering::Release);
-        }
+        self.inner.detach_gpu();
         unsafe {
             if let Some(notification) = self.suspend_resume_notification.borrow_mut().take() {
                 // SAFETY: notification was returned by RegisterSuspendResumeNotification.
@@ -1445,6 +1513,7 @@ struct PlatformWindowCreateContext {
     main_receiver: Option<PriorityQueueReceiver<RunnableVariant>>,
     directx_devices: Option<DirectXDevices>,
     dispatcher: Option<Arc<WindowsDispatcher>>,
+    direct_write_text_system: Option<Arc<DirectWriteTextSystem>>,
 }
 
 fn has_package_identity() -> bool {

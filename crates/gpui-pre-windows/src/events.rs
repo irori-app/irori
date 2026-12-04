@@ -231,6 +231,9 @@ impl WindowsWindowInner {
             self.state
                 .restore_from_minimized
                 .set(self.state.callbacks.request_frame.take());
+            if let Ok(mut renderer) = self.state.renderer.try_borrow_mut() {
+                renderer.release_intermediate_textures();
+            }
             return Some(0);
         }
 
