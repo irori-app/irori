@@ -126,6 +126,11 @@ enum Error {
     Recycled,
     #[error("{0}")]
     Corrupt(String),
+    /// The server sent more bytes than the plan allows: either the plan's
+    /// size is stale or the object changed. Carries both numbers so the
+    /// next probe can adopt the server's size instead of retrying blindly.
+    #[error("the server sent more data than expected (got {received} of {planned} bytes planned)")]
+    OverBudget { planned: u64, received: u64 },
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -164,7 +169,7 @@ impl Error {
             }
             Error::Network(e) if e.is_builder() || e.is_redirect() => Kind::Fatal,
             Error::Network(_) | Error::Interrupted(_) => Kind::Transient,
-            Error::Corrupt(_) => Kind::Corrupt,
+            Error::Corrupt(_) | Error::OverBudget { .. } => Kind::Corrupt,
             Error::Recycled => Kind::Recycled,
             Error::Status { .. } | Error::Cancelled | Error::Io(_) | Error::Other(_) => Kind::Fatal,
         }
