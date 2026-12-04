@@ -63,3 +63,24 @@ Now:
 `handle_destroy_msg` now calls `SendMessageW` instead of asynchronous
 `PostMessageW` to notify the platform window on the same UI thread, avoiding a
 transient stale window entry while closing to the tray.
+
+### Re-evaluate caption buttons on mouse down/up when `WM_NCHITTEST` was stale
+
+GPUI's `on_hit_test_window_control` reads the cached `mouse_hit_test` from the
+previous mouse event instead of the coordinates in `WM_NCHITTEST`'s `lparam`.
+When a user clicks a custom title-bar minimize/maximize/close button rapidly
+from outside the window, from an inactive window, or directly from the client
+or drag area, the preceding `WM_NCHITTEST` can still return `HTCLIENT` or
+`HTCAPTION`, causing Windows to send `WM_LBUTTONDOWN` or
+`WM_NCLBUTTONDOWN(HTCAPTION)` and dropping the first click.
+
+Now:
+
+- After GPUI dispatches `MouseDown` or `MouseUp` (which updates
+  `mouse_hit_test` to the exact click/release position), `handle_mouse_down_msg`,
+  `handle_mouse_up_msg`, `handle_nc_mouse_down_msg`, and `handle_nc_mouse_up_msg`
+  re-check `hit_test_window_control` for left-button clicks that GPUI did not
+  consume, promoting stale `HTCLIENT`/`HTCAPTION` hits to
+  `HTMINBUTTON`/`HTMAXBUTTON`/`HTCLOSE` without overriding resize edges
+  (`HTTOP`, `HTTOPRIGHT`, etc.) and cancelling on release if the cursor moved
+  off the pressed button.
