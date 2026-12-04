@@ -69,11 +69,20 @@ impl Client {
 
     /// A client for another server (a test server).
     pub fn with_endpoints(endpoints: Endpoints) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(concat!("Irori/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(60))
-            .build()
+        static HTTP: std::sync::OnceLock<std::result::Result<reqwest::Client, String>> =
+            std::sync::OnceLock::new();
+        let http = HTTP
+            .get_or_init(|| {
+                reqwest::Client::builder()
+                    .user_agent(concat!("Irori/", env!("CARGO_PKG_VERSION")))
+                    .connect_timeout(Duration::from_secs(10))
+                    .timeout(Duration::from_secs(60))
+                    .build()
+                    .map_err(|e| e.to_string())
+            })
+            .as_ref()
+            .cloned()
+            .map_err(|e| anyhow::anyhow!("{e}"))
             .context("Could not set up the connection to RetroAchievements")?;
         Ok(Self {
             http,

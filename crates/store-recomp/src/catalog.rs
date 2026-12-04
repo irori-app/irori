@@ -124,7 +124,7 @@ pub async fn fetch_or_cached(layout: &Layout, url: &str, force: bool) -> Result<
 
     let validators: HttpValidators = json_store::read_or_default(&layout.catalog_tag_file());
     let fetch = irori_recomp_api::fetch_catalog(
-        irori_core::http::client(),
+        &irori_core::http::client(),
         url,
         validators.etag.as_deref(),
         validators.last_modified.as_deref(),

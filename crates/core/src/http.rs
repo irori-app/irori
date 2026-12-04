@@ -5,7 +5,6 @@
 //! leaves this computer while Irori works offline, and take their timeouts
 //! from `iroriNetworkTimeout`.
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use once_cell::sync::Lazy;
@@ -28,11 +27,10 @@ struct Timeouts {
     offline: bool,
 }
 
-/// Clients already built, by their timeouts. Callers hold `&'static`
-/// references, so a client is never dropped; a new one is built only for
-/// policies not seen before, which only a settings change brings, so this
-/// stays a handful of entries.
-type Built = Mutex<HashMap<Timeouts, &'static reqwest::Client>>;
+/// Most recently built client for a given [`Timeouts`] policy. Returning a
+/// cloned `reqwest::Client` (`Arc`-backed) avoids `Box::leak` and drops old
+/// connection pools cleanly whenever the network policy changes.
+type Built = Mutex<Option<(Timeouts, reqwest::Client)>>;
 
 static CLIENTS: Lazy<Built> = Lazy::new(Default::default);
 static NO_REDIRECT_CLIENTS: Lazy<Built> = Lazy::new(Default::default);
@@ -42,16 +40,20 @@ fn built(
     cache: &Built,
     timeouts: Timeouts,
     make: impl FnOnce(Timeouts) -> reqwest::Client,
-) -> &'static reqwest::Client {
+) -> reqwest::Client {
     let mut cache = cache.lock();
-    let client: &&'static reqwest::Client = cache
-        .entry(timeouts)
-        .or_insert_with(|| Box::leak(Box::new(make(timeouts))));
+    if let Some((cached, client)) = cache.as_ref()
+        && *cached == timeouts
+    {
+        return client.clone();
+    }
+    let client = make(timeouts);
+    *cache = Some((timeouts, client.clone()));
     client
 }
 
 /// The process-wide client (must be used from within the Tokio runtime).
-pub fn client() -> &'static reqwest::Client {
+pub fn client() -> reqwest::Client {
     let timeouts = Timeouts {
         connect: net::connect_timeout(),
         total: net::request_timeout(),
@@ -72,7 +74,7 @@ pub fn client() -> &'static reqwest::Client {
 
 /// Shared client that does not follow HTTP redirects, for inspecting
 /// `Location` headers without contacting third-party redirect targets.
-pub fn no_redirect_client() -> &'static reqwest::Client {
+pub fn no_redirect_client() -> reqwest::Client {
     let timeouts = Timeouts {
         connect: net::connect_timeout(),
         total: net::request_timeout(),
@@ -105,7 +107,7 @@ pub async fn get_json<T: serde::de::DeserializeOwned>(url: &str) -> anyhow::Resu
 
 /// Client for large transfers: no total timeout, only connect and per-read
 /// idle timeouts, so multi-gigabyte downloads are not cut off.
-pub fn download_client() -> &'static reqwest::Client {
+pub fn download_client() -> reqwest::Client {
     let timeouts = Timeouts {
         connect: net::connect_timeout().max(Duration::from_secs(15)),
         // The idle time allowed between reads.

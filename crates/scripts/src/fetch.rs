@@ -115,20 +115,33 @@ fn percent_decode(s: &str) -> String {
 
 fn client_for(referer: Option<&str>) -> Result<reqwest::Client> {
     let Some(referer) = referer else {
-        return Ok(irori_core::http::download_client().clone());
+        return Ok(irori_core::http::download_client());
     };
+    let value = reqwest::header::HeaderValue::from_str(referer)
+        .context("the script's referer is not valid")?;
+    static REFERER_CLIENTS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, reqwest::Client>>,
+    > = std::sync::OnceLock::new();
+    let cache = REFERER_CLIENTS.get_or_init(Default::default);
+    let mut guard = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(existing) = guard.get(referer) {
+        return Ok(existing.clone());
+    }
     let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        reqwest::header::REFERER,
-        reqwest::header::HeaderValue::from_str(referer)
-            .context("the script's referer is not valid")?,
-    );
-    Ok(reqwest::Client::builder()
+    headers.insert(reqwest::header::REFERER, value);
+    let client = reqwest::Client::builder()
         .user_agent(irori_core::http::USER_AGENT)
         .default_headers(headers)
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(60))
-        .build()?)
+        .build()?;
+    if guard.len() >= 8 {
+        guard.clear();
+    }
+    guard.insert(referer.to_string(), client.clone());
+    Ok(client)
 }
 
 /// The size the server announces, if it answers a HEAD request.
@@ -148,8 +161,23 @@ async fn remote_size(client: &reqwest::Client, url: &str) -> Option<u64> {
 
 /// Sizes of the given downloads (for the consent screen), by HEAD request.
 pub(crate) async fn probe_size(url: &str, referer: Option<&str>) -> Option<u64> {
-    let client = client_for(referer).ok()?;
-    remote_size(&client, url).await
+    let client = irori_core::http::download_client();
+    let mut req = client.head(url);
+    if let Some(referer) = referer {
+        let value = reqwest::header::HeaderValue::from_str(referer).ok()?;
+        req = req.header(reqwest::header::REFERER, value);
+    }
+    let resp = req.send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    resp.headers()
+        .get(reqwest::header::CONTENT_LENGTH)?
+        .to_str()
+        .ok()?
+        .parse()
+        .ok()
+        .filter(|&n| n > 0)
 }
 
 /// Download `url` to `<cache>/<id>/<name>`, reusing a finished file.

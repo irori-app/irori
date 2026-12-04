@@ -96,7 +96,7 @@ impl LutrisClient {
         Self {
             base: base.into().trim_end_matches('/').to_string(),
             cache_dir: cache_dir.into(),
-            http: irori_core::http::client().clone(),
+            http: irori_core::http::client(),
             min_interval: MIN_INTERVAL,
             ttl: CACHE_TTL,
             last: Mutex::new(None),
