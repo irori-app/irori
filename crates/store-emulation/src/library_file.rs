@@ -5,38 +5,40 @@ use irori_core::GameInfo;
 
 use crate::{LibraryFile, RomEntry, State};
 
-/// Merge live in-memory edits into a startup disk load, then replace `cur`.
+/// Merge live in-memory edits into a startup disk load and update `cur`.
 pub(crate) fn apply(
-    mut file: LibraryFile,
+    mut f: LibraryFile,
     cur: &mut State,
     merge: bool,
-    mut build: impl FnMut(&RomEntry) -> Arc<GameInfo>,
+    build: impl FnMut(&RomEntry) -> Arc<GameInfo>,
 ) {
     if merge {
         for e in &cur.entries {
-            if !file.entries.iter().any(|x| x.app_name == e.app_name) {
-                file.entries.push(e.clone());
+            if !f.entries.iter().any(|x| x.app_name == e.app_name) {
+                f.entries.push(e.clone());
             }
         }
         for e in &cur.added {
-            file.removed.remove(&e.path);
-            file.added.retain(|x| x.app_name != e.app_name);
-            file.added.push(e.clone());
+            f.removed.remove(&e.path);
+            f.added.retain(|x| x.app_name != e.app_name);
+            f.added.push(e.clone());
         }
-        file.removed.extend(cur.removed.iter().cloned());
+        f.removed.extend(cur.removed.iter().cloned());
+        f.added.retain(|x| !f.removed.contains(&x.path));
     }
     let mut seen = HashSet::new();
-    let games = file
+    let keep = |e: &&RomEntry| !f.removed.contains(&e.path) && seen.insert(e.app_name.clone());
+    let games = f
         .entries
         .iter()
-        .chain(&file.added)
-        .filter(|e| !file.removed.contains(&e.path) && seen.insert(e.app_name.clone()))
-        .map(&mut build)
+        .chain(&f.added)
+        .filter(keep)
+        .map(build)
         .collect();
     *cur = State {
-        entries: file.entries,
-        added: file.added,
-        removed: file.removed,
+        entries: f.entries,
+        added: f.added,
+        removed: f.removed,
         games,
     };
 }

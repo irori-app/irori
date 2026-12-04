@@ -804,6 +804,15 @@ async fn set_up_prefix(
         .lock()
         .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
 
+    if let Err(e) = sikarugir::ensure_for_wine(&wc.wine, ctx).await {
+        if is_cancelled(&e) {
+            return Err(e);
+        }
+        note(
+            ctx,
+            &format!("Could not fetch Sikarugir support libraries: {e:#}"),
+        );
+    }
     let created = prefix::verify_prefix(app, &effective, wc, ctx).await?;
     if created {
         steps.push(PrepareStep {
@@ -822,27 +831,27 @@ async fn set_up_prefix(
         note(ctx, &format!("Could not change Retina mode: {e:#}"));
     }
     let dxmt = if cfg!(target_os = "macos") {
-        let mut step = |outcome| {
+        let mut add = |outcome| {
             steps.push(PrepareStep {
                 label: "DXMT".into(),
                 outcome,
                 interactive: false,
             });
         };
-        match Box::pin(dxmt::prepare(&wc.wine, &wc.prefix, &effective, ctx)).await {
-            Ok(applied) => {
-                if let Some(why) = applied.unavailable {
+        match Box::pin(dxmt::prepare(&wc.wine, &effective, ctx)).await {
+            Ok(a) => {
+                if let Some(why) = a.unavailable {
                     note(ctx, why);
-                } else if applied.dll_dir.is_some() {
-                    step(PrepareStepOutcome::Installed);
+                } else if a.dll_dir.is_some() {
+                    add(PrepareStepOutcome::Installed);
                 }
-                applied
+                a
             }
             Err(e) if is_cancelled(&e) => return Err(e),
             Err(e) => {
                 let reason = format!("{e:#}");
                 note(ctx, &format!("Could not set up DXMT: {reason}"));
-                step(PrepareStepOutcome::Failed { reason });
+                add(PrepareStepOutcome::Failed { reason });
                 dxmt::Applied::default()
             }
         }
@@ -850,12 +859,12 @@ async fn set_up_prefix(
         dxmt::Applied::default()
     };
     let metalfx = if cfg!(target_os = "macos") {
-        let dir = dxmt.dll_dir.as_deref();
+        let d = dxmt.dll_dir.as_deref();
         match Box::pin(metalfx::apply(
             app,
             &effective,
             wc,
-            dir,
+            d,
             settings.metal_fx_dlss,
             ctx,
         ))
@@ -1125,13 +1134,7 @@ pub async fn prefetch_runtime_tools(
     };
     let effective = with_wine(settings, &wine);
     if cfg!(target_os = "macos") {
-        if settings.use_dxmt
-            && matches!(
-                dxmt::check_wine_compatibility(&wine),
-                dxmt::Compatibility::Supported { .. }
-            )
-            && let Err(e) = Box::pin(dxmt::ensure_source(&effective, ctx)).await
-        {
+        if let Err(e) = Box::pin(dxmt::prefetch(&wine, &effective, ctx)).await {
             tracing::warn!("prefetching DXMT: {e:#}");
         }
         return Ok(());

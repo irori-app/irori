@@ -1208,6 +1208,13 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
     if should_rewrite_compat_tool_vdf(kind, &release.version) {
         rewrite_latest_compat_tool_vdf(&staging, &release.version).await;
     }
+    if kind == ReleaseKind::Sikarugir
+        && cfg!(target_os = "macos")
+        && let Err(e) = crate::sikarugir::ensure_template_frameworks(ctx).await
+    {
+        let _ = tokio::fs::remove_dir_all(&staging).await;
+        return Err(e);
+    }
     crate::sikarugir::prepare_macos_runtime_dir(&staging).await;
 
     let mut candidate = release.clone();

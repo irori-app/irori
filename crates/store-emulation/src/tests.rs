@@ -425,19 +425,24 @@ async fn init_preserves_game_added_before_disk_load_finishes() {
     let dir = test_dir("init-merge-added");
     let rom = dir.join("chrono.sfc");
     touch(&rom, b"snes");
-    let s = EmulationStore::with_dirs(
-        EventBus::new(),
-        Arc::new(|| Arc::new(AppSettings::default())),
-        dir.join("config"),
-        dir.join("cache"),
-    );
+    let s = store(&dir, AppSettings::default());
     let id = s
-        .add_game(&rom, Some("snes"), Some("Chrono Trigger".into()))
+        .add_game(&rom, Some("snes"), Some("Chrono".into()))
         .await
         .unwrap();
-    // Simulate a stale empty disk read completing after add_game already published.
     s.publish_file(LibraryFile::default(), true);
     assert!(s.games().iter().any(|g| g.id() == id));
+    let e = s.state.read().added[0].clone();
+    s.publish(vec![e.clone()], Vec::new(), Default::default());
+    s.uninstall(&id.app_name, RemoveArgs::default())
+        .await
+        .unwrap();
+    let stale = LibraryFile {
+        entries: vec![e],
+        ..Default::default()
+    };
+    s.publish_file(stale, true);
+    assert!(s.games().is_empty());
 }
 
 #[tokio::test]

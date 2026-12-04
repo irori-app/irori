@@ -594,15 +594,23 @@ pub(crate) fn server_for(wine: &WineInstallation, prefix: &Path) -> (Option<Path
     }
 }
 
-fn server_command(server: PathBuf, kind: WineKind, prefix: &Path) -> CommandSpec {
-    if kind == WineKind::Crossover {
+fn server_command(server: PathBuf, wine: &WineInstallation, prefix: &Path) -> CommandSpec {
+    let mut spec = if wine.kind == WineKind::Crossover {
         CommandSpec::new(server).env(
             "CX_BOTTLE",
             prefix.file_name().unwrap_or_default().to_string_lossy(),
         )
     } else {
         CommandSpec::new(server).env("WINEPREFIX", prefix.to_string_lossy())
+    };
+    let fw = crate::sikarugir::cached_frameworks();
+    let host = std::env::var("DYLD_FALLBACK_LIBRARY_PATH").ok();
+    if let Some(v) =
+        crate::sikarugir::dyld_fallback_library_path(wine, fw.as_deref(), host.as_deref())
+    {
+        spec = spec.env("DYLD_FALLBACK_LIBRARY_PATH", v);
     }
+    spec
 }
 
 /// Kill every process of a prefix (`wineserver -k`).
@@ -611,7 +619,7 @@ pub async fn kill(wine: &WineInstallation, prefix: &Path) -> Result<()> {
     let Some(server) = server else {
         bail!("no wineserver found for {}", wine.name);
     };
-    let spec = server_command(server, wine.kind, &real_prefix).arg("-k");
+    let spec = server_command(server, wine, &real_prefix).arg("-k");
     match discovery::run_with_timeout(&spec, Duration::from_secs(20)).await {
         Some(_) => Ok(()),
         None => bail!("wineserver -k did not finish"),
@@ -627,7 +635,7 @@ pub async fn wait(wine: &WineInstallation, prefix: &Path) -> Result<()> {
     if !real_prefix.is_dir() {
         return Ok(());
     }
-    let spec = server_command(server, wine.kind, &real_prefix).arg("-w");
+    let spec = server_command(server, wine, &real_prefix).arg("-w");
     process::run(&spec, RunOptions::default()).await?;
     Ok(())
 }

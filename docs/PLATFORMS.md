@@ -37,7 +37,7 @@ Related platform guides split out for focused lookup:
 The manager downloads four macOS source families:
 
 - [Game Porting Toolkit](https://github.com/Gcenx/game-porting-toolkit/releases).
-- [Sikarugir](https://github.com/Sikarugir-App/Engines/releases/tag/v1.0) (`WS12` Wine engines listed in `EngineList.txt`; legacy `WS11` engines are filtered out).
+- [Sikarugir](https://github.com/Sikarugir-App/Engines/releases/tag/v1.0) (`WS12` Wine engines listed in `EngineList.txt`; legacy `WS11` engines are filtered out). Installing a Sikarugir engine on macOS also caches the required support dylibs and `GStreamer.framework` from [Sikarugir Template](https://github.com/Sikarugir-App/Template/releases/tag/v1.0) under `<tools>/sikarugir-template`, wires `DYLD_FALLBACK_LIBRARY_PATH` (and `GST_PLUGIN_PATH`) for `wine` and `wineserver`, and sets `SikarugirAppWine11=1` automatically when `ntdll.so` requires it.
 - [Wine-Crossover](https://github.com/Heroic-Games-Launcher/wine-crossover/releases).
 - [Wine-Staging-macOS](https://github.com/Gcenx/macOS_Wine_builds/releases) (`macos-x64` and legacy `osx64` builds).
 
@@ -81,12 +81,12 @@ downloads [`3Shain/dxmt`](https://github.com/3Shain/dxmt/releases) `-builtin`
 tarballs (`x86_64-unix/winemetal.so`, `x86_64-windows/*.dll`, and
 `i386-windows/*.dll`) into `<tools>/dxmt` and wires them into compatible macOS
 Wine builds through `WINEDLLPATH_DXMT` and builtin (`=b`) `WINEDLLOVERRIDES`
-without overwriting `d3d11.dll`, `dxgi.dll`, or `d3d10core.dll` in `system32`
-(only DXMT's builtin `winemetal.dll` is registered in the prefix's `system32`
-and `syswow64` and tracked in `.irori-dxmt.json` so Wine's PE loader discovers
-it and disabling DXMT removes it cleanly). Before enabling DXMT, Irori checks
-that the selected Wine build's `ntdll.so` reads `WINEDLLPATH_DXMT` ahead of
-Wine's own builtin directory (as Sikarugir `WS12` engines do); builds that only
+without modifying files inside the prefix (Sikarugir engines already ship the
+builtin stub names in `system32`/`syswow64`, and `WINEDLLPATH_DXMT` resolves
+DXMT's PE DLLs and `winemetal.so` directly from `<tools>/dxmt/<version>/`;
+turning DXMT off stops setting `WINEDLLPATH_DXMT`). Before enabling DXMT, Irori
+checks that the selected Wine build's `ntdll.so` reads `WINEDLLPATH_DXMT` ahead
+of Wine's own builtin directory (as Sikarugir `WS12` engines do); builds that
 read upstream `WINEDLLPATH` (such as Wine-Staging-macOS and Wine-Crossover
 23.7.1, where Wine's own `dll_dir` takes precedence over `WINEDLLPATH`),
 CrossOver bottles, and D3DMetal builds (Game Porting Toolkit, Whisky) are

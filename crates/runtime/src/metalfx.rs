@@ -308,16 +308,9 @@ fn planned_with(found: Option<&Translation>, enabled: bool) -> Applied {
     }
 }
 
-/// What [`apply_with_dxmt`] would leave the launch to do for `wine` and an
-/// optional active DXMT directory, without touching the prefix. Blocking.
-pub fn planned_with_dxmt(
-    wine: &WineInstallation,
-    dxmt_dir: Option<&Path>,
-    enabled: bool,
-) -> Applied {
-    let found = enabled
-        .then(|| translation_with_dxmt(wine, dxmt_dir))
-        .flatten();
+/// What [`apply`] would leave the launch to do for `wine` and optional DXMT dir.
+pub fn planned_with_dxmt(wine: &WineInstallation, dxmt: Option<&Path>, enabled: bool) -> Applied {
+    let found = enabled.then(|| translation_with_dxmt(wine, dxmt)).flatten();
     planned_with(found.as_ref(), enabled)
 }
 
@@ -489,11 +482,8 @@ mod tests {
         assert!(!overrides.contains("nvapi64=b"), "{overrides}");
         assert!(overrides.contains("_nvngx=n,b"), "{overrides}");
 
-        let mut d3dm = EnvMap::new();
-        let a = Applied {
-            switch: Some("D3DM_ENABLE_METALFX"),
-            unavailable: None,
-        };
+        let (mut d3dm, mut a) = (EnvMap::new(), Applied::default());
+        a.switch = Some("D3DM_ENABLE_METALFX");
         a.add_to(&mut d3dm);
         let o = &d3dm["WINEDLLOVERRIDES"];
         assert!(

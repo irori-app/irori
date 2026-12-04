@@ -662,10 +662,8 @@ pub fn wine_env_for(platform: irori_core::HostPlatform, input: &WineEnvInput<'_>
                 );
             }
         } else {
-            tracing::debug!(
-                "{} ships no lib/lib32 folders; using system libraries",
-                input.wine.name
-            );
+            let n = &input.wine.name;
+            tracing::debug!("{n} ships no lib/lib32 folders; using system libraries");
         }
     }
     if OLD_GE.is_match(&input.wine.name) {
@@ -675,6 +673,8 @@ pub fn wine_env_for(platform: irori_core::HostPlatform, input: &WineEnvInput<'_>
         );
         set("SteamVirtualGamepadInfo", "");
     }
+    let fw = crate::sikarugir::cached_frameworks();
+    crate::sikarugir::apply_wine_env(&mut env, input.wine, fw.as_deref(), input.host, gs);
     apply_fps_limit(&mut env, gs, input.host, true);
     env
 }
