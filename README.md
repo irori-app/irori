@@ -190,11 +190,6 @@ Every download lives in one unified queue: store installs, game patches, Wine an
   <sub><b>Direct HTTP/HTTPS and opt-in BitTorrent downloads with auto-extract and automatic Library registration</b></sub>
 </p>
 
-<p align="center">
-  <img src="docs/screenshots/downloads.webp" width="100%" alt="Active Downloads screen showing live transfer rate chart, storage free space bar, progress bar with ETA, and compact sidebar and topbar progress indicators"><br>
-  <sub><b>Unified Downloads queue with live speed chart, storage bar, and checkpointed resume</b></sub>
-</p>
-
 ### Game pages built for playing, plus zero-guesswork Windows setup
 
 Open any game to get what matters before you hit Play: playtime, achievements, a segmented HowLongToBeat bar, your star rating, ProtonDB and Steam Deck badges, an inline Cinema trailer and screenshot rail, and capsule info tabs (`About`, `Achievements`, `Compatibility`, `Requirements`, `News`, `Mods`).
