@@ -20,12 +20,22 @@ const ICON_SIZE: u32 = 256;
 
 /// `<data>/icons`, owned by Irori.
 pub fn icons_dir() -> PathBuf {
-    Paths::get().data.join("icons")
+    icons_dir_in(Paths::get())
+}
+
+/// `<data>/icons` under `paths`.
+pub fn icons_dir_in(paths: &Paths) -> PathBuf {
+    paths.data.join("icons")
 }
 
 /// Where the icon of a game lives.
 pub fn icon_path(game: &GameInfo) -> PathBuf {
-    icons_dir().join(format!(
+    icon_path_in(Paths::get(), game)
+}
+
+/// Where the icon of a game lives under `paths`.
+pub fn icon_path_in(paths: &Paths, game: &GameInfo) -> PathBuf {
+    icons_dir_in(paths).join(format!(
         "{}-{}.png",
         game.runner().id(),
         irori_core::paths::sanitize(&game.app_name)
@@ -33,8 +43,13 @@ pub fn icon_path(game: &GameInfo) -> PathBuf {
 }
 
 /// Where the icon taken from a game's program lives.
-fn exe_icon_path(game: &GameInfo) -> PathBuf {
-    icons_dir().join(format!(
+pub fn exe_icon_path(game: &GameInfo) -> PathBuf {
+    exe_icon_path_in(Paths::get(), game)
+}
+
+/// Where the icon taken from a game's program lives under `paths`.
+pub fn exe_icon_path_in(paths: &Paths, game: &GameInfo) -> PathBuf {
+    icons_dir_in(paths).join(format!(
         "{}-{}-exe.png",
         game.runner().id(),
         irori_core::paths::sanitize(&game.app_name)
@@ -330,5 +345,24 @@ mod tests {
         assert_eq!(out.dimensions(), (64, 64));
         assert_eq!(out.to_rgba8().get_pixel(0, 0)[3], 0);
         assert_eq!(out.to_rgba8().get_pixel(32, 32)[3], 255);
+    }
+
+    #[test]
+    fn icon_paths_resolve_under_explicit_paths_and_sanitize_app_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::under(dir.path());
+        let game = GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "1970580/bad:name".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            icon_path_in(&paths, &game),
+            paths.data.join("icons/steam-1970580_bad_name.png")
+        );
+        assert_eq!(
+            exe_icon_path_in(&paths, &game),
+            paths.data.join("icons/steam-1970580_bad_name-exe.png")
+        );
     }
 }
