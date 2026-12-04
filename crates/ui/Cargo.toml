@@ -42,8 +42,14 @@ tempfile = "3"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 sysinfo.workspace = true
-# The accent, high contrast and transparency effects, at the version GPUI builds.
-windows = { version = "0.62", features = ["Foundation", "UI_ViewManagement"] }
+# The accent, high contrast, transparency effects, and file picker, at the version GPUI builds.
+windows = { version = "0.62", features = [
+    "Foundation",
+    "UI_ViewManagement",
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The accent, highlight colour and display options, at the versions GPUI builds.
@@ -67,8 +73,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# The desktop portal's accent colour, with the features GPUI already builds ashpd with.
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
+# The desktop portal's accent colour and file chooser, with the features GPUI already builds ashpd with.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "file_chooser", "settings"] }
+url.workspace = true
 
 [target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
 raw-window-handle = "0.6"

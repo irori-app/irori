@@ -74,6 +74,7 @@ mod helpers;
 mod installer;
 mod openers;
 mod paths;
+mod prefix;
 mod render;
 mod rom_systems;
 mod sections;
@@ -157,6 +158,15 @@ pub struct SideloadDialog {
     /// The Wine or Proton build and prefix of a Windows program; `None` on
     /// Windows, which runs it itself.
     wine: Option<Entity<WineChoice>>,
+    /// Wine prefix created from the Compatibility section for a portable game,
+    /// frozen so later title edits never switch prefixes.
+    created_prefix: Option<irori_runtime::CreatedPrefix>,
+    /// Live state of creating a Wine prefix before saving.
+    prefix_state: prefix::PrefixCreateState,
+    /// Background executable scan inside `created_prefix.games_dir` is active.
+    finding_prefix_exe: bool,
+    /// Filename auto-filled by "Find executable", shown as inline feedback.
+    prefix_found_exe: Option<SharedString>,
     /// Whether the Compatibility disclosure card is expanded.
     compat_expanded: bool,
     /// Whether the "Launch & details" disclosure card is expanded.
@@ -361,6 +371,9 @@ impl SideloadDialog {
                 cx.subscribe_in(state, window, |this, _, event, window, cx| match event {
                     InputEvent::Change => {
                         this.error = None;
+                        if matches!(this.prefix_state, prefix::PrefixCreateState::Failed(_)) {
+                            this.prefix_state = prefix::PrefixCreateState::Idle;
+                        }
                         cx.notify();
                     }
                     InputEvent::PressEnter { .. } => this.save(window, cx),
@@ -436,6 +449,10 @@ impl SideloadDialog {
             installer: InstallerState::Idle,
             error: None,
             wine,
+            created_prefix: None,
+            prefix_state: prefix::PrefixCreateState::Idle,
+            finding_prefix_exe: false,
+            prefix_found_exe: None,
             compat_expanded: false,
             more,
             art_url_editor: None,
@@ -461,7 +478,17 @@ impl SideloadDialog {
     /// played through Wine.
     pub(super) fn wine_setup(&self, cx: &App) -> Option<WineSetup> {
         (self.platform == SideloadPlatform::Windows)
-            .then(|| self.wine.as_ref().map(|w| w.read(cx).setup(cx)))
+            .then(|| {
+                self.wine.as_ref().map(|w| {
+                    let mut setup = w.read(cx).setup(cx);
+                    if setup.prefix.is_empty()
+                        && let Some(created) = &self.created_prefix
+                    {
+                        setup.prefix = created.prefix.to_string_lossy().into_owned();
+                    }
+                    setup
+                })
+            })
             .flatten()
     }
 
@@ -699,7 +726,30 @@ impl SideloadDialog {
     }
 
     #[cfg(test)]
+    pub(crate) fn set_title_for_test(
+        &mut self,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = value.to_string();
+        self.title
+            .update(cx, |s, cx| s.set_value(value, window, cx));
+        cx.notify();
+    }
+
+    #[cfg(test)]
     pub(crate) fn save_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save(window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn wine_setup_for_test(&self, cx: &App) -> Option<WineSetup> {
+        self.wine_setup(cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn created_prefix_for_test(&self) -> Option<&irori_runtime::CreatedPrefix> {
+        self.created_prefix.as_ref()
     }
 }

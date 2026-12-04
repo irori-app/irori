@@ -671,5 +671,93 @@ pub async fn wait(wine: &WineInstallation, prefix: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Result of creating and initializing a Wine prefix ahead of launch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatedPrefix {
+    /// Top-level prefix directory (the path stored in `winePrefix`).
+    pub prefix: PathBuf,
+    /// Real `drive_c` directory inside the prefix (`<prefix>/drive_c` or
+    /// `<prefix>/pfx/drive_c`).
+    pub drive_c: PathBuf,
+    /// Ready-to-use game directory at `<drive_c>/Games/<sanitized_title>`.
+    pub games_dir: PathBuf,
+    /// Whether Wine/Proton initialized a fresh prefix (`false` if an existing
+    /// complete prefix was reused).
+    pub newly_initialized: bool,
+}
+
+/// Expand `~` and validate that `raw` is an absolute Wine prefix path with
+/// no parent-directory (`..`) traversal segments.
+pub fn validate_prefix_path(raw: &str) -> Result<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        bail!("Choose a Wine prefix folder.");
+    }
+    let expanded = irori_core::paths::expand_home(trimmed);
+    validate_resolved_prefix_path(&expanded)?;
+    Ok(expanded)
+}
+
+/// Validate an already-resolved prefix path (absolute, no `..` segments).
+pub fn validate_resolved_prefix_path(path: &Path) -> Result<()> {
+    if !path.is_absolute() {
+        bail!(
+            "Wine prefix path must be an absolute path: {}",
+            path.display()
+        );
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        bail!(
+            "Wine prefix path cannot contain parent traversal (..): {}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// Validate and sanitize `title` into a single safe folder segment for
+/// `<drive_c>/Games/<sanitized_title>`. Rejects empty titles and path
+/// traversal segments such as `..`.
+pub fn sanitized_game_folder_name(title: &str) -> Result<String> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        bail!("Enter a title first so Irori can name the Wine prefix.");
+    }
+    if trimmed == "."
+        || trimmed
+            .split(['/', '\\'])
+            .any(|segment| segment.trim() == "..")
+    {
+        bail!("Title cannot contain path traversal segments.");
+    }
+    let clean = irori_core::paths::sanitize(trimmed);
+    let mut comps = Path::new(&clean).components();
+    let single_normal =
+        matches!(comps.next(), Some(std::path::Component::Normal(_))) && comps.next().is_none();
+    if !single_normal {
+        bail!("Title must form a valid folder name.");
+    }
+    Ok(clean)
+}
+
+/// Ensure `<wine_prefix_dir>/drive_c/Games/<sanitized_title>` exists and
+/// return `(drive_c, games_dir)`.
+pub async fn ensure_prefix_games_dir(
+    wine_prefix_dir: &Path,
+    title: &str,
+) -> Result<(PathBuf, PathBuf)> {
+    validate_resolved_prefix_path(wine_prefix_dir)?;
+    let folder = sanitized_game_folder_name(title)?;
+    let drive_c = wine_prefix_dir.join("drive_c");
+    let games_dir = drive_c.join("Games").join(folder);
+    tokio::fs::create_dir_all(&games_dir)
+        .await
+        .with_context(|| format!("creating {}", games_dir.display()))?;
+    Ok((drive_c, games_dir))
+}
+
 #[cfg(test)]
 mod tests;

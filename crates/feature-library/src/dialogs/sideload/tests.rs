@@ -215,3 +215,99 @@ fn saving_sideload_clears_cover_and_background_overrides_but_keeps_other_overrid
         Some(vec![GameMode::Single])
     ));
 }
+
+struct TestDir(PathBuf);
+
+impl TestDir {
+    fn new(tag: &str) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("irori-sideload-{tag}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn portable_exe_detector_picks_main_exe_and_skips_redistributables() {
+    use super::prefix::{PortableExeMatch, detect_portable_executable};
+
+    let dir = TestDir::new("redist");
+    let root = dir.path();
+    let touch = |rel: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, b"MZ").unwrap();
+        p
+    };
+
+    // Only ignored installers/uninstallers/redistributables -> None.
+    touch("unins000.exe");
+    touch("vcredist_x64.exe");
+    touch("vc_redist.x86.exe");
+    touch("DXSETUP.exe");
+    touch("setup.exe");
+    touch("dotNetFx40_Full_x86_x64.exe");
+    touch("DirectX_Redist.exe");
+    touch("_CommonRedist/vcredist/2019/VC_redist.x64.exe");
+    assert_eq!(
+        detect_portable_executable(root, "Hollow Knight"),
+        PortableExeMatch::None
+    );
+
+    // Adding the real game exe picks it cleanly despite all redistributables.
+    let game = touch("HollowKnight.exe");
+    assert_eq!(
+        detect_portable_executable(root, "Hollow Knight"),
+        PortableExeMatch::Found(game.clone())
+    );
+
+    // A secondary config tool does not make the main game exe ambiguous.
+    touch("HollowKnightConfig.exe");
+    assert_eq!(
+        detect_portable_executable(root, "Hollow Knight"),
+        PortableExeMatch::Found(game)
+    );
+}
+
+#[test]
+fn portable_exe_detector_uses_title_match_and_flags_ambiguous_multi_exe() {
+    use super::prefix::{PortableExeMatch, detect_portable_executable};
+
+    let dir = TestDir::new("ambiguous");
+    let root = dir.path();
+    let touch = |rel: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, b"MZ").unwrap();
+        p
+    };
+
+    let main_exe = touch("ChronoTrigger.exe");
+    let bonus_exe = touch("BonusArtViewer.exe");
+
+    // Unique exact title match wins automatically.
+    assert_eq!(
+        detect_portable_executable(root, "Chrono Trigger"),
+        PortableExeMatch::Found(main_exe.clone())
+    );
+
+    // When neither exe uniquely matches the title, report Ambiguous so the UI opens the picker.
+    assert_eq!(
+        detect_portable_executable(root, "Retro Collection"),
+        PortableExeMatch::Ambiguous(vec![bonus_exe, main_exe])
+    );
+}
