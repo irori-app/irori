@@ -6,7 +6,7 @@ rival: Playnite
 summary: Playnite organizes store clients on Windows; Irori installs, mods and plays games itself across every OS.
 order: 2
 updated: 2026-12-03
-related: [heroic, lutris]
+related: [heroic, launchbox, openboxgl]
 rows:
   - feature: Systems
     irori: Linux, macOS, Windows

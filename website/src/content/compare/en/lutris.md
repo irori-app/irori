@@ -6,7 +6,7 @@ rival: Lutris
 summary: Both run Wine games, emulators and lutris.net scripts; Irori adds macOS, Windows, PC Mod Store and cloud saves.
 order: 3
 updated: 2026-12-03
-related: [heroic, playnite]
+related: [heroic, openboxgl, launchbox]
 rows:
   - feature: Systems
     irori: Linux, macOS, Windows

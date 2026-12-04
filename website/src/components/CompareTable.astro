@@ -1,5 +1,5 @@
 ---
-/** The launcher comparison as a real table, Irori's column lit. Scrolls sideways on phones. */
+/** The launcher comparison as a real table, Irori's column lit. Scrolls sideways on narrower screens. */
 import { Check, Minus, X } from '@lucide/vue'
 import { RIVALS, ROWS, type Cell } from '../data/compare'
 import { dictionary, type Locale } from '../i18n/config'
@@ -16,24 +16,24 @@ const rows = short ? ROWS.filter((row) => row.home) : ROWS
 const verdict = (cell: Cell) => (cell.v === 'yes' ? t.yes : cell.v === 'no' ? t.no : cell.v === 'partial' ? t.partial : '')
 ---
 
-<div class="compare-wrap overflow-x-auto rounded-2xl border border-grain" tabindex="0" role="region" aria-label={caption}>
-  <table class="compare w-full min-w-[40rem] border-collapse text-left">
+<div class="compare-wrap w-full max-w-full overflow-x-auto overscroll-x-contain rounded-2xl border border-grain" tabindex="0" role="region" aria-label={caption}>
+  <table class="compare w-full min-w-[69rem] border-collapse text-left lg:min-w-[76rem]">
     <caption class="sr-only">{caption}</caption>
     <thead>
       <tr>
-        <th scope="col" class="w-[24%]">{t.feature}</th>
-        {RIVALS.map((r) => <th scope="col" class:list={[r.id === 'irori' && 'is-irori']}>{r.name}</th>)}
+        <th scope="col" class="feature-col">{t.feature}</th>
+        {RIVALS.map((r) => <th scope="col" class:list={['rival-col', r.id === 'irori' && 'is-irori']}>{r.name}</th>)}
       </tr>
     </thead>
     <tbody>
       {
         rows.map((row) => (
           <tr>
-            <th scope="row">{row.feature}</th>
+            <th scope="row" class="feature-col">{row.feature}</th>
             {RIVALS.map((r) => {
               const cell = row.cells[r.id]
               return (
-                <td class:list={[r.id === 'irori' && 'is-irori']}>
+                <td class:list={['rival-col', r.id === 'irori' && 'is-irori']}>
                   <span class="flex items-start gap-2">
                     {cell.v === 'yes' && <Check class="mt-0.5 size-4 shrink-0 text-tatami" aria-hidden="true" />}
                     {cell.v === 'no' && <X class="mt-0.5 size-4 shrink-0 text-smoke" aria-hidden="true" />}
@@ -56,7 +56,7 @@ const verdict = (cell: Cell) => (cell.v === 'yes' ? t.yes : cell.v === 'no' ? t.
 <style>
   .compare th,
   .compare td {
-    padding: 0.85rem 1rem;
+    padding: 0.75rem 0.85rem;
     border-bottom: 1px solid var(--grain);
     vertical-align: top;
   }
@@ -65,15 +65,45 @@ const verdict = (cell: Cell) => (cell.v === 'yes' ? t.yes : cell.v === 'no' ? t.
   }
   .compare thead th {
     font-family: var(--font-display);
-    font-size: 1.05rem;
+    font-size: 1.02rem;
     font-weight: 700;
     color: var(--paper);
     background: var(--soot);
+    white-space: nowrap;
   }
   .compare tbody th {
     font-weight: 500;
     color: var(--paper);
-    font-size: 0.97rem;
+    font-size: 0.94rem;
+    line-height: 1.35;
+  }
+  .compare .feature-col {
+    width: 9.25rem;
+    min-width: 9.25rem;
+    max-width: 10.5rem;
+  }
+  .compare .rival-col {
+    min-width: 9.75rem;
+  }
+  @media (min-width: 640px) {
+    .compare .feature-col {
+      width: 12.5rem;
+      min-width: 12.5rem;
+      max-width: 14rem;
+    }
+    .compare .rival-col {
+      min-width: 10.25rem;
+    }
+  }
+  @media (min-width: 1024px) {
+    .compare .feature-col {
+      width: 13.5rem;
+      min-width: 13.5rem;
+      max-width: 15rem;
+    }
+    .compare .rival-col {
+      min-width: 10.4rem;
+    }
   }
   /* The feature names stay put while the launchers scroll by on narrow screens. */
   .compare tbody th,
@@ -82,8 +112,10 @@ const verdict = (cell: Cell) => (cell.v === 'yes' ? t.yes : cell.v === 'no' ? t.
     left: 0;
     z-index: 1;
     background: var(--ash);
+    box-shadow: inset -1px 0 0 var(--grain);
   }
   .compare thead th:first-child {
+    z-index: 2;
     background: var(--soot);
   }
   .compare .is-irori {
