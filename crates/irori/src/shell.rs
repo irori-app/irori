@@ -165,8 +165,6 @@ pub struct AppShell {
     /// Glass last applied to the window, so it is changed only when the
     /// preference, route or fullscreen state calls for another.
     glass: Option<Glass>,
-    /// Notices about Irori's own versions shown this session.
-    app_update: crate::app_update::Announced,
     /// The first route was chosen knowing the library and the accounts.
     start_settled: bool,
     /// Saves the window's place once it has stopped moving.
@@ -217,8 +215,8 @@ impl AppShell {
             cx.observe_in(&m.sessions, window, |this, sessions, window, cx| {
                 this.on_sessions(&sessions, window, cx);
             }),
-            cx.observe_in(&m.app_update, window, |this, _, window, cx| {
-                this.app_update.show(window, cx);
+            cx.observe_in(&m.app_update, window, |_, _, window, cx| {
+                crate::app_update::show(window, cx);
                 cx.notify();
             }),
             cx.observe_in(&m.settings, window, |this, settings, window, cx| {
@@ -279,7 +277,7 @@ impl AppShell {
             let m = models(cx).clone();
             this.show_notices(&m.notices, window, cx);
             this.on_sessions(&m.sessions, window, cx);
-            this.app_update.show(window, cx);
+            crate::app_update::show(window, cx);
             this.show_last_crash(window, cx);
             if *navigator(cx).read(cx).current() == Route::BigPicture {
                 irori_ui::state::run_infallible(cx, irori_services::power::activate_window())
@@ -315,7 +313,6 @@ impl AppShell {
             playing_ticker: None,
             applied_ui: Some(initial_ui),
             glass: None,
-            app_update: Default::default(),
             start_settled: false,
             placement_save: None,
             pending_placement,
