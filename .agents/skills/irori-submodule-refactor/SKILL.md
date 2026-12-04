@@ -1,6 +1,6 @@
 ---
 name: irori-submodule-refactor
-description: Split large Rust modules (over 600 to 800 lines) into a thin <module>.rs facade and focused <module>/*.rs submodules without changing crate APIs or breaking doc paths.
+description: Split large Rust modules (over 600 to 800 lines) into a thin <module>.rs facade and focused <module>/*.rs submodules, or simplify complex Rust functions cleanly without changing crate APIs, behavior, or doc paths.
 ---
 
 # Splitting Large Rust Modules into Submodules
@@ -16,6 +16,16 @@ Use this skill whenever refactoring a growing `.rs` file (above roughly 600 to 8
 - Move inline `#[cfg(test)] mod tests { ... }` into `crates/<crate>/src/<name>/tests.rs` and declare `#[cfg(test)] mod tests;` in `<name>.rs` (and start new modules past roughly 300 lines with a separate `tests.rs` from day one). Never delete, weaken, or skip existing assertions during a structural split.
 - Keep pure structural splits in their own pull request (`refactor(<scope>): split <file> into submodules`) without mixing behavior changes. When a single file exceeds 1,500 lines, split it incrementally or coordinate the `large-pr-approved` label required by `.github/scripts/pr_rules.py`.
 - Run `python3 .github/scripts/check_agent_docs.py` and `python3 -m unittest discover -s .github/scripts -p "test_*.py"` after splitting, moving, or renaming any file. Whenever a split brings a file listed in `.github/scripts/large_rs_baseline.json` down to 800 lines or fewer, delete its entry from `.github/scripts/large_rs_baseline.json` to lock in the reduction.
+
+## Safe Rust simplification rules (Chesterton's Fence)
+
+Apply these guardrails whenever simplifying existing functions or cleaning up complexity during a refactor:
+
+- Understand before removing or rewriting: check `docs/ARCHITECTURE.md` (Section 8 pitfalls) and `git log -S` before deleting an unusual guard, platform branch, or `serde` spelling so refactors never strip load-bearing fixes (such as `enviromentOptions`, `cx.defer`, Linux CSD 20 px margins, or Windows file-lock retries).
+- Scope strictly to touched files: never mix drive-by refactors of unrelated modules into a `feat` or `fix` PR; split pure cleanup into its own `refactor(<scope>): ...` PR.
+- Prefer flat control flow over deep nesting: replace 3+ levels of nested `if let` / `match` with guard clauses (`let ... else { return ... };`, `?`) and named helpers rather than dense one-liners.
+- Keep "why" comments and delete "what" or archaeology comments (`// moved from ...`, `// Phase 2`, `// added for PR #...`).
+- Preserve exact behavior and error handling: if a simplification forces you to alter or delete existing test assertions, stop and verify whether behavior changed.
 
 ## Recommended slice boundaries
 

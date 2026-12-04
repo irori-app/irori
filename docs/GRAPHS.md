@@ -136,7 +136,7 @@ flowchart TD
     SignInBin -. "separate process on Linux; linked on macOS/Windows" .-> AppBin
 ```
 
-Vendored `[patch.crates-io]` crates excluded from workspace lints: `crates/gpui-pre-windows` and `crates/gilrs-core`. Detailed crate responsibilities live in [docs/ARCHITECTURE.md](ARCHITECTURE.md).
+Vendored `[patch.crates-io]` crates excluded from workspace lints: `crates/gpui-pre-windows`, `crates/gpui-pre-linux`, and `crates/gilrs-core`. Detailed crate responsibilities live in [docs/ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 2. Reactive UI, Backend, Store, and EventBus loop
 

@@ -33,7 +33,7 @@ Match model depth to task risk:
 | Stateful UI or multi-crate features | Flagship coding model | New `crates/feature-*` sheets, `irori_ui::hooks` wiring, `SearchIndex` filters, store adapter methods with `TestServer` tests |
 | Subtle concurrency, crypto, containment, or cross-OS bugs | Reasoning ("thinking") model or multi-model council | `irori-io` Tokio vs GPUI window lifecycle races, `parking_lot` lock ordering, `crates/runtime` Wine/Proton/umu/bubblewrap launch composition (load `.agents/skills/irori-runtime-launch/SKILL.md`), `crates/msixvc` XVD/AES-XTS math, `crates/scripts` confinement, `crates/core/src/fs_guard.rs`, Linux/macOS/Windows `#[cfg]` parity |
 
-When stuck on a subtle bug or reviewing a high-risk security or concurrency change, run an independent second-model ("council") review: hand the exact diff and constraints to a second reasoning model in a clean session with zero prior bias and ask it to find failure modes.
+When stuck on a subtle bug or reviewing a high-risk security or concurrency change, run an independent zero-context ("Goldfish" / council) review following `.agents/skills/irori-adversarial-review/SKILL.md`: hand only the exact artifact (diff or design note) and contract to a clean session with zero prior persuasion and reconcile every finding against the real source.
 
 ## 4. Structured XML prompt templates
 
@@ -43,7 +43,7 @@ Delimit context, task scope, invariants, few-shot examples, and verification com
 
 ```xml
 <context>
-Read AGENTS.md and crates/services/src/copies.rs.
+Read AGENTS.md, .agents/skills/irori-debug-tdd/SKILL.md, and crates/services/src/copies.rs.
 Symptom: [exact reproduction steps, expected behavior, and observed behavior].
 </context>
 
@@ -52,9 +52,9 @@ Identify the root cause and fix it with the smallest sound diff. Add an offline 
 </task>
 
 <constraints>
-- Zero `.unwrap()` or `.expect()` outside `#[cfg(test)]`.
+- Zero `.unwrap()`, `.expect()`, or unchecked UTF-8 byte slicing (`&s[a..b]`) outside `#[cfg(test)]`.
 - Filter `!game.is_dlc` if enumerating `store.games()`.
-- Keep tests 100% offline using in-memory fixtures or `tempfile`.
+- Keep tests 100% offline and cross-platform using in-memory fixtures or `tempfile` (never `/usr/bin/true` or `/bin/sh`).
 </constraints>
 
 <examples>
@@ -70,7 +70,7 @@ Run `cargo clippy --locked -p irori-services --all-targets --profile ci -- -D wa
 
 ```xml
 <context>
-Read AGENTS.md, docs/UI_CONVENTIONS.md, and .agents/skills/irori-gpui-ui/SKILL.md.
+Read AGENTS.md, DESIGN.md, docs/UI_CONVENTIONS.md, and .agents/skills/irori-gpui-ui/SKILL.md.
 Target files: crates/feature-manage/src/wine/mod.rs and crates/feature-manage/locales/en.json.
 </context>
 
@@ -126,7 +126,7 @@ Run `cargo clippy --locked -p <package> --all-targets --profile ci -- -D warning
 
 ```xml
 <context>
-Read AGENTS.md and inspect `git diff origin/main...HEAD`.
+Read AGENTS.md, .agents/skills/irori-adversarial-review/SKILL.md, and inspect `git diff origin/main...HEAD`.
 </context>
 
 <task>
@@ -180,7 +180,7 @@ Coding agents routinely make silent assumptions to finish quickly. Audit every g
 3. Hallucinated `gpui-kit` APIs or broken `Cargo.lock` features: check that `[dev-dependencies]` uses `gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }` and never enables `gpui-kit`'s `test-support` feature.
 4. Unfiltered DLC records or single-release assumptions: check that callers of `store.games()` filter `!game.is_dlc` before counting or displaying games, and that Epic release logic inspects all `releaseInfo` entries.
 5. Renamed settings keys or unguarded recursive deletes: check that Heroic-compatible camelCase keys in `crates/core/src/settings.rs` (including `enviromentOptions`) were never "corrected", and every recursive delete calls `fs_guard::ensure_deletable`.
-6. Panics, lock guards across `.await`, or unbounded I/O: check for `.unwrap()`, `.expect()`, or slice indexing `[i]` outside `#[cfg(test)]`, `parking_lot` guards held across `.await`, missing HTTP timeouts, or missing `MAX_*_BYTES` caps.
+6. Panics, lock guards across `.await`, or unbounded I/O: check for `.unwrap()`, `.expect()`, slice indexing `[i]`, or raw UTF-8 byte slicing (`&s[a..b]`) outside `#[cfg(test)]`, `parking_lot` guards held across `.await`, missing HTTP timeouts, or missing `MAX_*_BYTES` caps.
 7. Machine-translated locale churn or broken `{placeholder}` names: check that code PRs cleanly update `crates/<crate>/locales/en.json` with matching `{placeholder}` variables and zero orphan keys in other catalogs rather than spraying unreviewed text across 18 languages.
 8. Cross-OS `#[cfg]` drift and stale doc paths: check that `#[cfg(target_os = "...")]` changes leave no unused imports or missing methods on Linux, macOS, or Windows, and run `python3 .github/scripts/check_agent_docs.py` whenever modules or crates move.
 9. Click-and-Play UX regression or silent unsafe automation: check that new flows pass the 1-Click UX Litmus Test in `AGENTS.md` (safe smart defaults instead of manual technical fields or multi-step wizards, expert controls behind progressive disclosure, plain-language errors with a direct 1-click recovery button) and never run destructive actions, external scripts, or heavy downloads silently.

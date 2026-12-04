@@ -79,56 +79,28 @@ rounded:
   websiteRadius: 0.75rem
 ---
 
-# Irori Design System
+# Irori Design Tokens and Brand Identity
 
-Single reference for Irori's visual identity across the native desktop launcher, temporary HTML mockups (`/tmp/irori-mockup-<slug>.html`), the public website (`website/`), and brand assets (`assets/brand/`).
+Machine-readable visual token reference for HTML mockups (`/tmp/irori-mockup-<slug>.html`), the public website (`website/`), brand assets (`assets/brand/`), and WCAG contrast audits (4.5:1 text, 3:1 icons).
 
 ## Token usage boundary
 
-- In Rust GPUI code (`crates/ui`, `crates/feature-*`, `crates/irori`), never hardcode hex colors or raw `px(...)` dimensions (except `1px` hairlines, `px(999.)` pill radius, and explicit artwork sizes). Always read semantic tokens from `cx.theme().*`, `crates/ui/src/surface.rs`, and `rem` helpers as specified in [docs/UI_CONVENTIONS.md](docs/UI_CONVENTIONS.md) and [.agents/skills/irori-gpui-ui/SKILL.md](.agents/skills/irori-gpui-ui/SKILL.md).
-- Use the hex tokens and font stacks in the frontmatter above when building HTML design mockups (`/tmp/irori-mockup-<slug>.html`), editing `website/src/`, creating brand assets, or auditing WCAG contrast (minimum 4.5:1 for text, 3:1 for icons).
-- When updating the core palette or radii, keep `assets/themes/irori.json`, `website/src/styles/global.css`, `assets/brand/README.md`, and this file aligned in the same pull request.
+- In Rust GPUI code (`crates/ui`, `crates/feature-*`, `crates/irori`), never hardcode hex colors or raw `px(...)` dimensions (except `1px` hairlines, `px(999.)` pill radius, and explicit artwork sizes). Use semantic tokens from `cx.theme().*`, `crates/ui/src/surface.rs`, and `rem` helpers.
+- Use the verified hex colors, font stacks, and radii in the YAML frontmatter above when building HTML mockups, styling `website/src/`, updating brand SVGs, or checking theme contrast.
+- Whenever core colors or radii change, update `assets/themes/irori.json`, `website/src/styles/global.css`, `assets/brand/README.md`, and this file in the same pull request.
 
 ## Visual philosophy
 
-Irori takes its name and visual metaphor from the sunken Japanese hearth (`irori`). Game cover art and blurred artwork backdrops carry the color; surrounding chrome stays neutral, calm, and OLED-comfortable so the player's library leads the screen. Flame orange (`#ff6b2c` in dark themes, `#e5570f` in Irori Day) is reserved for the single primary action of a region or active focus indicator.
+Irori takes its visual metaphor from the sunken Japanese hearth (`irori`). Game artwork and blurred backdrops carry the color while surrounding chrome stays neutral, calm, and OLED-comfortable. Flame orange (`#ff6b2c` in dark themes, `#e5570f` in Irori Day) is reserved for the single primary action of a region or active focus indicator.
 
-On the website (`website/src/styles/global.css`), surfaces follow a shoji hairline lattice over washi paper by day (`#f5f3f8`) and sumi ink by night (`#13101d`), warming screenshots inside solid hearth frames.
+On the website (`website/src/styles/global.css`), surfaces use a shoji hairline lattice over washi paper by day (`#f5f3f8`) and sumi ink by night (`#13101d`), framing screenshots inside solid hearth borders.
 
-## Surfaces and four-tier shape hierarchy
+## Canonical UI engineering rules
 
-Build depth with tonal surface steps (`background` -> `panel` / `secondary` -> `popover`), subtle `1px` hairlines (`crates/ui/src/surface.rs`), and whitespace instead of heavy borders or nested card-in-card cages:
+Shape hierarchy, anti-pill-soup weight ordering, typography scale, five-viewport responsiveness (`16:9`, `21:9`, `16:10`, `32:9`, and narrow/portrait), and idle-free motion rules are defined once in these authoritative references:
 
-1. Full capsule (`rounded_full()` / `999px`): `CapsuleTabs`, action buttons, interactive filter chips, KPI counters, and semantic status pills. Never apply full pill radii to multi-line containers, cards, or text areas.
-2. Rounded container (`radius.lg` = `14px` in the app, `0.75rem` on the website): Bento cards, Master-Detail panes, hero banners, dialogs, and floating glass panels.
-3. Compact squircle (`0.45rem` to `0.55rem`): rail `StoreLogo` tiles and window chrome buttons.
-4. Form inputs and selects (`radius` = `10px`): single-line `Input` and `Select` controls.
-
-## Weight hierarchy, typography, and clutter rules
-
-- Within any action or capsule group, allow at most one filled primary CTA (`primary`), followed by `outline` secondary pills, `ghost` tertiary or cancel pills, and non-interactive tonal pills strictly for real semantic state (never decorative filler).
-- Limit each screen or region to at most 3 body font-size steps below the hero, using weight and `muted_foreground` for hierarchy. Never place primary controls or above-the-fold facts below `0.8125rem` (`13px`).
-- Start sections directly with their heading. Avoid `ALL CAPS` eyebrow kickers, synthetic `01`/`02` prefixes, card-in-card cages, button walls, and non-interactive decorative chips.
-- Never nest one `CapsuleTabs` bar inside another, and never echo the same title across sidebar, page header, sub-tabs, and card headers.
-
-## Responsive viewport targets and motion
-
-Every screen, dialog, mockup, and website section must hold up in both dark and light themes across five real-world profiles:
-
-| Profile | Aspect ratio | Reference resolutions | Layout policy |
-| --- | --- | --- | --- |
-| Standard desktop & TV | `16:9` | `1920x1080`, `2560x1440`, `3840x2160` | Baseline grid and detail balance |
-| Ultrawide | `21:9` | `2560x1080`, `3440x1440` | Grids, shelves, and Master-Detail expand fluidly; single-column forms cap at `48` to `52 rem` (`74 rem` for Storage) |
-| Portable & laptop | `16:10` | `1280x800`, `1440x900` | Primary touch/controller targets `>= 2.0 rem` height; internal scroll under `42 rem` usable height |
-| Super-ultrawide | `32:9` | `5120x1440` | Fluid grids and Bento columns with compact side rails (`17` to `26 rem`) and capped prose |
-| Narrow, half-screen & portrait | Compact / `9:16` | `960x600`, `960x1080`, `1080x1920` | Collapse horizontal splits to vertical stacks with `min_w_0()` + `truncate()` and 30% to 40% i18n text room |
-
-Motion stays crisp and idle-free: use `crates/ui/src/motion.rs` (`QUICK`, `STANDARD`) in the app and explicit `140ms` to `240ms` CSS transitions (never `transition: all`) on `website/` and HTML mockups, always honoring `reduce_motion` / `prefers-reduced-motion` with zero idle animation loops.
-
-## Related references
-
-- Engineering contract and GPUI details: [docs/UI_CONVENTIONS.md](docs/UI_CONVENTIONS.md)
+- GPUI visual conventions, themes, and responsive layout: [docs/UI_CONVENTIONS.md](docs/UI_CONVENTIONS.md)
 - Desktop theming, translucency, and wallpaper sync: [docs/DESKTOP_THEMING.md](docs/DESKTOP_THEMING.md)
 - GPUI UI skill and mockup/screenshot workflow: [.agents/skills/irori-gpui-ui/SKILL.md](.agents/skills/irori-gpui-ui/SKILL.md)
-- Website release sync skill: [.agents/skills/irori-release-website/SKILL.md](.agents/skills/irori-release-website/SKILL.md)
-- Brand icon geometry and export commands: [assets/brand/README.md](assets/brand/README.md)
+- Website copywriting and release sync skill: [.agents/skills/irori-release-website/SKILL.md](.agents/skills/irori-release-website/SKILL.md)
+- Brand mark geometry and icon export commands: [assets/brand/README.md](assets/brand/README.md)
