@@ -184,7 +184,7 @@ impl GamePage {
             .items_center()
             .gap_2p5()
             .flex_wrap()
-            .child(primary)
+            .when(action != PrimaryAction::ReadOnly, |row| row.child(primary))
             .children(account_pill);
         let mut id_col = v_flex().flex_1().min_w_0().gap_2p5();
         id_col = id_col
@@ -296,7 +296,11 @@ impl GamePage {
                     .join(", "),
             ),
         }
-        .filter(|p| !p.is_empty() && game.runner() != irori_core::Runner::Emulation);
+        .filter(|p| {
+            !p.is_empty()
+                && game.runner() != irori_core::Runner::Emulation
+                && !game.runner().is_read_only()
+        });
         let genres = self.shown_genres(game, cx);
         let parts: Vec<String> = date
             .into_iter()
@@ -700,7 +704,11 @@ impl GamePage {
         let mut bar = div().id("game-sticky-bar").absolute().top_0();
         bar = bar.left_0().right_0().bg(bg).border_b_1();
         bar = bar.border_color(border).shadow_md();
-        bar = bar.child(inner.child(meta).child(acts.child(primary)));
+        let bar = bar.child(
+            inner
+                .child(meta)
+                .child(acts.when(action != PrimaryAction::ReadOnly, |a| a.child(primary))),
+        );
         irori_ui::motion::drop_in("game-sticky-bar-in", bar, STICKY_DROP_PX)
     }
 
@@ -972,6 +980,7 @@ impl GamePage {
                         .disabled(true),
                 )
                 .into_any_element(),
+            PrimaryAction::ReadOnly => div().into_any_element(),
         }
     }
 

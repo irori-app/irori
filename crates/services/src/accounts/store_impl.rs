@@ -534,6 +534,13 @@ impl<S: Store> Store for MultiAccountStore<S> {
         }
     }
 
+    fn remote_play_count(&self, app_name: &str) -> Option<u32> {
+        self.signed_in()
+            .into_iter()
+            .filter_map(|s| s.store.remote_play_count(app_name))
+            .max()
+    }
+
     async fn extras(&self, app_name: &str) -> Result<Vec<ExtraFile>> {
         self.store_for(app_name).extras(app_name).await
     }

@@ -59,6 +59,7 @@ mod nexus_download_watch;
 pub mod optiscaler;
 mod other_launchers;
 pub mod play_status;
+mod playtime_sync;
 pub mod power;
 pub mod prefixes;
 mod program_icons;
@@ -1199,36 +1200,6 @@ impl Backend {
     }
 
     /// Refresh every logged-in store's catalogue.
-    /// Take stores' own playtime totals and last-played times (time played
-    /// in their launchers) into Irori's.
-    async fn sync_store_playtime(&self) {
-        for store in self.stores.values().filter(|s| s.is_logged_in()) {
-            match store.remote_playtime().await {
-                Ok(totals) if !totals.is_empty() => {
-                    let grown =
-                        self.userdata
-                            .merge_store_playtime(store.runner(), &store.games(), &totals);
-                    if grown > 0 {
-                        tracing::info!(
-                            "{} playtime: {grown} games had more time recorded there",
-                            store.runner().store_name()
-                        );
-                    }
-                }
-                Ok(_) => {}
-                Err(e) => tracing::warn!("{} playtime: {e:#}", store.runner().store_name()),
-            }
-            match store.remote_last_played().await {
-                Ok(times) if !times.is_empty() => {
-                    self.userdata
-                        .merge_store_last_played(store.runner(), &store.games(), &times);
-                }
-                Ok(_) => {}
-                Err(e) => tracing::warn!("{} last played: {e:#}", store.runner().store_name()),
-            }
-        }
-    }
-
     pub async fn refresh_all(&self, full: bool) {
         let offline = self.working_offline();
         let jobs = self
@@ -1350,6 +1321,9 @@ impl Backend {
         let result = store.refresh(full).await;
         self.note_login(runner, result.as_ref().err());
         result?;
+        if !self.working_offline() && store.is_logged_in() {
+            self.sync_single_store_playtime(&store).await;
+        }
         self.rebuild_library();
         Ok(())
     }

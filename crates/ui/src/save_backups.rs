@@ -40,7 +40,7 @@ const VISIBLE_ROWS: usize = 6;
 /// Whether Ludusavi can back up `game`: browser games keep no saves, and
 /// Ludusavi's data set knows programs, not the ROMs an emulator plays.
 pub fn offers_backups(game: &GameInfo) -> bool {
-    game.browser_url.is_none() && game.runner() != Runner::Emulation
+    game.browser_url.is_none() && !matches!(game.runner(), Runner::Emulation | Runner::Psn)
 }
 
 /// Open the save backups of a game as a sheet.

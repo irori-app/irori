@@ -794,6 +794,9 @@ pub struct PlaytimeRecord {
     pub last_played: Option<String>,
     /// RFC 3339 timestamp of the first session start.
     pub first_played: Option<String>,
+    /// Number of times the game was launched, when reported by the store (PSN).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_count: Option<u32>,
 }
 
 pub type PlaytimeMap = BTreeMap<String, PlaytimeRecord>;

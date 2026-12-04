@@ -238,14 +238,7 @@ impl UserData {
         }
         if let Some(old) = self.playtime.remove(from) {
             let new = self.playtime.entry(to.to_string()).or_default();
-            let seconds = new.extra_seconds + old.extra_seconds;
-            new.total_minutes += old.total_minutes + seconds / 60;
-            new.extra_seconds = seconds % 60;
-            new.last_played = new.last_played.take().max(old.last_played);
-            new.first_played = match (new.first_played.take(), old.first_played) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
+            crate::playtime_sync::carry_over_playtime(new, old);
         }
         if let Some(mut o) = self.overrides.remove(from) {
             o.copy_of = None;
@@ -1548,6 +1541,7 @@ mod tests {
                 extra_seconds: 50,
                 last_played: Some("2026-05-01T10:00:00+00:00".into()),
                 first_played: Some("2025-01-01T10:00:00+00:00".into()),
+                ..Default::default()
             },
         );
         d.playtime.insert(
@@ -1557,6 +1551,7 @@ mod tests {
                 extra_seconds: 20,
                 last_played: Some("2026-06-01T10:00:00+00:00".into()),
                 first_played: None,
+                ..Default::default()
             },
         );
         d.overrides.insert(

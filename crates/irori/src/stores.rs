@@ -91,6 +91,9 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
     let steam = irori_steam::SteamStore::new(bus.clone(), settings.clone());
     let _ = STEAM.set(steam.clone());
     stores.push(steam);
+    // Always present so it can be turned on from its Stores Hub card; it
+    // stays idle with zero startup network calls while `iroriPsn` is off.
+    stores.push(irori_psn::PsnStore::new(bus.clone(), settings.clone()));
     // Always present so its switch on the Stores page can turn it on; it
     // lists nothing while `third_party_launchers` is off.
     let launchers = irori_launchers::LaunchersStore::new(bus.clone(), settings.clone());

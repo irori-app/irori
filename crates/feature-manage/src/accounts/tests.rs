@@ -92,3 +92,20 @@ fn summarizes_connected_stores_only() {
     assert!(summary.contains("1027 games"), "got {summary}");
     assert_eq!(connected_summary_text(&[empty_card(Runner::Nile)]), None);
 }
+
+#[test]
+fn psn_is_opt_in_read_only_and_excluded_from_primary_store() {
+    let mut app = irori_core::AppSettings::default();
+    assert!(!model::store_enabled(&app, Runner::Psn));
+    model::set_store_enabled(&mut app, Runner::Psn, true);
+    assert!(model::store_enabled(&app, Runner::Psn));
+    assert!(!model::supports_primary_store(Runner::Psn));
+
+    let mut psn_disabled = empty_card(Runner::Psn);
+    psn_disabled.disabled = true;
+    assert_eq!(classify_card(&psn_disabled), AccountSection::Inactive);
+
+    let mut psn_connected = empty_card(Runner::Psn);
+    psn_connected.user = Some("KratosPSN".into());
+    assert_eq!(classify_card(&psn_connected), AccountSection::Connected);
+}

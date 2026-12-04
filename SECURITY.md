@@ -39,7 +39,7 @@ Store credentials, refresh tokens, session cookies, and third-party API keys (IG
 
 ## Memory Safety Guarantees
 
-Every first-party crate that does not call OS FFI directly (42 of 48 workspace crates — covering all store APIs, store adapters, UI features, runtime orchestration, mod staging, cryptography wrappers, archive handlers, script interpreters, PE header readers, and credential vaults) prohibits `unsafe` Rust code at compile time by default via `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml` (only the 6 OS FFI crates — `core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui` — opt out for audited OS calls), and `[workspace.lints.clippy]` enforces `unwrap_used = "deny"` across all 48 crates in production code:
+Every first-party crate that does not call OS FFI directly (44 of 50 workspace crates, covering all store APIs, store adapters, UI features, runtime orchestration, mod staging, cryptography wrappers, archive handlers, script interpreters, PE header readers, and credential vaults) prohibits `unsafe` Rust code at compile time by default via `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml` (only the 6 OS FFI crates, `core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`, opt out for audited OS calls), and `[workspace.lints.clippy]` enforces `unwrap_used = "deny"` across all 50 crates in production code:
 
 - `crates/amazon` (`crates/amazon/src/lib.rs`)
 - `crates/app-update` (`crates/app-update/src/lib.rs`)
@@ -60,6 +60,7 @@ Every first-party crate that does not call OS FFI directly (42 of 48 workspace c
 - `crates/mods` (`crates/mods/src/lib.rs`)
 - `crates/msixvc` (`crates/msixvc/src/lib.rs`)
 - `crates/msstore` (`crates/msstore/src/lib.rs`)
+- `crates/psn` (`crates/psn/src/lib.rs`)
 - `crates/recomp` (`crates/recomp/src/lib.rs`)
 - `crates/reshade` (`crates/reshade/src/lib.rs`)
 - `crates/retroachievements` (`crates/retroachievements/src/lib.rs`)
@@ -73,6 +74,7 @@ Every first-party crate that does not call OS FFI directly (42 of 48 workspace c
 - `crates/store-gog` (`crates/store-gog/src/lib.rs`)
 - `crates/store-itch` (`crates/store-itch/src/lib.rs`)
 - `crates/store-launchers` (`crates/store-launchers/src/lib.rs`)
+- `crates/store-psn` (`crates/store-psn/src/lib.rs`)
 - `crates/store-recomp` (`crates/store-recomp/src/lib.rs`)
 - `crates/store-sideload` (`crates/store-sideload/src/lib.rs`)
 - `crates/store-steam` (`crates/store-steam/src/lib.rs`)
@@ -123,6 +125,7 @@ Network requests fall into four categories (enforced in CI by [`.github/scripts/
    - itch.io (`itch.io`)
    - ZOOM Platform (`zoom-platform.com`)
    - Xbox / Microsoft Store (`xboxlive.com`, `xboxservices.com`, `xbox.com`, `microsoft.com`, `login.live.com`, `passport.net`, `gamepass.com`)
+   - PlayStation Network (`ca.account.sony.com`, `m.np.playstation.com`, `store.playstation.com`, `image.api.playstation.com`)
    - Third-party Windows launcher installers and artwork (`battle.net`, `origin-a.akamaihd.net`, `static3.cdn.ubi.com`, `ubistatic3-a.akamaihd.net`, `rockstargames.com`)
 2. Optional or user-triggered integrations (stay idle until enabled or explicitly triggered by the user):
    - Metadata and compatibility: IGDB / Twitch (`igdb.com`, `id.twitch.tv`), SteamGridDB (`steamgriddb.com`), VNDB (`vndb.org`), LaunchBox (`launchbox-app.com`), ProtonDB (`protondb.com`), PCGamingWiki (`pcgamingwiki.com`), HowLongToBeat (`howlongtobeat.com`), OpenCritic (`opencritic.com`), Metacritic (`metacritic.com`), RetroAchievements (`retroachievements.org`), libretro thumbnails and cores (`libretro.com`), and AreWeAntiCheatYet (`raw.githubusercontent.com`)

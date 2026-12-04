@@ -58,6 +58,10 @@ pub(crate) fn store_site(runner: Runner) -> Option<StoreSite> {
             url: "https://www.xbox.com/games/store",
             blurb: t("manage.stores.blurb.xbox"),
         },
+        Runner::Psn => StoreSite {
+            url: "https://store.playstation.com/",
+            blurb: t("manage.stores.blurb.psn"),
+        },
         // Steam's games come from its own client and store opens in the browser.
         Runner::Steam
         | Runner::Sideload

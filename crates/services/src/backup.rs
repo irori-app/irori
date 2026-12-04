@@ -628,13 +628,7 @@ fn merge_playtime(user: &mut crate::userdata::UserData, backup: &PlaytimeBackup)
         }
         let c = user.playtime.entry(key.clone()).or_default();
         let seconds = adjusted(counted, adjust);
-        c.total_minutes = seconds / 60;
-        c.extra_seconds = seconds % 60;
-        c.last_played = c.last_played.clone().max(b.last_played.clone());
-        c.first_played = match (c.first_played.clone(), b.first_played.clone()) {
-            (Some(x), Some(y)) => Some(x.min(y)),
-            (x, y) => x.or(y),
-        };
+        crate::playtime_sync::merge_backup_playtime_record(c, b, seconds);
     }
 }
 
@@ -909,6 +903,7 @@ mod tests {
                 extra_seconds: 0,
                 last_played: Some("2026-10-23T10:00:00Z".into()),
                 first_played: Some("2026-05-01T10:00:00Z".into()),
+                ..Default::default()
             },
         )]);
         let backup = BTreeMap::from([
@@ -919,6 +914,7 @@ mod tests {
                     extra_seconds: 30,
                     last_played: Some("2026-09-01T10:00:00Z".into()),
                     first_played: Some("2025-01-01T10:00:00Z".into()),
+                    ..Default::default()
                 },
             ),
             (
