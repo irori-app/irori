@@ -28,9 +28,10 @@ We aim to acknowledge reports within 72 hours and coordinate a fix and release b
 
 ## Credential Storage
 
-Store credentials, refresh tokens, session cookies, and third-party API keys (IGDB, GG.deals, SteamGridDB, Nexus Mods, RetroAchievements, Sunshine, WebDAV) are managed by [`crates/secrets`](crates/secrets/src/lib.rs) and [`crates/sign-in`](crates/sign-in/src/lib.rs):
+Store credentials, refresh tokens, session cookies, and third-party API keys (IGDB, GG.deals, SteamGridDB, GitHub, Nexus Mods, RetroAchievements, Sunshine, WebDAV) are managed by [`crates/secrets`](crates/secrets/src/lib.rs) and [`crates/sign-in`](crates/sign-in/src/lib.rs):
 
-- Per-store login files and API key files (including `<config>/steamgriddb.json`, `<config>/igdb.json`, and `<config>/ggdeals.json`) are encrypted with AES-256-GCM (`aes_gcm::Aes256Gcm`) inside a versioned JSON envelope (`irori_sealed`, `nonce`, `data`).
+- Per-store login files and API key files (including `<config>/steamgriddb.json`, `<config>/github.json`, `<config>/igdb.json`, and `<config>/ggdeals.json`) are encrypted with AES-256-GCM (`aes_gcm::Aes256Gcm`) inside a versioned JSON envelope (`irori_sealed`, `nonce`, `data`).
+- An optional GitHub API token (stored in `<config>/github.json`, or read from `GITHUB_TOKEN` when none is saved) is sent as an `Authorization: Bearer` header strictly to `https://api.github.com/` release-check requests (never to third-party release hosts or asset download hosts) and is verified against `https://api.github.com/rate_limit` only when explicitly requested by the user.
 - Legacy SteamGridDB keys stored in `settings.json` by earlier versions are migrated automatically into `irori-secrets` on first read and cleared from `settings.json`.
 - The encryption key is kept in the OS keyring through `keyring-core` (`zbus-secret-service-keyring-store` on Linux, `apple-native-keyring-store` on macOS, and `windows-native-keyring-store` on Windows) and loaded on demand with a 30-second unlock wait.
 - When no usable keyring is available in the environment, Irori writes files atomically using temporary files created with user-only (`0o600` on Unix) permissions.

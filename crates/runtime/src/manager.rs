@@ -686,13 +686,11 @@ async fn check_source(
     let ty = kind.type_str();
     let mut state = release_checks::read_state();
     let fingerprint = match release_checks::feed_url(kind.url()) {
-        Some(feed) => match download::get_text(&feed).await {
-            Ok(xml) => release_checks::feed_fingerprint(&xml),
-            Err(e) => {
-                tracing::debug!("{ty} release feed: {e:#}");
-                None
-            }
-        },
+        Some(feed) => download::get_text(&feed)
+            .await
+            .map_err(|e| tracing::debug!("{ty} release feed: {e:#}"))
+            .ok()
+            .and_then(|xml| release_checks::feed_fingerprint(&xml)),
         None => None,
     };
     if has_cached && fingerprint.is_some() && state.feeds.get(ty) == fingerprint.as_ref() {
@@ -704,8 +702,7 @@ async fn check_source(
     if github {
         release_checks::may_call_api(state.github, now, check)?;
     }
-    let url = kind.list_url(50);
-    let response = download::api_get(&url)
+    let response = download::api_get(&kind.list_url(50))
         .await
         .with_context(|| format!("could not fetch {ty} releases"))?;
     let status = response.status();
@@ -713,11 +710,14 @@ async fn check_source(
         state.github = Some(budget);
     }
     if !status.is_success() {
-        let refused = github
-            .then(|| release_checks::refusal(status.as_u16(), response.headers(), now))
-            .flatten();
         release_checks::write_state(&state);
-        if let Some(limited) = refused {
+        if github && status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(anyhow::Error::new(release_checks::InvalidToken));
+        }
+        if let Some(limited) = github
+            .then(|| release_checks::refusal(status.as_u16(), response.headers(), now))
+            .flatten()
+        {
             return Err(anyhow::Error::new(limited))
                 .with_context(|| format!("could not fetch {ty} releases"));
         }

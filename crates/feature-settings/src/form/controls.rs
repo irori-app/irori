@@ -200,7 +200,12 @@ impl SettingsForm {
                                 this.commit_text(path, window, cx)
                             }
                             InputEvent::Change => {
-                                if this.errors.remove(path).is_some() {
+                                let mut notify = this.errors.remove(path).is_some();
+                                if path == "githubApiToken" {
+                                    this.github_test = super::github::GithubTokenTest::Idle;
+                                    notify = true;
+                                }
+                                if notify {
                                     cx.notify();
                                 }
                             }
@@ -418,7 +423,10 @@ impl SettingsForm {
     fn placeholder(&self, spec: &FieldSpec, cx: &App) -> SharedString {
         match spec.kind {
             FieldKind::Text(TextKind::Secret)
-                if spec.path == "steamGridDbApiKey" && backend(cx).steamgrid_key_saved_cached() =>
+                if (spec.path == "steamGridDbApiKey"
+                    && backend(cx).steamgrid_key_saved_cached())
+                    || (spec.path == "githubApiToken"
+                        && backend(cx).github_token_saved_cached()) =>
             {
                 t("settings.field.secret_saved_placeholder")
             }

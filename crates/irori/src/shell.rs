@@ -375,6 +375,19 @@ impl AppShell {
             if let Some(route) = irori_ui::system_notify::notice_route(&n) {
                 note = note.on_click(move |_, _, cx| nav::navigate(route.clone(), cx));
             }
+            if n.github_token_action {
+                note = note.action(|_, _, cx| {
+                    Button::new("notice-github-add-token")
+                        .small()
+                        .ghost()
+                        .label(t("shell.notice.add_github_token"))
+                        .on_click(cx.listener(|note, _, window, cx| {
+                            cx.stop_propagation();
+                            nav::navigate(Route::Settings("field:githubApiToken".into()), cx);
+                            note.dismiss(window, cx);
+                        }))
+                });
+            }
             if !cfg!(windows) && has_wine_rollback_shortcut(&n) {
                 note = note.action(|_, _, cx| {
                     Button::new("component-rollback-shortcut")

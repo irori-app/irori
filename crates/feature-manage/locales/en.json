@@ -1592,5 +1592,6 @@
   "manage.epic.egl.sync_again": "Sync again",
   "manage.epic.egl.synced": "Synced with the Epic Games Launcher",
   "manage.epic.egl.unlink": "Unlink",
-  "manage.epic.egl.unlinked": "Unlinked from the Epic Games Launcher"
+  "manage.epic.egl.unlinked": "Unlinked from the Epic Games Launcher",
+  "manage.github.add_token": "Add GitHub token…"
 }
