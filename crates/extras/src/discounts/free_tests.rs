@@ -295,7 +295,7 @@ async fn verify_free_games_resolves_redirects_and_fails_closed() {
     let verified = verify_free_games_with(games, move |url| {
         let base_check = base_check.clone();
         async move {
-            resolve_redirect_hops(irori_core::http::no_redirect_client(), &url, |next| {
+            resolve_redirect_hops(&irori_core::http::no_redirect_client(), &url, |next| {
                 next.starts_with(&base_check)
             })
             .await

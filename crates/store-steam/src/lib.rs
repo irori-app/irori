@@ -121,6 +121,56 @@ struct AccountSlot {
     expired: Option<String>,
 }
 
+/// Maximum number of Steam store-page `ExtraInfo` records retained in memory.
+const DETAILS_CACHE_CAP: usize = 64;
+
+/// Bounded LRU cache for Steam store-page `ExtraInfo` entries.
+struct DetailsCache {
+    cap: usize,
+    tick: u64,
+    entries: HashMap<String, (u64, ExtraInfo)>,
+}
+
+impl DetailsCache {
+    fn new(cap: usize) -> Self {
+        Self {
+            cap,
+            tick: 0,
+            entries: HashMap::new(),
+        }
+    }
+
+    fn get(&mut self, key: &str) -> Option<ExtraInfo> {
+        let entry = self.entries.get_mut(key)?;
+        self.tick = self.tick.wrapping_add(1);
+        entry.0 = self.tick;
+        Some(entry.1.clone())
+    }
+
+    fn insert(&mut self, key: String, value: ExtraInfo) {
+        if self.cap == 0 {
+            return;
+        }
+        if !self.entries.contains_key(&key) && self.entries.len() >= self.cap {
+            let oldest = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (used, _))| *used)
+                .map(|(k, _)| k.clone());
+            if let Some(oldest) = oldest {
+                self.entries.remove(&oldest);
+            }
+        }
+        self.tick = self.tick.wrapping_add(1);
+        self.entries.insert(key, (self.tick, value));
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.entries.shrink_to_fit();
+    }
+}
+
 /// The Steam library store.
 pub struct SteamStore {
     bus: EventBus,
@@ -140,8 +190,8 @@ pub struct SteamStore {
     account_ops: tokio::sync::Mutex<()>,
     /// Count of currently watched Steam games started by Irori.
     active_watches: Arc<AtomicUsize>,
-    /// Store pages already read, by app ID.
-    details: Mutex<HashMap<String, ExtraInfo>>,
+    /// Store pages already read, by app ID (LRU-bounded).
+    details: Mutex<DetailsCache>,
     /// One refresh at a time.
     refreshing: tokio::sync::Mutex<()>,
     me: std::sync::Weak<SteamStore>,
@@ -230,7 +280,7 @@ impl SteamStore {
             local_users: RwLock::new(HashMap::new()),
             account_ops: tokio::sync::Mutex::new(()),
             active_watches: Arc::new(AtomicUsize::new(0)),
-            details: Mutex::new(HashMap::new()),
+            details: Mutex::new(DetailsCache::new(DETAILS_CACHE_CAP)),
             refreshing: tokio::sync::Mutex::new(()),
             me: me.clone(),
             watcher: Mutex::new(None),
@@ -243,6 +293,12 @@ impl SteamStore {
             client_reading: tokio::sync::Mutex::new(()),
             opener,
         })
+    }
+
+    /// Drop cached Steam store-page details to release memory (e.g. on tray
+    /// hide or logout).
+    pub fn clear_details_cache(&self) {
+        self.details.lock().clear();
     }
 
     /// Whether reading Steam's local installation and watching `steamapps` is
@@ -1267,6 +1323,7 @@ impl Store for SteamStore {
         for id in slot_ids {
             self.account_logout(&id).await?;
         }
+        self.clear_details_cache();
         Ok(())
     }
 
@@ -1295,6 +1352,7 @@ impl Store for SteamStore {
         self.account_slots.write().retain(|s| s.id != slot);
         if !self.has_account() {
             *self.friends.lock().await = Friends::default();
+            self.clear_details_cache();
         }
         self.scan().await?;
         self.bus.emit(Event::AccountChanged(Runner::Steam));
@@ -1360,6 +1418,7 @@ impl Store for SteamStore {
         }
         *self.watcher.lock() = None;
         *self.library.write() = Arc::default();
+        self.clear_details_cache();
         self.bus.emit(Event::AccountChanged(Runner::Steam));
         self.bus.emit(Event::LibraryChanged(Runner::Steam));
         Ok(())
@@ -1423,7 +1482,7 @@ impl Store for SteamStore {
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo> {
         let game = self.require_game(app_name)?;
         if let Some(known) = self.details.lock().get(app_name) {
-            return Ok(known.clone());
+            return Ok(known);
         }
         let fallback = ExtraInfo {
             store_url: game.store_url.clone(),
@@ -1637,6 +1696,31 @@ impl Store for SteamStore {
             }
         }
         Ok(minutes)
+    }
+}
+
+#[cfg(test)]
+mod details_cache_tests {
+    use super::*;
+
+    #[test]
+    fn evicts_least_recently_used_and_clears() {
+        let mut cache = DetailsCache::new(2);
+        let mk = |url: &str| ExtraInfo {
+            store_url: Some(url.to_string()),
+            ..Default::default()
+        };
+        cache.insert("1".into(), mk("u1"));
+        cache.insert("2".into(), mk("u2"));
+        // Touch "1" so "2" becomes LRU.
+        assert_eq!(cache.get("1").and_then(|e| e.store_url), Some("u1".into()));
+        cache.insert("3".into(), mk("u3"));
+        assert!(cache.get("2").is_none());
+        assert_eq!(cache.get("1").and_then(|e| e.store_url), Some("u1".into()));
+        assert_eq!(cache.get("3").and_then(|e| e.store_url), Some("u3".into()));
+        cache.clear();
+        assert!(cache.get("1").is_none());
+        assert!(cache.get("3").is_none());
     }
 }
 

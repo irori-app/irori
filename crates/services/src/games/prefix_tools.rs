@@ -133,7 +133,7 @@ impl Backend {
                                 "\nThe started program exited and left a process running; following it.\n",
                             );
                         }
-                        crate::follow::wait_while(handoff.probe()).await;
+                        crate::follow::wait_while_with(handoff.probe(), handoff.wait_fn()).await;
                     }
                 }
                 let stopping = b.running.lock().get(&id).is_some_and(|r| r.stopping);

@@ -208,12 +208,22 @@ impl Storage {
         client_id: &str,
         location: &str,
     ) -> Result<Self> {
+        static HTTP: std::sync::OnceLock<std::result::Result<reqwest::Client, String>> =
+            std::sync::OnceLock::new();
+        let http = HTTP
+            .get_or_init(|| {
+                reqwest::Client::builder()
+                    .user_agent(USER_AGENT)
+                    .connect_timeout(Duration::from_secs(15))
+                    .timeout(Duration::from_secs(120))
+                    .build()
+                    .map_err(|e| e.to_string())
+            })
+            .as_ref()
+            .cloned()
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         Ok(Self {
-            http: reqwest::Client::builder()
-                .user_agent(USER_AGENT)
-                .connect_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(120))
-                .build()?,
+            http,
             base: base.trim_end_matches('/').to_string(),
             token: token.to_string(),
             root: format!("{user_id}/{client_id}"),

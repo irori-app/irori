@@ -5,10 +5,11 @@ mod run;
 pub use run::{run, run_with_timeout};
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
@@ -28,6 +29,23 @@ pub use tokio_util::sync::CancellationToken;
 pub enum Stream {
     Stdout,
     Stderr,
+}
+
+/// Original `MANGOHUD` environment value captured at Linux startup before Irori
+/// strips it from its own process environment (to prevent the MangoHud Vulkan
+/// layer from attaching to Irori's UI). Re-injected into spawned child
+/// commands unless the command explicitly sets or unsets `MANGOHUD`.
+static SAVED_HOST_MANGOHUD: OnceLock<OsString> = OnceLock::new();
+
+/// Save the host's original `MANGOHUD` value so child processes still inherit it
+/// after Irori removes it from its own environment on Linux.
+pub fn save_host_mangohud(value: OsString) {
+    let _ = SAVED_HOST_MANGOHUD.set(value);
+}
+
+/// The host's original `MANGOHUD` value, if captured at startup.
+pub fn host_mangohud() -> Option<&'static OsStr> {
+    SAVED_HOST_MANGOHUD.get().map(OsString::as_os_str)
 }
 
 /// A wrapper argument that stands for the command's own variables: when the
@@ -220,6 +238,14 @@ impl CommandSpec {
     }
 
     fn to_command(&self, start: Start) -> Result<Command> {
+        self.to_command_with_host_mangohud(start, host_mangohud())
+    }
+
+    fn to_command_with_host_mangohud(
+        &self,
+        start: Start,
+        saved_mangohud: Option<&OsStr>,
+    ) -> Result<Command> {
         let program =
             if cfg!(target_os = "macos") && self.program.extension().is_some_and(|e| e == "app") {
                 crate::platform::bundle_executable(&self.program)?
@@ -238,6 +264,12 @@ impl CommandSpec {
             {
                 cmd.arg(raw);
             }
+        }
+        if let Some(value) = saved_mangohud
+            && !self.env.contains_key("MANGOHUD")
+            && !self.env_remove.iter().any(|k| k == "MANGOHUD")
+        {
+            cmd.env("MANGOHUD", value);
         }
         for key in &self.env_remove {
             cmd.env_remove(key);
@@ -1715,5 +1747,62 @@ mod tests {
         assert_eq!(err.kind(), std::io::ErrorKind::ExecutableFileBusy);
         assert_eq!(exhausted_attempts, 6);
         assert_eq!(exhausted_sleeps, vec![2, 4, 8, 16, 32]);
+    }
+
+    #[test]
+    fn reinjects_saved_host_mangohud_unless_overridden_or_removed() {
+        let saved = Some(OsStr::new("1"));
+
+        // Neither set nor removed: re-injects host MANGOHUD.
+        let inherited = CommandSpec::new("game")
+            .to_command_with_host_mangohud(Start::Spawn, saved)
+            .unwrap();
+        let inherited_envs: Vec<_> = inherited.as_std().get_envs().collect();
+        assert!(
+            inherited_envs.contains(&(OsStr::new("MANGOHUD"), Some(OsStr::new("1")))),
+            "{inherited_envs:?}"
+        );
+
+        // Explicitly set (e.g. HUD off): spec's value takes precedence.
+        let overridden = CommandSpec::new("game")
+            .env("MANGOHUD", "0")
+            .to_command_with_host_mangohud(Start::Spawn, saved)
+            .unwrap();
+        let overridden_envs: Vec<_> = overridden.as_std().get_envs().collect();
+        assert!(
+            overridden_envs.contains(&(OsStr::new("MANGOHUD"), Some(OsStr::new("0")))),
+            "{overridden_envs:?}"
+        );
+        assert!(
+            !overridden_envs.contains(&(OsStr::new("MANGOHUD"), Some(OsStr::new("1")))),
+            "{overridden_envs:?}"
+        );
+
+        // Explicitly removed (e.g. gamescope --mangoapp): stays removed.
+        let removed = CommandSpec::new("game")
+            .env_remove("MANGOHUD")
+            .to_command_with_host_mangohud(Start::Spawn, saved)
+            .unwrap();
+        let removed_envs: Vec<_> = removed.as_std().get_envs().collect();
+        assert!(
+            removed_envs.contains(&(OsStr::new("MANGOHUD"), None)),
+            "{removed_envs:?}"
+        );
+        assert!(
+            !removed_envs.contains(&(OsStr::new("MANGOHUD"), Some(OsStr::new("1")))),
+            "{removed_envs:?}"
+        );
+
+        // No saved value: MANGOHUD is not touched.
+        let untouched = CommandSpec::new("game")
+            .to_command_with_host_mangohud(Start::Spawn, None)
+            .unwrap();
+        let untouched_envs: Vec<_> = untouched.as_std().get_envs().collect();
+        assert!(
+            !untouched_envs
+                .iter()
+                .any(|(k, _)| *k == OsStr::new("MANGOHUD")),
+            "{untouched_envs:?}"
+        );
     }
 }

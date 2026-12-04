@@ -177,12 +177,7 @@ async fn xbox_session_role(
     audience: &str,
     license: bool,
 ) -> Result<(reqwest::Client, String, String, Option<String>), &'static str> {
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(super::session::REQUEST_TIMEOUT)
-        .user_agent("xodus-nexus-profile/1")
-        .build()
-        .map_err(|_| "http-client")?;
+    let client = super::session::no_redirect_client()?;
     let prepared = if license {
         super::session::prepare_license(tokens, &client).await
     } else {

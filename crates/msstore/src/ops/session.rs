@@ -9,6 +9,25 @@ use crate::{
 use std::{error::Error, future::Future, time::Duration};
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Shared HTTP client for Store and Xbox Live session operations: never
+/// follows redirects and applies [`REQUEST_TIMEOUT`].
+pub(super) fn no_redirect_client() -> Result<reqwest::Client, &'static str> {
+    static CLIENT: std::sync::OnceLock<Result<reqwest::Client, ()>> = std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(REQUEST_TIMEOUT)
+                .user_agent("Xodus-Nexus/0.2.3")
+                .build()
+                .map_err(|_| ())
+        })
+        .as_ref()
+        .cloned()
+        .map_err(|_| "http-client")
+}
+
 pub fn diagnostic(stage: &'static str) {
     tracing::debug!("NEXUS_SESSION_DIAGNOSTIC_V1 {stage}");
 }

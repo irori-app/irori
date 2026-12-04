@@ -589,10 +589,30 @@ impl GogStore {
         self.update_cloud_save_locations(&mut catalogue).await;
         self.reconcile_installs().await;
 
-        self.save_catalogue(&catalogue).await?;
-        self.state.write().catalogue = catalogue;
-        self.rebuild_view();
-        self.bus.emit(Event::LibraryChanged(Runner::Gog));
+        let new_hash = catalogue_digest(&catalogue);
+        let prev_hash = self
+            .state
+            .read()
+            .catalogue_hash
+            .or_else(|| catalogue_digest(&previous));
+        let changed = prev_hash != new_hash || new_hash.is_none();
+        let cache_exists = tokio::fs::try_exists(self.paths.library_cache())
+            .await
+            .unwrap_or(false);
+        if changed || !cache_exists {
+            self.save_catalogue(&catalogue).await?;
+        }
+        if changed {
+            {
+                let mut st = self.state.write();
+                st.catalogue = catalogue;
+                st.catalogue_hash = new_hash;
+            }
+            self.rebuild_view();
+            self.bus.emit(Event::LibraryChanged(Runner::Gog));
+        } else {
+            self.state.write().catalogue_hash = new_hash;
+        }
         Ok(())
     }
 
@@ -662,6 +682,7 @@ impl GogStore {
             let mut info = (**entry).clone();
             f(&mut info);
             st.catalogue.insert(app_name.to_string(), Arc::new(info));
+            st.catalogue_hash = catalogue_digest(&st.catalogue);
             st.catalogue.clone()
         };
         self.rebuild_view();
@@ -669,6 +690,31 @@ impl GogStore {
             tracing::warn!("{e:#}");
         }
     }
+}
+
+/// Streaming SHA-256 digest of a sorted catalogue without allocating a full
+/// serialized JSON buffer.
+pub(crate) fn catalogue_digest(catalogue: &HashMap<String, Arc<GameInfo>>) -> Option<[u8; 32]> {
+    use sha2::{Digest as _, Sha256};
+
+    struct HashWriter(Sha256);
+
+    impl std::io::Write for HashWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.update(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut list: Vec<&GameInfo> = catalogue.values().map(Arc::as_ref).collect();
+    list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+    let mut writer = HashWriter(Sha256::new());
+    serde_json::to_writer(&mut writer, &list).ok()?;
+    Some(writer.0.finalize().into())
 }
 
 #[cfg(test)]

@@ -77,7 +77,26 @@ pub enum ShellCommand {
     QuickLaunch,
 }
 
+/// Strip `MANGOHUD` from Irori's own process environment on Linux so the
+/// MangoHud Vulkan layer does not attach to Irori's UI (which keeps a
+/// background `mangohud-amdgpu` polling thread alive even in the tray and leaks
+/// sysfs FDs). The original value is saved in `irori_core::process` so spawned
+/// games still inherit it unless overridden by a HUD plan.
+#[cfg(target_os = "linux")]
+fn isolate_mangohud_env() {
+    if let Some(orig) = std::env::var_os("MANGOHUD") {
+        irori_core::process::save_host_mangohud(orig);
+        // SAFETY: Called at the very beginning of `main()` on the main thread
+        // before any secondary threads (Tokio, GPUI, tracing, IPC) are spawned.
+        unsafe {
+            std::env::remove_var("MANGOHUD");
+        }
+    }
+}
+
 fn main() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    isolate_mangohud_env();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Started by the login dialog to show a store's sign-in page.
     #[cfg(any(target_os = "macos", target_os = "windows"))]

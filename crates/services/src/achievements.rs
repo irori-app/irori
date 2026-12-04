@@ -264,10 +264,11 @@ impl AchievementStore {
         slot.get_or_insert(loaded).clone()
     }
 
-    /// Record a game's answer; returns what it was before.
-    async fn record(&self, key: String, list: &[Achievement]) -> Option<GameAchievements> {
-        let _one = self.write.lock().await;
-        let mut index = (*self.current().await).clone();
+    fn apply_entry(
+        index: &mut AchievementIndex,
+        key: String,
+        list: &[Achievement],
+    ) -> Option<GameAchievements> {
         let before = index.games.get(&key).cloned();
         let mut now = GameAchievements::from_list(list);
         if let Some(before) = &before {
@@ -278,6 +279,14 @@ impl AchievementStore {
         } else {
             index.games.insert(key, now);
         }
+        before
+    }
+
+    /// Record a game's answer; returns what it was before.
+    async fn record(&self, key: String, list: &[Achievement]) -> Option<GameAchievements> {
+        let _one = self.write.lock().await;
+        let mut index = (*self.current().await).clone();
+        let before = Self::apply_entry(&mut index, key, list);
         let index = Arc::new(index);
         *self.index.write() = Some(index.clone());
         let path = self.path.clone();
@@ -286,6 +295,26 @@ impl AchievementStore {
             tracing::warn!("saving achievement totals: {e:#}");
         }
         before
+    }
+
+    /// Record a batch of scanned games in a single index clone and disk write
+    /// instead of O(N²) clone-and-rewrite cycles.
+    async fn record_batch(&self, batch: HashMap<String, Vec<Achievement>>) {
+        if batch.is_empty() {
+            return;
+        }
+        let _one = self.write.lock().await;
+        let mut index = (*self.current().await).clone();
+        for (key, list) in batch {
+            Self::apply_entry(&mut index, key, &list);
+        }
+        let index = Arc::new(index);
+        *self.index.write() = Some(index.clone());
+        let path = self.path.clone();
+        let result = tokio::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
+        if let Ok(Err(e)) = result {
+            tracing::warn!("saving achievement totals: {e:#}");
+        }
     }
 }
 
@@ -297,17 +326,21 @@ pub fn new_unlocks<'a>(before: &GameAchievements, list: &'a [Achievement]) -> Ve
 }
 
 impl Backend {
-    /// A game's achievements from its store, recorded for the totals.
-    pub async fn achievements(&self, id: &GameId, language: &str) -> Result<Arc<Vec<Achievement>>> {
-        let list = match self.file_achievements(id, language).await {
-            Some(answer) => answer?,
+    async fn fetch_achievements(&self, id: &GameId, language: &str) -> Result<Vec<Achievement>> {
+        match self.file_achievements(id, language).await {
+            Some(answer) => answer,
             None => {
                 let store = self
                     .store(id.runner)
                     .with_context(|| format!("{} is not available", id.runner.store_name()))?;
-                store.achievements(&id.app_name, language).await?
+                store.achievements(&id.app_name, language).await
             }
-        };
+        }
+    }
+
+    /// A game's achievements from its store, recorded for the totals.
+    pub async fn achievements(&self, id: &GameId, language: &str) -> Result<Arc<Vec<Achievement>>> {
+        let list = self.fetch_achievements(id, language).await?;
         self.achievement_store.record(id.key(), &list).await;
         Ok(Arc::new(list))
     }
@@ -352,16 +385,22 @@ impl Backend {
     pub async fn scan_achievements(&self, ids: Vec<GameId>) -> usize {
         let language = self.settings.app().ui_language.clone();
         let mut found = 0;
+        let mut batch: HashMap<String, Vec<Achievement>> = HashMap::new();
         for id in ids {
             if !self.is_online() {
                 break;
             }
-            match self.achievements(&id, &language).await {
-                Ok(list) if !list.is_empty() => found += 1,
-                Ok(_) => {}
+            match self.fetch_achievements(&id, &language).await {
+                Ok(list) => {
+                    if !list.is_empty() {
+                        found += 1;
+                    }
+                    batch.insert(id.key(), list);
+                }
                 Err(e) => tracing::debug!("achievements of {id}: {e:#}"),
             }
         }
+        self.achievement_store.record_batch(batch).await;
         found
     }
 

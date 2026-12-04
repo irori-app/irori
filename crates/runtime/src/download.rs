@@ -34,7 +34,7 @@ pub fn is_cancelled(err: &anyhow::Error) -> bool {
 
 /// Client for large transfers: no overall timeout (Proton builds are hundreds
 /// of MiB), but stalled connections fail after 60 s without data.
-fn download_client() -> &'static reqwest::Client {
+fn download_client() -> reqwest::Client {
     irori_core::http::download_client()
 }
 

@@ -62,7 +62,6 @@ fn asset_of(v: &Value) -> Asset {
         catalog_item_id: s("catalog_item_id"),
         label_name: s("label_name"),
         namespace: s("namespace"),
-        metadata: v.get("metadata").cloned().unwrap_or(Value::Null),
         sidecar_rvn: v.get("sidecar_rev").and_then(Value::as_u64).unwrap_or(0),
     }
 }
@@ -83,7 +82,9 @@ pub(crate) fn record_of(v: &Value) -> Option<GameRecord> {
             .to_string(),
         app_name,
         asset_infos,
-        metadata: v.get("metadata").cloned().unwrap_or(Value::Null),
+        metadata: irori_epic_api::library::CatalogMetadata::from_value(
+            v.get("metadata").cloned().unwrap_or(Value::Null),
+        ),
         sidecar: v.get("sidecar").filter(|s| !s.is_null()).map(|s| Sidecar {
             config: s.get("config").cloned().unwrap_or(Value::Null),
             rev: s.get("rev").and_then(Value::as_u64).unwrap_or(0),

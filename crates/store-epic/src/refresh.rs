@@ -67,7 +67,7 @@ impl EpicStore {
             tracing::warn!("Epic is offline right now, cannot refresh game list");
             return Ok(());
         }
-        {
+        let changed = {
             let _guard = self.list_lock.lock().await;
             let session = self.session().await?;
             let client = self.client().await?;
@@ -91,12 +91,11 @@ impl EpicStore {
                 .await
                 .context("Refreshing the Epic library failed")?;
             tracing::info!("Epic library: {} apps", list.len());
-            let unchanged = !full
-                && list.len() == known.len()
+            let unchanged = list.len() == known.len()
                 && list.iter().all(|r| {
                     known
                         .get(&r.app_name)
-                        .is_some_and(|old| Arc::ptr_eq(old, r))
+                        .is_some_and(|old| Arc::ptr_eq(old, r) || old.as_ref() == r.as_ref())
                 });
             let needs_write = !unchanged
                 || !tokio::fs::try_exists(self.layout.library_json())
@@ -112,7 +111,8 @@ impl EpicStore {
                 state.set_records(list);
                 state.recompose();
             }
-        }
+            !unchanged
+        };
         if let Some(prefix) = self.egl_prefix()
             && let Err(e) = self.egl_sync_with(&prefix).await
         {
@@ -123,7 +123,9 @@ impl EpicStore {
         }
         // Sessions played offline go up once Epic is reachable again.
         self.flush_playtime().await;
-        self.bus.emit(Event::LibraryChanged(Runner::Legendary));
+        if changed {
+            self.bus.emit(Event::LibraryChanged(Runner::Legendary));
+        }
         Ok(())
     }
 }

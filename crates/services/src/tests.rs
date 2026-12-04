@@ -2676,3 +2676,52 @@ fn opening_a_second_windows_file_while_running_keeps_active_session() {
     });
     assert!(cleared, "stop terminates the main process cleanly");
 }
+
+#[test]
+fn drain_library_burst_preserves_unrelated_events_and_coalesces_library_changes() {
+    let bus = irori_core::EventBus::new();
+    let mut rx = bus.subscribe();
+    let game_id = irori_core::GameId::new(Runner::Gog, "42");
+    bus.emit(Event::LibraryChanged(Runner::Gog));
+    bus.emit(Event::SettingsChanged);
+    bus.emit(Event::GameChanged(game_id.clone()));
+    bus.emit(Event::WineVersionsChanged);
+    bus.emit(Event::GameSettingsChanged(game_id.clone()));
+
+    let mut pending = std::collections::VecDeque::new();
+    let (should_rebuild, closed) = crate::drain_library_burst(&mut rx, &mut pending, 0);
+    assert!(should_rebuild);
+    assert!(!closed);
+    assert_eq!(
+        pending.into_iter().collect::<Vec<_>>(),
+        vec![
+            Event::SettingsChanged,
+            Event::WineVersionsChanged,
+            Event::GameSettingsChanged(game_id),
+        ]
+    );
+
+    // A non-refresh LibraryUpdated (e.g. startup poke) does not suppress a rebuild.
+    bus.emit(Event::LibraryChanged(Runner::Legendary));
+    bus.emit(Event::LibraryUpdated(5));
+    let mut pending = std::collections::VecDeque::new();
+    let (should_rebuild, _) = crate::drain_library_burst(&mut rx, &mut pending, 0);
+    assert!(should_rebuild);
+    assert!(pending.is_empty());
+
+    // A refresh_all LibraryUpdated arriving after LibraryChanged suppresses a redundant rebuild.
+    bus.emit(Event::LibraryChanged(Runner::Legendary));
+    bus.emit(Event::LibraryUpdated(7));
+    let mut pending = std::collections::VecDeque::new();
+    let (should_rebuild, _) = crate::drain_library_burst(&mut rx, &mut pending, 7);
+    assert!(!should_rebuild);
+    assert!(pending.is_empty());
+
+    // A LibraryChanged arriving *after* LibraryUpdated still requests a rebuild.
+    bus.emit(Event::LibraryUpdated(8));
+    bus.emit(Event::LibraryChanged(Runner::Steam));
+    let mut pending = std::collections::VecDeque::new();
+    let (should_rebuild, _) = crate::drain_library_burst(&mut rx, &mut pending, 8);
+    assert!(should_rebuild);
+    assert!(pending.is_empty());
+}

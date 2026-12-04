@@ -121,6 +121,9 @@ impl SettingsService {
         }
         let loaded: GameSettingsOverrides =
             json_store::read_or_default(&Paths::get().game_settings_file(id));
+        if loaded.0.is_empty() {
+            return loaded;
+        }
         self.overrides
             .write()
             .entry(id.clone())
@@ -142,13 +145,16 @@ impl SettingsService {
         }
         let loaded: GameSettingsOverrides =
             json_store::read_or_default(&Paths::get().game_settings_file(id));
-        let mut cache = self.overrides.write();
-        let entry = cache.entry(id.clone()).or_insert(loaded);
-        entry
+        if loaded.0.is_empty() {
+            return None;
+        }
+        let value = loaded
             .0
             .get(key)
             .and_then(|v| v.as_str())
-            .map(ToOwned::to_owned)
+            .map(ToOwned::to_owned);
+        self.overrides.write().entry(id.clone()).or_insert(loaded);
+        value
     }
 
     /// Effective settings of a game: global defaults plus its overrides.
@@ -308,5 +314,25 @@ mod tests {
 
         let empty = serde_json::json!({});
         assert!(!legacy_steam_was_hidden(&empty));
+    }
+
+    #[test]
+    fn read_paths_do_not_insert_empty_overrides_into_cache() {
+        let svc = super::SettingsService {
+            fresh_install: false,
+            network_policy: std::sync::atomic::AtomicBool::new(false),
+            app: parking_lot::RwLock::new(std::sync::Arc::new(
+                irori_core::settings::AppSettings::default(),
+            )),
+            overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+            bus: irori_core::EventBus::new(),
+        };
+        let id = irori_core::GameId::new(
+            irori_core::Runner::Sideload,
+            "definitely-missing-game-override-test",
+        );
+        assert!(svc.overrides(&id).0.is_empty());
+        assert!(svc.game_string_override(&id, "winePrefix").is_none());
+        assert!(svc.overrides.read().is_empty());
     }
 }

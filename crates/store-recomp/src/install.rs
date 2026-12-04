@@ -249,7 +249,7 @@ impl RecompStore {
         );
         let settings = (self.settings)();
         let finished = irori_depot::download(
-            irori_core::http::download_client(),
+            &irori_core::http::download_client(),
             irori_depot::Job {
                 root: &staging,
                 files: std::slice::from_ref(&depot_entry),
