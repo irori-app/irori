@@ -395,6 +395,10 @@ pub struct AppSettings {
     /// The user's own launch presets. Irori-only.
     #[serde(rename = "iroriLaunchPresets")]
     pub launch_presets: Vec<crate::launch_extras::LaunchPreset>,
+    /// User-saved custom Winetricks prefix profiles (`iroriPrefixProfiles`).
+    /// Irori-only.
+    #[serde(rename = "iroriPrefixProfiles", default)]
+    pub prefix_profiles: Vec<crate::prefix_profiles::CustomPrefixProfile>,
     /// The Ludusavi program to run for save backups; empty finds it on
     /// `PATH`, in the usual install folders or on Flathub. Irori-only.
     #[serde(rename = "iroriLudusaviPath")]
@@ -497,6 +501,7 @@ impl Default for AppSettings {
             news: true,
             news_hide_promos: false,
             launch_presets: Vec::new(),
+            prefix_profiles: Vec::new(),
             ludusavi_path: String::new(),
             ludusavi_backup_path: String::new(),
             art_cache_limit: DEFAULT_ART_CACHE_LIMIT,

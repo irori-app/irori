@@ -7,7 +7,6 @@
 //! listing never touches a game's prefix.
 
 use std::collections::HashSet;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,7 +25,10 @@ use gpui_kit::{
     AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
 };
-use irori_core::process::{self, CommandSpec};
+use irori_core::prefix_profiles::{
+    PROFILE_GAMING_ID, PROFILE_NONE_ID, ResolvedPrefixProfile, missing_verbs, resolve_profile,
+};
+use irori_core::process::{self, CancellationToken, CommandSpec};
 use irori_core::{GameId, Paths, StatusKind};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
@@ -143,17 +145,8 @@ pub(crate) fn parse_list_all(output: &str) -> Vec<WinetricksVerb> {
     verbs
 }
 
-/// Verbs recorded in a prefix's `winetricks.log`, in order, without
-/// duplicates.
-pub(crate) fn parse_winetricks_log(text: &str) -> Vec<String> {
-    let mut seen = HashSet::new();
-    text.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('-') && !l.starts_with('#'))
-        .filter(|l| seen.insert(l.to_string()))
-        .map(str::to_string)
-        .collect()
-}
+#[cfg(test)]
+pub(crate) use irori_runtime::tools::parse_winetricks_log;
 
 /// Indices of the verbs matching every token of `query` (case-insensitive,
 /// name or description) in `category`; verbs whose name starts with the
@@ -221,22 +214,6 @@ async fn list_verbs(messages: [SharedString; 4]) -> Result<Arc<Vec<WinetricksVer
     Ok(verbs)
 }
 
-/// Verbs installed in a prefix: Proton keeps the Wine prefix in `pfx`, so
-/// both locations are read.
-async fn read_installed(prefix: &Path) -> Vec<String> {
-    let mut text = String::new();
-    for log in [
-        prefix.join("pfx").join("winetricks.log"),
-        prefix.join("winetricks.log"),
-    ] {
-        if let Ok(t) = tokio::fs::read_to_string(&log).await {
-            text.push_str(&t);
-            text.push('\n');
-        }
-    }
-    parse_winetricks_log(&text)
-}
-
 enum Catalog {
     Idle,
     Loading,
@@ -256,6 +233,7 @@ pub(crate) struct WinetricksPanel {
     filtered: Vec<usize>,
     installed: Vec<String>,
     installing: Option<String>,
+    applying_profile: bool,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -266,6 +244,7 @@ impl WinetricksPanel {
             InputState::new(window, cx).placeholder(t("settings.winetricks.search_placeholder"))
         });
         let statuses = models(cx).statuses.clone();
+        let settings = models(cx).settings.clone();
         let subscriptions = vec![
             cx.subscribe_in(&search, window, |this, state, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -275,6 +254,7 @@ impl WinetricksPanel {
                 }
             }),
             cx.observe(&statuses, |_, _, cx| cx.notify()),
+            cx.observe(&settings, |_, _, cx| cx.notify()),
         ];
         Self {
             id,
@@ -285,6 +265,7 @@ impl WinetricksPanel {
             filtered: Vec::new(),
             installed: Vec::new(),
             installing: None,
+            applying_profile: false,
             language: LanguageStamp::new(),
             _subscriptions: subscriptions,
         }
@@ -332,7 +313,7 @@ impl WinetricksPanel {
             let game = b.game(&id).context(missing)?;
             let prefix =
                 irori_runtime::prefix_path(&b.settings.app(), &b.settings.game(&id), &game);
-            Ok(read_installed(&prefix).await)
+            Ok(irori_runtime::tools::read_winetricks_log(&prefix).await)
         });
         cx.spawn_in(window, async move |this, cx| {
             let installed = task.await.unwrap_or_default();
@@ -360,7 +341,79 @@ impl WinetricksPanel {
 
     fn busy(&self, cx: &Context<Self>) -> bool {
         self.installing.is_some()
+            || self.applying_profile
             || models(cx).statuses.read(cx).kind(&self.id) == Some(StatusKind::Winetricks)
+    }
+
+    /// Profile offered by the 1-click chip: the game's configured profile when
+    /// it has verbs, else the built-in Gaming profile.
+    fn target_profile(&self, cx: &Context<Self>) -> ResolvedPrefixProfile {
+        let b = backend(cx);
+        let app = b.settings.app();
+        let game = b.settings.game(&self.id);
+        let configured = resolve_profile(&game.prefix_profile, &app.prefix_profiles);
+        if configured.id == PROFILE_NONE_ID || configured.verbs.is_empty() {
+            resolve_profile(PROFILE_GAMING_ID, &app.prefix_profiles)
+        } else {
+            configured
+        }
+    }
+
+    fn apply_profile(
+        &mut self,
+        profile_id: String,
+        profile_name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy(cx) {
+            return;
+        }
+        self.applying_profile = true;
+        let b = backend(cx);
+        let id = self.id.clone();
+        let pid = profile_id.clone();
+        let task = irori_ui::run(cx, async move {
+            b.apply_prefix_profile(&id, &pid, CancellationToken::new())
+                .await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            this.update_in(cx, |this, window, cx| {
+                this.applying_profile = false;
+                match result {
+                    Ok(report) if !report.has_failures() => window.push_notification(
+                        Notification::success(t_args(
+                            "settings.winetricks.profile_applied_notice",
+                            &[("profile", &profile_name)],
+                        )),
+                        cx,
+                    ),
+                    Ok(report) => window.push_notification(
+                        Notification::warning(t_args(
+                            "settings.winetricks.profile_partial_notice",
+                            &[
+                                ("profile", &profile_name),
+                                ("failed", &report.failed_verbs().join(", ")),
+                            ],
+                        )),
+                        cx,
+                    ),
+                    Err(e) => window.push_notification(
+                        Notification::error(format!("{e:#}")).title(t_args(
+                            "settings.winetricks.profile_failed",
+                            &[("profile", &profile_name)],
+                        )),
+                        cx,
+                    ),
+                }
+                this.load_installed(window, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     fn install(&mut self, verb: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -564,7 +617,62 @@ impl Render for WinetricksPanel {
                 &[("verbs", &self.installed.join(", "))],
             )
         };
-        let progress = self.installing.clone().map(|verb| {
+        let profile = self.target_profile(cx);
+        let missing = missing_verbs(&profile.verbs, &self.installed);
+        let busy = self.busy(cx);
+        let profile_chip = if missing.is_empty() && !self.applying_profile {
+            h_flex()
+                .gap_2()
+                .items_center()
+                .flex_wrap()
+                .child(
+                    Tag::success().small().rounded_full().child(
+                        h_flex()
+                            .gap_1()
+                            .items_center()
+                            .child(Icon::new(IconName::Check).xsmall())
+                            .child(t_args(
+                                "settings.winetricks.profile_applied_chip",
+                                &[("profile", &profile.name)],
+                            )),
+                    ),
+                )
+                .into_any_element()
+        } else {
+            let pid = profile.id.clone();
+            let pname = profile.name.clone();
+            let label = t_args(
+                "settings.winetricks.apply_profile_chip",
+                &[
+                    ("profile", &profile.name),
+                    ("missing", &missing.len().to_string()),
+                ],
+            );
+            Button::new("winetricks-apply-profile")
+                .debug_selector(|| "winetricks-apply-profile".into())
+                .small()
+                .primary()
+                .rounded_full()
+                .icon(IconName::Sparkles)
+                .label(label)
+                .loading(self.applying_profile)
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.apply_profile(pid.clone(), pname.clone(), window, cx);
+                }))
+                .into_any_element()
+        };
+        let progress_label = if self.applying_profile {
+            Some(t_args(
+                "settings.winetricks.applying_profile",
+                &[("profile", &profile.name)],
+            ))
+        } else {
+            self.installing
+                .as_deref()
+                .map(|verb| t_args("settings.winetricks.installing", &[("verb", verb)]))
+        };
+        let progress = progress_label.map(|label| {
             let detail = models(cx)
                 .statuses
                 .read(cx)
@@ -575,7 +683,7 @@ impl Render for WinetricksPanel {
                 .gap_2()
                 .text_sm()
                 .child(Icon::new(IconName::LoaderCircle).small())
-                .child(t_args("settings.winetricks.installing", &[("verb", &verb)]))
+                .child(label)
                 .child(
                     div()
                         .flex_1()
@@ -635,7 +743,21 @@ impl Render for WinetricksPanel {
             .w_full()
             .gap_3()
             .child(quick_runtimes)
-            .child(muted(installed_line, cx).text_xs())
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_center()
+                    .justify_between()
+                    .flex_wrap()
+                    .child(profile_chip)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(muted(installed_line, cx).text_xs()),
+                    ),
+            )
             .children(progress)
             .child(
                 Input::new(&self.search)

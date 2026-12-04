@@ -5,6 +5,7 @@
 pub mod analysis;
 pub mod bundled_redist;
 pub mod deps;
+pub mod distro;
 pub mod hints;
 pub mod pe;
 

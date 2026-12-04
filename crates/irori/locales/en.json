@@ -334,6 +334,7 @@
   "shell.crash_toast.action_clear_target": "Use default exe & retry",
   "shell.crash_toast.action_dxvk": "Enable DXVK & retry",
   "shell.crash_toast.action_fsync": "Switch to Fsync & retry",
+  "shell.crash_toast.action_gaming_profile": "Apply Gaming profile",
   "shell.crash_toast.action_install_retry": "Install & retry ({verbs})",
   "shell.crash_toast.action_redist": "Download {name}",
   "shell.crash_toast.action_steam_runtime": "Use Steam Runtime & retry",

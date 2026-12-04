@@ -466,6 +466,7 @@
   "ui.logs.fix_enable_dxvk": "Enable DXVK & retry",
   "ui.logs.fix_enable_vkd3d": "Enable VKD3D-Proton & retry",
   "ui.logs.fix_failed": "Couldn’t apply the fix",
+  "ui.logs.fix_apply_gaming_profile": "Apply Gaming profile",
   "ui.logs.fix_install_and_retry": "Install & retry ({verbs})",
   "ui.logs.fix_install_only": "Install ({verbs})",
   "ui.logs.fix_install_only_short": "Install only",

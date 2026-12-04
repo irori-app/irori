@@ -30,6 +30,7 @@ pub mod net;
 pub mod paths;
 pub mod platform;
 pub use platform::HostPlatform;
+pub mod prefix_profiles;
 pub mod process;
 pub mod program_kind;
 pub mod review_scores;
@@ -57,6 +58,11 @@ pub use install::*;
 pub use launch::*;
 pub use launch_extras::{LaunchPreset, LaunchProgram};
 pub use paths::Paths;
+pub use prefix_profiles::{
+    CustomPrefixProfile, GAMING_PROFILE_VERBS, PREFIX_PROFILE_MARKER_FILE, PREFIX_VERB_GROUPS,
+    PROFILE_GAMING_ID, PROFILE_NONE_ID, PrefixProfileMarker, PrefixVerbGroup,
+    ResolvedPrefixProfile, VerbValidationError,
+};
 pub use review_scores::ReviewScores;
 pub use runner::{GameId, InstallPlatform, Runner};
 pub use settings::*;
