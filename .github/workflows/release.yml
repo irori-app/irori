@@ -90,9 +90,6 @@ jobs:
           sudo swapon "$swap"
           free -h
       - name: Build release binaries
-        env:
-          CARGO_PROFILE_RELEASE_LTO: fat
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
         run: cargo build --locked --release -p irori -p irori-sign-in
       # Pinned and checked, so a release never packs a runtime nobody reviewed.
       - name: AppImage tools
@@ -484,20 +481,22 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build release binaries
-        env:
-          CARGO_PROFILE_RELEASE_LTO: fat
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
         run: cargo build --locked --release -p irori -p irori-sign-in
       - name: Restore cached aria2c binary
         id: aria2-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/irori-aria2c/1.37.0
-          key: aria2c-1.37.0-${{ matrix.os }}
+          key: aria2c-1.37.0-${{ matrix.os }}-${{ runner.arch }}
       - name: Build bundled aria2c (opt-in BitTorrent engine)
         run: |
           cache_dir="$HOME/.cache/irori-aria2c/1.37.0"
           cache_bin="$cache_dir/aria2c"
+          host_arch="$(uname -m)"
+          if [ -x "$cache_bin" ] && ! lipo -archs "$cache_bin" 2>/dev/null | grep -qw "$host_arch"; then
+            echo "Cached aria2c does not match $host_arch; rebuilding"
+            rm -f "$cache_bin"
+          fi
           if [ ! -x "$cache_bin" ]; then
             aria2_dir="$RUNNER_TEMP/aria2-build"
             mkdir -p "$aria2_dir" "$cache_dir"
@@ -649,9 +648,6 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build release binaries
-        env:
-          CARGO_PROFILE_RELEASE_LTO: fat
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
         run: cargo build --locked --release -p irori -p irori-sign-in
       - name: Upload the executables for signing
         if: env.SIGNED == 'true'
