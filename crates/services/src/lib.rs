@@ -46,6 +46,7 @@ mod igdb;
 mod inhibit;
 mod installer_run;
 pub mod journal;
+mod keyring_unlock;
 mod library;
 pub mod ludusavi;
 pub mod mangohud;
@@ -148,6 +149,7 @@ pub use irori_steam_api::{
     NewsKind, ReleaseFeedKind, SteamNewsItem, StoreHit as SteamHit, StoreReleaseItem,
 };
 pub use journal::{Journal, JournalEntry, LeftOff};
+pub use keyring_unlock::LOGINS_LOCKED_NOTICE;
 pub use library::{LibraryFilter, LibrarySnapshot, LibrarySort, StoreFilter};
 pub use ludusavi::{BackupItem, GameBackups, LudusaviInfo, RestorePlan, SavesDone, SavesKeeper};
 pub use mod_store::{
@@ -712,18 +714,7 @@ impl Backend {
                 b.spawn(async move { shortcut.listen_for_clip_shortcut().await });
             }
             if irori_secrets::unreadable_logins() {
-                b.bus.startup_notice(
-                    Notice::new(NoticeLevel::Warning, "Your saved logins couldn’t be opened")
-                        .message(
-                            "Unlock your system keyring and restart Irori, or log in to your \
-                             stores again.",
-                        )
-                        .keys(
-                            "shell.notice.logins_locked",
-                            Some("shell.notice.logins_locked_message"),
-                            &[],
-                        ),
-                );
+                b.bus.startup_notice(keyring_unlock::logins_locked_notice());
             }
             b.sync_steam_tools().await;
             b.sync_when_due().await;

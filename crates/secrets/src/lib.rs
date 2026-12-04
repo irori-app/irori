@@ -70,3 +70,21 @@ pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
 pub fn unreadable_logins() -> bool {
     UNREADABLE.load(Ordering::Relaxed)
 }
+
+/// Retry reading the encryption key from the system keyring after a locked or
+/// failed attempt, without creating or overwriting a keyring entry.
+///
+/// Returns `true` when the key is available (or when the OS keyring is not
+/// enabled) and clears [`unreadable_logins`] so callers can reload saved files
+/// without restarting Irori. Returns `false` if the keyring is still locked or
+/// missing its key.
+pub fn retry_unlock() -> bool {
+    let unlocked = match VAULT.get() {
+        Some(vault) => vault.retry_for_read().is_some(),
+        None => true,
+    };
+    if unlocked {
+        UNREADABLE.store(false, Ordering::Relaxed);
+    }
+    unlocked
+}
