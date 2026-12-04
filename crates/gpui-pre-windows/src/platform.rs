@@ -668,10 +668,10 @@ impl Platform for WindowsPlatform {
             WindowingRequest::Windowed(_) if !explicit_headless => Err(anyhow!("already windowed")),
             WindowingRequest::Windowed(environment) => {
                 check_can_show_windows(&environment).and_then(|()| {
-                    self.explicit_headless.set(false);
                     if !self.is_windowed() {
                         self.attach_gpu()?;
                     }
+                    self.explicit_headless.set(false);
                     Ok(())
                 })
             }

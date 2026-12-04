@@ -1042,6 +1042,12 @@ impl WaylandWindowStatePtr {
     fn complete_frame(&self) {
         let mut state = self.state.borrow_mut();
 
+        if state.visibility == WindowVisibility::Hidden && state.surface_unconfigured {
+            state.redraw_requested = false;
+            self.frame_loop.set(FrameLoop::Parked);
+            return;
+        }
+
         let frame_loop = self.frame_loop.get();
         if frame_loop == FrameLoop::AwaitingCallback {
             return;
