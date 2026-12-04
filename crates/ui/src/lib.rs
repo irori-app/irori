@@ -44,6 +44,7 @@ mod sandbox_problem;
 pub mod save_backups;
 pub mod save_conflict;
 pub mod state;
+pub mod steam_switch_problem;
 pub mod style;
 pub mod surface;
 pub mod system_notify;

@@ -557,5 +557,9 @@
   "ui.news.install_ytdlp": "Install yt-dlp",
   "ui.news.installing_ytdlp": "Installing yt-dlp…",
   "ui.news.ffmpeg_missing": "Install ffmpeg to play videos inside Irori, or open it in your browser.",
-  "ui.news.ytdlp_missing": "To watch YouTube videos inside Irori, download yt-dlp."
+  "ui.news.ytdlp_missing": "To watch YouTube videos inside Irori, download yt-dlp.",
+  "ui.steam_switch.open_steam": "Open Steam",
+  "ui.steam_switch.remember_body": "Sign in to this account once in Steam with “Remember my password” checked to switch accounts automatically.",
+  "ui.steam_switch.remember_body_named": "“{name}” doesn’t have “Remember my password” checked in Steam. Open Steam and sign in with “Remember my password” checked to switch accounts automatically.",
+  "ui.steam_switch.title": "Couldn’t switch Steam accounts"
 }
