@@ -85,6 +85,17 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.5.0" date="2026-12-03">
+      <description>
+        <p>Updates the desktop and Big Picture interface, adds the master-detail Stores Hub with multi-account switching, and introduces the PC Mod Store for Thunderstore, GameBanana, and Nexus Mods.</p>
+        <ul>
+          <li>Redesigned Controller settings with an interactive diagram, in-game remaps, and a live hardware test tab</li>
+          <li>Added Prepare for first launch prerequisite caching and offline Run Installer support for Windows games</li>
+          <li>Replaced the Emulators view with a unified console grid, per-console BIOS management, and ROM import</li>
+          <li>Released the Linux Vulkan GPU context when closed to the tray and enabled mimalloc by default</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.1" date="2026-12-01"/>
     <release version="1.4.0" date="2026-11-30"/>
     <release version="1.3.1" date="2026-11-27"/>
