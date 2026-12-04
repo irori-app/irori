@@ -525,6 +525,17 @@ pub(super) fn build_layout_tab(
                                     })
                                 },
                                 cx,
+                            ))
+                            .child(toggle_pill(
+                                "look-col-score",
+                                t("library.list.score"),
+                                cols.score,
+                                |cx| {
+                                    persist_ui(cx, |u| {
+                                        u.library_list_columns.score = !u.library_list_columns.score
+                                    })
+                                },
+                                cx,
                             )),
                     )
                     .into_any_element(),

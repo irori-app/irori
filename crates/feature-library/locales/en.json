@@ -1469,5 +1469,13 @@
   "library.look.tab.layout": "Layout",
   "library.look.tab.cards": "Cards",
   "library.look.tab.backdrop": "Backdrop",
-  "library.look.window_glass": "Window glass"
+  "library.look.window_glass": "Window glass",
+  "library.list.score": "Score",
+  "library.sort.score_provider.label": "Score source",
+  "library.sort.score_provider.any": "Any",
+  "library.sort.score_with_provider": "Score ({provider})",
+  "library.scores.load_banner_one": "Load missing {provider} scores (1 game)",
+  "library.scores.load_banner_other": "Load missing {provider} scores ({count} games)",
+  "library.scores.load_button": "Load scores",
+  "library.scores.loading_progress": "Loading {provider} scores ({fetched} / {total})"
 }

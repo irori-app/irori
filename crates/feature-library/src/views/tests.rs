@@ -301,6 +301,7 @@ fn tab_prefs_persist_independently_and_round_trip() {
         p.cover_shape = Some(CoverShape::Banner);
         p.tile_size = Some(13.5);
         p.sort = Some(LibrarySort::Score);
+        p.score_provider = Some(irori_services::ScoreProvider::Metacritic);
         p.descending = Some(false);
         p.group = Some(Grouping::None);
     });
@@ -318,6 +319,10 @@ fn tab_prefs_persist_independently_and_round_trip() {
     assert_eq!(
         back.prefs_for(&souls).and_then(|p| p.cover_shape),
         Some(CoverShape::Banner)
+    );
+    assert_eq!(
+        back.prefs_for(&souls).and_then(|p| p.score_provider),
+        Some(irori_services::ScoreProvider::Metacritic)
     );
     assert_eq!(
         back.prefs_for(&TabKey::Installed)

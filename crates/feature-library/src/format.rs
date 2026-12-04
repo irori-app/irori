@@ -79,6 +79,18 @@ pub fn now() -> i64 {
     irori_core::util::unix_now() as i64
 }
 
+/// Review score display text for `game` under `provider`: plain number for the
+/// default aggregated score, or prefixed (`"MC 92"`, `"OC 90"`, `"IGDB 88"`)
+/// when sorting or displaying a specific provider. Never falls back across
+/// providers.
+pub fn format_score(game: &GameInfo, provider: irori_services::ScoreProvider) -> Option<String> {
+    let score = provider.score_of(game)?;
+    Some(match provider.short_label() {
+        Some(tag) => format!("{tag} {score}"),
+        None => score.to_string(),
+    })
+}
+
 /// What a game's caption says about the order the library is in: the value
 /// it is sorted by, with that order's icon. `None` for orders without one
 /// to show (title, installed first, an order this version doesn't caption)
@@ -87,6 +99,7 @@ pub fn now() -> i64 {
 /// `YYYY-MM-DD`).
 pub fn sort_value(
     sort: irori_services::LibrarySort,
+    score_provider: irori_services::ScoreProvider,
     game: &GameInfo,
     minutes: u64,
     last_played: Option<&str>,
@@ -113,7 +126,7 @@ pub fn sort_value(
                 .or_else(|| parse_rfc3339(&format!("{}T00:00:00Z", added.get(..10)?)))?;
             Some((IconName::CalendarDays, relative_time(when, now)))
         }
-        LibrarySort::Score => game.rating.map(|r| (IconName::Star, r.to_string())),
+        LibrarySort::Score => format_score(game, score_provider).map(|s| (IconName::Star, s)),
         // Orders added later show nothing until they say what to show.
         #[allow(unreachable_patterns)]
         _ => None,
@@ -141,7 +154,16 @@ mod tests {
             ..Default::default()
         };
         let text = |sort, minutes, last: Option<&str>, added: Option<&str>| {
-            sort_value(sort, &game, minutes, last, added, now).map(|(_, text)| text)
+            sort_value(
+                sort,
+                irori_services::ScoreProvider::Default,
+                &game,
+                minutes,
+                last,
+                added,
+                now,
+            )
+            .map(|(_, text)| text)
         };
         assert_eq!(text(LibrarySort::Title, 60, None, None), None);
         assert_eq!(text(LibrarySort::InstalledFirst, 60, None, None), None);
@@ -175,6 +197,57 @@ mod tests {
         // A bare date added reads too; nonsense doesn't.
         assert!(text(LibrarySort::DateAdded, 0, None, Some("2001-09-01")).is_some());
         assert_eq!(text(LibrarySort::DateAdded, 0, None, Some("soon")), None);
+    }
+
+    #[test]
+    fn score_formatting_uses_provider_abbreviations_without_fallback() {
+        use irori_core::ReviewScores;
+        use irori_services::{LibrarySort, ScoreProvider};
+        crate::i18n::register();
+        let game = GameInfo {
+            rating: Some(95),
+            scores: ReviewScores {
+                metacritic: Some(92),
+                opencritic: Some(90),
+                igdb: None,
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            format_score(&game, ScoreProvider::Default).as_deref(),
+            Some("95")
+        );
+        assert_eq!(
+            format_score(&game, ScoreProvider::Metacritic).as_deref(),
+            Some("MC 92")
+        );
+        assert_eq!(
+            format_score(&game, ScoreProvider::OpenCritic).as_deref(),
+            Some("OC 90")
+        );
+        assert_eq!(format_score(&game, ScoreProvider::Igdb), None);
+
+        let igdb_game = GameInfo {
+            scores: ReviewScores {
+                igdb: Some(88),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            sort_value(
+                LibrarySort::Score,
+                ScoreProvider::Igdb,
+                &igdb_game,
+                0,
+                None,
+                None,
+                0
+            )
+            .map(|(_, s)| s)
+            .as_deref(),
+            Some("IGDB 88")
+        );
     }
 
     #[test]

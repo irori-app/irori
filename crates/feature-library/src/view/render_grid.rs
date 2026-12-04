@@ -590,12 +590,16 @@ impl LibraryView {
                     .date_added
                     .clone()
                     .or_else(|| lib.user.first_seen.get(&key).cloned());
-                let sort = self.filters.read(cx).filter().sort;
+                let (sort, score_provider) = {
+                    let f = self.filters.read(cx).filter();
+                    (f.sort, f.score_provider)
+                };
                 let backlog = self.frame.groups.first().is_some_and(|g| {
                     matches!(g.kind, GroupKind::Status(_) | GroupKind::Playtime(_))
                 });
                 crate::format::sort_value(
                     sort,
+                    score_provider,
                     game,
                     minutes,
                     lib.last_played(&id),

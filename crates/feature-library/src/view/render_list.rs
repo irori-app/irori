@@ -296,58 +296,72 @@ impl LibraryView {
                 false,
                 false,
             ))
-            .when(shown[0], |el| {
+            .when(shown[grid::COL_STORE], |el| {
                 el.child(static_col(
-                    grid::LIST_COLUMNS[0],
+                    grid::LIST_COLUMNS[grid::COL_STORE],
                     "library.list.store",
                     false,
                 ))
             })
-            .when(shown[1], |el| {
+            .when(shown[grid::COL_SIZE], |el| {
                 el.child(sort_col(
                     "list-sort-size",
-                    Some(grid::LIST_COLUMNS[1]),
+                    Some(grid::LIST_COLUMNS[grid::COL_SIZE]),
                     "library.list.size",
                     irori_services::LibrarySort::InstallSize,
                     true,
                     false,
                 ))
             })
-            .when(shown[2], |el| {
+            .when(shown[grid::COL_PLAYTIME], |el| {
                 el.child(sort_col(
                     "list-sort-playtime",
-                    Some(grid::LIST_COLUMNS[2]),
+                    Some(grid::LIST_COLUMNS[grid::COL_PLAYTIME]),
                     "library.list.playtime",
                     irori_services::LibrarySort::Playtime,
                     true,
                     false,
                 ))
             })
-            .when(shown[3], |el| {
+            .when(shown[grid::COL_LAST_PLAYED], |el| {
                 el.child(sort_col(
                     "list-sort-last-played",
-                    Some(grid::LIST_COLUMNS[3]),
+                    Some(grid::LIST_COLUMNS[grid::COL_LAST_PLAYED]),
                     "library.list.last_played",
                     irori_services::LibrarySort::LastPlayed,
                     false,
                     true,
                 ))
             })
-            .when(shown[4], |el| {
+            .when(shown[grid::COL_STATUS], |el| {
                 el.child(static_col(
-                    grid::LIST_COLUMNS[4],
+                    grid::LIST_COLUMNS[grid::COL_STATUS],
                     "library.list.status",
                     false,
                 ))
             })
-            .when(shown[5], |el| {
+            .when(shown[grid::COL_COMPAT], |el| {
                 el.child(static_col(
-                    grid::LIST_COLUMNS[5],
+                    grid::LIST_COLUMNS[grid::COL_COMPAT],
                     "library.list.compat",
                     false,
                 ))
             })
-            .child(div().w(rems(grid::LIST_COLUMNS[6])).flex_shrink_0())
+            .when(shown[grid::COL_SCORE], |el| {
+                el.child(sort_col(
+                    "list-sort-score",
+                    Some(grid::LIST_COLUMNS[grid::COL_SCORE]),
+                    "library.list.score",
+                    irori_services::LibrarySort::Score,
+                    true,
+                    false,
+                ))
+            })
+            .child(
+                div()
+                    .w(rems(grid::LIST_COLUMNS[grid::COL_ACTIONS]))
+                    .flex_shrink_0(),
+            )
             .into_any_element()
     }
 
@@ -463,12 +477,15 @@ impl LibraryView {
         let hover_id = id.clone();
         let click_id = id.clone();
         let shown = self.frame.list_columns;
-        if shown[5] {
+        let score_provider = self.filters.read(cx).filter().score_provider;
+        if shown[grid::COL_COMPAT] {
             self.request_compat(&game, true, cx);
         }
-        let compat_badge = shown[5].then(|| self.compat.get(&id)).flatten();
+        let compat_badge = shown[grid::COL_COMPAT]
+            .then(|| self.compat.get(&id))
+            .flatten();
         // An entry of several stores' copies names every store alongside the primary store glyph.
-        let store_cell = shown[0].then(|| {
+        let store_cell = shown[grid::COL_STORE].then(|| {
             let runners = irori_ui::copies::stores(&id, cx);
             let mark = runners
                 .first()
@@ -481,7 +498,7 @@ impl LibraryView {
                 .collect::<Vec<_>>()
                 .join(" · ");
             h_flex()
-                .w(rems(grid::LIST_COLUMNS[0]))
+                .w(rems(grid::LIST_COLUMNS[grid::COL_STORE]))
                 .flex_shrink_0()
                 .items_center()
                 .gap_1p5()
@@ -603,26 +620,26 @@ impl LibraryView {
                             }),
                     )
                     .when_some(store_cell, |el, store| el.child(store))
-                    .when(shown[1], |el| {
+                    .when(shown[grid::COL_SIZE], |el| {
                         el.child(cell(
-                            grid::LIST_COLUMNS[1],
+                            grid::LIST_COLUMNS[grid::COL_SIZE],
                             true,
                             true,
                             crate::format::install_size(&game).unwrap_or_else(dash),
                         ))
                     })
-                    .when(shown[2], |el| {
+                    .when(shown[grid::COL_PLAYTIME], |el| {
                         el.child(cell(
-                            grid::LIST_COLUMNS[2],
+                            grid::LIST_COLUMNS[grid::COL_PLAYTIME],
                             true,
                             true,
                             crate::format::playtime(minutes).unwrap_or_else(dash),
                         ))
                     })
-                    .when(shown[3], |el| {
+                    .when(shown[grid::COL_LAST_PLAYED], |el| {
                         el.child(
                             cell(
-                                grid::LIST_COLUMNS[3],
+                                grid::LIST_COLUMNS[grid::COL_LAST_PLAYED],
                                 false,
                                 false,
                                 crate::format::last_played(last.as_deref(), now)
@@ -631,25 +648,33 @@ impl LibraryView {
                             .pl_2(),
                         )
                     })
-                    .when(shown[4], |el| {
+                    .when(shown[grid::COL_STATUS], |el| {
                         el.child(
                             div()
-                                .w(rems(grid::LIST_COLUMNS[4]))
+                                .w(rems(grid::LIST_COLUMNS[grid::COL_STATUS]))
                                 .flex_shrink_0()
                                 .child(status_cell),
                         )
                     })
-                    .when(shown[5], |el| {
+                    .when(shown[grid::COL_COMPAT], |el| {
                         el.child(
                             div()
-                                .w(rems(grid::LIST_COLUMNS[5]))
+                                .w(rems(grid::LIST_COLUMNS[grid::COL_COMPAT]))
                                 .flex_shrink_0()
                                 .child(crate::compat_badges::render_list_cell(compat_badge, cx)),
                         )
                     })
+                    .when(shown[grid::COL_SCORE], |el| {
+                        el.child(cell(
+                            grid::LIST_COLUMNS[grid::COL_SCORE],
+                            true,
+                            true,
+                            crate::format::format_score(&game, score_provider).unwrap_or_else(dash),
+                        ))
+                    })
                     .child(
                         h_flex()
-                            .w(rems(grid::LIST_COLUMNS[6]))
+                            .w(rems(grid::LIST_COLUMNS[grid::COL_ACTIONS]))
                             .flex_shrink_0()
                             .justify_end()
                             .gap_1()

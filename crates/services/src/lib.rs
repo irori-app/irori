@@ -148,7 +148,7 @@ pub use irori_steam_api::{
     NewsKind, ReleaseFeedKind, SteamNewsItem, StoreHit as SteamHit, StoreReleaseItem,
 };
 pub use journal::{Journal, JournalEntry, LeftOff};
-pub use library::{LibraryFilter, LibrarySnapshot, LibrarySort, StoreFilter};
+pub use library::{LibraryFilter, LibrarySnapshot, LibrarySort, ScoreProvider, StoreFilter};
 pub use ludusavi::{BackupItem, GameBackups, LudusaviInfo, RestorePlan, SavesDone, SavesKeeper};
 pub use mod_store::{
     GameModSummaryItem, GameModsSummary, ModConfigDocument, ModConfigEntry, ModConfigFileSummary,
@@ -179,7 +179,7 @@ pub use steam_launch_compose::compose_steam_launch_line;
 pub use steam_link::{STEAM_NONE, SteamLink, TitleLinkReport};
 pub use steam_overlay::SteamLaunch;
 pub use storage::{CleanupKind, StorageReport};
-pub use store_facts::DetailsReport;
+pub use store_facts::{DetailsReport, ScoreFetchProgress, ScoreFetchReport};
 pub use sunshine::{
     StreamClient, StreamHost, SunshineInstall, SunshineLogin, SunshineReport, SunshineStatus,
 };

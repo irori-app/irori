@@ -440,6 +440,8 @@ pub struct ListColumns {
     pub status: bool,
     /// ProtonDB compatibility column ("On Linux").
     pub compat: bool,
+    /// Critic review score column.
+    pub score: bool,
 }
 
 impl Default for ListColumns {
@@ -451,6 +453,7 @@ impl Default for ListColumns {
             last_played: true,
             status: true,
             compat: cfg!(target_os = "linux"),
+            score: false,
         }
     }
 }

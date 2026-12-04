@@ -225,6 +225,11 @@ pub(crate) fn extra_info(id: &str, details: &AppDetails) -> ExtraInfo {
         })
         .collect();
     let nonempty = |s: &str| (!s.trim().is_empty()).then(|| s.to_string());
+    let score = metacritic(details);
+    let scores = irori_core::ReviewScores {
+        metacritic: score.as_ref().map(|s| s.score),
+        ..Default::default()
+    };
     ExtraInfo {
         description: nonempty(details.description()),
         short_description: nonempty(&details.short_description),
@@ -249,7 +254,8 @@ pub(crate) fn extra_info(id: &str, details: &AppDetails) -> ExtraInfo {
         game_modes: game_modes(details.categories.iter().map(|c| c.id)),
         developers: Vec::new(),
         details_from: None,
-        score: metacritic(details),
+        score,
+        scores,
         controller_support: details
             .controller_support
             .as_deref()
