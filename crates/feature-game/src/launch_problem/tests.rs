@@ -59,6 +59,7 @@ fn findings_say_what_the_checks_found() {
     // Every fix the diagnosis can offer has a label.
     for fix in [
         Fix::Winetricks(vec!["vcrun2022"]),
+        Fix::ApplyGamingProfile,
         Fix::AntiCheatRuntimes,
         Fix::VerifyFiles,
         Fix::ClearTargetExe,

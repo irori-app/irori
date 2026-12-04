@@ -50,6 +50,7 @@ mod mods_quick;
 mod optiscaler;
 mod optiscaler_key;
 mod overlay;
+mod prefix_profiles;
 mod quick_launch;
 pub mod registry;
 mod renodx;

@@ -62,6 +62,7 @@ fn primary_fix_label(fix: &Fix, and_retry: bool) -> SharedString {
             };
             t_args(key, &[("verbs", &verbs.join(", "))])
         }
+        Fix::ApplyGamingProfile => t("ui.logs.fix_apply_gaming_profile"),
         Fix::EnableDxvk => t("ui.logs.fix_enable_dxvk"),
         Fix::EnableVkd3d => t("ui.logs.fix_enable_vkd3d"),
         Fix::UseFsync => t("ui.logs.fix_use_fsync"),
@@ -290,6 +291,20 @@ impl LogViewer {
                             .label(t("ui.logs.fix_install_only_short"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.apply_fix(fix_only.clone(), false, window, cx);
+                            })),
+                    );
+                }
+                if fix != Fix::ApplyGamingProfile
+                    && diag.fixes.iter().any(|o| o.fix == Fix::ApplyGamingProfile)
+                {
+                    top = top.child(
+                        Button::new("lv-fix-gaming-profile")
+                            .xsmall()
+                            .outline()
+                            .icon(IconName::Sparkles)
+                            .label(t("ui.logs.fix_apply_gaming_profile"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.apply_fix(Fix::ApplyGamingProfile, false, window, cx);
                             })),
                     );
                 }

@@ -27,7 +27,7 @@ impl LaunchHooks for KnownFixHooks {
         &self,
         id: &GameId,
         game: &GameInfo,
-        _prefix: &Path,
+        prefix: &Path,
         ctx: &OpContext,
     ) -> Result<()> {
         let Some(fix) = irori_extras::known_fixes::lookup(id.runner, &id.app_name).await else {
@@ -44,9 +44,17 @@ impl LaunchHooks for KnownFixHooks {
             platform: InstallPlatform::Windows,
         };
         if !fix.winetricks.is_empty() {
-            (ctx.step)("Applying known fixes");
-            irori_runtime::winetricks(&app, &settings, target, fix.winetricks.clone(), ctx.clone())
-                .await?;
+            let installed = irori_runtime::tools::read_winetricks_log(prefix).await;
+            let remaining: Vec<String> = fix
+                .winetricks
+                .iter()
+                .filter(|v| !installed.iter().any(|i| i.eq_ignore_ascii_case(v)))
+                .cloned()
+                .collect();
+            if !remaining.is_empty() {
+                (ctx.step)("Applying known fixes");
+                irori_runtime::winetricks(&app, &settings, target, remaining, ctx.clone()).await?;
+            }
         }
         if let Some(dir) = game.install_path() {
             for file in &fix.run_in_prefix {

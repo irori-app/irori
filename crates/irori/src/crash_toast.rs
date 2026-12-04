@@ -51,6 +51,7 @@ fn toast_action_label(fix: &Fix) -> SharedString {
             "shell.crash_toast.action_install_retry",
             &[("verbs", &verbs.join(", "))],
         ),
+        Fix::ApplyGamingProfile => t("shell.crash_toast.action_gaming_profile"),
         Fix::EnableDxvk => t("shell.crash_toast.action_dxvk"),
         Fix::EnableVkd3d => t("shell.crash_toast.action_vkd3d"),
         Fix::UseFsync => t("shell.crash_toast.action_fsync"),
@@ -188,6 +189,41 @@ fn run_toast_action(id: GameId, fix: Option<Fix>, window: &mut Window, cx: &mut 
         Fix::StopWineserver => {
             let gid = id.clone();
             let task = irori_ui::run(cx, async move { b.stop_prefix_wineserver(&gid).await });
+            let handle = window.window_handle();
+            cx.spawn(async move |cx| {
+                let res = task.await;
+                let _ = handle.update(cx, |_, window, cx| match res {
+                    Ok(()) => {
+                        backend(cx).clear_crash_diagnosis(&id);
+                        irori_ui::hooks::play_game(id, window, cx);
+                    }
+                    Err(e) => window.push_notification(
+                        Notification::error(format!("{e:#}"))
+                            .title(t("shell.crash_toast.fix_failed")),
+                        cx,
+                    ),
+                });
+            })
+            .detach();
+        }
+        Fix::ApplyGamingProfile => {
+            let gid = id.clone();
+            let task = irori_ui::run(cx, async move {
+                let report = b
+                    .apply_prefix_profile(
+                        &gid,
+                        irori_core::prefix_profiles::PROFILE_GAMING_ID,
+                        irori_core::process::CancellationToken::new(),
+                    )
+                    .await?;
+                if report.has_failures() && report.installed_count() == 0 {
+                    anyhow::bail!(
+                        "Failed to install Gaming profile components: {}",
+                        report.failed_verbs().join(", ")
+                    );
+                }
+                Ok(())
+            });
             let handle = window.window_handle();
             cx.spawn(async move |cx| {
                 let res = task.await;
