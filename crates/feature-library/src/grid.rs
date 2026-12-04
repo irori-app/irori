@@ -300,15 +300,18 @@ pub fn whole_sizes(aspects: &[Option<f32>], tile_rem: f32) -> Vec<(f32, f32)> {
 const SCREENS_CACHED: usize = 3;
 /// Fewest decoded images the library keeps, for tiny windows.
 const MIN_CACHED_IMAGES: usize = 24;
+/// Hard ceiling on decoded covers retained in the library's image cache so 4K
+/// / ultrawide viewports with small tiles do not retain hundreds of textures.
+const MAX_CACHED_IMAGES: usize = 128;
 
 /// Decoded images the library's image cache should hold for a viewport
 /// `viewport_rem` tall showing rows `row_rem` tall of `per_row` images, plus
 /// `extra` images outside the rows (the top section). Each cover costs its
 /// pixels twice, in memory and in the GPU atlas, so this follows what fits on
-/// screen instead of a fixed number.
+/// screen while staying bounded by [`MAX_CACHED_IMAGES`].
 pub fn cached_images(per_row: usize, row_rem: f32, viewport_rem: f32, extra: usize) -> usize {
     let rows = (viewport_rem / row_rem.max(1.0)).ceil() as usize + 1;
-    (per_row.max(1) * rows * SCREENS_CACHED + extra).max(MIN_CACHED_IMAGES)
+    (per_row.max(1) * rows * SCREENS_CACHED + extra).clamp(MIN_CACHED_IMAGES, MAX_CACHED_IMAGES)
 }
 
 /// Rows needed for `count` tiles.
@@ -426,13 +429,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cached_images_cover_three_screens() {
+    fn cached_images_cover_three_screens_with_upper_cap() {
         // 7 columns of 21.3rem rows in a 48.75rem viewport: 4 partial rows on screen.
         assert_eq!(cached_images(7, 21.3, 48.75, 0), 84);
-        // The smallest tiles filling a 4K screen at 1x still keep three screens.
+        // Tiny tiles on a 4K screen hit the hard upper ceiling instead of growing unbounded.
         let m = grid_metrics(1920.0 / 16.0 * 2.0 - 3.0, MIN_TILE_REM);
-        let on_screen = m.columns * (2160.0 / 16.0 / m.row_rem).ceil() as usize;
-        assert!(cached_images(m.columns, m.row_rem, 2160.0 / 16.0, 0) >= 3 * on_screen);
+        assert_eq!(
+            cached_images(m.columns, m.row_rem, 2160.0 / 16.0, 0),
+            MAX_CACHED_IMAGES
+        );
         // Top-section art comes on top, and tiny windows keep a floor.
         assert_eq!(cached_images(7, 21.3, 48.75, 10), 94);
         assert_eq!(cached_images(1, 3.75, 1.0, 0), MIN_CACHED_IMAGES);

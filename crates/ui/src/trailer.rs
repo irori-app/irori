@@ -204,14 +204,19 @@ impl TrailerPlayer {
     }
 
     /// The page's trailers changed (its store details arrived).
-    pub fn set_videos(&mut self, videos: Vec<Video>, cx: &mut Context<Self>) {
+    pub fn set_videos(
+        &mut self,
+        videos: Vec<Video>,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
         if videos == self.videos {
             return;
         }
         self.halt();
         self.videos = videos;
         self.index = 0;
-        self.reset(cx);
+        self.reset(window, cx);
         cx.notify();
     }
 
@@ -274,11 +279,11 @@ impl TrailerPlayer {
     }
 
     /// Show the trailer `delta` away, playing it when one played.
-    pub fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+    pub fn step(&mut self, delta: isize, window: Option<&mut Window>, cx: &mut Context<Self>) {
         let was_playing = self.playing();
         self.halt();
         self.index = step(self.index, self.videos.len(), delta);
-        self.reset(cx);
+        self.reset(window, cx);
         if was_playing {
             self.start(cx);
         }
@@ -294,11 +299,11 @@ impl TrailerPlayer {
     }
 
     /// Back to the still of the current trailer.
-    fn reset(&mut self, cx: &mut Context<Self>) {
+    fn reset(&mut self, mut window: Option<&mut Window>, cx: &mut Context<Self>) {
         self.position = Duration::ZERO;
         self.state = State::Idle;
         for image in self.frame.take().into_iter().chain(self.retired.take()) {
-            cx.drop_image(image, None);
+            cx.drop_image(image, window.as_deref_mut());
         }
     }
 
@@ -811,7 +816,9 @@ impl TrailerPlayer {
                         .icon(IconName::SkipBack)
                         .accessibility_label(t("ui.trailer.previous"))
                         .tooltip(t("ui.trailer.previous"))
-                        .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.step(-1, Some(window), cx)),
+                        ),
                 )
                 .child(
                     Button::new("trailer-next")
@@ -819,7 +826,9 @@ impl TrailerPlayer {
                         .icon(IconName::SkipForward)
                         .accessibility_label(t("ui.trailer.next"))
                         .tooltip(t("ui.trailer.next"))
-                        .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.step(1, Some(window), cx)),
+                        ),
                 )
             })
             .into_any_element()

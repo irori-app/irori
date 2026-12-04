@@ -149,9 +149,21 @@ pub fn install_quit_on_close(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
         app.lock().window = None;
         if !keep && cx.windows().is_empty() {
             cx.quit();
+        } else if keep && cx.windows().is_empty() {
+            clear_caches_for_tray(cx);
         }
     })
     .detach();
+}
+
+/// Drop discardable UI and store caches that outlive `AppShell` while Irori
+/// rests in the system tray.
+fn clear_caches_for_tray(cx: &mut App) {
+    irori_manage::clear_deals_cache(cx);
+    irori_ui::models::clear_volatile_caches(cx);
+    if let Some(steam) = crate::stores::STEAM.get() {
+        steam.clear_details_cache();
+    }
 }
 
 #[cfg(test)]

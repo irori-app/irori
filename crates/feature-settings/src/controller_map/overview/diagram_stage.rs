@@ -598,7 +598,7 @@ impl ButtonMapPanel {
             active: hex(theme.primary),
             ring: hex(theme.ring),
         };
-        let cur_image = self.base_svg_image(shape, &colours);
+        let cur_image = self.base_svg_image(shape, &colours, cx);
         let spec = OverlaySpec {
             shape,
             shown,

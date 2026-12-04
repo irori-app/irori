@@ -13,8 +13,8 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, canvas, div, point, px, relative, rems,
+    ParentElement as _, ScrollStrategy, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, UniformListScrollHandle, Window, canvas, div, relative, rems, uniform_list,
 };
 use irori_services::{ArticleContent, FeedArticle, NewsFeedsConfig, PRESET_FEEDS};
 use irori_ui::backend;
@@ -25,18 +25,18 @@ use irori_ui::style::{KeyboardFocusable as _, panel};
 
 use super::my_games::format_date;
 use super::{NewsSection, now_unix};
-use crate::common::{card, card_grid_capped, card_grid_columns, with_grid_arrows};
+use crate::common::{card, card_grid_capped, card_grid_columns};
 
 /// Minimum card width (in rem) for the Gaming news grid.
 const MIN_ARTICLE_CARD_REM: f32 = 18.5;
 /// Maximum columns in the Gaming news grid on wide screens.
 const MAX_ARTICLE_COLUMNS: u16 = 4;
+/// Fixed uniform card height (in rem) for virtualized Gaming news rows.
+const ARTICLE_CARD_HEIGHT_REM: f32 = 20.5;
 /// Number of articles shown initially in `Gaming news`.
 pub(crate) const GAMING_INITIAL_PAGE: usize = 20;
 /// Number of additional articles loaded each time the user reaches the bottom.
 pub(crate) const GAMING_PAGE_STEP: usize = 12;
-/// Distance from the bottom (in rem) at which infinite scroll loads the next batch.
-const LOAD_MORE_THRESHOLD_REM: f32 = 8.;
 
 /// UI state for the `Gaming news` sub-view.
 pub(crate) struct GamingNewsState {
@@ -79,9 +79,9 @@ impl Default for GamingNewsState {
 
 impl GamingNewsState {
     /// Return to the first page of 20 articles and scroll back to the top.
-    pub(crate) fn reset_pagination(&mut self, scroll: &ScrollHandle) {
+    pub(crate) fn reset_pagination(&mut self, scroll: &UniformListScrollHandle) {
         self.visible_count = GAMING_INITIAL_PAGE;
-        scroll.set_offset(point(px(0.), px(0.)));
+        scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
 }
 
@@ -96,6 +96,7 @@ pub(crate) fn next_page_count(current: usize, total: usize) -> usize {
 
 /// Whether a scroll container (`offset_y <= 0`, `max_offset_y >= 0`) is close
 /// enough to the bottom to trigger loading the next page.
+#[cfg(test)]
 pub(crate) fn should_load_more(offset_y: f32, max_offset_y: f32, threshold_px: f32) -> bool {
     max_offset_y > 0.0 && (max_offset_y + offset_y) <= threshold_px
 }
@@ -196,7 +197,8 @@ impl NewsSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.news_video.update(cx, |host, cx| host.stop(cx));
+        self.news_video
+            .update(cx, |host, cx| host.stop(Some(window), cx));
         self.gaming.reader_gen = self.gaming.reader_gen.wrapping_add(1);
         let generation = self.gaming.reader_gen;
         self.gaming.selected_article = Some(article.clone());
@@ -229,23 +231,6 @@ impl NewsSection {
         }
     }
 
-    fn maybe_load_more_gaming_news(
-        &mut self,
-        total: usize,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.gaming.visible_count >= total {
-            return;
-        }
-        let max_y = f32::from(self.gaming_scroll.max_offset().y);
-        let off_y = f32::from(self.gaming_scroll.offset().y);
-        let threshold = f32::from(window.rem_size() * LOAD_MORE_THRESHOLD_REM);
-        if should_load_more(off_y, max_y, threshold) {
-            self.load_more_gaming_news(total, cx);
-        }
-    }
-
     pub(crate) fn render_gaming_news(
         &mut self,
         window: &mut Window,
@@ -264,7 +249,17 @@ impl NewsSection {
         let total = filtered.len();
         let visible_len = total.min(self.gaming.visible_count);
         let has_more = visible_len < total;
-        self.sync_image_cache_capacity(visible_len, cx);
+        let cols = card_grid_columns(
+            &self.grid_width,
+            MIN_ARTICLE_CARD_REM,
+            MAX_ARTICLE_COLUMNS,
+            window,
+        )
+        .max(1);
+        // Only the visible rows inside `uniform_list` are mounted, so keep
+        // the image cache sized to ~4 screens of visible cards rather than the
+        // full paginated article count.
+        self.sync_image_cache_capacity((cols * 4).min(visible_len), window, cx);
 
         let toolbar = self.render_gaming_toolbar(cx);
         let partial_notice = (!self.gaming.failed_sources.is_empty()).then(|| {
@@ -344,99 +339,105 @@ impl NewsSection {
                 )
                 .into_any_element()
         } else {
-            let articles: Vec<&FeedArticle> = filtered
-                .into_iter()
-                .take(visible_len)
-                .filter_map(|idx| self.gaming.articles.get(idx))
-                .collect();
-            let count = articles.len();
-            irori_ui::focus_zones::sync_focus_handles(
-                &mut self.gaming_card_handles,
-                count,
-                true,
-                cx,
-            );
-            let handles = self.gaming_card_handles.clone();
-            let cards: Vec<AnyElement> = articles
-                .into_iter()
-                .enumerate()
-                .map(|(ix, article)| self.render_article_card(article, handles.get(ix), now_ts, cx))
-                .collect();
-            let cols = card_grid_columns(
-                &self.grid_width,
-                MIN_ARTICLE_CARD_REM,
-                MAX_ARTICLE_COLUMNS,
-                window,
-            );
-            let grid = with_grid_arrows(
-                card_grid_capped(
-                    &self.grid_width,
-                    MIN_ARTICLE_CARD_REM,
-                    MAX_ARTICLE_COLUMNS,
-                    cards,
-                    window,
-                ),
-                handles,
-                cols,
-                false,
-            );
+            let visible_indices: Vec<usize> = filtered.into_iter().take(visible_len).collect();
+            let row_count = visible_indices.len().div_ceil(cols);
+            let width_tracker = self.grid_width.clone();
+            let scheduled = Rc::new(Cell::new(false));
+            let list = uniform_list(
+                "gaming-news-rows",
+                row_count,
+                cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                    if has_more && !scheduled.get() && range.end >= row_count.saturating_sub(1) {
+                        scheduled.set(true);
+                        let view = cx.entity().downgrade();
+                        window.defer(cx, move |_, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.load_more_gaming_news(total, cx);
+                            });
+                        });
+                    }
+                    range
+                        .map(|row_ix| {
+                            let start = row_ix * cols;
+                            let end = (start + cols).min(visible_indices.len());
+                            let cards: Vec<AnyElement> = visible_indices[start..end]
+                                .iter()
+                                .filter_map(|&idx| this.gaming.articles.get(idx).cloned())
+                                .map(|article| this.render_article_card(&article, now_ts, cx))
+                                .collect();
+                            div()
+                                .w_full()
+                                .pb_3()
+                                .pr_1()
+                                .grid()
+                                .grid_cols(cols as u16)
+                                .gap_3()
+                                .children(cards)
+                                .into_any_element()
+                        })
+                        .collect()
+                }),
+            )
+            .size_full()
+            .track_scroll(&self.gaming_scroll);
+
             let footer = has_more.then(|| {
                 let muted = cx.theme().muted_foreground;
-                let scroll = self.gaming_scroll.clone();
-                let view = cx.entity().downgrade();
-                let scheduled = Rc::new(Cell::new(false));
-                let threshold = f32::from(window.rem_size() * LOAD_MORE_THRESHOLD_REM);
-                let sentinel = canvas(
-                    |_, _, _| {},
-                    move |_, (), window, cx| {
-                        let max_y = f32::from(scroll.max_offset().y);
-                        let off_y = f32::from(scroll.offset().y);
-                        if !scheduled.get() && should_load_more(off_y, max_y, threshold) {
-                            scheduled.set(true);
-                            let view = view.clone();
-                            window.defer(cx, move |_, cx| {
-                                let _ = view.update(cx, |this, cx| {
-                                    this.load_more_gaming_news(total, cx);
-                                });
-                            });
-                        }
-                    },
-                )
-                .w_full()
-                .h(px(1.));
                 let shown_str = visible_len.to_string();
                 let total_str = total.to_string();
-                v_flex()
+                h_flex()
                     .w_full()
+                    .flex_shrink_0()
+                    .justify_center()
                     .items_center()
-                    .gap_2()
-                    .py_3()
-                    .child(sentinel)
+                    .gap_3()
+                    .py_2()
+                    .child(div().text_xs().text_color(muted).child(t_args(
+                        "manage.news.gaming.showing_count",
+                        &[("shown", shown_str.as_str()), ("total", total_str.as_str())],
+                    )))
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap_3()
-                            .child(div().text_xs().text_color(muted).child(t_args(
-                                "manage.news.gaming.showing_count",
-                                &[("shown", shown_str.as_str()), ("total", total_str.as_str())],
-                            )))
-                            .child(
-                                Button::new("gaming-load-more")
-                                    .small()
-                                    .outline()
-                                    .label(t("manage.news.gaming.load_more"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.load_more_gaming_news(total, cx);
-                                    })),
-                            ),
+                        Button::new("gaming-load-more")
+                            .small()
+                            .outline()
+                            .label(t("manage.news.gaming.load_more"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.load_more_gaming_news(total, cx);
+                            })),
                     )
             });
-            v_flex()
-                .w_full()
-                .gap_2()
-                .child(grid)
+
+            return v_flex()
+                .size_full()
+                .min_h_0()
+                .gap_3()
+                .child(div().flex_shrink_0().w_full().child(toolbar))
+                .children(partial_notice)
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .child(
+                            canvas(
+                                move |bounds, window, _| {
+                                    if width_tracker.replace(bounds.size.width) != bounds.size.width
+                                    {
+                                        window.refresh();
+                                    }
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                        )
+                        .child(list),
+                )
                 .children(footer)
-                .into_any_element()
+                .into_any_element();
         };
 
         v_flex()
@@ -445,28 +446,7 @@ impl NewsSection {
             .gap_3()
             .child(div().flex_shrink_0().w_full().child(toolbar))
             .children(partial_notice)
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .child(
-                        div()
-                            .id("gaming-news-grid-scroll")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.gaming_scroll)
-                            .pr_1()
-                            .on_scroll_wheel(cx.listener(move |_, _, window, cx| {
-                                cx.defer_in(window, move |this, window, cx| {
-                                    this.maybe_load_more_gaming_news(total, window, cx);
-                                });
-                            }))
-                            .child(body),
-                    )
-                    .vertical_scrollbar(&self.gaming_scroll),
-            )
+            .child(div().flex_1().min_h_0().w_full().child(body))
             .into_any_element()
     }
 
@@ -519,7 +499,6 @@ impl NewsSection {
     fn render_article_card(
         &self,
         article: &FeedArticle,
-        focus: Option<&gpui_kit::FocusHandle>,
         now_ts: u64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -545,7 +524,7 @@ impl NewsSection {
             Some(ArtImage::Loading) => Skeleton::new().w_full().h(rems(10.)).into_any_element(),
             Some(ArtImage::Missing) | None => div()
                 .w_full()
-                .h(rems(4.5))
+                .h(rems(10.))
                 .bg(placeholder_bg)
                 .into_any_element(),
         };
@@ -555,8 +534,8 @@ impl NewsSection {
             .id(ElementId::Name(
                 format!("gaming-card-{}", article.id).into(),
             ))
+            .h(rems(ARTICLE_CARD_HEIGHT_REM))
             .keyboard_focusable(cx)
-            .when_some(focus, |d, h| d.track_focus(h))
             .cursor_pointer()
             .p_0()
             .gap_0()
@@ -568,6 +547,8 @@ impl NewsSection {
             .child(
                 v_flex()
                     .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
                     .p_3p5()
                     .gap_2()
                     .child(
@@ -596,12 +577,19 @@ impl NewsSection {
                                 )
                             }),
                     )
-                    .child(div().text_sm().font_semibold().child(article.title.clone()))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .line_clamp(2)
+                            .child(article.title.clone()),
+                    )
                     .when(!article.summary.is_empty(), |v| {
                         v.child(
                             div()
                                 .text_xs()
                                 .text_color(muted)
+                                .line_clamp(3)
                                 .child(article.summary.clone()),
                         )
                     }),
@@ -723,8 +711,9 @@ impl NewsSection {
                             .outline()
                             .icon(IconName::ArrowLeft)
                             .label(t("manage.news.gaming.back"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.news_video.update(cx, |host, cx| host.stop(cx));
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.news_video
+                                    .update(cx, |host, cx| host.stop(Some(window), cx));
                                 this.gaming.selected_article = None;
                                 this.gaming.reader_content = None;
                                 this.gaming.reader_loading = false;

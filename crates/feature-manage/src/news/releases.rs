@@ -11,7 +11,6 @@ use chrono::{Duration, NaiveDate};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
@@ -22,11 +21,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, canvas, div, px, rems,
+    StyledImage as _, Window, canvas, div, px, rems, uniform_list,
 };
 use irori_core::GameId;
 use irori_services::StoreReleaseItem;
-use irori_ui::art::art_store;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
@@ -36,17 +34,19 @@ use irori_ui::{Route, backend, navigate};
 use self::model::{
     CachedCalendarDay, day_column_label, day_short_parts, is_collapsed_empty_day, today_utc,
 };
-pub(crate) use self::model::{PlatformFilter, ReleasesState, monday_of_week, row_major_art_urls};
+pub(crate) use self::model::{PlatformFilter, ReleasesState, monday_of_week};
 #[cfg(test)]
 pub(crate) use self::model::{
     build_calendar_week, build_search_days, filter_releases,
-    is_collapsed_empty_day as is_collapsed_empty_day_for_test,
+    is_collapsed_empty_day as is_collapsed_empty_day_for_test, row_major_art_urls,
 };
 use super::{NewsSection, now_unix};
 use crate::common::card;
 
 /// Minimum width (in rem) for the 7-column weekly calendar layout.
 const CALENDAR_WIDE_REM: f32 = 58.;
+/// Fixed uniform height (in rem) of a release capsule in virtualized rows.
+const RELEASE_CAPSULE_HEIGHT_REM: f32 = 10.75;
 /// Earliest week offset (covers up to 7 days back).
 const MIN_WEEK_OFFSET: i32 = -1;
 /// Latest week offset (covers up to 30 days ahead).
@@ -163,18 +163,9 @@ impl NewsSection {
         let today = today_utc(now_ts);
         self.releases.ensure_derived(today);
         let visible_total = self.releases.derived().visible_total;
-        self.sync_image_cache_capacity(visible_total, cx);
-
-        if !self.releases.combined.is_empty() && visible_total > 0 {
-            let store = art_store(cx);
-            store.update(cx, |store, cx| {
-                for url in
-                    row_major_art_urls(&self.releases.derived().days, &self.releases.combined)
-                {
-                    let _ = store.get(url, RELEASE_COVER_WIDTH, false, cx);
-                }
-            });
-        }
+        // Virtualized release rows mount only visible rows (~4 rows x up to 7
+        // columns), so avoid growing the image cache to all releases in a week.
+        self.sync_image_cache_capacity(visible_total.min(28), window, cx);
 
         let toolbar = self.render_releases_toolbar(today, cx);
         let notice = self.render_releases_notice(cx);
@@ -247,62 +238,149 @@ impl NewsSection {
             let measured = self.releases_width.get();
             let wide = measured <= px(0.) || (measured / window.rem_size()) >= CALENDAR_WIDE_REM;
             let width_tracker = self.releases_width.clone();
-            let items = &self.releases.combined;
-            let owned = &self.releases.owned_steam;
 
-            let grid: AnyElement =
-                if visible_total == 0 {
-                    panel(cx)
-                        .w_full()
-                        .p_6()
-                        .gap_2()
-                        .items_start()
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(t("manage.news.releases.week_empty")),
-                        )
-                        .into_any_element()
-                } else if searching && wide {
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_start()
-                        .gap_2p5()
-                        .children(derived.days.iter().map(|day| {
-                            self.render_calendar_column(day, items, owned, true, false, cx)
-                        }))
-                        .into_any_element()
-                } else if wide {
-                    h_flex()
-                        .w_full()
-                        .items_stretch()
-                        .gap_2p5()
-                        .children(derived.days.iter().map(|day| {
-                            let collapsed = is_collapsed_empty_day(day, false);
-                            self.render_calendar_column(day, items, owned, false, collapsed, cx)
-                        }))
-                        .into_any_element()
-                } else {
-                    v_flex()
-                        .w_full()
-                        .gap_3()
-                        .children(
-                            derived
-                                .days
-                                .iter()
-                                .filter(|day| !day.item_indices.is_empty() || day.is_today)
-                                .map(|day| {
-                                    self.render_calendar_column(day, items, owned, false, false, cx)
-                                }),
-                        )
-                        .into_any_element()
-                };
+            let grid: AnyElement = if visible_total == 0 {
+                panel(cx)
+                    .w_full()
+                    .p_6()
+                    .gap_2()
+                    .items_start()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t("manage.news.releases.week_empty")),
+                    )
+                    .into_any_element()
+            } else if wide && !searching {
+                let header_row = h_flex()
+                    .w_full()
+                    .flex_shrink_0()
+                    .items_stretch()
+                    .gap_2p5()
+                    .pr_1()
+                    .children(derived.days.iter().map(|day| {
+                        let collapsed = is_collapsed_empty_day(day, false);
+                        self.render_calendar_day_header(day, collapsed, cx)
+                    }));
+                let max_rows = derived
+                    .days
+                    .iter()
+                    .map(|d| d.item_indices.len())
+                    .max()
+                    .unwrap_or(0)
+                    .max(1);
+                let rows = uniform_list(
+                    "releases-calendar-rows",
+                    max_rows,
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        let days = this.releases.derived().days.clone();
+                        let items = this.releases.combined.clone();
+                        let owned = this.releases.owned_steam.clone();
+                        range
+                            .map(|row_ix| {
+                                h_flex()
+                                    .w_full()
+                                    .items_stretch()
+                                    .gap_2p5()
+                                    .pb_2()
+                                    .pr_1()
+                                    .children(days.iter().map(|day| {
+                                        if is_collapsed_empty_day(day, false) {
+                                            div().w(rems(4.5)).flex_shrink_0().into_any_element()
+                                        } else if let Some(&idx) = day.item_indices.get(row_ix)
+                                            && let Some(item) = items.get(idx)
+                                        {
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .child(this.render_calendar_capsule(
+                                                    item, None, &owned, cx,
+                                                ))
+                                                .into_any_element()
+                                        } else if row_ix == 0 && day.item_indices.is_empty() {
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .py_4()
+                                                .text_xs()
+                                                .text_color(cx.theme().muted_foreground)
+                                                .child(t("manage.news.releases.day_empty"))
+                                                .into_any_element()
+                                        } else {
+                                            div().flex_1().min_w_0().into_any_element()
+                                        }
+                                    }))
+                                    .into_any_element()
+                            })
+                            .collect()
+                    }),
+                )
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .track_scroll(&self.releases_scroll);
+
+                v_flex()
+                    .size_full()
+                    .min_h_0()
+                    .gap_2()
+                    .child(header_row)
+                    .child(rows)
+                    .into_any_element()
+            } else {
+                let cols: usize = if wide { 4 } else { 1 };
+                let flat: Vec<(NaiveDate, usize)> = derived
+                    .days
+                    .iter()
+                    .flat_map(|day| day.item_indices.iter().map(move |&idx| (day.date, idx)))
+                    .collect();
+                let row_count = flat.len().div_ceil(cols);
+                uniform_list(
+                    "releases-flat-rows",
+                    row_count,
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        let items = this.releases.combined.clone();
+                        let owned = this.releases.owned_steam.clone();
+                        range
+                            .map(|row_ix| {
+                                let start = row_ix * cols;
+                                let end = (start + cols).min(flat.len());
+                                let row_cards: Vec<AnyElement> = flat[start..end]
+                                    .iter()
+                                    .filter_map(|&(date, idx)| {
+                                        let item = items.get(idx)?;
+                                        let label = day_column_label(date);
+                                        Some(this.render_calendar_capsule(
+                                            item,
+                                            Some(label.into()),
+                                            &owned,
+                                            cx,
+                                        ))
+                                    })
+                                    .collect();
+                                div()
+                                    .w_full()
+                                    .pb_2p5()
+                                    .pr_1()
+                                    .grid()
+                                    .grid_cols(cols as u16)
+                                    .gap_2p5()
+                                    .children(row_cards)
+                                    .into_any_element()
+                            })
+                            .collect()
+                    }),
+                )
+                .size_full()
+                .track_scroll(&self.releases_scroll)
+                .into_any_element()
+            };
 
             div()
                 .relative()
-                .w_full()
+                .size_full()
+                .min_h_0()
                 .child(
                     canvas(
                         move |bounds, window, _| {
@@ -327,25 +405,13 @@ impl NewsSection {
             .gap_3()
             .child(div().flex_shrink_0().w_full().child(toolbar))
             .children(notice)
-            .child(
-                div()
-                    .id("releases-calendar-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_y_scrollbar()
-                    .pr_1()
-                    .child(body),
-            )
+            .child(div().flex_1().min_h_0().w_full().child(body))
             .into_any_element()
     }
 
-    fn render_calendar_column(
+    fn render_calendar_day_header(
         &self,
         day: &CachedCalendarDay,
-        items: &[StoreReleaseItem],
-        owned: &HashMap<u32, GameId>,
-        fixed_width: bool,
         collapsed: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -366,7 +432,7 @@ impl NewsSection {
                 .border_color(theme.border.opacity(0.6))
                 .bg(theme.group_box.opacity(0.32))
                 .p_2()
-                .gap_1()
+                .gap_0p5()
                 .tooltip(move |window, cx| Tooltip::new(empty_tip.clone()).build(window, cx))
                 .child(
                     div()
@@ -376,13 +442,6 @@ impl NewsSection {
                         .child(weekday),
                 )
                 .child(div().text_xs().text_color(muted).child(md))
-                .child(
-                    div()
-                        .pt_2()
-                        .text_xs()
-                        .text_color(muted.opacity(0.75))
-                        .child("0"),
-                )
                 .into_any_element();
         }
 
@@ -403,65 +462,44 @@ impl NewsSection {
         };
         let count_label = day.item_indices.len().to_string();
 
-        v_flex()
-            .when(fixed_width, |col| col.w(rems(16.)).flex_shrink_0())
-            .when(!fixed_width, |col| col.flex_1().min_w_0())
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .justify_between()
+            .gap_1()
             .rounded(theme.radius_lg)
             .border_1()
             .border_color(border)
             .bg(bg)
-            .p_2()
-            .gap_2()
+            .px_2p5()
+            .py_2()
             .child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_1()
-                    .pb_1p5()
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(header_fg)
-                            .truncate()
-                            .child(day_column_label(day.date)),
-                    )
-                    .when(day.is_today, |r| {
-                        r.child(
-                            Tag::primary()
-                                .outline()
-                                .xsmall()
-                                .child(t("manage.news.releases.today")),
-                        )
-                    })
-                    .when(!day.is_today, |r| {
-                        r.child(div().text_xs().text_color(muted).child(count_label))
-                    }),
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(header_fg)
+                    .truncate()
+                    .child(day_column_label(day.date)),
             )
-            .when(day.item_indices.is_empty(), |col| {
-                col.child(
-                    div()
-                        .py_4()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(t("manage.news.releases.day_empty")),
+            .when(day.is_today, |r| {
+                r.child(
+                    Tag::primary()
+                        .outline()
+                        .xsmall()
+                        .child(t("manage.news.releases.today")),
                 )
             })
-            .children(
-                day.item_indices
-                    .iter()
-                    .filter_map(|&idx| items.get(idx))
-                    .map(|item| self.render_calendar_capsule(item, owned, cx)),
-            )
+            .when(!day.is_today, |r| {
+                r.child(div().text_xs().text_color(muted).child(count_label))
+            })
             .into_any_element()
     }
 
     fn render_calendar_capsule(
         &self,
         item: &StoreReleaseItem,
+        date_badge: Option<SharedString>,
         owned: &HashMap<u32, GameId>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -507,6 +545,7 @@ impl NewsSection {
             .id(ElementId::Name(
                 format!("release-cap-{}", item.appid).into(),
             ))
+            .h(rems(RELEASE_CAPSULE_HEIGHT_REM))
             .cursor_pointer()
             .p_0()
             .gap_0()
@@ -524,9 +563,21 @@ impl NewsSection {
             .child(cover)
             .child(
                 v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
                     .p_2()
                     .gap_1()
-                    .child(div().text_xs().font_semibold().child(item.name.clone()))
+                    .when_some(date_badge, |v, badge| {
+                        v.child(div().text_xs().text_color(muted).truncate().child(badge))
+                    })
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .truncate()
+                            .child(item.name.clone()),
+                    )
                     .child(
                         h_flex()
                             .w_full()

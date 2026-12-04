@@ -245,6 +245,12 @@ impl SteamStore {
         })
     }
 
+    /// Clear the in-memory Steam store details cache (e.g. when hiding to tray
+    /// or logging out).
+    pub fn clear_details_cache(&self) {
+        self.details.lock().clear();
+    }
+
     /// Whether reading Steam's local installation and watching `steamapps` is
     /// enabled (`iroriSteamLocal`).
     pub(crate) fn local_enabled(&self) -> bool {

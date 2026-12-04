@@ -310,6 +310,7 @@ pub struct SettingsView {
     emulators_view: Option<AnyView>,
     nav_focus: gpui_kit::FocusHandle,
     content_focus: gpui_kit::FocusHandle,
+    images: Entity<irori_ui::art::LruImageCache>,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -370,6 +371,7 @@ impl SettingsView {
             emulators_view: None,
             nav_focus: cx.focus_handle(),
             content_focus: cx.focus_handle(),
+            images: irori_ui::art::LruImageCache::new(24, cx),
             language: LanguageStamp::new(),
             // The header's Rescan button shows the measuring; settings keeps
             // the Advanced summary strip and sub-tab count pills live.
@@ -1307,6 +1309,7 @@ impl Render for SettingsView {
             cx,
         );
         h_flex()
+            .image_cache(self.images.clone())
             .id("settings")
             .size_full()
             .items_stretch()

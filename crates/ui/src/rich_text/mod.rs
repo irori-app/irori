@@ -17,3 +17,19 @@ pub use html::{
 };
 pub use news_video::{NewsVideoHost, NewsVideoPlayer, NewsVideoSource};
 pub use news_view::render_news_blocks;
+
+/// Install the bounded image cache backing inline Markdown images.
+pub(crate) fn install(cx: &mut gpui_kit::App) {
+    html::install_markdown_image_cache(cx);
+}
+
+/// Clear UI-thread caches of prepared Markdown and news block trees.
+pub fn clear_caches() {
+    bbcode::clear_bbcode_cache();
+    html::clear_html_caches();
+}
+
+/// Clear the bounded Markdown image cache (e.g. when hiding to the tray).
+pub fn clear_image_caches(cx: &mut gpui_kit::App) {
+    html::clear_markdown_image_cache(cx);
+}

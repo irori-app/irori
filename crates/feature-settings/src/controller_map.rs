@@ -420,6 +420,12 @@ impl ButtonMapPanel {
             PanelMode::Games => Place::Games,
             PanelMode::Test => Place::Calibrate,
         };
+        cx.on_release(|this: &mut Self, cx| {
+            for (_, img) in this.base_svgs.drain() {
+                img.remove_asset(cx);
+            }
+        })
+        .detach();
         Self {
             mode,
             overview_ctx: OverviewContext::InGame,

@@ -60,6 +60,18 @@ pub fn art_img(url: &str, width: u32, keep_alpha: bool, cx: &mut App) -> Option<
     }
 }
 
+/// Thumbnail of a local file `path` resized to at most `width` physical pixels
+/// via [`crate::art::ArtStore`], preventing full-resolution image decodes.
+pub fn art_img_path(
+    path: &std::path::Path,
+    width: u32,
+    keep_alpha: bool,
+    cx: &mut App,
+) -> Option<Img> {
+    let url = path.to_str()?;
+    art_img(url, width, keep_alpha, cx)
+}
+
 /// Fills its parent while art is on its way: a softly pulsing surface (still
 /// when the user reduces motion).
 pub fn art_loading() -> AnyElement {

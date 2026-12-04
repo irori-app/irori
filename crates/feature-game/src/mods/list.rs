@@ -17,10 +17,11 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled, Window, div, img,
-    px, rems, size,
+    ObjectFit, ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled,
+    StyledImage as _, Window, div, px, rems, size,
 };
 use irori_services::ModsView;
+use irori_ui::components::{art_img_path, physical_width};
 use irori_ui::i18n::{t, t_args};
 
 use super::{ModsPanel, source_label};
@@ -73,7 +74,7 @@ impl ModsPanel {
             cx.entity(),
             "mods-rows",
             self.sizes.clone(),
-            |this, range, _, cx| this.render_rows(range, cx),
+            |this, range, window, cx| this.render_rows(range, window, cx),
         )
         .size_full();
         let theme = cx.theme();
@@ -102,7 +103,12 @@ impl ModsPanel {
             .into_any_element()
     }
 
-    fn render_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_rows(
+        &mut self,
+        range: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let Some(view) = self.view().cloned() else {
             return Vec::new();
         };
@@ -112,7 +118,6 @@ impl ModsPanel {
         range
             .filter_map(|ix| {
                 let m = view.list.mods.get(ix)?.clone();
-                let theme = cx.theme();
                 let is_selected = selected.as_deref() == Some(m.id.as_str());
                 let conflicts = view.conflicts.of(&m.id);
                 let tag: Option<AnyElement> = match conflicts {
@@ -147,10 +152,17 @@ impl ModsPanel {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" · ");
-                let icon: AnyElement = match view.icons.get(&m.id) {
-                    Some(path) => img(path.clone())
+                let icon_px = physical_width(rems(2.), window);
+                let icon_img = view
+                    .icons
+                    .get(&m.id)
+                    .and_then(|path| art_img_path(path, icon_px, true, cx));
+                let theme = cx.theme();
+                let icon: AnyElement = match icon_img {
+                    Some(img) => img
                         .size(rems(2.))
                         .rounded(theme.radius)
+                        .object_fit(ObjectFit::Cover)
                         .flex_shrink_0()
                         .into_any_element(),
                     None => div()

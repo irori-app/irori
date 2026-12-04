@@ -178,11 +178,15 @@ pub struct AppShell {
     start_maximized: bool,
     /// Scrolling with the middle button held, when turned on.
     middle_scroll: irori_ui::middle_scroll::MiddleScroll,
+    /// Fallback LRU image cache so no image inside the shell ever falls
+    /// through to GPUI's unbounded `App::loading_assets`.
+    images: Entity<irori_ui::art::LruImageCache>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl AppShell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        models::restore_volatile_caches(cx);
         // Written at every start, so the entry names the program running now.
         let autostart = {
             let app = &models(cx).settings.read(cx).app;
@@ -321,6 +325,7 @@ impl AppShell {
             pending_placement,
             start_maximized,
             middle_scroll: Default::default(),
+            images: irori_ui::art::LruImageCache::new(32, cx),
             _subscriptions: subs,
         }
     }
@@ -967,6 +972,7 @@ impl Render for AppShell {
             !fullscreen_mode && models(cx).settings.read(cx).app.ui.middle_click_scroll;
 
         v_flex()
+            .image_cache(self.images.clone())
             .id("irori-shell")
             .key_context(SHELL_CONTEXT)
             .track_focus(&self.focus)

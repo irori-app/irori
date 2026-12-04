@@ -187,6 +187,8 @@ pub fn init(backend: Backend, cx: &mut App) {
     theme::follow_desktop(cx);
     theme::follow_text_scale(cx);
     art::install(cx);
+    surface::install(cx);
+    rich_text::install(cx);
     focus_zones::install(cx);
     nav::install(cx);
     models::install(cx);

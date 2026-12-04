@@ -13,11 +13,16 @@ use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
-use gpui_kit::component::text::TextView;
-use gpui_kit::{AnyElement, ElementId, IntoElement, SharedString};
+use gpui_kit::base::TextView;
+use gpui_kit::{
+    AnyElement, App, ElementId, Entity, Global, ImageCache as _, ImageSource, IntoElement,
+    Resource, SharedString, SharedUri,
+};
 use irori_core::GameId;
 use once_cell::sync::Lazy;
 use regex::Regex;
+
+use crate::art::{Art, LruImageCache, try_art_store};
 
 use super::bbcode::{MAX_INLINE_IMAGES, NewsBlock};
 use super::detect::{looks_like_html, skip_code_span_or_fence};
@@ -25,6 +30,44 @@ use super::detect::{looks_like_html, skip_code_span_or_fence};
 /// Small UI-thread cache for prepared Markdown strings so re-renders of the
 /// same description or changelog avoid repeating regex and HTML conversion.
 const PREPARED_CACHE_CAPACITY: usize = 8;
+/// Physical width bucket requested from `ArtStore` for inline Markdown images.
+const MARKDOWN_IMAGE_PX: u32 = 1280;
+/// Bounded LRU capacity for decoded images rendered inside `TextView::markdown`.
+const MARKDOWN_IMAGE_CACHE_CAPACITY: usize = 24;
+
+struct MarkdownImageCache(Entity<LruImageCache>);
+
+impl Global for MarkdownImageCache {}
+
+pub(super) fn install_markdown_image_cache(cx: &mut App) {
+    let cache = LruImageCache::new(MARKDOWN_IMAGE_CACHE_CAPACITY, cx);
+    cx.set_global(MarkdownImageCache(cache));
+}
+
+pub(super) fn clear_markdown_image_cache(cx: &mut App) {
+    if let Some(cache) = cx.try_global::<MarkdownImageCache>().map(|c| c.0.clone()) {
+        cache.update(cx, |c, cx| c.clear(None, cx));
+    }
+}
+
+/// Resolve a Markdown image URI through resized local `ArtStore` thumbnails
+/// and our bounded `MarkdownImageCache`, never delegating remote URLs to GPUI's
+/// `HttpClient` or `App::loading_assets`.
+fn resolve_markdown_image_source(uri: &SharedUri) -> ImageSource {
+    let Some(url) = crate::web_url(uri.as_ref()).filter(|u| !is_blocked_image_ext(u)) else {
+        return ImageSource::Custom(Arc::new(|_, _| None));
+    };
+    ImageSource::Custom(Arc::new(move |window, cx| {
+        let store = try_art_store(cx)?;
+        let cache = cx.try_global::<MarkdownImageCache>().map(|c| c.0.clone())?;
+        let Art::Ready(path) = store.update(cx, |s, cx| s.get(&url, MARKDOWN_IMAGE_PX, false, cx))
+        else {
+            return None;
+        };
+        let resource = Resource::Path(path);
+        cache.update(cx, |c, cx| c.load(&resource, window, cx))
+    }))
+}
 
 type PreparedHtmlBlocksKey = (String, Option<String>);
 
@@ -33,6 +76,11 @@ thread_local! {
         RefCell::new(VecDeque::with_capacity(PREPARED_CACHE_CAPACITY));
     static PREPARED_HTML_BLOCKS_CACHE: RefCell<VecDeque<(PreparedHtmlBlocksKey, Arc<Vec<NewsBlock>>)>> =
         RefCell::new(VecDeque::with_capacity(PREPARED_CACHE_CAPACITY));
+}
+
+pub(super) fn clear_html_caches() {
+    PREPARED_CACHE.with(|cache| cache.borrow_mut().clear());
+    PREPARED_HTML_BLOCKS_CACHE.with(|cache| cache.borrow_mut().clear());
 }
 
 /// Render store description or changelog text scoped to `game_id`.
@@ -44,7 +92,9 @@ pub fn rich_text(kind: &str, game_id: &GameId, text: &str) -> AnyElement {
 pub fn rich_text_keyed(key: impl Into<SharedString>, text: &str) -> AnyElement {
     let id = ElementId::Name(key.into());
     let markdown = cached_markdown(text);
-    TextView::markdown(id, markdown).into_any_element()
+    TextView::markdown(id, markdown)
+        .image_source(resolve_markdown_image_source)
+        .into_any_element()
 }
 
 fn cached_markdown(text: &str) -> SharedString {
@@ -72,12 +122,13 @@ fn cached_markdown(text: &str) -> SharedString {
 /// block carries a unique source span in `TextView::markdown`.
 pub fn prepare_markdown(text: &str) -> String {
     let safe = web_links_only(text);
-    if looks_like_html(&safe) {
+    let md = if looks_like_html(&safe) {
         let converted = html_to_markdown(&safe);
         web_links_only(&converted)
     } else {
         sanitize_markdown_raw_html(&safe).into_owned()
-    }
+    };
+    strip_blocked_markdown_images(&md).into_owned()
 }
 
 /// Cached variant of [`prepare_html_news`] for GPUI render paths so redraws
@@ -968,6 +1019,9 @@ impl Converter {
                         }
                         return;
                     }
+                    if is_blocked_image_ext(&url) {
+                        return;
+                    }
                     let alt = attrs
                         .iter()
                         .find(|(k, _)| k == "alt")
@@ -1457,16 +1511,163 @@ fn canonical_media_key(url: &str) -> String {
 }
 
 fn is_blocked_image_ext(url: &str) -> bool {
-    let path = url
-        .split(['?', '#'])
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    path.ends_with(".svg")
+    let lower = url.trim().to_ascii_lowercase();
+    let (path, query) = lower
+        .split_once('?')
+        .map(|(p, q)| (p, Some(q.split('#').next().unwrap_or(q))))
+        .unwrap_or((lower.split('#').next().unwrap_or(&lower), None));
+    if path.ends_with(".avif")
+        || path.ends_with(".heic")
+        || path.ends_with(".heif")
+        || path.ends_with(".jxl")
+        || path.ends_with(".svg")
         || path.ends_with(".ico")
         || path.ends_with(".mp4")
         || path.ends_with(".webm")
         || path.ends_with(".gifv")
+    {
+        return true;
+    }
+    if let Some(q) = query {
+        for pair in q.split('&') {
+            if let Some((k, v)) = pair.split_once('=')
+                && matches!(k, "format" | "fm" | "f" | "auto")
+                && matches!(v, "avif" | "heic" | "heif" | "jxl" | "svg")
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Remove Markdown image tags `![alt](url)` whose target is not a supported
+/// HTTP(S) raster format (e.g. `.avif`, `.svg`, or non-web URLs), leaving code
+/// spans and fenced blocks intact.
+fn strip_blocked_markdown_images(text: &str) -> Cow<'_, str> {
+    if !text.contains("![") {
+        return Cow::Borrowed(text);
+    }
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len);
+    let mut changed = false;
+    let mut i = 0;
+
+    while i < len {
+        if bytes[i] == b'`'
+            && let Some(after) = skip_code_span_or_fence(bytes, i)
+        {
+            out.push_str(&text[i..after]);
+            i = after;
+            continue;
+        }
+        if bytes[i] == b'!'
+            && i + 1 < len
+            && bytes[i + 1] == b'['
+            && let Some((dest, end)) = parse_markdown_image_at(text, i)
+        {
+            let allowed = crate::web_url(dest).is_some_and(|u| !is_blocked_image_ext(&u));
+            if allowed {
+                out.push_str(&text[i..end]);
+            } else {
+                changed = true;
+            }
+            i = end;
+            continue;
+        }
+        let ch = text[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+
+    if changed {
+        Cow::Owned(out)
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// Parse an inline Markdown image `![alt](dest ...)` starting at byte `start`,
+/// returning `(destination_url, end_byte_offset)`.
+fn parse_markdown_image_at(text: &str, start: usize) -> Option<(&str, usize)> {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    // Skip `![` and walk balanced `[...]` for alt text.
+    let mut i = start + 2;
+    let mut bracket_depth = 1usize;
+    while i < len && bracket_depth > 0 {
+        match bytes[i] {
+            b'\\' if i + 1 < len => i += 2,
+            b'[' => {
+                bracket_depth += 1;
+                i += 1;
+            }
+            b']' => {
+                bracket_depth -= 1;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    if bracket_depth != 0 || i >= len || bytes[i] != b'(' {
+        return None;
+    }
+    i += 1; // skip '('
+    while i < len && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if i >= len {
+        return None;
+    }
+    let dest = if bytes[i] == b'<' {
+        let dest_start = i + 1;
+        let close = text[dest_start..].find('>')? + dest_start;
+        i = close + 1;
+        &text[dest_start..close]
+    } else {
+        let dest_start = i;
+        let mut paren_depth = 0usize;
+        while i < len {
+            match bytes[i] {
+                b'\\' if i + 1 < len => i += 2,
+                b'(' => {
+                    paren_depth += 1;
+                    i += 1;
+                }
+                b')' => {
+                    if paren_depth == 0 {
+                        break;
+                    }
+                    paren_depth -= 1;
+                    i += 1;
+                }
+                b if b.is_ascii_whitespace() => break,
+                _ => i += 1,
+            }
+        }
+        &text[dest_start..i]
+    };
+    // Skip optional title and whitespace until matching ')'.
+    let mut paren_depth = 1usize;
+    while i < len && paren_depth > 0 {
+        match bytes[i] {
+            b'\\' if i + 1 < len => i += 2,
+            b'(' => {
+                paren_depth += 1;
+                i += 1;
+            }
+            b')' => {
+                paren_depth -= 1;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    if paren_depth != 0 {
+        return None;
+    }
+    Some((dest.trim(), i))
 }
 
 fn is_youtube_thumbnail_url(url: &str) -> bool {
@@ -2293,6 +2494,81 @@ mod tests {
             vec![NewsBlock::Markdown(
                 "Plain RSS summary without HTML tags.".into()
             )]
+        );
+    }
+
+    #[test]
+    fn avif_and_unsupported_images_are_omitted_while_supported_rasters_remain() {
+        // HTML -> Markdown drops `.avif` and `format=avif` images while keeping supported formats.
+        let html = concat!(
+            r#"<p>Before <img src="https://cdn.example.com/hero.avif" alt="hero" /></p>"#,
+            r#"<p><img src="https://cdn.example.com/img?id=42&format=avif" alt="q" /></p>"#,
+            r#"<p><img src="https://cdn.example.com/shot.webp" alt="shot" /></p>"#,
+            r#"<p><img src="https://cdn.example.com/icon.png" alt="icon" /></p>"#,
+        );
+        let md = prepare_markdown(html);
+        assert!(
+            !md.contains(".avif"),
+            "avif image leaked into markdown: {md}"
+        );
+        assert!(
+            !md.contains("format=avif"),
+            "query avif image leaked into markdown: {md}"
+        );
+        assert!(
+            md.contains("![shot](https://cdn.example.com/shot.webp)"),
+            "{md}"
+        );
+        assert!(
+            md.contains("![icon](https://cdn.example.com/icon.png)"),
+            "{md}"
+        );
+
+        // Raw Markdown strips `.avif` and `.svg` outside code spans while keeping png/jpg/webp/gif.
+        let raw_md = concat!(
+            "Intro ![bad](https://cdn.example.com/pic.avif) ",
+            "![ok](https://cdn.example.com/pic.jpg) ",
+            "`![code](https://cdn.example.com/kept.avif)` ",
+            "![svg](https://cdn.example.com/logo.svg) ",
+            "![anim](https://cdn.example.com/clip.gif)",
+        );
+        let prepared = prepare_markdown(raw_md);
+        assert!(!prepared.contains("pic.avif"), "{prepared}");
+        assert!(!prepared.contains("logo.svg"), "{prepared}");
+        assert!(
+            prepared.contains("![ok](https://cdn.example.com/pic.jpg)"),
+            "{prepared}"
+        );
+        assert!(
+            prepared.contains("![anim](https://cdn.example.com/clip.gif)"),
+            "{prepared}"
+        );
+        assert!(
+            prepared.contains("`![code](https://cdn.example.com/kept.avif)`"),
+            "{prepared}"
+        );
+
+        // HTML news blocks also omit `.avif` images and `.avif` video posters.
+        let news_html = concat!(
+            r#"<p>News body</p>"#,
+            r#"<img src="https://cdn.example.com/banner.avif" />"#,
+            r#"<img src="https://cdn.example.com/banner.jpg" />"#,
+            r#"<video src="https://cdn.example.com/v.mp4" poster="https://cdn.example.com/p.avif"></video>"#,
+        );
+        let blocks = prepare_html_news(news_html, None);
+        assert_eq!(
+            blocks,
+            vec![
+                NewsBlock::Markdown("News body".into()),
+                NewsBlock::Image {
+                    url: "https://cdn.example.com/banner.jpg".into(),
+                    link_url: None,
+                },
+                NewsBlock::Video {
+                    stream_url: "https://cdn.example.com/v.mp4".into(),
+                    poster_url: None,
+                },
+            ]
         );
     }
 }

@@ -11,11 +11,12 @@ use std::sync::Arc;
 use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, BoxShadow, Div, ElementId, Global, Hsla, InteractiveElement as _, ObjectFit,
+    App, BoxShadow, Div, ElementId, Entity, Global, Hsla, InteractiveElement as _, ObjectFit,
     ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, div, img, point, px, rems,
 };
 
+use crate::art::LruImageCache;
 use crate::theme::reduce_transparency;
 
 /// Active ambient blurred backdrop file for the current page, published by
@@ -25,6 +26,26 @@ use crate::theme::reduce_transparency;
 struct ActiveBackdrop(Option<Arc<Path>>);
 
 impl Global for ActiveBackdrop {}
+
+/// Bounded LRU cache backing [`glass_panel`] backdrops so popovers, menus, and
+/// dialogs rendered outside `AppShell` never fall through to `App::loading_assets`.
+struct GlassBackdropCache(Entity<LruImageCache>);
+
+impl Global for GlassBackdropCache {}
+
+/// Install the bounded image cache used by [`glass_panel`].
+pub(crate) fn install(cx: &mut App) {
+    let cache = LruImageCache::new(8, cx);
+    cx.set_global(GlassBackdropCache(cache));
+}
+
+/// Drop the cached glass backdrop images (e.g. when hiding to the tray).
+pub fn clear_backdrop_cache(cx: &mut App) {
+    set_backdrop_path(None, cx);
+    if let Some(cache) = cx.try_global::<GlassBackdropCache>().map(|c| c.0.clone()) {
+        cache.update(cx, |c, cx| c.clear(None, cx));
+    }
+}
 
 /// Publish the current page's pre-blurred ambient backdrop path for floating
 /// glass panels. Passing `None` clears it.
@@ -166,6 +187,8 @@ pub fn glass_panel(radius: Pixels, cx: &App) -> Div {
     let spec = specular_color(cx);
     let fill = theme.popover.opacity(fill_alpha);
 
+    let backdrop_cache = cx.try_global::<GlassBackdropCache>().map(|c| c.0.clone());
+
     div()
         .relative()
         .overflow_hidden()
@@ -175,16 +198,18 @@ pub fn glass_panel(radius: Pixels, cx: &App) -> Div {
         .bg(fill)
         .shadow(elevation_shadow(cx))
         .when_some(art, |el, path| {
-            el.child(
-                img(path)
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .opacity(art_opacity),
-            )
-            .child(div().absolute().top_0().left_0().size_full().bg(fill))
+            let mut image = img(path)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                .opacity(art_opacity);
+            if let Some(cache) = backdrop_cache {
+                image = image.image_cache(&cache);
+            }
+            el.child(image)
+                .child(div().absolute().top_0().left_0().size_full().bg(fill))
         })
         .child(
             div()

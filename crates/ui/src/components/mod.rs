@@ -16,7 +16,7 @@ mod system_logo;
 pub use backdrop::{
     ArtBackdrop, BackdropInk, library_backdrop, library_backdrop_url, strongest_legible_weight,
 };
-pub use brand::{BrandMark, BrandWordmark};
+pub use brand::{BrandMark, BrandWordmark, clear_wordmark_cache};
 pub use capsule_tabs::{CapsuleTab, CapsuleTabs};
 pub use clip::{clip_length, clip_mark, is_clip};
 pub use color_wheel::{
@@ -24,8 +24,8 @@ pub use color_wheel::{
     ColorWheelSwatch,
 };
 pub use cover::{
-    ArtImage, GameCover, art_arrival, art_image, art_img, art_is_fresh, art_loading, art_missing,
-    cover_art_for, cover_radius, missing_art_fill, physical_width, program_icon_cover,
+    ArtImage, GameCover, art_arrival, art_image, art_img, art_img_path, art_is_fresh, art_loading,
+    art_missing, cover_art_for, cover_radius, missing_art_fill, physical_width, program_icon_cover,
     program_icon_img,
 };
 pub use empty::EmptyState;
@@ -33,4 +33,4 @@ pub use page::{PageHeader, SectionTitle};
 pub use status::{ProgressSummary, progress_text};
 pub use store_badge::{BadgeMark, BadgeRow, MAX_BADGES, StoreBadge, badge_row};
 pub use store_logo::{StoreLogo, runner_icon};
-pub use system_logo::SystemLogo;
+pub use system_logo::{SystemLogo, clear_system_logo_cache};
