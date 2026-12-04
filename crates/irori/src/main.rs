@@ -2,7 +2,6 @@
 //! Irori: a fast, native game launcher for Linux.
 
 mod actions;
-#[cfg(feature = "mimalloc")]
 mod allocator;
 mod app_update;
 mod autostart;
@@ -100,6 +99,7 @@ fn main() -> Result<()> {
             args.into_iter().skip(1),
         ));
     }
+    allocator::init();
     irori_secrets::use_os_keyring();
     // A renamed Mac account leaves the old home's paths in saved files.
     irori_core::home_rename::enable();
@@ -324,9 +324,11 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// glibc gives every thread that allocates concurrently its own arena (up to
-/// 8 × cores) and rarely returns their memory; image decoding on the worker
-/// threads would otherwise leave tens of MiB stranded in each.
+/// Limit glibc malloc arenas on Linux/gnu.
+///
+/// When `mimalloc` is active as Rust's global allocator, this applies only to
+/// C allocations (such as Mesa, Vulkan, and other system libraries); under
+/// `--no-default-features` it also bounds Rust worker-thread arenas.
 fn limit_malloc_arenas() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: mallopt only adjusts allocator tunables; called before other threads allocate.

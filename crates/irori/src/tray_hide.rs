@@ -149,9 +149,33 @@ pub fn install_quit_on_close(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
         app.lock().window = None;
         if !keep && cx.windows().is_empty() {
             cx.quit();
+            return;
         }
+        reclaim_after_tray_hide(cx);
     })
     .detach();
+}
+
+/// Reclaim freed allocator pages after the main window closes to the tray.
+///
+/// Runs once on the main thread right after the close update finishes dropping
+/// `Window` and `AppShell`, and again on a background worker after ~150 ms to
+/// catch deferred drops and C-side driver allocations.
+fn reclaim_after_tray_hide(cx: &mut App) {
+    let backend = irori_ui::backend(cx).clone();
+    cx.spawn(async move |_cx| {
+        irori_core::util::release_freed_memory();
+        crate::allocator::log_stats("tray_hide_main");
+    })
+    .detach();
+    backend.spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        let _ = tokio::task::spawn_blocking(|| {
+            irori_core::util::release_freed_memory();
+            crate::allocator::log_stats("tray_hide_worker");
+        })
+        .await;
+    });
 }
 
 #[cfg(test)]
