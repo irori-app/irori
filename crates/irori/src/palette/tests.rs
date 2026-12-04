@@ -834,3 +834,63 @@ fn library_look_palette_entry_is_offered() {
         "palette should offer Customize library look"
     );
 }
+
+#[test]
+fn viewer_mode_toggle_entry_and_action_filter() {
+    irori_ui::i18n::register(crate::strings::CATALOGS);
+    let (on_entry, on_target) = viewer::toggle_entry(false);
+    let on_entry = on_entry.finish();
+    assert!(matches!(on_target, PaletteTarget::ViewerMode(true)));
+    assert_eq!(on_entry.label.as_ref(), "Turn on Viewer mode");
+    assert!(on_entry.matches_text("viewer mode"));
+
+    let (off_entry, off_target) = viewer::toggle_entry(true);
+    let off_entry = off_entry.finish();
+    assert!(matches!(off_target, PaletteTarget::ViewerMode(false)));
+    assert_eq!(off_entry.label.as_ref(), "Exit Viewer mode");
+
+    let gid = GameId::new(Runner::Gog, "hades");
+    for (idx, blocked) in [
+        PaletteTarget::Play(gid.clone()),
+        PaletteTarget::InstallCopy(gid.clone()),
+        PaletteTarget::AddToSteam(gid.clone()),
+        PaletteTarget::RemoveFromSteam(gid.clone()),
+        PaletteTarget::PlayAsPcGame(gid.clone()),
+        PaletteTarget::OpenEngine("dolphin".into(), "Dolphin".into()),
+        PaletteTarget::OpenLauncher(irori_launchers::LauncherKind::BattleNet),
+        PaletteTarget::LauncherShortcut(irori_launchers::LauncherKind::BattleNet),
+        PaletteTarget::LutrisScript,
+        PaletteTarget::RemovePicked,
+        PaletteTarget::UserAction(gid.clone(), 0),
+        PaletteTarget::Troubleshoot(gid.clone()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(
+            !viewer::allowed_in_viewer_mode(&blocked),
+            "blocked target #{idx} should be filtered out in Viewer mode"
+        );
+    }
+
+    for (idx, allowed) in [
+        PaletteTarget::Open(gid.clone()),
+        PaletteTarget::OpenGameSettings(gid.clone()),
+        PaletteTarget::Route(Route::Library),
+        PaletteTarget::Refresh,
+        PaletteTarget::ViewerMode(false),
+        PaletteTarget::WorkOffline(true),
+        PaletteTarget::Favourite(gid.clone(), true),
+        PaletteTarget::EditMetadata(gid.clone()),
+        PaletteTarget::EditPlaytime(gid),
+        PaletteTarget::ManageCategories,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(
+            viewer::allowed_in_viewer_mode(&allowed),
+            "allowed target #{idx} should remain available in Viewer mode"
+        );
+    }
+}

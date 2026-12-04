@@ -79,6 +79,9 @@ pub struct GameState {
     pub unavailable: bool,
     /// An entry of the ROM library.
     pub rom: bool,
+    /// Viewer mode is active: launch, install, update, verify, uninstall, and
+    /// shortcut commands are hidden.
+    pub viewer_mode: bool,
 }
 
 impl GameState {
@@ -106,7 +109,7 @@ pub fn primary(state: &GameState) -> Option<GameCommand> {
     if state.is_playing() {
         return Some(GameCommand::Stop);
     }
-    if state.is_busy() || state.is_queued() {
+    if state.viewer_mode || state.is_busy() || state.is_queued() {
         return None;
     }
     if state.installed {
@@ -134,7 +137,13 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
     if playing {
         main.push(BackToGame);
     }
-    if state.installed && state.has_update && !busy && !state.is_queued() && !state.sideload {
+    if !state.viewer_mode
+        && state.installed
+        && state.has_update
+        && !busy
+        && !state.is_queued()
+        && !state.sideload
+    {
         main.push(Update);
     }
     if state.is_queued() {
@@ -152,7 +161,7 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
     }
 
     let mut library = vec![ToggleFavourite, ToggleHidden, Edit, EditMetadata];
-    if state.rom && !busy && !playing {
+    if !state.viewer_mode && state.rom && !busy && !playing {
         library.push(PlayAsPcGame);
     }
     if state.in_recent {
@@ -160,26 +169,30 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
     }
 
     let mut files = Vec::new();
-    if state.installed {
+    if !state.viewer_mode && state.installed {
         match state.shortcut {
             Some(true) => files.push(RemoveShortcut),
             Some(false) => files.push(AddShortcut),
             None => files.extend([AddShortcut, RemoveShortcut]),
         }
     }
-    if !state.browser && !state.external && (state.installed || state.installable) {
+    if !state.viewer_mode
+        && !state.browser
+        && !state.external
+        && (state.installed || state.installable)
+    {
         files.extend([AddToSteam, RemoveFromSteam]);
     }
     if state.installed && state.has_install_path && !state.browser {
         files.push(OpenFolder);
     }
-    if state.installed && !state.sideload && managed && !busy && !playing {
+    if !state.viewer_mode && state.installed && !state.sideload && managed && !busy && !playing {
         files.push(Verify);
     }
 
     let mut danger = Vec::new();
     // An added game whose program is gone can still be removed.
-    if (state.installed || state.sideload) && managed && !busy && !playing {
+    if !state.viewer_mode && (state.installed || state.sideload) && managed && !busy && !playing {
         danger.push(Uninstall);
     }
 
@@ -465,5 +478,71 @@ mod tests {
         assert_eq!(ToggleFavourite.label(&s), "Remove from Favorites");
         assert_eq!(ToggleHidden.label(&s), "Unhide");
         assert_eq!(Install.label(&s), "Install");
+    }
+
+    #[test]
+    fn viewer_mode_hides_launch_install_update_verify_uninstall_and_shortcuts() {
+        let installed = GameState {
+            installed: true,
+            installable: true,
+            has_update: true,
+            has_install_path: true,
+            rom: true,
+            viewer_mode: true,
+            ..Default::default()
+        };
+        assert_eq!(primary(&installed), None);
+        let cmds = flat(&installed);
+        for hidden in [
+            Play,
+            Install,
+            Locate,
+            Update,
+            Verify,
+            Uninstall,
+            AddShortcut,
+            RemoveShortcut,
+            AddToSteam,
+            RemoveFromSteam,
+            PlayAsPcGame,
+        ] {
+            assert!(!cmds.contains(&hidden), "{hidden:?} should be hidden");
+        }
+        for kept in [
+            OpenPage,
+            Settings,
+            Logs,
+            ToggleFavourite,
+            ToggleHidden,
+            Edit,
+            EditMetadata,
+            OpenFolder,
+        ] {
+            assert!(cmds.contains(&kept), "{kept:?} should stay available");
+        }
+
+        let uninstalled = GameState {
+            installable: true,
+            viewer_mode: true,
+            ..Default::default()
+        };
+        assert_eq!(primary(&uninstalled), None);
+        assert!(!flat(&uninstalled).contains(&Install));
+
+        let sideload_missing = GameState {
+            sideload: true,
+            viewer_mode: true,
+            ..Default::default()
+        };
+        assert_eq!(primary(&sideload_missing), None);
+        assert!(!flat(&sideload_missing).contains(&Uninstall));
+
+        let playing = GameState {
+            installed: true,
+            status: Some(StatusKind::Playing),
+            viewer_mode: true,
+            ..Default::default()
+        };
+        assert_eq!(primary(&playing), Some(Stop));
     }
 }

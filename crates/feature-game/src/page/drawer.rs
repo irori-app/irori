@@ -44,10 +44,12 @@ impl GamePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let viewer = irori_ui::models::viewer_mode(cx);
         let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
         let hero = self.render_drawer_hero(game, cx);
         let meta = self.render_meta_line(game, cx);
-        let primary = self.render_primary(action, game, true, cx);
+        let primary = (!viewer || matches!(action, PrimaryAction::Stop))
+            .then(|| self.render_primary(action, game, true, cx));
         let status = self.render_status_line(game, cx);
         let tools = self.render_tools(game, cx);
         let left_off = self.render_left_off(game, cx);
@@ -98,7 +100,7 @@ impl GamePage {
                                     div().text_sm().text_color(muted).line_clamp(2).child(m)
                                 }),
                             )
-                            .child(primary)
+                            .children(primary)
                             .children(status)
                             .child(tools)
                             .child(left_off)

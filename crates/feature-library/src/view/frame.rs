@@ -476,6 +476,7 @@ impl LibraryView {
             shortcut: self.shortcuts.get(&id).map(|(exists, _)| *exists),
             unavailable: game.is_installed && self.availability.missing().contains(&id),
             rom: id.runner == Runner::Emulation,
+            viewer_mode: irori_ui::models::viewer_mode(cx),
         }
     }
 

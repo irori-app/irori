@@ -607,6 +607,8 @@ pub struct GameState {
     pub needs_prepare: bool,
     /// Another launcher (Steam) installs and removes it.
     pub external: bool,
+    /// Viewer mode is active: hide Play, Prepare, Install, Update, and Uninstall.
+    pub viewer_mode: bool,
 }
 
 /// A command that runs through the backend.
@@ -818,8 +820,24 @@ pub fn page_rows(
     mods_count: usize,
     mods_expanded: bool,
 ) -> Vec<PageRow> {
+    let mut out = Vec::new();
+    if state.viewer_mode {
+        if state.playing {
+            out.push(PageRow::Action(GameAction::Stop));
+            out.push(PageRow::Action(GameAction::BackToGame));
+        }
+        out.extend([PageRow::Favourite, PageRow::Settings]);
+        if state.installed || state.playing {
+            out.push(PageRow::Log);
+            if log_shown {
+                out.extend([PageRow::LogErrors, PageRow::LogFilter]);
+            }
+        }
+        out.push(PageRow::Hidden);
+        return out;
+    }
     let main = main_action(state);
-    let mut out = vec![PageRow::Action(main)];
+    out.push(PageRow::Action(main));
     if state.playing {
         out.push(PageRow::Action(GameAction::BackToGame));
     }
@@ -891,6 +909,9 @@ pub fn click_acts(click_count: usize) -> bool {
 /// under the mouse, and Alt): Play or Install when it can run now. Anything
 /// else (Stop, a download, a busy game) is left to the page.
 pub fn cover_action(state: GameState) -> Option<GameAction> {
+    if state.viewer_mode {
+        return None;
+    }
     let main = main_action(state);
     (matches!(main, GameAction::Play | GameAction::Install)
         && disabled_reason(main, state).is_none())

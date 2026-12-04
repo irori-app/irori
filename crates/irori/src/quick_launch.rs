@@ -309,6 +309,7 @@ pub(crate) fn run(target: PaletteTarget, cx: &mut App) {
         PaletteTarget::PlayStatus(id, status) => irori_ui::play_status::set(&id, status, cx),
         PaletteTarget::SaveClip => b.save_clip(),
         PaletteTarget::Refresh => irori_ui::models::refresh_library(false, cx),
+        PaletteTarget::ViewerMode(on) => irori_ui::models::set_viewer_mode(on, cx),
         // These tell how they went in a window: the main one when it is
         // open, without bringing it up.
         target @ (PaletteTarget::BackToGame(_) | PaletteTarget::Stop(_)) => {

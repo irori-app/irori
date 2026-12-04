@@ -204,7 +204,13 @@ pub fn hooks() -> Hooks {
             dismiss: Arc::new(irori_manage::dismiss_steam_client_library_hint),
         }),
         show_unlocks: Some(Arc::new(irori_bigpicture::overlay::show_unlocks)),
-        uninstall: Some(Arc::new(irori_game::open_uninstall_dialog)),
+        uninstall: Some(Arc::new(|id, window, cx| {
+            if irori_ui::models::viewer_mode(cx) {
+                crate::shell::notify_viewer_mode_blocked(window, cx);
+                return;
+            }
+            irori_game::open_uninstall_dialog(id, window, cx);
+        })),
         game_setup: Some(Arc::new(irori_settings::setup_card)),
         found_sources: Some(Arc::new(irori_manage::found_sources_view)),
         wine_manager_view: Some(Arc::new(|window, cx| {
@@ -216,11 +222,19 @@ pub fn hooks() -> Hooks {
                 .into()
         })),
         play: Some(Arc::new(|id, window, cx| {
+            if irori_ui::models::viewer_mode(cx) {
+                crate::shell::notify_viewer_mode_blocked(window, cx);
+                return;
+            }
             irori_game::ops::play(&id, None, window, cx).detach()
         })),
         before_launch: Some(Arc::new(irori_game::before_recomp_launch)),
         resolve_launch_error: Some(Arc::new(irori_game::resolve_recomp_launch_error)),
         install: Some(Arc::new(|id, window, cx| {
+            if irori_ui::models::viewer_mode(cx) {
+                crate::shell::notify_viewer_mode_blocked(window, cx);
+                return;
+            }
             irori_game::ops::install(&id, window, cx)
         })),
         troubleshoot: Some(Arc::new(irori_game::open_troubleshooter)),

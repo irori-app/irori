@@ -51,7 +51,10 @@ fn shortcut(target: &PaletteTarget) -> Option<Box<dyn Action>> {
 }
 
 /// What the keys do on a game row.
-fn game_hint(host: Host, installed: bool) -> SharedString {
+fn game_hint(host: Host, installed: bool, viewer_mode: bool) -> SharedString {
+    if viewer_mode {
+        return t("shell.palette.preview_enter_open");
+    }
     match host {
         Host::Dialog if installed => t("shell.palette.preview_enter_open_installed"),
         Host::Dialog => t("shell.palette.preview_enter_open"),
@@ -158,13 +161,12 @@ impl PreviewPane {
                     }),
             )
             .when_some(actions, |pane, show| {
-                pane.child(
-                    div()
-                        .pt_2()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(game_hint(self.host, game.is_installed)),
-                )
+                let viewer_mode = irori_ui::models::viewer_mode(cx);
+                pane.child(div().pt_2().text_xs().text_color(muted).child(game_hint(
+                    self.host,
+                    game.is_installed,
+                    viewer_mode,
+                )))
                 .child(
                     Button::new("palette-game-actions")
                         .small()

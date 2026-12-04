@@ -108,6 +108,9 @@ impl GamePage {
                     .into_any_element(),
             );
         }
+        if irori_ui::models::viewer_mode(cx) {
+            return None;
+        }
         let muted = cx.theme().muted_foreground;
         let online = m.accounts.read(cx).online;
         if game.is_installed && !online && !game.can_run_offline {

@@ -45,7 +45,9 @@ pub(crate) fn open_detail_dialog(
         .unwrap_or(0);
     let view = cx.new(|cx| {
         let art = art_store(cx);
+        let settings = irori_ui::models(cx).settings.clone();
         let art_sub = cx.observe(&art, |_, _, cx| cx.notify());
+        let settings_sub = cx.observe(&settings, |_, _, cx| cx.notify());
         RecompDetailDialog {
             group,
             origin_label,
@@ -53,6 +55,7 @@ pub(crate) fn open_detail_dialog(
             expanded_desc: false,
             expanded_features: false,
             _art_sub: art_sub,
+            _settings_sub: settings_sub,
         }
     });
     let width = window.rem_size() * 46.;
@@ -68,6 +71,7 @@ struct RecompDetailDialog {
     expanded_desc: bool,
     expanded_features: bool,
     _art_sub: Subscription,
+    _settings_sub: Subscription,
 }
 
 impl RecompDetailDialog {
@@ -655,9 +659,10 @@ impl Render for RecompDetailDialog {
                             }),
                     ),
             )
-            .child(
+            .child({
+                let viewer = irori_ui::models::viewer_mode(cx);
                 DialogFooter::new()
-                    .when(!installed, |f| {
+                    .when(!viewer && !installed, |f| {
                         f.child(
                             Button::new("recomp-detail-options")
                                 .outline()
@@ -679,27 +684,33 @@ impl Render for RecompDetailDialog {
                                 }),
                         )
                     })
-                    .child(match status {
-                        CardStatus::Installed => Button::new("recomp-detail-play")
-                            .primary()
-                            .icon(IconName::Play)
-                            .label(t("manage.recomps.action.play"))
-                            .on_click(move |_, window, cx| {
-                                window.close_dialog(cx);
-                                irori_ui::hooks::play_game(id_play.clone(), window, cx);
-                            }),
-                        CardStatus::Busy => Button::new("recomp-detail-busy")
-                            .outline()
-                            .label(t("manage.recomps.action.installing")),
-                        CardStatus::Available => Button::new("recomp-detail-install")
-                            .primary()
-                            .icon(IconName::Download)
-                            .label(t("manage.recomps.action.install"))
-                            .on_click(move |_, window, cx| {
-                                window.close_dialog(cx);
-                                trigger_one_click_install(entry_for_install.clone(), window, cx);
-                            }),
-                    }),
-            )
+                    .when(!viewer, |f| {
+                        f.child(match status {
+                            CardStatus::Installed => Button::new("recomp-detail-play")
+                                .primary()
+                                .icon(IconName::Play)
+                                .label(t("manage.recomps.action.play"))
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    irori_ui::hooks::play_game(id_play.clone(), window, cx);
+                                }),
+                            CardStatus::Busy => Button::new("recomp-detail-busy")
+                                .outline()
+                                .label(t("manage.recomps.action.installing")),
+                            CardStatus::Available => Button::new("recomp-detail-install")
+                                .primary()
+                                .icon(IconName::Download)
+                                .label(t("manage.recomps.action.install"))
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    trigger_one_click_install(
+                                        entry_for_install.clone(),
+                                        window,
+                                        cx,
+                                    );
+                                }),
+                        })
+                    })
+            })
     }
 }

@@ -31,6 +31,17 @@ impl BigPictureView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if irori_ui::models::viewer_mode(cx)
+            && !matches!(
+                action,
+                GameAction::Stop
+                    | GameAction::BackToGame
+                    | GameAction::CancelLaunch
+                    | GameAction::CancelDownload
+            )
+        {
+            return;
+        }
         let b = irori_ui::backend(cx);
         let id = game.id();
         let title = game.title.clone();
@@ -226,6 +237,9 @@ impl BigPictureView {
     }
 
     pub(super) fn uninstall(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
+        if irori_ui::models::viewer_mode(cx) {
+            return;
+        }
         let title = self
             .find_game(&id)
             .map(|g| g.title.clone())

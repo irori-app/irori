@@ -752,3 +752,37 @@ fn page_pane_tabs_cycle_both_directions_with_unique_ids() {
         PagePaneTab::ALL.into_iter().map(PagePaneTab::id).collect();
     assert_eq!(ids.len(), PagePaneTab::ALL.len());
 }
+
+#[test]
+fn viewer_mode_hides_play_install_update_and_uninstall() {
+    let installed = GameState {
+        installed: true,
+        installable: true,
+        has_update: true,
+        needs_prepare: true,
+        viewer_mode: true,
+        ..Default::default()
+    };
+    assert_eq!(cover_action(installed), None);
+    let rows = page_rows(installed, 2, false, 3, true);
+    assert_eq!(
+        rows,
+        vec![
+            PageRow::Favourite,
+            PageRow::Settings,
+            PageRow::Log,
+            PageRow::Hidden,
+        ]
+    );
+
+    let uninstalled = GameState {
+        installable: true,
+        viewer_mode: true,
+        ..Default::default()
+    };
+    assert_eq!(cover_action(uninstalled), None);
+    assert_eq!(
+        page_rows(uninstalled, 2, false, 0, false),
+        vec![PageRow::Favourite, PageRow::Settings, PageRow::Hidden]
+    );
+}

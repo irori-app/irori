@@ -536,6 +536,10 @@ impl LibraryView {
             cx.notify();
             return;
         }
+        if irori_ui::models::viewer_mode(cx) {
+            navigate(Route::Game(id), cx);
+            return;
+        }
         let Some(game) = self.game(&id, cx) else {
             return;
         };

@@ -134,10 +134,15 @@ impl Render for PaletteView {
                         crate::quick_launch::close(cx);
                         crate::quick_launch::show_in_main(PaletteTarget::Open(game.id()), cx);
                     }
-                    // Shift+Enter in the in-app palette plays/resumes directly.
+                    // Shift+Enter in the in-app palette plays/resumes directly
+                    // (or opens the game page when Viewer mode is active).
                     Host::Dialog => {
-                        let kind = models(cx).statuses.read(cx).kind(&game.id());
-                        let target = play_or_resume_target(&game, kind);
+                        let target = if irori_ui::models::viewer_mode(cx) {
+                            PaletteTarget::Open(game.id())
+                        } else {
+                            let kind = models(cx).statuses.read(cx).kind(&game.id());
+                            play_or_resume_target(&game, kind)
+                        };
                         cx.stop_propagation();
                         window.close_dialog(cx);
                         run_target(target, window, cx);
