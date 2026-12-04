@@ -27,6 +27,8 @@ pub enum CustomKind {
     HiddenGpu,
     /// Release picker of a tool installed into Wine prefixes.
     ToolVersion(DxTool),
+    /// Release picker for DXMT (`3Shain/dxmt`) builtin releases on macOS.
+    DxmtVersion,
     /// Base font size slider (interface zoom).
     FontSize,
     /// Accent colour picker, with the theme's or system's accent as default.
@@ -411,6 +413,8 @@ impl FieldSpec {
                 | "iroriCrossoverBottlesPath"
                 | "iroriRosetta"
                 | "iroriMetalFxDlss"
+                | "iroriUseDxmt"
+                | "iroriDxmtVersion"
         );
         if mac_only && host != HostPlatform::Mac {
             return false;

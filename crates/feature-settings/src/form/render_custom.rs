@@ -100,7 +100,7 @@ impl SettingsForm {
                     select.into_any_element()
                 }
             }
-            CustomKind::ToolVersion(_) => match self.choices.get(path) {
+            CustomKind::ToolVersion(_) | CustomKind::DxmtVersion => match self.choices.get(path) {
                 Some(state) => Select::new(state)
                     .id(path)
                     .accessibility_label(spec.label_text())

@@ -1,9 +1,9 @@
 use super::options::{
-    FPS_LIMIT_HELP, FPS_LIMITER, LSFG_FLOW_SCALE, LSFG_LAYER, LSFG_MULTIPLIER, NEEDS_DXVK,
-    NEEDS_FPS_LIMIT, NEEDS_FSR, NEEDS_GAMESCOPE, NEEDS_LIMITER, NEEDS_LSFG, NEEDS_MANGOHUD,
-    NEEDS_NVAPI, NEEDS_REPLAY, NEEDS_UPSCALING, NEEDS_VKD3D, NEEDS_WAYLAND, REPLAY_AUDIO,
-    REPLAY_CAPTURE, REPLAY_CODEC, REPLAY_FPS, REPLAY_QUALITY, REPLAY_RESOLUTION, REPLAY_SECONDS,
-    SHARPNESS, UPSCALE_METHOD, WINDOW_TYPE, WINDOWS_GPU,
+    FPS_LIMIT_HELP, FPS_LIMITER, LSFG_FLOW_SCALE, LSFG_LAYER, LSFG_MULTIPLIER, NEEDS_DXMT,
+    NEEDS_DXVK, NEEDS_FPS_LIMIT, NEEDS_FSR, NEEDS_GAMESCOPE, NEEDS_LIMITER, NEEDS_LSFG,
+    NEEDS_MANGOHUD, NEEDS_NVAPI, NEEDS_REPLAY, NEEDS_UPSCALING, NEEDS_VKD3D, NEEDS_WAYLAND,
+    REPLAY_AUDIO, REPLAY_CAPTURE, REPLAY_CODEC, REPLAY_FPS, REPLAY_QUALITY, REPLAY_RESOLUTION,
+    REPLAY_SECONDS, SHARPNESS, UPSCALE_METHOD, WINDOW_TYPE, WINDOWS_GPU,
 };
 use super::types::{
     CustomKind,
@@ -290,6 +290,38 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .help("settings.field.prefer_system_libs.help")
     .tooltip("settings.field.prefer_system_libs.tip")
     .keywords(&["libraries", "ld_library_path", "system"]),
+    game(
+        "iroriUseDxmt",
+        "settings.field.use_dxmt.label",
+        Wine,
+        "settings.group.graphics_translation",
+        Toggle,
+    )
+    .tag(Verbatim("macOS"))
+    .help("settings.field.use_dxmt.help")
+    .tooltip("settings.field.use_dxmt.tip")
+    .keywords(&[
+        "dxmt",
+        "directx",
+        "d3d10",
+        "d3d11",
+        "metal",
+        "winemetal",
+        "sikarugir",
+        "mac",
+    ]),
+    game(
+        "iroriDxmtVersion",
+        "settings.field.dxmt_version.label",
+        Wine,
+        "settings.group.graphics_translation",
+        Custom(CustomKind::DxmtVersion),
+    )
+    .tag(Verbatim("macOS"))
+    .help("settings.field.tool_version.help")
+    .tooltip("settings.field.dxmt_version.tip")
+    .keywords(&["dxmt", "version", "release", "metal", "mac"])
+    .requires(NEEDS_DXMT),
     game(
         "eacRuntime",
         "settings.field.eac_runtime.label",
@@ -933,54 +965,4 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     ])
     .needs(&[Need::Linux, Need::NvidiaDriver, Need::WindowsGame])
     .requires(NEEDS_NVAPI),
-    game(
-        "iroriDlssUpgrade",
-        "settings.field.dlss_upgrade.label",
-        Gpu,
-        "settings.group.upscalers",
-        Toggle,
-    )
-    .tooltip("settings.field.dlss_upgrade.tip")
-    .tag(Verbatim("Proton"))
-    .keywords(&["dlss", "proton_dlss_upgrade", "nvidia"]),
-    game(
-        "iroriDlssIndicator",
-        "settings.field.dlss_indicator.label",
-        Gpu,
-        "settings.group.upscalers",
-        Toggle,
-    )
-    .tooltip("settings.field.dlss_indicator.tip")
-    .tag(Verbatim("Proton"))
-    .keywords(&["dlss", "proton_dlss_indicator", "overlay"]),
-    game(
-        "iroriFsr4Upgrade",
-        "settings.field.fsr4_upgrade.label",
-        Gpu,
-        "settings.group.upscalers",
-        Toggle,
-    )
-    .tooltip("settings.field.fsr4_upgrade.tip")
-    .tag(Verbatim("Proton"))
-    .keywords(&["fsr", "fsr4", "proton_fsr4_upgrade", "amd"]),
-    game(
-        "iroriXessUpgrade",
-        "settings.field.xess_upgrade.label",
-        Gpu,
-        "settings.group.upscalers",
-        Toggle,
-    )
-    .tooltip("settings.field.xess_upgrade.tip")
-    .tag(Verbatim("Proton"))
-    .keywords(&["xess", "proton_xess_upgrade", "intel"]),
-    game(
-        "iroriShaderCacheSize",
-        "settings.field.shader_cache_size.label",
-        Gpu,
-        "settings.group.shader_cache",
-        Text(TextKind::Number { min: 0, max: 1024 }),
-    )
-    .help("settings.field.shader_cache_size.help")
-    .tooltip("settings.field.shader_cache_size.tip")
-    .keywords(&["shader", "cache", "stutter", "nvidia", "mesa", "gl"]),
 ];

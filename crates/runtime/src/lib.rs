@@ -8,6 +8,7 @@
 
 pub mod discovery;
 pub mod download;
+pub mod dxmt;
 pub mod env;
 pub mod frame_limit;
 pub mod graphics;
@@ -26,6 +27,7 @@ pub mod rosetta;
 pub mod runtimes;
 pub mod sandbox;
 pub mod setup;
+pub mod sikarugir;
 pub mod steam_tools;
 pub mod sysinfo;
 pub mod tools;
@@ -571,6 +573,8 @@ pub struct LaunchFacts {
     /// `APPIMAGE_EXTRACT_AND_RUN` for an AppImage program FUSE can't mount
     /// here, unless the game's own variables set it.
     pub appimage: Option<(String, String)>,
+    /// DXMT (`3Shain/dxmt`) on macOS: `WINEDLLPATH` and builtin DLL overrides.
+    pub dxmt: dxmt::Applied,
     /// DLSS through MetalFX on macOS: the build's switch and DLL
     /// preferences.
     pub metalfx: metalfx::Applied,
@@ -617,6 +621,7 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
             );
             env::layer(&mut vars, env::game_debug_env(&effective, host));
             env::apply_dll_overrides(&mut vars, &effective.dll_overrides);
+            facts.dxmt.add_to(&mut vars, host.get("WINEDLLPATH"));
             facts.metalfx.add_to(&mut vars);
             if wc.uses_umu
                 && let Some(id) = &facts.umu_game_id
@@ -720,29 +725,39 @@ async fn gather_facts(
                 umu_game_id: None,
                 without_wine,
                 appimage,
+                dxmt: dxmt::Applied::default(),
                 metalfx: metalfx::Applied::default(),
             },
             Vec::new(),
         ));
     }
 
-    let (wc, metalfx, steps) = match how {
+    let (wc, dxmt, metalfx, steps) = match how {
         Gather::Launch(ctx) => {
             let wc = wine_context(app, settings, target.game, ctx, true).await?;
-            let (metalfx, steps) = Box::pin(set_up_prefix(app, settings, target, &wc, ctx)).await?;
-            (wc, metalfx, steps)
+            let (dxmt, metalfx, steps) =
+                Box::pin(set_up_prefix(app, settings, target, &wc, ctx)).await?;
+            (wc, dxmt, metalfx, steps)
         }
         Gather::Preview => {
             let wc = preview_wine_context(app, settings, target.game).await?;
-            let metalfx = if cfg!(target_os = "macos") {
-                let (wine, enabled) = (wc.wine.clone(), settings.metal_fx_dlss);
-                tokio::task::spawn_blocking(move || metalfx::planned(&wine, enabled))
-                    .await
-                    .unwrap_or_default()
+            let (dxmt, metalfx) = if cfg!(target_os = "macos") {
+                let (wine, preview_settings) = (wc.wine.clone(), settings.clone());
+                tokio::task::spawn_blocking(move || {
+                    let dxmt = dxmt::planned(&wine, &preview_settings);
+                    let metalfx = metalfx::planned_with_dxmt(
+                        &wine,
+                        dxmt.dll_dir.as_deref(),
+                        preview_settings.metal_fx_dlss,
+                    );
+                    (dxmt, metalfx)
+                })
+                .await
+                .unwrap_or_default()
             } else {
-                metalfx::Applied::default()
+                (dxmt::Applied::default(), metalfx::Applied::default())
             };
-            (wc, metalfx, Vec::new())
+            (wc, dxmt, metalfx, Vec::new())
         }
     };
     let effective = with_wine(settings, &wc.wine);
@@ -768,6 +783,7 @@ async fn gather_facts(
             umu_game_id,
             without_wine: false,
             appimage: None,
+            dxmt,
             metalfx,
         },
         steps,
@@ -785,7 +801,7 @@ async fn set_up_prefix(
     target: Target<'_>,
     wc: &WineContext,
     ctx: &OpContext,
-) -> Result<(metalfx::Applied, Vec<PrepareStep>)> {
+) -> Result<(dxmt::Applied, metalfx::Applied, Vec<PrepareStep>)> {
     let mut steps = Vec::new();
     let effective = with_wine(settings, &wc.wine);
     ACTIVE
@@ -809,8 +825,46 @@ async fn set_up_prefix(
         }
         note(ctx, &format!("Could not change Retina mode: {e:#}"));
     }
+    let dxmt = if cfg!(target_os = "macos") && settings.use_dxmt {
+        match Box::pin(dxmt::prepare(&wc.wine, &effective, ctx)).await {
+            Ok(applied) => {
+                if let Some(why) = applied.unavailable {
+                    note(ctx, why);
+                } else if applied.dll_dir.is_some() {
+                    steps.push(PrepareStep {
+                        label: "DXMT".into(),
+                        outcome: PrepareStepOutcome::Installed,
+                        interactive: false,
+                    });
+                }
+                applied
+            }
+            Err(e) if is_cancelled(&e) => return Err(e),
+            Err(e) => {
+                let reason = format!("{e:#}");
+                note(ctx, &format!("Could not set up DXMT: {reason}"));
+                steps.push(PrepareStep {
+                    label: "DXMT".into(),
+                    outcome: PrepareStepOutcome::Failed { reason },
+                    interactive: false,
+                });
+                dxmt::Applied::default()
+            }
+        }
+    } else {
+        dxmt::Applied::default()
+    };
     let metalfx = if cfg!(target_os = "macos") {
-        match metalfx::apply(app, &effective, wc, settings.metal_fx_dlss, ctx).await {
+        match Box::pin(metalfx::apply_with_dxmt(
+            app,
+            &effective,
+            wc,
+            dxmt.dll_dir.as_deref(),
+            settings.metal_fx_dlss,
+            ctx,
+        ))
+        .await
+        {
             Ok(applied) => {
                 if let Some(why) = applied.unavailable {
                     note(ctx, why);
@@ -916,7 +970,7 @@ async fn set_up_prefix(
             }
         }
     }
-    Ok((metalfx, steps))
+    Ok((dxmt, metalfx, steps))
 }
 
 /// The Wine layer a launch would use, found without downloading a build or
@@ -1061,7 +1115,7 @@ pub async fn prefetch_runtime_tools(
     target: Target<'_>,
     ctx: &OpContext,
 ) -> Result<()> {
-    if !cfg!(target_os = "linux") || !target.platform.needs_wine() {
+    if !target.platform.needs_wine() || (!cfg!(target_os = "linux") && !cfg!(target_os = "macos")) {
         return Ok(());
     }
     if without_wine::decides(settings, target.game)
@@ -1074,6 +1128,18 @@ pub async fn prefetch_runtime_tools(
         return Ok(());
     };
     let effective = with_wine(settings, &wine);
+    if cfg!(target_os = "macos") {
+        if settings.use_dxmt
+            && matches!(
+                dxmt::check_wine_compatibility(&wine),
+                dxmt::Compatibility::Supported { .. }
+            )
+            && let Err(e) = Box::pin(dxmt::prefetch(&effective, ctx)).await
+        {
+            tracing::warn!("prefetching DXMT: {e:#}");
+        }
+        return Ok(());
+    }
     if runtimes::is_umu_supported(&effective, false) {
         if let Err(e) = runtimes::ensure_umu(ctx).await {
             tracing::warn!("prefetching umu-run: {e:#}");
@@ -1773,5 +1839,7 @@ pub fn open_prefix_folder(
     tools::open_prefix_folder(&wc)
 }
 
+#[cfg(test)]
+mod macos_compat_tests;
 #[cfg(test)]
 mod tests;

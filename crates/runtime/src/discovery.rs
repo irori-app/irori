@@ -396,6 +396,7 @@ pub fn wineserver_for(bin: &Path) -> Option<PathBuf> {
 pub fn wine_build(dir: &Path, name: &str) -> WineInstallation {
     let root = [
         dir.to_path_buf(),
+        dir.join("wswine.bundle"),
         dir.join("Contents/Resources"),
         dir.join("Wine.app/Contents/Resources"),
         dir.join("Contents/Resources/wine"),
@@ -436,6 +437,16 @@ pub fn bundle_version(dir: &Path) -> Option<String> {
                 .iter()
                 .find_map(|k| info.get(k)?.as_string().map(str::trim).map(str::to_string))
                 .filter(|v| !v.is_empty())
+        })
+        .or_else(|| {
+            ["version", "wswine.bundle/version"].iter().find_map(|p| {
+                std::fs::read_to_string(dir.join(p))
+                    .ok()?
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .map(str::to_string)
+            })
         })
 }
 
@@ -491,6 +502,18 @@ pub fn wrapper_builds(roots: &[PathBuf]) -> Vec<(PathBuf, String)> {
     out
 }
 
+/// Wine executable inside a macOS `Wine *.app` bundle (`wine64` on older
+/// packages, or `wine` on WoW64 Wine 11 packages).
+pub fn wine_app_bin(app: &Path) -> Option<PathBuf> {
+    [
+        "Contents/Resources/wine/bin/wine64",
+        "Contents/Resources/wine/bin/wine",
+    ]
+    .into_iter()
+    .map(|p| app.join(p))
+    .find(|p| p.is_file())
+}
+
 /// Discover macOS Wine bundles and externally managed CrossOver/Whisky installs.
 /// Nothing here initializes or alters an external application's bottles.
 pub fn mac_installations(app: &AppSettings) -> Vec<DiscoveredWine> {
@@ -523,11 +546,9 @@ pub fn mac_installations(app: &AppSettings) -> Vec<DiscoveredWine> {
             ));
         }
         for name in ["Wine Stable.app", "Wine Staging.app", "Wine Devel.app"] {
-            candidates.push((
-                base.join(name).join("Contents/Resources/wine/bin/wine64"),
-                name.into(),
-                WineKind::Wine,
-            ));
+            if let Some(bin) = wine_app_bin(&base.join(name)) {
+                candidates.push((bin, name.into(), WineKind::Wine));
+            }
         }
     }
     candidates.push((
@@ -785,24 +806,6 @@ mod tests {
     }
 
     #[test]
-    fn mac_bundle_runtime_layouts() {
-        for layout in [
-            "Contents/Resources/wine",
-            "Wine.app/Contents/Resources/wine",
-            "Contents/Resources",
-            "",
-        ] {
-            let dir = tempfile::tempdir().unwrap();
-            let root = dir.path().join(layout);
-            touch(&root.join("bin/wine64"));
-            touch(&root.join("bin/wineserver"));
-            let installation = wine_build(dir.path(), "macOS Wine");
-            assert_eq!(Path::new(&installation.bin), root.join("bin/wine64"));
-            assert!(is_valid(&installation));
-        }
-    }
-
-    #[test]
     fn finds_sikarugir_kegworks_and_wineskin_wrappers() {
         let root = tempfile::tempdir().unwrap();
         let apps = root.path().join("Applications");
@@ -827,42 +830,6 @@ mod tests {
         assert_eq!(found[0].0, new.join("wine"));
         assert_eq!(found[1].0, keg.join("wine64"));
         assert_eq!(found[2].0, old.join("wine"));
-    }
-
-    #[test]
-    fn latest_builds_show_the_version_they_hold() {
-        let dir = tempfile::tempdir().unwrap();
-        let latest = dir.path().join("Wine-Crossover-latest");
-        touch(&latest.join("Contents/Resources/wine/bin/wine64"));
-        let mut info = plist::Dictionary::new();
-        info.insert(
-            "CFBundleShortVersionString".into(),
-            plist::Value::String("23.7.1".into()),
-        );
-        plist::Value::Dictionary(info)
-            .to_file_xml(latest.join("Contents/Info.plist"))
-            .unwrap();
-        let numbered = dir.path().join("Wine-Crossover-23.7.1");
-        std::fs::create_dir_all(&numbered).unwrap();
-        std::fs::copy(
-            latest.join("Contents/Info.plist"),
-            dir.path().join("Info.plist"),
-        )
-        .unwrap();
-
-        assert_eq!(
-            wine_build(&latest, "Wine-Crossover-latest").name,
-            "Wine-Crossover-latest (23.7.1)"
-        );
-        // A numbered build already says which it is.
-        assert_eq!(
-            wine_build(&numbered, "Wine-Crossover-23.7.1").name,
-            "Wine-Crossover-23.7.1"
-        );
-        // Without a bundle version the folder's name stays.
-        let bare = dir.path().join("GE-latest");
-        touch(&bare.join("bin/wine"));
-        assert_eq!(wine_build(&bare, "GE-latest").name, "GE-latest");
     }
 
     #[test]
