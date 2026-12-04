@@ -597,13 +597,30 @@ pub fn parse_version(output: &str) -> Option<(u32, u32)> {
     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
-/// Whether games of `runner` can run sandboxed: Irori starts them itself
-/// (not Steam or another launcher), and not through an emulator, which may
-/// be a Flatpak that can't start inside the sandbox.
-pub fn applies_to(runner: irori_core::Runner) -> bool {
-    cfg!(target_os = "linux")
-        && runner.manages_installs()
+/// Whether games of `runner` can run sandboxed on `host`: Linux (bubblewrap)
+/// and Windows (restricted local user) for managed stores Irori starts itself,
+/// excluding Emulation whose emulators may be Flatpaks or external wrappers.
+pub fn applies_to_on(host: irori_core::HostPlatform, runner: irori_core::Runner) -> bool {
+    matches!(
+        host,
+        irori_core::HostPlatform::Linux | irori_core::HostPlatform::Windows
+    ) && runner.manages_installs()
         && runner != irori_core::Runner::Emulation
+}
+
+/// Whether games of `runner` can run sandboxed on this host.
+pub fn applies_to(runner: irori_core::Runner) -> bool {
+    applies_to_on(irori_core::HostPlatform::current(), runner)
+}
+
+/// Placeholder wrapper shown by [`crate::preview_launch`] when sandboxing is
+/// enabled on `host`.
+pub fn preview_wrapper_on(host: irori_core::HostPlatform) -> Vec<String> {
+    match host {
+        irori_core::HostPlatform::Linux => vec!["bwrap".into(), "…".into()],
+        irori_core::HostPlatform::Windows => vec!["irori-sandbox".into(), "…".into()],
+        irori_core::HostPlatform::Mac => Vec::new(),
+    }
 }
 
 /// The game's own home folder: `<data>/sandbox/<runner>/<app>`. Its saves
@@ -818,6 +835,55 @@ mod env_tests {
         assert_eq!(x11_socket(":"), None);
         assert_eq!(x11_socket(""), None);
         assert_eq!(x11_socket(":0/../../etc"), None);
+    }
+
+    #[test]
+    fn applies_to_managed_non_emulation_stores_on_linux_and_windows() {
+        use irori_core::{HostPlatform, Runner};
+
+        let managed = [
+            Runner::Legendary,
+            Runner::Gog,
+            Runner::Nile,
+            Runner::Zoom,
+            Runner::Itch,
+            Runner::Xbox,
+            Runner::Sideload,
+            Runner::Recomp,
+        ];
+        let excluded = [Runner::Steam, Runner::Launchers, Runner::Emulation];
+
+        for host in [HostPlatform::Linux, HostPlatform::Windows] {
+            for r in managed {
+                assert!(applies_to_on(host, r), "{r:?} should apply on {host:?}");
+            }
+            for r in excluded {
+                assert!(
+                    !applies_to_on(host, r),
+                    "{r:?} should be excluded on {host:?}"
+                );
+            }
+        }
+        for r in managed.into_iter().chain(excluded) {
+            assert!(
+                !applies_to_on(HostPlatform::Mac, r),
+                "{r:?} should be excluded on macOS"
+            );
+        }
+    }
+
+    #[test]
+    fn preview_wrapper_matches_host_platform() {
+        use irori_core::HostPlatform;
+        assert_eq!(
+            preview_wrapper_on(HostPlatform::Linux),
+            vec!["bwrap".to_string(), "…".to_string()]
+        );
+        assert_eq!(
+            preview_wrapper_on(HostPlatform::Windows),
+            vec!["irori-sandbox".to_string(), "…".to_string()]
+        );
+        assert!(preview_wrapper_on(HostPlatform::Mac).is_empty());
     }
 }
 

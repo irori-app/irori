@@ -30,7 +30,7 @@ We aim to acknowledge reports within 72 hours and coordinate a fix and release b
 
 Store credentials, refresh tokens, session cookies, and third-party API keys (IGDB, GG.deals, SteamGridDB, Nexus Mods, RetroAchievements, Sunshine, WebDAV) are managed by [`crates/secrets`](crates/secrets/src/lib.rs) and [`crates/sign-in`](crates/sign-in/src/lib.rs):
 
-- Per-store login files and API key files (including `<config>/steamgriddb.json`, `<config>/igdb.json`, and `<config>/ggdeals.json`) are encrypted with AES-256-GCM (`aes_gcm::Aes256Gcm`) inside a versioned JSON envelope (`irori_sealed`, `nonce`, `data`).
+- Per-store login files, API key files (including `<config>/steamgriddb.json`, `<config>/igdb.json`, and `<config>/ggdeals.json`), and Windows sandbox credentials (`<config>/windows-sandbox.json`) are encrypted with AES-256-GCM (`aes_gcm::Aes256Gcm`) inside a versioned JSON envelope (`irori_sealed`, `nonce`, `data`).
 - Legacy SteamGridDB keys stored in `settings.json` by earlier versions are migrated automatically into `irori-secrets` on first read and cleared from `settings.json`.
 - The encryption key is kept in the OS keyring through `keyring-core` (`zbus-secret-service-keyring-store` on Linux, `apple-native-keyring-store` on macOS, and `windows-native-keyring-store` on Windows) and loaded on demand with a 30-second unlock wait.
 - When no usable keyring is available in the environment, Irori writes files atomically using temporary files created with user-only (`0o600` on Unix) permissions.
@@ -99,6 +99,16 @@ Every first-party crate that does not call OS FFI directly (42 of 48 workspace c
 ### Same-Volume Mod Staging Mirror
 
 On Windows, when a game is installed on a different drive or mount from Irori's data directory, `crates/mods/src/mirror.rs` creates a per-game mirror beside the game folder (`<game_parent>/.irori-mods/<runner>/<app>/`) so enabled mods can be hard-linked into the game folder without copying gigabytes on every launch. The mirror never lives inside the game directory, keeps `<data>/mods` immutable, is accounted for in `Settings > Storage`, and is removed through `fs_guard::ensure_deletable` when mods or the game are removed.
+
+### Windows Game Sandbox (`--sandbox-helper`)
+
+Opt-in Windows game sandboxing (`crates/services/src/windows_sandbox/`) isolates managed store games under a restricted, non-administrator local Windows account (`irori-sandbox`). No elevation happens until the user enables sandboxing, clicks "Run in sandbox", or explicitly sets up or removes the sandbox in settings:
+
+- Elevated helper (`irori --sandbox-helper`): runs through `ShellExecuteExW` (`runas`) with strictly typed, validated subcommands (`provision`, `grant`, `firewall-block`, `firewall-clear`, `teardown`) and zero shell interpolation.
+- Account and credential handling: `provision` creates `irori-sandbox` as a standard local user (never an administrator), hides it from the Windows sign-in screen under `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList` (`REG_DWORD 0`), and receives a cryptographically random 32-byte password over a single-instance local named pipe (`\\.\pipe\irori-sandbox-*`, never via CLI arguments or logs). Password buffers are zeroized in memory after use, and the password is stored encrypted in `<config>/windows-sandbox.json` through `irori-secrets`.
+- Scoped ACLs: before launch, `grant` assigns Modify permissions to `irori-sandbox` only on the specific game install folder and isolated `<data>/sandbox/<runner>/<app>` home folder. Every grant target is validated against `fs_guard::check_deletable` to reject relative paths, `..` traversal, drive roots, system directories, the user's home directory, its direct children, and Irori's protected roots.
+- Outbound firewall rules: when `iroriSandbox.noNetwork` is enabled, `firewall-block` adds an outbound Windows Firewall block rule strictly prefixed with `IroriSandbox-` scoped to the validated game executable via `System32\netsh.exe`. Active rules are journaled in `state/sandbox-firewall.json` and removed on exit, `Drop`, teardown, or startup recovery.
+- Process isolation: games launch via `CreateProcessWithLogonW` (`LOGON_WITH_PROFILE`) with a filtered environment (`is_secret_var` variables stripped and `USERPROFILE`/`APPDATA`/`LOCALAPPDATA`/`TEMP`/`TMP` pointed at the isolated sandbox folder) and are attached while suspended to a Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) so child processes terminate cleanly on exit or Stop.
 
 ### Community Install Script Interpreter
 

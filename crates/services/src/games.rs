@@ -17,6 +17,7 @@ mod log;
 mod move_install;
 mod prefix_tools;
 mod prepare;
+mod sandbox_spawn;
 mod saves;
 #[cfg(test)]
 mod tests;
@@ -54,6 +55,8 @@ pub struct LaunchParams {
     /// Play without the cloud-save download first: the user chose to play
     /// on this device's saves after it failed ([`SaveDownloadFailed`]).
     pub skip_save_download: bool,
+    /// One-off sandbox override for this session (used by "Run in sandbox").
+    pub sandbox: Option<irori_core::SandboxSettings>,
 }
 
 /// How long the cloud-save sync before a launch, or after a session, may
@@ -83,6 +86,9 @@ pub struct RunningGame {
     pub watch: Option<Arc<dyn irori_core::GameWatch>>,
     /// What the game's sandbox keeps from it; `None` when it runs without one.
     pub sandbox: Option<irori_core::SandboxSettings>,
+    /// Win32 Job Object owning a Windows sandboxed process tree, so Stop
+    /// terminates every child process cleanly.
+    pub(crate) sandbox_job: Option<crate::windows_sandbox::SandboxJob>,
     /// What the started program leaves running when it hands over to the
     /// game and exits; stopping ends that too.
     pub(crate) handoff: Option<Arc<crate::follow::Handoff>>,

@@ -189,7 +189,7 @@ Read `crates/core/src/{store,events,paths,settings,process,launch}.rs` before mo
 
 Keep `main.rs` startup in this exact order:
 
-1. Internal helpers (`--gpu-helper`, `--apply-update`, and macOS/Windows `--sign-in-window`).
+1. Internal helpers (`--gpu-helper`, `--sandbox-helper`, `--apply-update`, and macOS/Windows `--sign-in-window`).
 2. CLI parsing (`cli.rs`, `headless.rs`: `accounts`, `import-heroic`, `import-lutris`, `import-bottles`, `import-faugus`, `import-playnite`, `refresh`, `list [--installed|--json]`, `info`, `playtime`, `install`, `uninstall`, `sunshine-sync`, `steam-shortcuts`, `displays [--json]`). Unknown bare words exit 2.
 3. `instance::acquire` (loopback TCP forwarding authenticated with mode `0600` `instance.json`; `--wait` holds the socket until session exit).
 4. Logging, `Backend::start(stores::build)`, GPUI app setup, URL and reopen handlers (`irori://`, `heroic://`, `lutris:`, `nxm://`, `ror2mm://`, Windows executables/URIs on non-Windows).

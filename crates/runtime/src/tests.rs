@@ -272,6 +272,23 @@ async fn the_preview_shows_what_the_launch_gets() {
     assert_eq!(preview.wrappers, launch.wrappers);
     assert!(preview.runner.is_empty() && preview.prefix.is_none());
     assert!(!preview.sandboxed);
+
+    let mut sandboxed_gs = gs.clone();
+    sandboxed_gs.sandbox = irori_core::SandboxSettings {
+        no_network: true,
+        no_home: true,
+    };
+    let preview_sb = preview_launch(&app, &sandboxed_gs, target).await.unwrap();
+    let expected = sandbox::applies_to(id.runner);
+    assert_eq!(preview_sb.sandboxed, expected);
+    if expected {
+        let expected_wrapper = sandbox::preview_wrapper_on(irori_core::HostPlatform::current());
+        assert!(
+            preview_sb.wrappers.contains(&expected_wrapper),
+            "expected sandbox wrapper {expected_wrapper:?} in {:?}",
+            preview_sb.wrappers
+        );
+    }
 }
 
 // On Windows every build starts without Wine; the script is a Unix one.

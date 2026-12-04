@@ -294,7 +294,15 @@ pub enum SandboxProblem {
     /// `bwrap` is there but the system refuses it new namespaces (user
     /// namespaces turned off or restricted). `detail` is bwrap's own error.
     Refused { detail: String },
-    /// The sandbox is only built on Linux.
+    /// The Windows restricted sandbox account (`irori-sandbox`) has not been
+    /// provisioned yet.
+    NotProvisioned,
+    /// The Windows sandbox account exists, but its stored password is missing
+    /// or unreadable from `irori-secrets`.
+    CredentialsMissing,
+    /// Setting up or preparing the Windows sandbox failed.
+    ProvisionFailed { detail: String },
+    /// The sandbox is only available on Linux and Windows.
     Unsupported,
 }
 
@@ -305,7 +313,10 @@ impl SandboxProblem {
             SandboxProblem::Missing => "This game is set to run in a sandbox, but bubblewrap (bwrap) isn't installed. Install the bubblewrap package, or turn the sandbox off in the game's settings.".into(),
             SandboxProblem::Flatpak => "This game is set to run in a sandbox, but the Flatpak version of Irori can't start one: Flatpak doesn't let programs inside it create sandboxes. Use Irori's native package, or turn the sandbox off in the game's settings.".into(),
             SandboxProblem::Refused { detail } => format!("This game is set to run in a sandbox, but the system doesn't let bubblewrap create one ({detail}). Allow unprivileged user namespaces, or turn the sandbox off in the game's settings."),
-            SandboxProblem::Unsupported => "Sandboxed games are only available on Linux.".into(),
+            SandboxProblem::NotProvisioned => "This game is set to run in a sandbox, but the Windows sandbox account (irori-sandbox) is not set up yet. Set up the Windows sandbox in Irori, or turn the sandbox off in the game's settings.".into(),
+            SandboxProblem::CredentialsMissing => "This game is set to run in a sandbox, but the stored credentials for the Windows sandbox account (irori-sandbox) are missing. Set up the Windows sandbox again to reset its password, or turn the sandbox off in the game's settings.".into(),
+            SandboxProblem::ProvisionFailed { detail } => format!("This game is set to run in a sandbox, but preparing the Windows sandbox failed ({detail}). Try setting up the Windows sandbox again, or turn the sandbox off in the game's settings."),
+            SandboxProblem::Unsupported => "Sandboxed games are only available on Linux and Windows.".into(),
         }
     }
 }
@@ -313,7 +324,7 @@ impl SandboxProblem {
 impl SandboxUnavailable {
     /// The sandbox problem behind `error`, if that is what it is.
     pub fn of(error: &anyhow::Error) -> Option<&SandboxUnavailable> {
-        error.downcast_ref()
+        error.chain().find_map(|e| e.downcast_ref())
     }
 }
 
@@ -412,5 +423,27 @@ mod tests {
         );
         assert!(report.has_failures());
         assert_eq!(report.failed_steps().count(), 1);
+    }
+
+    #[test]
+    fn sandbox_unavailable_extracts_windows_and_linux_problems_through_context() {
+        let cases = [
+            SandboxProblem::NotProvisioned,
+            SandboxProblem::CredentialsMissing,
+            SandboxProblem::ProvisionFailed {
+                detail: "access denied".into(),
+            },
+            SandboxProblem::Missing,
+            SandboxProblem::Unsupported,
+        ];
+        for problem in cases {
+            assert!(!problem.message().is_empty());
+            let err = anyhow::Error::from(SandboxUnavailable {
+                problem: problem.clone(),
+            })
+            .context("wrapping launch error");
+            let found = SandboxUnavailable::of(&err).expect("downcasts through context");
+            assert_eq!(found.problem, problem);
+        }
     }
 }

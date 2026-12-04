@@ -71,6 +71,7 @@ mod user_actions;
 pub mod value;
 mod view;
 mod widgets;
+mod windows_sandbox;
 mod winetricks;
 
 pub use crash_report::open_crash_report_sheet;

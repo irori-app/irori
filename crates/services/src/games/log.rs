@@ -42,8 +42,13 @@ pub(crate) fn write_log_header(
         if sandbox.no_home {
             blocked.push("the home folder and other drives");
         }
+        let backend_name = if cfg!(windows) {
+            "Windows restricted account (irori-sandbox)"
+        } else {
+            "bubblewrap"
+        };
         header.push_str(&format!(
-            "Sandbox: bubblewrap, without {}\n",
+            "Sandbox: {backend_name}, without {}\n",
             blocked.join(" or ")
         ));
     }

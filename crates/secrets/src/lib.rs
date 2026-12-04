@@ -70,3 +70,12 @@ pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
 pub fn unreadable_logins() -> bool {
     UNREADABLE.load(Ordering::Relaxed)
 }
+
+/// Generate 32 cryptographically random bytes from the operating system CSPRNG.
+pub fn random_bytes_32() -> [u8; 32] {
+    use aes_gcm::aead::{KeyInit as _, OsRng};
+    let key = aes_gcm::Aes256Gcm::generate_key(OsRng);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&key);
+    out
+}

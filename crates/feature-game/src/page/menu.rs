@@ -275,6 +275,17 @@ pub(crate) fn build_menu(
                 },
             ));
         }
+        if irori_runtime::sandbox::applies_to(id.runner) && game.browser_url.is_none() {
+            let (i, page, cfg) = (id.clone(), page.clone(), backend(cx).sandbox_of(id));
+            menu = menu.item(
+                item("game.menu.play_sandboxed", IconName::ShieldCheck)
+                    .disabled(!playable)
+                    .on_click(move |_, window, cx| {
+                        let p = super::sandbox::run_sandboxed_params(cfg, None);
+                        launch(page.as_ref(), &i, p, window, cx)
+                    }),
+            );
+        }
         if id.runner.manages_installs()
             && id.runner != Runner::Emulation
             && game.browser_url.is_none()

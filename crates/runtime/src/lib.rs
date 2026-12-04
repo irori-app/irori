@@ -1193,9 +1193,9 @@ pub async fn preview_launch(
         .await?;
         vars.insert(planned.var.0, planned.var.1);
     }
-    let sandboxed = facts.settings.sandbox.is_enabled();
+    let sandboxed = facts.settings.sandbox.is_enabled() && sandbox::applies_to(target.id.runner);
     if sandboxed {
-        facts.parts.sandbox = vec!["bwrap".into(), "…".into()];
+        facts.parts.sandbox = sandbox::preview_wrapper_on(irori_core::HostPlatform::current());
     }
     Ok(LaunchPreview {
         env: vars.into_iter().collect(),
@@ -1231,6 +1231,12 @@ async fn sandbox_wrapper(
         target.id.runner != irori_core::Runner::Emulation,
         "Emulated games can't run in a sandbox yet. Turn the sandbox off in the game's settings."
     );
+    // On Windows, sandboxing uses the restricted `irori-sandbox` local account
+    // and Win32 Job Object in `irori_services::windows_sandbox` at spawn time
+    // rather than wrapping argv with bubblewrap.
+    if cfg!(windows) {
+        return Ok(Vec::new());
+    }
     let mut game_dirs: Vec<PathBuf> = target.game.install_path().into_iter().collect();
     let exe = Path::new(settings.target_exe.trim());
     if exe.is_absolute() {

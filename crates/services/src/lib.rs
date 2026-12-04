@@ -98,6 +98,7 @@ pub mod userdata;
 mod vndb;
 pub mod web_downloads;
 mod windows_files;
+pub mod windows_sandbox;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -195,6 +196,7 @@ pub use web_downloads::{
     WebDownloadSnapshot, WebDownloadState,
 };
 pub use windows_files::{can_open_windows_files_by_default, opens_windows_files};
+pub use windows_sandbox::SandboxStatus as WindowsSandboxStatus;
 
 /// Whether a store's library refresh reads only this computer while Irori
 /// works offline: these stores read local files and leave their network
@@ -858,11 +860,9 @@ impl Backend {
             }
         });
 
-        // A graphics card a killed session left disabled comes back
-        // (`gpu_hide`).
         if interactive && !self.isolated && gpu_hide::system_devices().is_some() {
             let b = self.clone();
-            self.spawn(async move { b.recover_hidden_gpus().await });
+            self.spawn(async move { b.recover_windows_startup().await });
         }
 
         // Windows' graphics preference follows a changed or cleared setting

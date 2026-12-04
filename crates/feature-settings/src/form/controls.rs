@@ -367,6 +367,10 @@ impl SettingsForm {
                 cx.new(crate::general_widgets::AchievementDetailsPanel::new)
                     .into(),
             ),
+            PanelKind::WindowsSandbox => Some(
+                cx.new(|cx| crate::windows_sandbox::WindowsSandboxPanel::new(window, cx))
+                    .into(),
+            ),
             PanelKind::LaunchBox => crate::stores::emulation(cx).map(|store| {
                 let entity = cx.new(|cx| crate::launchbox::LaunchBoxPanel::new(store, cx));
                 self.launchbox_visible = entity.read(cx).has_visible_content(cx);
