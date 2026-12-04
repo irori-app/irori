@@ -89,9 +89,22 @@ pub fn find_translation(dirs: &[PathBuf]) -> Option<Translation> {
     (ngx.is_file() && nvapi.is_file()).then_some(Translation::Dxmt { ngx, nvapi })
 }
 
+/// The translation `wine` ships (or an active Irori-managed DXMT directory
+/// provides), if any (blocking: looks at files).
+pub fn translation_with_dxmt(
+    wine: &WineInstallation,
+    dxmt_dir: Option<&Path>,
+) -> Option<Translation> {
+    let mut dirs = build_dirs(wine);
+    if let Some(dir) = dxmt_dir {
+        dirs.insert(0, dir.join("x86_64-windows"));
+    }
+    find_translation(&dirs)
+}
+
 /// The translation `wine` ships, if any (blocking: looks at files).
 pub fn translation(wine: &WineInstallation) -> Option<Translation> {
-    find_translation(&build_dirs(wine))
+    translation_with_dxmt(wine, None)
 }
 
 /// What turning it on wrote into a prefix.
@@ -270,7 +283,7 @@ impl Applied {
 }
 
 /// Why DLSS doesn't go through MetalFX with a build that lacks it.
-const UNAVAILABLE: &str = "This Wine build can't translate DLSS to MetalFX. Use Game Porting Toolkit 3, a recent CrossOver or a DXMT build for it.";
+const UNAVAILABLE: &str = "This Wine build can't translate DLSS to MetalFX. Use Game Porting Toolkit 3, a recent CrossOver, or enable DXMT for it.";
 
 /// What [`apply`] would leave the launch to do with `found`, the build's
 /// translation, when the game asks for it (`enabled`).
@@ -287,11 +300,23 @@ fn planned_with(found: Option<&Translation>, enabled: bool) -> Applied {
     }
 }
 
+/// What [`apply_with_dxmt`] would leave the launch to do for `wine` and an
+/// optional active DXMT directory, without touching the prefix. Blocking.
+pub fn planned_with_dxmt(
+    wine: &WineInstallation,
+    dxmt_dir: Option<&Path>,
+    enabled: bool,
+) -> Applied {
+    let found = enabled
+        .then(|| translation_with_dxmt(wine, dxmt_dir))
+        .flatten();
+    planned_with(found.as_ref(), enabled)
+}
+
 /// What [`apply`] would leave the launch to do for `wine`, without touching
 /// the prefix (a launch's preview). Blocking: looks in the build's folders.
 pub fn planned(wine: &WineInstallation, enabled: bool) -> Applied {
-    let found = enabled.then(|| translation(wine)).flatten();
-    planned_with(found.as_ref(), enabled)
+    planned_with_dxmt(wine, None, enabled)
 }
 
 /// Bring the prefix in line with the game's DLSS-through-MetalFX setting.
@@ -304,13 +329,28 @@ pub async fn apply(
     enabled: bool,
     ctx: &OpContext,
 ) -> Result<Applied> {
+    apply_with_dxmt(app, settings, wc, None, enabled, ctx).await
+}
+
+/// Like [`apply`], also considering an active Irori-managed DXMT directory
+/// (`dxmt_dir/x86_64-windows`) when locating `winemetal.dll`, `nvngx.dll`,
+/// and `nvapi64.dll`.
+pub async fn apply_with_dxmt(
+    app: &AppSettings,
+    settings: &GameSettings,
+    wc: &WineContext,
+    dxmt_dir: Option<&Path>,
+    enabled: bool,
+    ctx: &OpContext,
+) -> Result<Applied> {
     if !cfg!(target_os = "macos") {
         return Ok(Applied::default());
     }
     let prefix = wc.prefix.clone();
     let wine = wc.wine.clone();
+    let dxmt_owned = dxmt_dir.map(Path::to_path_buf);
     let found = if enabled {
-        tokio::task::spawn_blocking(move || translation(&wine))
+        tokio::task::spawn_blocking(move || translation_with_dxmt(&wine, dxmt_owned.as_deref()))
             .await
             .ok()
             .flatten()

@@ -354,6 +354,7 @@ fn facts(wine: Option<WineContext>) -> LaunchFacts {
         umu_game_id: Some("umu-123".into()),
         without_wine: false,
         appimage: None,
+        dxmt: dxmt::Applied::default(),
         metalfx: metalfx::Applied::default(),
         vkbasalt_config: None,
         auto_proxy_dlls: Vec::new(),
@@ -401,17 +402,39 @@ fn composes_variables_in_the_launch_s_order() {
     let umu = compose_env(&app, windows, &facts(Some(wine(true))));
     assert_eq!(umu["GAMEID"], "umu-123");
 
-    // DLSS through MetalFX: the build's switch and its DLLs after the
-    // user's own overrides.
+    // DLSS through MetalFX + DXMT: WINEDLLPATH is prepended, DXMT's graphics
+    // DLLs are forced to builtin, and MetalFX's NVIDIA DLLs override after.
     let mut mac = facts(Some(wine(false)));
+    mac.dxmt = dxmt::Applied {
+        dll_dir: Some(PathBuf::from("/tools/dxmt/dxmt-v0.60-builtin")),
+        dlls: vec![
+            "d3d10core".into(),
+            "d3d11".into(),
+            "dxgi".into(),
+            "winemetal".into(),
+        ],
+        unavailable: None,
+    };
     mac.metalfx = metalfx::Applied {
-        switch: Some("D3DM_ENABLE_METALFX"),
+        switch: Some("DXMT_ENABLE_NVEXT"),
         unavailable: None,
     };
     let with_metalfx = compose_env(&app, windows, &mac);
-    assert_eq!(with_metalfx["D3DM_ENABLE_METALFX"], "1");
+    assert_eq!(
+        with_metalfx["WINEDLLPATH"],
+        "/tools/dxmt/dxmt-v0.60-builtin"
+    );
+    assert_eq!(with_metalfx["DXMT_ENABLE_NVEXT"], "1");
     let overrides = &with_metalfx["WINEDLLOVERRIDES"];
-    assert!(overrides.contains("nvngx=n") && overrides.contains("dinput8=n,b"));
+    assert!(
+        overrides.contains("d3d11=b")
+            && overrides.contains("dxgi=b")
+            && overrides.contains("winemetal=b")
+            && overrides.contains("nvngx=n")
+            && overrides.contains("nvapi64=n")
+            && overrides.contains("dinput8=n,b"),
+        "{overrides}"
+    );
 
     // An AppImage FUSE can't mount unpacks itself, unless the game's
     // variables say otherwise.

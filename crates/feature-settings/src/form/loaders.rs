@@ -194,11 +194,16 @@ impl SettingsForm {
             return;
         }
         for spec in self.fields.clone() {
-            let FieldKind::Custom(CustomKind::ToolVersion(tool)) = spec.kind else {
-                continue;
-            };
             let path = spec.path;
-            let task = irori_ui::run(cx, irori_runtime::tools::tool_versions(tool));
+            let task = match spec.kind {
+                FieldKind::Custom(CustomKind::ToolVersion(tool)) => {
+                    irori_ui::run(cx, irori_runtime::tools::tool_versions(tool))
+                }
+                FieldKind::Custom(CustomKind::DxmtVersion) => {
+                    irori_ui::run(cx, irori_runtime::dxmt::versions())
+                }
+                _ => continue,
+            };
             cx.spawn_in(window, async move |this, cx| {
                 let result = task.await;
                 this.update_in(cx, |this, window, cx| {
