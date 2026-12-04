@@ -231,6 +231,106 @@ pub fn normalize_release_date(raw: &str) -> Option<String> {
     None
 }
 
+/// Extracted directory components from an eXo LaunchBox `ApplicationPath`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GamePathParts {
+    pub shortcode: String,
+    pub lang_dir: Option<String>,
+    pub year_dir: Option<String>,
+    /// Matched config segment (e.g. `"!dos"`, `"!win9x"`, `"!rlp"`), when present.
+    pub matched_config_segment: Option<String>,
+}
+
+/// Whether `segment` is a 4-digit release year folder (e.g. `"1995"`).
+fn is_four_digit_year(segment: &str) -> bool {
+    segment.len() == 4
+        && segment.bytes().all(|b| b.is_ascii_digit())
+        && (segment.starts_with("19") || segment.starts_with("20"))
+}
+
+fn is_safe_segment(segment: &str) -> bool {
+    !segment.is_empty() && segment != "." && segment != ".."
+}
+
+/// Extract `(shortcode, optional_lang_dir, optional_year_dir)` from an eXo
+/// LaunchBox `ApplicationPath`.
+///
+/// Examples:
+/// - `eXo\eXoDOS\!dos\doom\DOOM (1993).bat` -> `shortcode="doom"`
+/// - `eXo\eXoDOS\!dos\!german\doom\DOOM (1993).bat` -> `shortcode="doom", lang_dir="!german"`
+/// - `eXo\eXoWin9x\!win9x\1995\Connect4 (1995)\Connect4 (1995).bat` (with `allow_year_subdir=true`)
+///   -> `shortcode="Connect4 (1995)", year_dir="1995"`
+/// - `eXo\eXoDOS\!dos\1939\1939 (1994).bat` -> `shortcode="1939", year_dir=None`
+pub fn extract_game_path_parts(
+    app_path: &str,
+    config_segments: &[&str],
+    subpath_marker: Option<&str>,
+    allow_year_subdir: bool,
+) -> Option<GamePathParts> {
+    let parts: Vec<&str> = app_path
+        .split(['\\', '/'])
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    if parts.contains(&"..") {
+        return None;
+    }
+
+    let found_seg = config_segments.iter().find_map(|seg| {
+        parts
+            .iter()
+            .position(|p| p.eq_ignore_ascii_case(seg))
+            .map(|idx| (idx, *seg))
+    });
+
+    let (start_idx, matched_config_segment) = match found_seg {
+        Some((idx, seg)) => (idx + 1, Some(seg.to_string())),
+        None => {
+            // Some packs (such as direct eXoDREAMM or eXoIF entries) point
+            // directly under `eXo/<Collection>/<game_dir>/<file>` without a
+            // `!<seg>` folder.
+            let marker = subpath_marker?;
+            let idx = parts.iter().position(|p| p.eq_ignore_ascii_case(marker))?;
+            (idx + 1, None)
+        }
+    };
+
+    let mut rest = parts.get(start_idx..)?;
+    // Need at least `<shortcode>/<script_or_file>`.
+    if rest.len() < 2 {
+        return None;
+    }
+
+    let mut lang_dir = None;
+    if rest[0].starts_with('!') && rest.len() >= 3 {
+        if !is_safe_segment(rest[0]) {
+            return None;
+        }
+        lang_dir = Some(rest[0].to_string());
+        rest = &rest[1..];
+    }
+
+    // Skip a 4-digit year directory ONLY when another directory follows it
+    // (`<year>/<title_dir>/<script>`), so a real 4-digit shortcode like `1939`
+    // (`1939/1939 (1994).bat`) survives intact.
+    let mut year_dir = None;
+    if allow_year_subdir && rest.len() >= 3 && is_four_digit_year(rest[0]) {
+        year_dir = Some(rest[0].to_string());
+        rest = &rest[1..];
+    }
+
+    let shortcode = rest.first().copied()?;
+    if !is_safe_segment(shortcode) {
+        return None;
+    }
+
+    Some(GamePathParts {
+        shortcode: shortcode.to_string(),
+        lang_dir,
+        year_dir,
+        matched_config_segment,
+    })
+}
+
 /// Extract `(shortcode, optional_lang_dir)` from an eXo LaunchBox `ApplicationPath`.
 ///
 /// Examples:
@@ -240,23 +340,8 @@ pub fn extract_shortcode_and_lang(
     app_path: &str,
     config_segment: &str,
 ) -> Option<(String, Option<String>)> {
-    let parts: Vec<&str> = app_path
-        .split(['\\', '/'])
-        .filter(|p| !p.is_empty() && *p != ".")
-        .collect();
-    let seg_idx = parts
-        .iter()
-        .position(|p| p.eq_ignore_ascii_case(config_segment))?;
-    let after = parts.get(seg_idx + 1..)?;
-    // Need at least `<shortcode>/<script>` after the segment.
-    if after.len() < 2 {
-        return None;
-    }
-    if after[0].starts_with('!') && after.len() >= 3 {
-        Some((after[1].to_string(), Some(after[0].to_string())))
-    } else {
-        Some((after[0].to_string(), None))
-    }
+    let parts = extract_game_path_parts(app_path, &[config_segment], None, false)?;
+    Some((parts.shortcode, parts.lang_dir))
 }
 
 /// Extract a short language tag (`"DE"`, `"ES"`, `"PL"`, ...) for non-English

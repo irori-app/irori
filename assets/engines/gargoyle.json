@@ -1,0 +1,63 @@
+{
+  "id": "gargoyle",
+  "name": "Gargoyle",
+  "license": "GPL-2.0-or-later",
+  "homepage": "https://ccxvii.net/gargoyle/",
+  "kind": "standalone",
+  "systems": [
+    "if"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "garglk/garglk",
+      "assets": {
+        "linux-x86_64": "^Gargoyle-x86_64\\.AppImage$",
+        "macos-aarch64": "^Gargoyle-[\\d.]+\\.dmg$",
+        "macos-x86_64": "^Gargoyle-[\\d.]+\\.dmg$",
+        "windows-x86_64": "^gargoyle-[\\d.]+-windows-x86_64\\.zip$",
+        "windows-aarch64": "^gargoyle-[\\d.]+-windows-aarch64\\.zip$"
+      }
+    },
+    {
+      "type": "flatpak",
+      "id": "io.github.garglk.Gargoyle"
+    },
+    {
+      "type": "path",
+      "names": [
+        "gargoyle",
+        "gargoyle-free"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "Gargoyle.app"
+    },
+    {
+      "type": "windows",
+      "paths": [
+        "%ProgramFiles%\\Gargoyle\\gargoyle.exe"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "Gargoyle*.AppImage",
+      "gargoyle"
+    ],
+    "macos": [
+      "Gargoyle.app"
+    ],
+    "windows": [
+      "gargoyle.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      "{rom}"
+    ]
+  },
+  "options": [],
+  "exitHotkey": "Ctrl+Q"
+}

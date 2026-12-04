@@ -2,23 +2,26 @@
 
 The SVG files in this folder are vector marks for the consoles and platforms listed in `assets/engines/systems.json`. They belong to their respective trademark owners; showing them identifies each emulated platform inside Irori and implies no endorsement.
 
-All files except `scummvm.svg` were sourced from [Wikimedia Commons](https://commons.wikimedia.org) under Public Domain (`PD-textlogo` / `PD-shape`). `scummvm.svg` comes from the official [ScummVM](https://github.com/scummvm/scummvm) repository (`icons/scummvm.svg`, GPL-3.0-or-later).
+All files except `scummvm.svg`, `apple2gs.svg`, `dreamm.svg`, `if.svg`, and `win9x.svg` were sourced from [Wikimedia Commons](https://commons.wikimedia.org) under Public Domain (`PD-textlogo` / `PD-shape`). `scummvm.svg` comes from the official [ScummVM](https://github.com/scummvm/scummvm) repository (`icons/scummvm.svg`, GPL-3.0-or-later). `apple2gs.svg`, `dreamm.svg`, `if.svg`, and `win9x.svg` are original monochrome vector glyphs created for Irori (GPL-3.0-or-later).
 
 Each file has its root `viewBox` and intrinsic raster dimensions normalized for crisp GPUI rendering, and monochrome dark lettering is mapped to `currentColor` so marks remain legible across both light and dark themes.
 
 | File | Platform | Source | License |
 | --- | --- | --- | --- |
 | `3ds.svg` | Nintendo 3DS | Wikimedia Commons (`File:Nintendo_3DS_logo.svg`) | Public domain |
+| `apple2gs.svg` | Apple IIGS | Original Irori vector mark | GPL-3.0-or-later |
 | `arcade.svg` | Arcade (MAME) | Wikimedia Commons (`File:MAMELogo.svg`) | Public domain |
 | `doom.svg` | DOOM | Wikimedia Commons (`File:Doom_–_Game’s_logo.svg`) | Public domain |
 | `dos.svg` | MS-DOS | Wikimedia Commons (`File:MS-DOS_logo.svg`) | Public domain |
 | `dreamcast.svg` | Dreamcast | Wikimedia Commons (`File:Dreamcast_logo.svg`) | Public domain |
+| `dreamm.svg` | DREAMM | Original Irori vector mark | GPL-3.0-or-later |
 | `gamecube.svg` | GameCube | Wikimedia Commons (`File:Nintendo_GameCube_Official_Logo.svg`) | Public domain |
 | `gamegear.svg` | Game Gear | Wikimedia Commons (`File:Game_gear_us-jp_logo.svg`) | Public domain |
 | `gb.svg` | Game Boy | Wikimedia Commons (`File:Nintendo_Game_Boy_Logo.svg`) | Public domain |
 | `gba.svg` | Game Boy Advance | Wikimedia Commons (`File:Game_Boy_Advance_logo.svg`) | Public domain |
 | `gbc.svg` | Game Boy Color | Wikimedia Commons (`File:Game_Boy_Color_logo.svg`) | Public domain |
 | `genesis.svg` | Mega Drive / Genesis | Wikimedia Commons (`File:Sega_genesis_logo.svg`) | Public domain |
+| `if.svg` | Interactive Fiction | Original Irori vector mark | GPL-3.0-or-later |
 | `n64.svg` | Nintendo 64 | Wikimedia Commons (`File:Nintendo_64_wordmark.svg`) | Public domain |
 | `nds.svg` | Nintendo DS | Wikimedia Commons (`File:Nintendo_DS_Logo.svg`) | Public domain |
 | `nes.svg` | Nintendo Entertainment System | Wikimedia Commons (`File:NES_logo.svg`) | Public domain |
@@ -38,4 +41,5 @@ Each file has its root `viewBox` and intrinsic raster dimensions normalized for 
 | `wii.svg` | Wii | Wikimedia Commons (`File:Wii.svg`) | Public domain |
 | `wiiu.svg` | Wii U | Wikimedia Commons (`File:WiiU.svg`) | Public domain |
 | `win3x.svg` | Windows 3.x | Wikimedia Commons (`File:Windows_logo_-_1992.svg`) | Public domain |
+| `win9x.svg` | Windows 9x | Original Irori vector mark | GPL-3.0-or-later |
 | `xbox.svg` | Xbox | Wikimedia Commons (`File:Xbox_Logo.svg`) | Public domain |
