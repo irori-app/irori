@@ -405,31 +405,15 @@ fn composes_variables_in_the_launch_s_order() {
     // DLSS through MetalFX + DXMT: WINEDLLPATH_DXMT is set, DXMT's graphics
     // DLLs are forced to builtin, and MetalFX's NVIDIA DLLs override after.
     let mut mac = facts(Some(wine(false)));
-    mac.dxmt = dxmt::Applied {
-        dll_dir: Some("/tools/dxmt/dxmt-v0.60-builtin".into()),
-        dlls: ["d3d10core", "d3d11", "dxgi", "winemetal"]
-            .map(Into::into)
-            .into(),
-        unavailable: None,
-    };
-    mac.metalfx = metalfx::Applied {
-        switch: Some("DXMT_ENABLE_NVEXT"),
-        unavailable: None,
-    };
+    mac.dxmt.dll_dir = Some("/tools/dxmt/dxmt-v0.60-builtin".into());
+    mac.metalfx.switch = Some("DXMT_ENABLE_NVEXT");
     let m = compose_env(&app, windows, &mac);
     assert_eq!(m["WINEDLLPATH_DXMT"], "/tools/dxmt/dxmt-v0.60-builtin");
     assert!(!m.contains_key("WINEDLLPATH_PREPEND") && !m.contains_key("WINEDLLPATH"));
     assert_eq!(m["DXMT_ENABLE_NVEXT"], "1");
     let ov = &m["WINEDLLOVERRIDES"];
-    let want = [
-        "d3d11=b",
-        "dxgi=b",
-        "winemetal=b",
-        "nvngx=n,b",
-        "nvapi64=n,b",
-        "dinput8=n,b",
-    ];
-    assert!(want.iter().all(|s| ov.contains(s)), "{ov}");
+    let want = "d3d11=b dxgi=b winemetal=b nvngx=n,b nvapi64=n,b dinput8=n,b";
+    assert!(want.split(' ').all(|s| ov.contains(s)), "{ov}");
 
     // An AppImage FUSE can't mount unpacks itself, unless the game's
     // variables say otherwise.
