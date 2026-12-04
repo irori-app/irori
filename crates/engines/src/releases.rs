@@ -387,10 +387,10 @@ fn from_page(body: &str, pattern: &str, base: &str) -> Result<Vec<Release>> {
     Ok(re
         .captures_iter(body)
         .filter_map(|c| {
-            let link = c.get(0)?.as_str();
+            let link = c.get(0)?.as_str().replace('\\', "/");
             let version = c.name("version")?.as_str().replace('_', ".");
             let url = if link.starts_with("http") {
-                link.to_string()
+                link
             } else {
                 format!("{base}{link}")
             };
@@ -428,6 +428,24 @@ mod tests {
         assert_eq!(compare_versions("1.21.0", "1.9.0"), Ordering::Greater);
         assert_eq!(compare_versions("2025-01-02", "2025-10-01"), Ordering::Less);
         assert_eq!(compare_versions("2509", "2506"), Ordering::Greater);
+    }
+
+    #[test]
+    fn from_page_normalizes_backslash_links_for_dreamm() {
+        let html = r#"<a href='releases\dreamm-4.0-linux-x64.tgz'>Linux</a>"#;
+        let found = from_page(
+            html,
+            r"releases[/\\]dreamm-(?P<version>[\d.]+)-linux-x64\.tgz",
+            "https://aarongiles.com/dreamm/",
+        )
+        .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].version, "4.0");
+        assert_eq!(
+            found[0].url,
+            "https://aarongiles.com/dreamm/releases/dreamm-4.0-linux-x64.tgz"
+        );
+        assert_eq!(found[0].file_name, "dreamm-4.0-linux-x64.tgz");
     }
 
     #[test]

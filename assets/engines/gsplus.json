@@ -1,0 +1,74 @@
+{
+  "id": "gsplus",
+  "name": "GSplus",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://apple2.gs/plus/",
+  "kind": "standalone",
+  "systems": [
+    "apple2gs"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "digarok/gsplus",
+      "assets": {
+        "linux-x86_64": "^GSplus-[\\d.]+-Linux-x86_64\\.tar\\.gz$",
+        "linux-aarch64": "^GSplus-[\\d.]+-Linux-aarch64\\.tar\\.gz$",
+        "macos-aarch64": "^GSplus-[\\d.]+-macOS-universal\\.dmg$",
+        "macos-x86_64": "^GSplus-[\\d.]+-macOS-universal\\.dmg$",
+        "windows-x86_64": "^GSplus-[\\d.]+-win64\\.zip$"
+      }
+    },
+    {
+      "type": "path",
+      "names": [
+        "gsplus",
+        "GSplus"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "GSplus.app"
+    },
+    {
+      "type": "windows",
+      "paths": [
+        "%ProgramFiles%\\GSplus\\gsplus.exe"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "gsplus",
+      "GSplus"
+    ],
+    "macos": [
+      "GSplus.app",
+      "gsplus"
+    ],
+    "windows": [
+      "gsplus.exe",
+      "GSplus.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      {
+        "if": "fullscreen",
+        "args": [
+          "-fullscreen"
+        ]
+      },
+      "-cfg",
+      "{rom}"
+    ]
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "exitHotkey": "F4"
+}

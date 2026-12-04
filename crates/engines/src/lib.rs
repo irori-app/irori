@@ -86,6 +86,23 @@ pub const BUILT_IN: &[(&str, &str)] = &[
         include_str!("../../../assets/engines/dosbox-staging.json"),
     ),
     (
+        "dosbox-x",
+        include_str!("../../../assets/engines/dosbox-x.json"),
+    ),
+    ("86box", include_str!("../../../assets/engines/86box.json")),
+    (
+        "gsplus",
+        include_str!("../../../assets/engines/gsplus.json"),
+    ),
+    (
+        "dreamm",
+        include_str!("../../../assets/engines/dreamm.json"),
+    ),
+    (
+        "gargoyle",
+        include_str!("../../../assets/engines/gargoyle.json"),
+    ),
+    (
         "uzdoom",
         include_str!("../../../assets/engines/uzdoom.json"),
     ),
@@ -508,5 +525,104 @@ mod tests {
                 "{asset}"
             );
         }
+    }
+
+    #[test]
+    fn exo_collection_engine_manifests_match_official_release_assets() {
+        let _ = test_root("exo-manifests");
+        let cases: &[(&str, Os, &str, &str)] = &[
+            (
+                "dosbox-x",
+                Os::Macos,
+                "aarch64",
+                "dosbox-x-macosx-arm64-2026.12.01.zip",
+            ),
+            (
+                "dosbox-x",
+                Os::Windows,
+                "x86_64",
+                "dosbox-x-vsbuild-win64-2026.12.01-portable.zip",
+            ),
+            (
+                "86box",
+                Os::Linux,
+                "x86_64",
+                "86Box-Linux-x86_64-b9001.AppImage",
+            ),
+            (
+                "86box",
+                Os::Linux,
+                "aarch64",
+                "86Box-NDR-Linux-arm64-b9001.AppImage",
+            ),
+            (
+                "86box",
+                Os::Macos,
+                "aarch64",
+                "86Box-macOS-x86_64+arm64-b9001.zip",
+            ),
+            ("86box", Os::Windows, "x86_64", "86Box-Windows-64-b9001.zip"),
+            (
+                "gsplus",
+                Os::Linux,
+                "x86_64",
+                "GSplus-1.38.0-Linux-x86_64.tar.gz",
+            ),
+            (
+                "gsplus",
+                Os::Macos,
+                "aarch64",
+                "GSplus-1.38.0-macOS-universal.dmg",
+            ),
+            ("gsplus", Os::Windows, "x86_64", "GSplus-1.38.0-win64.zip"),
+            ("gargoyle", Os::Linux, "x86_64", "Gargoyle-x86_64.AppImage"),
+            ("gargoyle", Os::Macos, "aarch64", "Gargoyle-2026.2.dmg"),
+            (
+                "gargoyle",
+                Os::Windows,
+                "x86_64",
+                "gargoyle-2026.2-windows-x86_64.zip",
+            ),
+            (
+                "dreamm",
+                Os::Linux,
+                "x86_64",
+                r"releases\dreamm-4.0-linux-x64.tgz",
+            ),
+            (
+                "dreamm",
+                Os::Macos,
+                "aarch64",
+                r"releases\dreamm-4.0-macos.dmg",
+            ),
+            (
+                "dreamm",
+                Os::Windows,
+                "x86_64",
+                r"releases\dreamm-4.0-win32-x64.zip",
+            ),
+        ];
+        for &(id, os, arch, asset) in cases {
+            let m = engine(id).unwrap_or_else(|| panic!("missing manifest {id}"));
+            let host = Host { os, arch };
+            let pattern = m
+                .sources
+                .iter()
+                .find_map(|s| s.asset_for(host))
+                .unwrap_or_else(|| panic!("{id} missing asset pattern for {os:?} {arch}"));
+            assert!(
+                regex::Regex::new(pattern).unwrap().is_match(asset),
+                "{id}: pattern {pattern} did not match {asset}"
+            );
+        }
+
+        // DOSBox-X supports 1-click Flathub install on Linux when flatpak is present.
+        let dosbox_x = engine("dosbox-x").unwrap();
+        let linux_x64 = Host {
+            os: Os::Linux,
+            arch: "x86_64",
+        };
+        assert!(dosbox_x.installable_via_flatpak(linux_x64, true));
+        assert!(!dosbox_x.installable_via_flatpak(linux_x64, false));
     }
 }

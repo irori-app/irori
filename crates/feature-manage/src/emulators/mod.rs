@@ -100,7 +100,11 @@ pub(super) const SHOWCASE_ORDER: &[&str] = &[
     "arcade",
     "dos",
     "win3x",
+    "win9x",
+    "apple2gs",
+    "dreamm",
     "scummvm",
+    "if",
     "doom",
 ];
 
@@ -176,7 +180,7 @@ fn platform_display_name(sys: &systems::System) -> SharedString {
 fn platform_logo_box(id: &str) -> (Rems, Rems) {
     match id {
         "psx" | "dreamcast" | "switch" | "xbox" | "gamegear" | "pce" | "dos" | "win3x"
-        | "scummvm" => (rems(5.5), rems(3.75)),
+        | "win9x" | "apple2gs" | "dreamm" | "if" | "scummvm" => (rems(5.5), rems(3.75)),
         "ps2" | "ps3" | "ps4" | "ps5" | "psp" | "psvita" | "gba" | "nds" | "3ds" | "n64"
         | "snes" | "gamecube" | "gb" | "gbc" | "genesis" | "nes" | "wiiu" | "sms" | "segacd"
         | "arcade" | "doom" => (rems(10.0), rems(3.5)),
