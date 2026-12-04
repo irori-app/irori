@@ -747,6 +747,9 @@ impl LibraryView {
         if let Some(sort) = prefs.sort {
             target.sort = sort;
         }
+        if let Some(provider) = prefs.score_provider {
+            target.score_provider = provider;
+        }
         if let Some(desc) = prefs.descending {
             target.descending = desc;
         }
@@ -774,6 +777,7 @@ impl LibraryView {
         self.suppress_filter_sync = false;
 
         self.restore_tab_visuals(&tab, window, cx);
+        self.on_score_sort_changed(cx);
         cx.notify();
     }
 
@@ -788,6 +792,7 @@ impl LibraryView {
         if self.suppress_filter_sync {
             return;
         }
+        self.on_score_sort_changed(cx);
         let filter = filters.read(cx).filter().clone();
         let smart_ids = {
             let user = &models(cx).library.read(cx).user;
@@ -804,9 +809,11 @@ impl LibraryView {
                     .cloned()
                     .unwrap_or_default();
                 let expected_sort = cur.sort.unwrap_or(default_f.sort);
+                let expected_provider = cur.score_provider.unwrap_or(default_f.score_provider);
                 let expected_desc = cur.descending.unwrap_or(default_f.descending);
                 let expected_group = cur.group.unwrap_or(default_f.group);
                 if filter.sort != expected_sort
+                    || filter.score_provider != expected_provider
                     || filter.descending != expected_desc
                     || filter.group != expected_group
                 {
@@ -815,6 +822,7 @@ impl LibraryView {
                             |v| {
                                 v.update_prefs(&tab, |p| {
                                     p.sort = Some(filter.sort);
+                                    p.score_provider = Some(filter.score_provider);
                                     p.descending = Some(filter.descending);
                                     p.group = Some(filter.group);
                                 });

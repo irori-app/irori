@@ -319,3 +319,109 @@ fn date_and_score_sorts_put_unknowns_last() {
         ["Alpha", "Beta", "Gamma"]
     );
 }
+
+#[test]
+fn provider_score_sorting_is_strict_with_no_fallback_and_none_at_end() {
+    let mut a = GameInfo {
+        runner: Some(Runner::Steam),
+        app_name: "a".into(),
+        title: "Alpha".into(),
+        rating: Some(99),
+        scores: irori_core::ReviewScores {
+            metacritic: Some(80),
+            opencritic: None,
+            igdb: Some(92),
+        },
+        ..Default::default()
+    }
+    .finalize();
+    a.is_installed = true;
+    let b = GameInfo {
+        runner: Some(Runner::Gog),
+        app_name: "b".into(),
+        title: "Beta".into(),
+        rating: Some(60),
+        scores: irori_core::ReviewScores {
+            metacritic: Some(95),
+            opencritic: Some(85),
+            igdb: None,
+        },
+        ..Default::default()
+    }
+    .finalize();
+    let c = GameInfo {
+        runner: Some(Runner::Legendary),
+        app_name: "c".into(),
+        title: "Gamma".into(),
+        rating: Some(98),
+        scores: irori_core::ReviewScores {
+            metacritic: None,
+            opencritic: Some(91),
+            igdb: Some(75),
+        },
+        ..Default::default()
+    }
+    .finalize();
+    let lib = snapshot(vec![Arc::new(a), Arc::new(b), Arc::new(c)]);
+    let user = UserData::default();
+    let none = HashSet::new();
+    let order = |score_provider: ScoreProvider, descending: bool| -> Vec<String> {
+        LibraryFilter {
+            sort: LibrarySort::Score,
+            score_provider,
+            descending,
+            ..Default::default()
+        }
+        .apply(&lib, &user, &none)
+        .iter()
+        .map(|g| g.title.clone())
+        .collect()
+    };
+
+    // Default uses aggregated `rating`: Alpha (99), Gamma (98), Beta (60).
+    assert_eq!(
+        order(ScoreProvider::Default, false),
+        ["Alpha", "Gamma", "Beta"]
+    );
+
+    // Metacritic: Beta (95), Alpha (80), Gamma (None -> end, despite rating 98!).
+    assert_eq!(
+        order(ScoreProvider::Metacritic, false),
+        ["Beta", "Alpha", "Gamma"]
+    );
+    assert_eq!(
+        order(ScoreProvider::Metacritic, true),
+        ["Alpha", "Beta", "Gamma"]
+    );
+
+    // OpenCritic: Gamma (91), Beta (85), Alpha (None -> end, despite rating 99!).
+    assert_eq!(
+        order(ScoreProvider::OpenCritic, false),
+        ["Gamma", "Beta", "Alpha"]
+    );
+    assert_eq!(
+        order(ScoreProvider::OpenCritic, true),
+        ["Beta", "Gamma", "Alpha"]
+    );
+
+    // IGDB: Alpha (92), Gamma (75), Beta (None -> end, despite MC 95!).
+    assert_eq!(
+        order(ScoreProvider::Igdb, false),
+        ["Alpha", "Gamma", "Beta"]
+    );
+    assert_eq!(order(ScoreProvider::Igdb, true), ["Gamma", "Alpha", "Beta"]);
+
+    // CamelCase serde roundtrip and unknown fallback.
+    let val = serde_json::to_value(ScoreProvider::OpenCritic).unwrap();
+    assert_eq!(val, serde_json::json!("openCritic"));
+    assert_eq!(
+        serde_json::from_value::<ScoreProvider>(val).unwrap(),
+        ScoreProvider::OpenCritic
+    );
+    assert_eq!(
+        serde_json::from_str::<ScoreProvider>(r#""futureSource""#).unwrap(),
+        ScoreProvider::Default
+    );
+    let default_json = serde_json::to_value(LibraryFilter::default()).unwrap();
+    assert!(default_json.get("score_provider").is_none());
+}

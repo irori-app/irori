@@ -195,6 +195,65 @@ impl LibrarySort {
     }
 }
 
+/// Which review score source to sort and display when sorting by score.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScoreProvider {
+    Metacritic,
+    OpenCritic,
+    Igdb,
+    /// Existing aggregated score (`GameInfo::rating`). Last so unknown values
+    /// written by a newer Irori fall back cleanly.
+    #[default]
+    #[serde(other)]
+    Default,
+}
+
+impl ScoreProvider {
+    pub const ALL: [ScoreProvider; 4] = [
+        ScoreProvider::Default,
+        ScoreProvider::Metacritic,
+        ScoreProvider::OpenCritic,
+        ScoreProvider::Igdb,
+    ];
+
+    pub fn is_default(&self) -> bool {
+        *self == ScoreProvider::Default
+    }
+
+    /// Score for `game` under this provider. Specific providers never fall
+    /// back to `GameInfo::rating` or other providers.
+    pub fn score_of(self, game: &GameInfo) -> Option<u8> {
+        match self {
+            ScoreProvider::Default => game.rating,
+            ScoreProvider::Metacritic => game.scores.metacritic,
+            ScoreProvider::OpenCritic => game.scores.opencritic,
+            ScoreProvider::Igdb => game.scores.igdb,
+        }
+    }
+
+    /// Short badge prefix shown on grid cards and list rows for specific
+    /// providers (`"MC"`, `"OC"`, `"IGDB"`).
+    pub fn short_label(self) -> Option<&'static str> {
+        match self {
+            ScoreProvider::Default => None,
+            ScoreProvider::Metacritic => Some("MC"),
+            ScoreProvider::OpenCritic => Some("OC"),
+            ScoreProvider::Igdb => Some("IGDB"),
+        }
+    }
+
+    /// Untranslated provider brand name (or `"Any"` for [`Self::Default`]).
+    pub fn brand_name(self) -> &'static str {
+        match self {
+            ScoreProvider::Default => "Any",
+            ScoreProvider::Metacritic => "Metacritic",
+            ScoreProvider::OpenCritic => "OpenCritic",
+            ScoreProvider::Igdb => "IGDB",
+        }
+    }
+}
+
 /// Library view criteria. Persisted by the UI between sessions.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -214,6 +273,8 @@ pub struct LibraryFilter {
     pub category: Option<String>,
     pub updates_only: bool,
     pub sort: LibrarySort,
+    #[serde(default, skip_serializing_if = "ScoreProvider::is_default")]
+    pub score_provider: ScoreProvider,
     pub descending: bool,
 }
 
@@ -376,7 +437,10 @@ impl LibraryFilter {
             LibrarySort::InstalledFirst => games.sort_by_key(|g| !g.is_installed),
             LibrarySort::ReleaseDate => return known_first(games, self.descending, released),
             LibrarySort::DateAdded => return known_first(games, self.descending, added),
-            LibrarySort::Score => return known_first(games, self.descending, |g| g.rating),
+            LibrarySort::Score => {
+                let provider = self.score_provider;
+                return known_first(games, self.descending, |g| provider.score_of(g));
+            }
             // Never played and unrated games come last either way.
             LibrarySort::TimesPlayed => {
                 return known_first(games, self.descending, |g| {
