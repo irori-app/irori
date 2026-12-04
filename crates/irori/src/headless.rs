@@ -40,8 +40,11 @@ pub const HELP: &str = "Commands (run without opening a window):
   irori import-playnite               Import the games and playtime of Playnite (Windows)
   irori refresh                       Refresh every store's library
   irori list [--installed]            List the library
-  irori list --json                   Installed games as JSON: folders, programs,
-                                      Wine prefixes and builds (for other tools)
+  irori list --json [--include-clients]
+                                      Installed games as JSON: folders, programs,
+                                      Wine prefixes, builds and local art paths
+                                      (--include-clients adds Steam and other
+                                      launchers' games)
   irori info <runner>/<app> [--platform windows|linux]
                                       Show download size, languages, DLCs and builds
   irori playtime <runner>/<app>       Show recorded playtime (and GOG's server total)
@@ -58,8 +61,41 @@ pub const HELP: &str = "Commands (run without opening a window):
   irori displays [--json]             Show the displays: modes, HDR and VRR (--json:
                                       for other tools)";
 
+/// Parsed options for `irori list`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct ListArgs {
+    installed: bool,
+    json: bool,
+    include_clients: bool,
+}
+
+fn parse_list_args(args: &[String]) -> std::result::Result<ListArgs, String> {
+    let mut opts = ListArgs::default();
+    for arg in args {
+        match arg.as_str() {
+            "--installed" => opts.installed = true,
+            "--json" => opts.json = true,
+            "--include-clients" => opts.include_clients = true,
+            a if a.starts_with('-') => return Err(format!("unknown option '{a}'")),
+            a => return Err(format!("unexpected argument '{a}'")),
+        }
+    }
+    Ok(opts)
+}
+
 /// Run a headless command. Returns the process exit code.
 pub fn run(args: &[String]) -> Result<i32> {
+    let list_args = if args.first().map(String::as_str) == Some("list") {
+        match parse_list_args(&args[1..]) {
+            Ok(parsed) => Some(parsed),
+            Err(msg) => {
+                eprintln!("irori list: {msg}");
+                return Ok(2);
+            }
+        }
+    } else {
+        None
+    };
     let backend = Backend::start_headless(crate::stores::build)?;
     let rt = backend.runtime();
     rt.block_on(async {
@@ -93,12 +129,22 @@ pub fn run(args: &[String]) -> Result<i32> {
                 println!("{} games", backend.library().len());
                 Ok(0)
             }
-            "list" if args.iter().any(|a| a == "--json") => {
-                let export = crate::export::collect(&backend).await;
-                println!("{}", serde_json::to_string_pretty(&export)?);
-                Ok(0)
+            "list" => {
+                let opts = list_args.unwrap_or_default();
+                if opts.json {
+                    let export = crate::export::collect(
+                        &backend,
+                        crate::export::CollectOptions {
+                            include_clients: opts.include_clients,
+                        },
+                    )
+                    .await;
+                    println!("{}", serde_json::to_string_pretty(&export)?);
+                    Ok(0)
+                } else {
+                    list(&backend, opts.installed)
+                }
             }
-            "list" => list(&backend, args.iter().any(|a| a == "--installed")),
             "sunshine-sync" => {
                 let report = if args.iter().any(|a| a == "--remove") {
                     backend.remove_from_sunshine().await?
@@ -636,5 +682,55 @@ mod tests {
         assert_eq!(preferred_language(&langs, "de").as_deref(), Some("de-DE"));
         assert_eq!(preferred_language(&langs, "fr").as_deref(), Some("en-US"));
         assert_eq!(preferred_language(&[], "fr"), None);
+    }
+
+    #[test]
+    fn parses_list_arguments_and_rejects_unknown_flags() {
+        let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        assert_eq!(parse_list_args(&[]).unwrap(), ListArgs::default());
+        assert_eq!(
+            parse_list_args(&args(&["--installed"])).unwrap(),
+            ListArgs {
+                installed: true,
+                json: false,
+                include_clients: false,
+            }
+        );
+        assert_eq!(
+            parse_list_args(&args(&["--json"])).unwrap(),
+            ListArgs {
+                installed: false,
+                json: true,
+                include_clients: false,
+            }
+        );
+        assert_eq!(
+            parse_list_args(&args(&["--json", "--include-clients"])).unwrap(),
+            ListArgs {
+                installed: false,
+                json: true,
+                include_clients: true,
+            }
+        );
+        assert_eq!(
+            parse_list_args(&args(&["--include-clients", "--json", "--installed"])).unwrap(),
+            ListArgs {
+                installed: true,
+                json: true,
+                include_clients: true,
+            }
+        );
+        assert!(parse_list_args(&args(&["--bogus"])).is_err());
+        assert!(parse_list_args(&args(&["-x"])).is_err());
+        assert!(parse_list_args(&args(&["extra"])).is_err());
+        assert!(HELP.contains("--include-clients"));
+    }
+
+    #[test]
+    fn list_unknown_flag_exits_with_code_2() {
+        let code = run(&["list".into(), "--bogus".into()]).unwrap();
+        assert_eq!(code, 2);
+        let code = run(&["list".into(), "--json".into(), "--nope".into()]).unwrap();
+        assert_eq!(code, 2);
     }
 }
