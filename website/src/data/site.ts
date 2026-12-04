@@ -11,11 +11,10 @@ export const DISCORD = 'https://discord.gg/SxqY7ExZxY'
 /** Irori's AlternativeTo listing; the query string is the one their badge code uses. */
 export const ALTERNATIVETO = 'https://alternativeto.net/software/irori/about/?utm_source=badge&utm_medium=referral'
 
-/** Measured on Irori 1.1.0 on Linux with an empty profile and the window open (docs/BENCHMARKS.md). Heroic from 0.2.0 comparison baseline. */
+/** Measured performance figures highlighted on the home page (see docs/BENCHMARKS.md). Heroic from 0.2.0 comparison baseline. */
 export const MEASURED = {
-  memoryMiB: 122,
-  idleCpu: 0,
-  binaryMB: 108,
+  memoryMiB: 150,
+  idleCpu: 0.1,
   languages: 19,
   heroicMiB: 478,
   heroicProcesses: 7,

@@ -33,7 +33,6 @@ const guides = (await entries('guides', locale)).slice(0, 4)
 const figures = [
   { value: MEASURED.memoryMiB, unit: 'MiB', label: h.performance.figures.memory },
   { value: MEASURED.idleCpu, unit: '%', label: h.performance.figures.cpu },
-  { value: MEASURED.binaryMB, unit: 'MB', label: h.performance.figures.binary },
   { value: MEASURED.languages, unit: '', label: h.performance.figures.languages },
 ]
 const platforms = [
@@ -222,7 +221,7 @@ const website = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'I
       <h2 id="numbers-title" class="section-title">{h.performance.title}</h2>
       <p class="text-smoke">{h.performance.body}</p>
     </div>
-    <dl class="lattice grid grid-cols-2 lg:grid-cols-4">
+    <dl class="lattice grid grid-cols-1 sm:grid-cols-3">
       {
         figures.map((figure) => (
           <div class="flex min-w-0 flex-col gap-2 bg-ash p-5 sm:p-7">
