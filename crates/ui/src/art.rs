@@ -415,11 +415,15 @@ impl ArtStore {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
                 store.ambient_pending.remove(&key);
+                let flush_now = store.ambient_pending.is_empty();
+                if flush_now && store.pending.is_empty() {
+                    release_freed_memory(cx);
+                }
                 let ambient = result
                     .inspect_err(|e| tracing::debug!("ambient art {key}: {e:#}"))
                     .ok();
                 store.ambient.insert(key, ambient);
-                store.notify_batched(store.ambient_pending.is_empty(), cx);
+                store.notify_batched(flush_now, cx);
             });
         })
         .detach();
@@ -523,16 +527,10 @@ fn aspect_of(width: u32, height: u32) -> Option<f32> {
     (width > 0 && height > 0).then(|| height as f32 / width as f32)
 }
 
-/// Hand memory freed by a batch of decodes back to the system. glibc keeps
-/// it otherwise; `malloc_trim` walks every arena, so run it off the UI thread.
+/// Hand memory freed by a batch of decodes back to the system. Runs off the UI
+/// thread so allocator collection and glibc trimming stay off the render path.
 fn release_freed_memory(cx: &App) {
-    backend(cx).spawn_blocking(|| {
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        // SAFETY: malloc_trim only releases free pages; it is thread-safe.
-        unsafe {
-            libc::malloc_trim(0);
-        }
-    });
+    backend(cx).spawn_blocking(irori_core::util::release_freed_memory);
 }
 
 /// The original of `url` on disk, downloading it on first use. A local
