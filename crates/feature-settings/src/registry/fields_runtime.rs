@@ -300,16 +300,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .tag(Verbatim("macOS"))
     .help("settings.field.use_dxmt.help")
     .tooltip("settings.field.use_dxmt.tip")
-    .keywords(&[
-        "dxmt",
-        "directx",
-        "d3d10",
-        "d3d11",
-        "metal",
-        "winemetal",
-        "sikarugir",
-        "mac",
-    ]),
+    .keywords(&["dxmt", "d3d10", "d3d11", "metal", "winemetal", "sikarugir"]),
     game(
         "iroriDxmtVersion",
         "settings.field.dxmt_version.label",
@@ -965,4 +956,24 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     ])
     .needs(&[Need::Linux, Need::NvidiaDriver, Need::WindowsGame])
     .requires(NEEDS_NVAPI),
+    game(
+        "iroriDlssUpgrade",
+        "settings.field.dlss_upgrade.label",
+        Gpu,
+        "settings.group.upscalers",
+        Toggle,
+    )
+    .tooltip("settings.field.dlss_upgrade.tip")
+    .tag(Verbatim("Proton"))
+    .keywords(&["dlss", "proton_dlss_upgrade", "nvidia"]),
+    game(
+        "iroriDlssIndicator",
+        "settings.field.dlss_indicator.label",
+        Gpu,
+        "settings.group.upscalers",
+        Toggle,
+    )
+    .tooltip("settings.field.dlss_indicator.tip")
+    .tag(Verbatim("Proton"))
+    .keywords(&["dlss", "proton_dlss_indicator", "overlay"]),
 ];

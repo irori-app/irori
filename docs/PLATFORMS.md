@@ -79,15 +79,20 @@ left alone (`irori_core::home_rename`, turned on by `main.rs` only).
 DXMT (a game's Wine › Graphics translation, `iroriUseDxmt` and `iroriDxmtVersion`)
 downloads [`3Shain/dxmt`](https://github.com/3Shain/dxmt/releases) `-builtin`
 tarballs (`x86_64-unix/winemetal.so`, `x86_64-windows/*.dll`, and
-`i386-windows/*.dll`) into `<tools>/dxmt` and wires them into standalone Wine and
-Sikarugir launches through `WINEDLLPATH_PREPEND`, `WINEDLLPATH`, and builtin
-(`=b`) `WINEDLLOVERRIDES` without overwriting `d3d11.dll`, `dxgi.dll`, or
-`d3d10core.dll` in `system32` (only DXMT's builtin `winemetal.dll` is registered
-in the prefix's `system32` and `syswow64` and tracked in `.irori-dxmt.json` so
-Wine's PE loader discovers it and disabling DXMT removes it cleanly). It skips
-CrossOver bottles and D3DMetal builds (Game Porting Toolkit, Whisky) to avoid
-conflicts, and overrides stale native DXVK entries for DXMT's DLLs. When
-`iroriMetalFxDlss` is also enabled, MetalFX picks up DXMT's `nvngx.dll` and
+`i386-windows/*.dll`) into `<tools>/dxmt` and wires them into compatible macOS
+Wine builds through `WINEDLLPATH_DXMT` and builtin (`=b`) `WINEDLLOVERRIDES`
+without overwriting `d3d11.dll`, `dxgi.dll`, or `d3d10core.dll` in `system32`
+(only DXMT's builtin `winemetal.dll` is registered in the prefix's `system32`
+and `syswow64` and tracked in `.irori-dxmt.json` so Wine's PE loader discovers
+it and disabling DXMT removes it cleanly). Before enabling DXMT, Irori checks
+that the selected Wine build's `ntdll.so` reads `WINEDLLPATH_DXMT` ahead of
+Wine's own builtin directory (as Sikarugir `WS12` engines do); builds that only
+read upstream `WINEDLLPATH` (such as Wine-Staging-macOS and Wine-Crossover
+23.7.1, where Wine's own `dll_dir` takes precedence over `WINEDLLPATH`),
+CrossOver bottles, and D3DMetal builds (Game Porting Toolkit, Whisky) are
+skipped with a status message explaining why. Stale native DXVK entries for
+DXMT's DLLs are overridden to builtin (`=b`). When `iroriMetalFxDlss` is also
+enabled on a DXMT-active launch, MetalFX picks up DXMT's `nvngx.dll` and
 `nvapi64.dll`, sets `DXMT_ENABLE_NVEXT=1`, and uses `=n,b` overrides so Wine
 loads DXMT's builtin-marked NVIDIA extension DLLs.
 

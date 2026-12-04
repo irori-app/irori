@@ -275,8 +275,8 @@ impl Applied {
             .find(|k| k.eq_ignore_ascii_case("WINEDLLOVERRIDES"))
             .cloned()
             .unwrap_or_else(|| "WINEDLLOVERRIDES".to_string());
-        // DXMT builds `nvngx.dll` and `-builtin` `nvapi64.dll` with `--builtin`,
-        // which Wine's `load_builtin()` rejects under pure `=n` (`LO_NATIVE`).
+        // DXMT builds `nvngx.dll` and `nvapi64.dll` with `--builtin`, which
+        // Wine's `load_builtin()` rejects under pure `=n`.
         let mode = if switch == "DXMT_ENABLE_NVEXT" {
             "n,b"
         } else {
@@ -327,23 +327,9 @@ pub fn planned(wine: &WineInstallation, enabled: bool) -> Applied {
     planned_with_dxmt(wine, None, enabled)
 }
 
-/// Bring the prefix in line with the game's DLSS-through-MetalFX setting.
-/// A build without the translation takes it back out, and says why when the
-/// game asks for it. macOS only.
+/// Bring the prefix in line with the game's DLSS-through-MetalFX setting,
+/// also checking an optional active DXMT directory (`dxmt_dir/x86_64-windows`).
 pub async fn apply(
-    app: &AppSettings,
-    settings: &GameSettings,
-    wc: &WineContext,
-    enabled: bool,
-    ctx: &OpContext,
-) -> Result<Applied> {
-    apply_with_dxmt(app, settings, wc, None, enabled, ctx).await
-}
-
-/// Like [`apply`], also considering an active Irori-managed DXMT directory
-/// (`dxmt_dir/x86_64-windows`) when locating `winemetal.dll`, `nvngx.dll`,
-/// and `nvapi64.dll`.
-pub async fn apply_with_dxmt(
     app: &AppSettings,
     settings: &GameSettings,
     wc: &WineContext,
@@ -504,15 +490,15 @@ mod tests {
         assert!(overrides.contains("_nvngx=n,b"), "{overrides}");
 
         let mut d3dm = EnvMap::new();
-        Applied {
+        let a = Applied {
             switch: Some("D3DM_ENABLE_METALFX"),
             unavailable: None,
-        }
-        .add_to(&mut d3dm);
+        };
+        a.add_to(&mut d3dm);
+        let o = &d3dm["WINEDLLOVERRIDES"];
         assert!(
-            d3dm["D3DM_ENABLE_METALFX"] == "1" && d3dm["WINEDLLOVERRIDES"].contains("nvapi64=n")
+            d3dm["D3DM_ENABLE_METALFX"] == "1" && o.contains("nvapi64=n") && !o.contains("n,b")
         );
-        assert!(!d3dm["WINEDLLOVERRIDES"].contains("nvapi64=n,b"));
     }
 
     #[test]

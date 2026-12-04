@@ -19,7 +19,6 @@ mod fields_app;
 mod fields_controller;
 mod fields_downloads;
 mod fields_general;
-mod fields_gpu_extra;
 mod fields_launch;
 mod fields_runtime;
 mod options;
@@ -43,7 +42,6 @@ const SECTIONS: &[&[FieldSpec]] = &[
     fields_app::APPEARANCE,
     fields_app::ADVANCED,
     fields_runtime::FIELDS,
-    fields_gpu_extra::FIELDS,
     fields_launch::FIELDS,
     fields_app::SAVES,
 ];
