@@ -1453,6 +1453,7 @@ impl WineManagerView {
         strip
             .id("wine-controls")
             .debug_selector(|| "wine-controls".into())
+            .flex_shrink_0()
             .into_any_element()
     }
 
@@ -1519,6 +1520,7 @@ impl WineManagerView {
                 };
                 let bar = seg_group(cx)
                     .w_full()
+                    .flex_shrink_0()
                     .child(
                         seg_button(
                             "wine-pane-installed",
@@ -1642,7 +1644,11 @@ impl Render for WineManagerView {
             .child(
                 CapsuleTab::new(t("manage.wine.tab.prefixes"))
                     .debug_selector("wine-tab-prefixes")
-                    .opt_badge(prefix_counts.map(|(total, _)| total.to_string().into()))
+                    .opt_badge(
+                        prefix_counts
+                            .filter(|(total, _)| *total > 0)
+                            .map(|(total, _)| total.to_string().into()),
+                    )
                     .opt_suffix(unused_dot),
             )
             .on_click(cx.listener(|this, ix: &usize, w, cx| {
@@ -1680,6 +1686,7 @@ impl Render for WineManagerView {
                 v_flex()
                     .id("wine-header")
                     .debug_selector(|| "wine-header".into())
+                    .flex_shrink_0()
                     .w_full()
                     .flex_shrink_0()
                     .px_6()

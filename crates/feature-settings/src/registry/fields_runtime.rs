@@ -319,16 +319,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .tag(Verbatim("macOS"))
     .help("settings.field.use_dxmt.help")
     .tooltip("settings.field.use_dxmt.tip")
-    .keywords(&[
-        "dxmt",
-        "directx",
-        "d3d10",
-        "d3d11",
-        "metal",
-        "winemetal",
-        "sikarugir",
-        "mac",
-    ]),
+    .keywords(&["dxmt", "d3d10", "d3d11", "metal", "winemetal", "sikarugir"]),
     game(
         "iroriDxmtVersion",
         "settings.field.dxmt_version.label",

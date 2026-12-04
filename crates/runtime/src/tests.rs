@@ -402,43 +402,34 @@ fn composes_variables_in_the_launch_s_order() {
     let umu = compose_env(&app, windows, &facts(Some(wine(true))));
     assert_eq!(umu["GAMEID"], "umu-123");
 
-    // DLSS through MetalFX + DXMT: WINEDLLPATH is prepended, DXMT's graphics
+    // DLSS through MetalFX + DXMT: WINEDLLPATH_DXMT is set, DXMT's graphics
     // DLLs are forced to builtin, and MetalFX's NVIDIA DLLs override after.
     let mut mac = facts(Some(wine(false)));
     mac.dxmt = dxmt::Applied {
-        dll_dir: Some(PathBuf::from("/tools/dxmt/dxmt-v0.60-builtin")),
-        dlls: vec![
-            "d3d10core".into(),
-            "d3d11".into(),
-            "dxgi".into(),
-            "winemetal".into(),
-        ],
+        dll_dir: Some("/tools/dxmt/dxmt-v0.60-builtin".into()),
+        dlls: ["d3d10core", "d3d11", "dxgi", "winemetal"]
+            .map(Into::into)
+            .into(),
         unavailable: None,
     };
     mac.metalfx = metalfx::Applied {
         switch: Some("DXMT_ENABLE_NVEXT"),
         unavailable: None,
     };
-    let with_metalfx = compose_env(&app, windows, &mac);
-    assert_eq!(
-        with_metalfx["WINEDLLPATH_PREPEND"],
-        "/tools/dxmt/dxmt-v0.60-builtin"
-    );
-    assert_eq!(
-        with_metalfx["WINEDLLPATH"],
-        "/tools/dxmt/dxmt-v0.60-builtin"
-    );
-    assert_eq!(with_metalfx["DXMT_ENABLE_NVEXT"], "1");
-    let overrides = &with_metalfx["WINEDLLOVERRIDES"];
-    assert!(
-        overrides.contains("d3d11=b")
-            && overrides.contains("dxgi=b")
-            && overrides.contains("winemetal=b")
-            && overrides.contains("nvngx=n,b")
-            && overrides.contains("nvapi64=n,b")
-            && overrides.contains("dinput8=n,b"),
-        "{overrides}"
-    );
+    let m = compose_env(&app, windows, &mac);
+    assert_eq!(m["WINEDLLPATH_DXMT"], "/tools/dxmt/dxmt-v0.60-builtin");
+    assert!(!m.contains_key("WINEDLLPATH_PREPEND") && !m.contains_key("WINEDLLPATH"));
+    assert_eq!(m["DXMT_ENABLE_NVEXT"], "1");
+    let ov = &m["WINEDLLOVERRIDES"];
+    let want = [
+        "d3d11=b",
+        "dxgi=b",
+        "winemetal=b",
+        "nvngx=n,b",
+        "nvapi64=n,b",
+        "dinput8=n,b",
+    ];
+    assert!(want.iter().all(|s| ov.contains(s)), "{ov}");
 
     // An AppImage FUSE can't mount unpacks itself, unless the game's
     // variables say otherwise.

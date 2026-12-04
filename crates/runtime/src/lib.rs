@@ -577,7 +577,7 @@ pub struct LaunchFacts {
     /// `APPIMAGE_EXTRACT_AND_RUN` for an AppImage program FUSE can't mount
     /// here, unless the game's own variables set it.
     pub appimage: Option<(String, String)>,
-    /// DXMT (`3Shain/dxmt`) on macOS: `WINEDLLPATH` and builtin DLL overrides.
+    /// DXMT (`3Shain/dxmt`) on macOS: `WINEDLLPATH_DXMT` and builtin DLL overrides.
     pub dxmt: dxmt::Applied,
     /// DLSS through MetalFX on macOS: the build's switch and DLL
     /// preferences.
@@ -641,11 +641,7 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
                 env::apply_dll_overrides(&mut vars, &auto_overrides);
             }
             env::apply_dll_overrides(&mut vars, &effective.dll_overrides);
-            facts.dxmt.add_to(
-                &mut vars,
-                host.get("WINEDLLPATH_PREPEND"),
-                host.get("WINEDLLPATH"),
-            );
+            facts.dxmt.add_to(&mut vars, host.get("WINEDLLPATH_DXMT"));
             facts.metalfx.add_to(&mut vars);
             if wc.uses_umu
                 && let Some(id) = &facts.umu_game_id
@@ -783,20 +779,16 @@ async fn gather_facts(
         Gather::Preview => {
             let wc = preview_wine_context(app, settings, target.game).await?;
             let (dxmt, metalfx) = if cfg!(target_os = "macos") {
-                let (wine, preview_settings) = (wc.wine.clone(), settings.clone());
+                let (w, s) = (wc.wine.clone(), settings.clone());
                 tokio::task::spawn_blocking(move || {
-                    let dxmt = dxmt::planned_in(&dxmt::dxmt_dir(), &wine, &preview_settings);
-                    let metalfx = metalfx::planned_with_dxmt(
-                        &wine,
-                        dxmt.dll_dir.as_deref(),
-                        preview_settings.metal_fx_dlss,
-                    );
-                    (dxmt, metalfx)
+                    let dx = dxmt::planned_in(&dxmt::dxmt_dir(), &w, &s);
+                    let fx = metalfx::planned_with_dxmt(&w, dx.dll_dir.as_deref(), s.metal_fx_dlss);
+                    (dx, fx)
                 })
                 .await
                 .unwrap_or_default()
             } else {
-                (dxmt::Applied::default(), metalfx::Applied::default())
+                Default::default()
             };
             (wc, dxmt, metalfx, Vec::new())
         }
@@ -881,16 +873,19 @@ async fn set_up_prefix(
         note(ctx, &format!("Could not change Retina mode: {e:#}"));
     }
     let dxmt = if cfg!(target_os = "macos") {
+        let mut step = |outcome| {
+            steps.push(PrepareStep {
+                label: "DXMT".into(),
+                outcome,
+                interactive: false,
+            });
+        };
         match Box::pin(dxmt::prepare(&wc.wine, &wc.prefix, &effective, ctx)).await {
             Ok(applied) => {
                 if let Some(why) = applied.unavailable {
                     note(ctx, why);
                 } else if applied.dll_dir.is_some() {
-                    steps.push(PrepareStep {
-                        label: "DXMT".into(),
-                        outcome: PrepareStepOutcome::Installed,
-                        interactive: false,
-                    });
+                    step(PrepareStepOutcome::Installed);
                 }
                 applied
             }
@@ -898,12 +893,7 @@ async fn set_up_prefix(
             Err(e) => {
                 let reason = format!("{e:#}");
                 note(ctx, &format!("Could not set up DXMT: {reason}"));
-                let outcome = PrepareStepOutcome::Failed { reason };
-                steps.push(PrepareStep {
-                    label: "DXMT".into(),
-                    outcome,
-                    interactive: false,
-                });
+                step(PrepareStepOutcome::Failed { reason });
                 dxmt::Applied::default()
             }
         }
@@ -911,11 +901,12 @@ async fn set_up_prefix(
         dxmt::Applied::default()
     };
     let metalfx = if cfg!(target_os = "macos") {
-        match Box::pin(metalfx::apply_with_dxmt(
+        let dir = dxmt.dll_dir.as_deref();
+        match Box::pin(metalfx::apply(
             app,
             &effective,
             wc,
-            dxmt.dll_dir.as_deref(),
+            dir,
             settings.metal_fx_dlss,
             ctx,
         ))

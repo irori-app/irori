@@ -100,14 +100,17 @@ pub(crate) fn releases_from_release(release: GhRelease, engine_list: Option<&str
     });
 
     let reg = |r: &&Release| !r.prerelease && is_regular_version(&r.version);
-    let latest = out
+    let pick = out
         .iter()
         .find(|r| reg(r) && r.version.starts_with("WS12WineSikarugir"))
-        .or_else(|| out.iter().find(reg))
-        .or_else(|| out.iter().find(|r| !r.prerelease))
+        .or_else(|| {
+            out.iter()
+                .find(reg)
+                .or_else(|| out.iter().find(|r| !r.prerelease))
+        })
         .or(out.first())
         .cloned();
-    if let Some(base) = latest {
+    if let Some(base) = pick {
         let version = format!("{kind}-latest");
         out.insert(
             0,
@@ -137,15 +140,12 @@ pub(crate) async fn check_source(
     if has_cached && fp.is_some() && state.feeds.get(ty) == fp.as_ref() {
         return Ok(None);
     }
-    let body = match github_releases::fetch_guarded_json(
-        RELEASE_URL,
-        "wine:Sikarugir",
-        has_cached && fp.is_none(),
-        check,
-    )
-    .await
-    .with_context(|| format!("could not fetch {ty} releases"))?
-    {
+    let use_cache = has_cached && fp.is_none();
+    let fetched =
+        github_releases::fetch_guarded_json(RELEASE_URL, "wine:Sikarugir", use_cache, check)
+            .await
+            .with_context(|| format!("could not fetch {ty} releases"))?;
+    let body = match fetched {
         GuardedFetch::Updated(b) => b,
         GuardedFetch::Unchanged => return Ok(None),
         GuardedFetch::NotFound => bail!("could not find {ty} releases"),
@@ -184,12 +184,12 @@ pub fn is_macho_magic(header: &[u8]) -> bool {
             let Ok(b) = <[u8; 4]>::try_from(header.get(4..8).unwrap_or_default()) else {
                 return true;
             };
-            let n = if magic == 0xcafe_babe {
-                u32::from_be_bytes(b)
+            let parse = if magic == 0xcafe_babe {
+                u32::from_be_bytes
             } else {
-                u32::from_le_bytes(b)
+                u32::from_le_bytes
             };
-            (1..=32).contains(&n)
+            (1..=32).contains(&parse(b))
         }
         _ => false,
     }
@@ -203,15 +203,14 @@ fn file_is_macho(path: &Path) -> bool {
 }
 
 fn is_framework_binary(path: &Path) -> bool {
-    let name = path.file_name().and_then(|n| n.to_str());
+    fn str_name(p: &Path) -> Option<&str> {
+        p.file_name()?.to_str()
+    }
     let vers = path.parent().and_then(Path::parent);
-    let fw = vers
-        .and_then(Path::parent)
-        .and_then(Path::file_name)
-        .and_then(|n| n.to_str());
-    let vname = vers.and_then(Path::file_name).and_then(|n| n.to_str());
+    let fw = vers.and_then(Path::parent).and_then(str_name);
+    let name = str_name(path);
     name.is_some()
-        && vname == Some("Versions")
+        && vers.and_then(str_name) == Some("Versions")
         && fw.and_then(|f| f.strip_suffix(".framework")) == name
 }
 

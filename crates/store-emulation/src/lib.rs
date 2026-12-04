@@ -19,6 +19,7 @@
 mod cover;
 pub mod exo;
 pub mod launchbox;
+mod library_file;
 mod names;
 pub mod retro;
 mod scan;
@@ -67,20 +68,20 @@ const NOT_INSTALLABLE: &str =
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct LibraryFile {
-    entries: Vec<RomEntry>,
+pub(crate) struct LibraryFile {
+    pub(crate) entries: Vec<RomEntry>,
     /// Games added one by one (Add game, Lutris import), kept across scans.
-    added: Vec<RomEntry>,
+    pub(crate) added: Vec<RomEntry>,
     /// Files and folders the user removed from the library.
-    removed: BTreeSet<PathBuf>,
+    pub(crate) removed: BTreeSet<PathBuf>,
 }
 
 #[derive(Default)]
-struct State {
-    entries: Vec<RomEntry>,
-    added: Vec<RomEntry>,
-    removed: BTreeSet<PathBuf>,
-    games: Vec<Arc<GameInfo>>,
+pub(crate) struct State {
+    pub(crate) entries: Vec<RomEntry>,
+    pub(crate) added: Vec<RomEntry>,
+    pub(crate) removed: BTreeSet<PathBuf>,
+    pub(crate) games: Vec<Arc<GameInfo>>,
 }
 
 /// The ROM library store.
@@ -315,19 +316,18 @@ impl EmulationStore {
     }
 
     fn publish(&self, entries: Vec<RomEntry>, added: Vec<RomEntry>, removed: BTreeSet<PathBuf>) {
-        let mut seen = std::collections::HashSet::new();
-        let games = entries
-            .iter()
-            .chain(&added)
-            .filter(|e| !removed.contains(&e.path) && seen.insert(e.app_name.clone()))
-            .map(|e| Arc::new(game_info(e, self.launchbox.cover(e))))
-            .collect();
-        *self.state.write() = State {
+        let file = LibraryFile {
             entries,
             added,
             removed,
-            games,
         };
+        self.publish_file(file, false);
+    }
+
+    fn publish_file(&self, file: LibraryFile, merge: bool) {
+        library_file::apply(file, &mut self.state.write(), merge, |e| {
+            Arc::new(game_info(e, self.launchbox.cover(e)))
+        });
         self.bus.emit(Event::LibraryChanged(Runner::Emulation));
     }
 
@@ -673,7 +673,7 @@ impl Store for EmulationStore {
             tokio::task::spawn_blocking(move || json_store::read_or_default(&path))
                 .await
                 .context("loading the ROM library stopped")?;
-        self.publish(file.entries, file.added, file.removed);
+        self.publish_file(file, true);
         self.retro.load().await;
         self.watch();
         // Reading LaunchBox's index is disk only, but needn't hold up the
