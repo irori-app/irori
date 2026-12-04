@@ -80,12 +80,16 @@ DXMT (a game's Wine › Graphics translation, `iroriUseDxmt` and `iroriDxmtVersi
 downloads [`3Shain/dxmt`](https://github.com/3Shain/dxmt/releases) `-builtin`
 tarballs (`x86_64-unix/winemetal.so`, `x86_64-windows/*.dll`, and
 `i386-windows/*.dll`) into `<tools>/dxmt` and wires them into standalone Wine and
-Sikarugir launches through `WINEDLLPATH` and builtin (`=b`) `WINEDLLOVERRIDES`
-without copying files into `system32`. It skips CrossOver bottles and D3DMetal
-builds (Game Porting Toolkit, Whisky) to avoid conflicts, and overrides stale
-native DXVK entries for DXMT's DLLs. When `iroriMetalFxDlss` is also enabled,
-MetalFX picks up DXMT's `nvngx.dll` and `nvapi64.dll` and sets
-`DXMT_ENABLE_NVEXT=1`.
+Sikarugir launches through `WINEDLLPATH_PREPEND`, `WINEDLLPATH`, and builtin
+(`=b`) `WINEDLLOVERRIDES` without overwriting `d3d11.dll`, `dxgi.dll`, or
+`d3d10core.dll` in `system32` (only DXMT's builtin `winemetal.dll` is registered
+in the prefix's `system32` and `syswow64` and tracked in `.irori-dxmt.json` so
+Wine's PE loader discovers it and disabling DXMT removes it cleanly). It skips
+CrossOver bottles and D3DMetal builds (Game Porting Toolkit, Whisky) to avoid
+conflicts, and overrides stale native DXVK entries for DXMT's DLLs. When
+`iroriMetalFxDlss` is also enabled, MetalFX picks up DXMT's `nvngx.dll` and
+`nvapi64.dll`, sets `DXMT_ENABLE_NVEXT=1`, and uses `=n,b` overrides so Wine
+loads DXMT's builtin-marked NVIDIA extension DLLs.
 
 DLSS through MetalFX (a game's Wine › Display, `iroriMetalFxDlss`) works with
 builds that ship the translation: D3DMetal 3's `nvngx-on-metalfx.dll` (Game
