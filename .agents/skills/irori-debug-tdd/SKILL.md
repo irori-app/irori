@@ -11,26 +11,26 @@ Load this skill whenever fixing a bug, regression, flaky test, or cross-OS CI fa
 
 ### 1. Reproduce and isolate root cause first
 - Read the exact failing code path and `docs/GRAPHS.md` before proposing edits. Never apply speculative multi-crate changes hoping the symptom disappears.
-- Gather concrete evidence: exact error message, failing test output, `tracing` logs, or minimal input state. Check whether the defect lives in state normalization, async ordering, `#[cfg(target_os = "...")]` gating, or UI rendering.
+- Gather concrete evidence: exact error message, failing test output, `tracing` logs, or minimal input state. Check whether the defect lives in state normalization, async ordering, `#[cfg(target_os = "...")]` gating, UTF-8 handling, or UI rendering.
 - If a debugging thread hits repeated dead ends, summarize the verified facts and file paths in five lines and continue from a clean context (see `docs/PROMPTING_PLAYBOOK.md`).
 
 ### 2. Red: write a failing offline regression test first
-- Add a focused test that reproduces the exact bug and run it before editing production code (`cargo test --locked -p <package> --profile ci <test_name>`). Confirm it fails for the expected reason.
-- Keep every test 100% offline and hermetically isolated:
-  - Filesystem state: use `tempfile::tempdir()` and prefer `with_paths` / `with_layout` constructors or `Paths::init(Paths::under(tmp))`. Never read or mutate real `$HOME`, real user accounts, or real system keyrings.
-  - HTTP and store APIs: use `irori_depot::test_server::TestServer` (`crates/depot/src/test_server.rs`) on `127.0.0.1:0` with deterministic fixtures.
-  - GPUI tests: use `#[gpui_kit::test]` under `xvfb-run -a` on headless Linux (following `crates/feature-library/src/ui_tests.rs`). Never enable `gpui-kit/test-support`; depend on `gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }` under `[dev-dependencies]`.
-  - Packaging scripts: use `python3 -m unittest` with `tempfile` fixtures and platform skips (`@unittest.skipUnless(sys.platform == "linux", ...)` or `shutil.which`) so Windows and macOS CI stay green.
+- Add a focused test reproducing the exact bug and run it before editing production code (`cargo test --locked -p <package> --profile ci <test_name>`). Confirm it fails for the expected reason.
+- Keep every test 100% offline, hermetically isolated, and cross-platform:
+  - Filesystem state: use `tempfile::tempdir()` with `with_paths` / `with_layout` constructors or `Paths::init(Paths::under(tmp))`. Never read or mutate real `$HOME`, real user accounts, or real system keyrings.
+  - Cross-OS portability: never rely on POSIX-only host binaries such as `/usr/bin/true` or `/bin/sh` in cross-platform Rust unit tests (they fail Windows CI); test pure helpers directly or use platform-portable fixtures. Gate OS-specific `packaging/test_*.py` cases with `@unittest.skipUnless(sys.platform == "linux", ...)` or `shutil.which`.
+  - Domain harnesses: follow `.agents/skills/irori-store-protocol/SKILL.md` (`irori_depot::test_server::TestServer` in `crates/depot/src/test_server.rs`) for HTTP/store suites and `.agents/skills/irori-gpui-ui/SKILL.md` (`#[gpui_kit::test]` under `xvfb-run -a`, following `crates/feature-library/src/ui_tests.rs`) for GPUI views.
+  - Parsers and text: when fixing string, HTML, BBCode, archive, or path parsing, include multibyte UTF-8 inputs (Japanese, Cyrillic, accented characters) and add a matching regression case when touching parsers covered by `fuzz/README.md`.
 
 ### 3. Green: apply the smallest sound fix
 - Fix the root cause with the minimum diff needed and re-run the targeted regression test until it passes.
-- Keep production code panic-free (zero `.unwrap()`, `.expect()`, or unchecked `[i]` indexing outside `#[cfg(test)]`), non-blocking on the GPUI UI thread, and compliant with crate layering in `docs/ARCHITECTURE.md`.
+- Keep production code panic-free (`unwrap_used = "deny"`, zero `.expect()`, zero unchecked `[i]` indexing, and zero raw UTF-8 byte slicing `&s[a..b]` or `split_at` outside `#[cfg(test)]`), non-blocking on the GPUI UI thread, and compliant with crate layering in `docs/ARCHITECTURE.md`.
 - Preserve Heroic-compatible settings keys (`crates/core/src/settings.rs`), `fs_guard::ensure_deletable` (`crates/core/src/fs_guard.rs`), and `!game.is_dlc` filtering when touching shared paths.
 
 ### 4. Refactor, de-flake, and verify across targets
 - Check for shared-state test races: serialize mutations on process-global `Paths::init` files (such as `userdata.json`) with cleanup on `Drop` (see `crates/feature-bigpicture/src/view/tests.rs`), and acquire `lock_tour_test()` in `crates/irori/src/shell.rs` whenever rendering title-bar or tour markers.
 - Replace timing guesses (`std::thread::sleep`) with deterministic signals, channels, or synchronous helper unit tests so slow CI runners never flake.
-- Check inactive `#[cfg(target_os = "...")]` and `cfg!(windows)` branches for dead code, unused imports, and Wine prefix vs host Windows isolation.
+- Audit inactive `#[cfg(target_os = "...")]` and `cfg!(windows)` branches for dead code, unused imports, and Wine prefix vs host Windows isolation.
 - Run formatting, clippy, and crate/workspace tests before finishing:
   ```bash
   cargo fmt --all -- --check

@@ -50,7 +50,7 @@ Check each file in `website/` against the release diff:
 - Write plain, direct, active English matching Irori's calm voice, leading headings with clear player benefits rather than raw internal specs.
 - Never invent benchmarks, download counts, or competitor claims. Keep measured benchmark numbers tied to `docs/BENCHMARKS.md`.
 - Avoid em dashes, en dashes, decorative emojis in headings or lists, and marketing buzzwords.
-- Keep `website/` layout and styling crisp: at most 3 body font-size steps below the hero, zero `ALL CAPS` eyebrow kickers or non-interactive decorative chips/badges, zero nested card-in-card cages, at most one primary CTA button per section, explicit CSS transition properties (`140ms`–`240ms`, never `transition: all`), and `@media (prefers-reduced-motion: reduce)` honored everywhere.
+- Keep `website/` layout and styling aligned with `DESIGN.md` (Washi Day and Sumi Night tokens from `website/src/styles/global.css`), crisp: at most 3 body font-size steps below the hero, zero `ALL CAPS` eyebrow kickers or non-interactive decorative chips/badges, zero nested card-in-card cages, at most one primary CTA button per section, explicit CSS transition properties (`140ms` to `240ms`, never `transition: all`), and `@media (prefers-reduced-motion: reduce)` honored everywhere.
 
 ## Verification commands
 

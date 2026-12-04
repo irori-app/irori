@@ -9,7 +9,7 @@ Use this skill whenever modifying protocol crates (`crates/epic`, `crates/gog`, 
 
 ## Strict architectural boundaries
 
-- Keep `#![forbid(unsafe_code)]` at the root of every protocol, credential, archive, and depot crate (`SECURITY.md` lists every crate).
+- Keep `[lints] workspace = true` intact on every protocol, store adapter, credential, archive, and depot crate so `[workspace.lints.rust] unsafe_code = "forbid"` and `unwrap_used = "deny"` stay enforced at compile time (`SECURITY.md` lists every crate).
 - Protocol crates (`irori-epic-api`, `irori-gog-api`, `irori-amazon-api`, `irori-itch-api`, `irori-steam-api`, `irori-retroachievements-api`, `irori-xbox-api`, `irori-msstore-api`, `irori-msixvc`) must never depend directly on `irori-core`, `Paths`, `EventBus`, or UI crates. Pass endpoints, HTTP clients, and token callbacks explicitly.
 - Store crates (`crates/store-*`) adapt protocol clients to `irori_core::Store`. `crates/services` talks to stores strictly via `DynStore = Arc<dyn Store>`, and multi-account wrapping happens in `crates/irori/src/stores.rs` (`MultiAccountStore`).
 - Every store crate must expose offline test constructors (`with_paths`, `with_endpoints`, or `with_layout`) so tests never touch `$HOME`, real OS keyrings, or live internet servers.

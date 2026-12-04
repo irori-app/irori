@@ -261,7 +261,7 @@ Key environment variables: `IRORI_HOME` (relocate config/data/cache), `IRORI_LOG
 - Platform code: isolate OS-specific logic in dedicated modules gated with `#[cfg(target_os = "...")]` and ensure every branch builds on Linux, macOS, and Windows.
 - Docs and naming: start modules with `//!`, document public items with `///`, avoid TODOs without issues, and follow `irori-<area>` / `*View` / `*Event` / `open_*_dialog` / `init(cx)` naming.
 - Comment hygiene: write comments only to explain *why* a non-obvious decision, OS quirk, protocol invariant, or `// SAFETY:` block exists. Never write comments that merely narrate the next line or record historical archaeology (`// moved from ...`, `// was ...`, `// Phase 2`, `// added for PR #...`); git history holds that context.
-- Workspace lints (`[workspace.lints.clippy]` in root `Cargo.toml`, inherited by all non-vendored crates via `[lints] workspace = true`): `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`, `large_futures = "warn"`, `needless_collect = "warn"`. Root `clippy.toml` sets `allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`, and `future-size-threshold = 12288` so Linux CI catches borderline async state machines with `Box::pin(...)` before Windows MSVC crosses 16 KiB.
+- Workspace lints (`[workspace.lints]` in root `Cargo.toml`, inherited by all non-vendored crates via `[lints] workspace = true`): `[workspace.lints.rust]` enforces `unsafe_code = "forbid"` by default across 42 of 48 crates (only the 6 OS FFI crates listed in `SECURITY.md` opt out for audited OS calls), and `[workspace.lints.clippy]` enforces `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`, `unwrap_used = "deny"`, `large_futures = "warn"`, and `needless_collect = "warn"`. Avoid unchecked UTF-8 byte slicing (`&s[a..b]`, `split_at`) in production code; use `.get(a..b)` or `.char_indices()`. Root `clippy.toml` sets `allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`, and `future-size-threshold = 12288` so Linux CI catches borderline async state machines with `Box::pin(...)` before Windows MSVC crosses 16 KiB.
 
 ### Splitting large modules into submodules
 
@@ -273,8 +273,8 @@ Key environment variables: `IRORI_HOME` (relocate config/data/cache), `IRORI_LOG
 ### Testing conventions
 
 - Keep tests inline (`#[cfg(test)] mod tests` or `src/tests.rs`) with small inline fixtures.
-- Never reach real networks, real user configs, Heroic directories, store accounts, or OS keyrings. Isolate with `tempfile`, `Paths::init(Paths::under(tmp))`, `irori_depot::test_server::TestServer`, and store test constructors.
-- Every bug fix must add a regression test that fails without the fix.
+- Never reach real networks, real user configs, Heroic directories, store accounts, OS keyrings, or POSIX-only host binaries (`/usr/bin/true`, `/bin/sh`). Isolate with `tempfile`, `Paths::init(Paths::under(tmp))`, `irori_depot::test_server::TestServer`, and store test constructors.
+- Every bug fix must add a regression test that fails without the fix. When modifying untrusted-input parsers (PE headers, `.torrent` metadata, Lutris scripts, store HTML/BBCode, archive path guards, or Playnite LiteDB 4), keep the corresponding `libFuzzer` harness in `fuzz/README.md` panic-free and bounded.
 - Ignored (`#[ignore]`) integration tests require explicit environment opt-in (`IRORI_RELEASE_TEST_URL` pointing to the local mock under `tests/postman/`, `IRORI_RUNTIME_SMOKE=1`, `IRORI_KEYRING_SMOKE=1` in throwaway `dbus-run-session`, `IRORI_SANDBOX_SMOKE=1`, `IRORI_SANDBOX_PROTON`).
 - Packaging changes must pass `python3 -m unittest discover -s packaging -p "test_*.py"`; PR-rule and documentation-sync changes must pass `python3 -m unittest discover -s .github/scripts -p "test_*.py"` and `python3 .github/scripts/check_agent_docs.py`.
 

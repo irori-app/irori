@@ -9,7 +9,7 @@ Load this skill before implementing high-risk designs and before opening or merg
 
 ## When to run this workflow
 
-1. Before coding changes that touch high-risk boundaries: `crates/runtime`, `crates/secrets`, `crates/scripts`, `crates/msixvc`, `crates/core/src/fs_guard.rs`, `crates/irori/src/shell.rs`, store auth/session handling, or GPUI and Tokio lifecycle races.
+1. Before coding changes that touch high-risk boundaries: `crates/runtime`, `crates/secrets`, `crates/scripts`, `crates/msixvc`, `crates/core/src/fs_guard.rs`, `crates/irori/src/shell.rs`, store auth/session handling, untrusted-input parsers listed in `fuzz/README.md`, or GPUI and Tokio lifecycle races.
 2. Before opening or approving any PR with stateful UI logic, cross-OS `#[cfg]` branches, lock ordering changes, or multi-crate edits.
 
 ## Phase 1: Elephant and Goldfish spec check (before coding)
@@ -17,15 +17,20 @@ Load this skill before implementing high-risk designs and before opening or merg
 Split authoring and review into two isolated contexts so unstated assumptions surface before code is written:
 
 1. Elephant (context-rich author): inspect `AGENTS.md`, `docs/GRAPHS.md`, and the target files, then write a concise design note covering scope, touched paths, data flow, failure modes, and offline verification commands. Do not write production code yet.
-2. Goldfish (zero-context reviewer): hand only the design note and target file paths to a fresh subagent or clean session with no prior conversation history. Ask it to assume the design has bugs and list every missing edge case, lock or thread-safety hazard, platform mismatch, or silent UX failure.
-3. Resolution: address every verified Goldfish finding in the design note (or document why a trade-off is accepted) before editing `.rs` files.
+2. Goldfish (zero-context reviewer): pass only **ARTIFACT** (the design note or diff plus referenced files) and **CONTRACT** (`AGENTS.md` invariants and target crate rules) to a fresh subagent or clean session with zero prior conversation history. Strip the author's persuasion and "why this is safe" claims so the reviewer is not biased toward agreement. Ask it to assume defects exist and list missing edge cases, thread-safety hazards, platform mismatches, or silent UX failures.
+3. Reconcile (bounded to at most 3 cycles): the reviewer's output is data, not a blind order. Re-read the real code and classify each finding in precedence order:
+   - Contract gap: the reviewer flagged something only because the contract omitted an invariant; clarify the contract first.
+   - Valid defect: real bug or missing guard; fix the design or code before proceeding.
+   - Accepted trade-off: real issue whose fix cost outweighs the risk; document it explicitly for the user or PR body.
+   - False positive: behavior is sound given surrounding code the reviewer lacked; note why and move on.
+   Stop once findings are trivial, 3 cycles complete (escalate to the user if substantive issues remain), or the user explicitly approves.
 
 ## Phase 2: Five-axis cold diff audit (`git diff origin/main...HEAD`)
 
 Review the full diff from a clean context against five Irori axes, reading surrounding file lines whenever a hunk hides invariants:
 
-### 1. Correctness, error handling, and bounds
-- Zero `.unwrap()`, `.expect()`, or unchecked slice indexing (`[i]`) outside `#[cfg(test)]`.
+### 1. Correctness, panics, and bounds
+- `[workspace.lints.clippy]` enforces `unwrap_used = "deny"` across all 48 crates; also reject `.expect()`, unchecked slice indexing (`[i]`), and raw UTF-8 byte slicing (`&s[a..b]`, `split_at`; require `.get(a..b)` or `.char_indices()`) outside `#[cfg(test)]`.
 - Actionable `Result`/`Option` errors using `.context(...)` or `.with_context(...)` formatted with `{e:#}`, and `tracing::warn!` on unexpected failures instead of silent `let _ = ...`.
 - Explicit timeouts and `MAX_*_BYTES` caps on every HTTP, TCP, or WebSocket read; explicit size caps or TTLs on caches; `Task` and child-process cleanup on `Drop`.
 - Callers of `store.games()` filter `!game.is_dlc` when counting, listing, or summing playtime; Epic release logic inspects every `releaseInfo` entry.
@@ -37,14 +42,14 @@ Review the full diff from a clean context against five Irori axes, reading surro
 - Event-driven OS primitives (`pidfd_open`, `notify`, async channels) instead of polling loops, preserving 0% idle CPU.
 
 ### 3. Security, data safety, and compatibility
-- `#![forbid(unsafe_code)]` crates listed in `SECURITY.md` remain unsafe-free; OS-API `unsafe` elsewhere has an accurate `// SAFETY:` comment.
-- Every recursive delete calls `fs_guard::ensure_deletable` (`crates/core/src/fs_guard.rs`), and credentials stay strictly inside `crates/secrets/src/lib.rs` with zero tokens or cookies logged.
+- Keep `[lints] workspace = true` intact so `[workspace.lints.rust] unsafe_code = "forbid"` stays enforced across 42 of 48 crates (`SECURITY.md`); only the 6 OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, `ui`) may hold audited `unsafe` with `// SAFETY:` comments.
+- Every recursive delete calls `fs_guard::ensure_deletable` (`crates/core/src/fs_guard.rs`), credentials stay strictly inside `crates/secrets/src/lib.rs` with zero tokens or cookies logged, and untrusted parsers in `fuzz/README.md` remain panic-free and bounded.
 - Heroic-compatible settings keys in `crates/core/src/settings.rs` (including `enviromentOptions`) are never renamed.
 - Any new external domain, helper binary, or path outside `Paths` updates `SECURITY.md` in the same PR.
 
 ### 4. Cross-OS parity and CI hygiene
 - Every `#[cfg(target_os = "...")]` and `cfg!(windows)` block leaves zero dead code or unused imports on Linux, macOS, and Windows under `-D warnings`.
-- Wine and Proton prefix logic never inspects host Windows `SystemRoot` or host registry when `prefix.is_some()`.
+- Wine and Proton prefix logic never inspects host Windows `SystemRoot` or host registry when `prefix.is_some()`, and tests never rely on POSIX-only host binaries (`/usr/bin/true`, `/bin/sh`).
 - Large async futures stay under `clippy.toml` (`future-size-threshold = 12288`) using `Box::pin(...)` before Windows MSVC hits 16 KiB.
 - Every new `#[allow(...)]` has a concrete inline justification comment.
 
@@ -57,10 +62,10 @@ Review the full diff from a clean context against five Irori axes, reading surro
 
 | Excuse | Required response |
 | --- | --- |
-| "I wrote this diff carefully, so a self-check in the same chat is enough." | Author memory hides unstated assumptions. Run a fresh Goldfish pass on the raw diff or spec before declaring ready. |
-| "Clippy and Linux tests passed, so macOS and Windows are fine." | Audit every `#[cfg]` gate, path separator, and `packaging/test_*.py` skip guard by reading the inactive branches directly. |
-| "Adding `#[allow(dead_code)]` or skipping an assertion unblocks CI faster." | Never weaken tests or silence warnings to get green. Fix the ownership, cfg boundary, or underlying bug instead. |
-| "This edge case is unlikely in practice." | If it can corrupt user data, delete wrong files, panic the UI thread, or lock out a store session, report it as a blocking defect. |
+| "I wrote this diff carefully, so a self-check in the same chat is enough." | Author memory hides unstated assumptions. Run a fresh Goldfish pass with ARTIFACT + CONTRACT only (no author persuasion) before declaring ready. |
+| "Clippy and Linux tests passed, so macOS and Windows are fine." | Audit every `#[cfg]` gate, path separator, test binary, and `packaging/test_*.py` skip guard by reading the inactive branches directly. |
+| "Adding `#[allow(dead_code)]`, relaxing `[lints]`, or skipping an assertion unblocks CI faster." | Never weaken lints or tests to get green. Fix ownership, `#[cfg]` boundaries, or the underlying defect instead. |
+| "The fresh reviewer flagged it, so I will change it immediately without checking." | Reconcile every finding against the real source first; a zero-context reviewer can miss invariants outside the hunk. |
 
 ## Output format
 
