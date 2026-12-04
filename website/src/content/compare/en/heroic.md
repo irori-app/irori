@@ -6,7 +6,7 @@ rival: Heroic
 summary: The same stores without Electron or helper tools, plus Steam, itch.io, PC Mod Store, emulators and first-launch prep.
 order: 1
 updated: 2026-12-03
-related: [playnite, lutris]
+related: [lutris, playnite, openboxgl]
 rows:
   - feature: Systems
     irori: Linux, macOS, Windows
