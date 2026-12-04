@@ -7,11 +7,13 @@ Runs automatically in CI through ``.github/workflows/pr-rules.yml`` (via
     python3 .github/scripts/check_agent_docs.py
 
 Checks performed:
-1. Context-window size budgets on ``AGENTS.md`` (<= 20,000 bytes) and
+1. Context-window size budgets on ``AGENTS.md`` (<= 20,000 bytes),
+   ``DESIGN.md`` (<= 16,000 bytes), and
    ``.github/copilot-instructions.md`` (<= 4,000 bytes).
 2. Relative Markdown links and ``#heading-anchor`` fragments across
-   ``AGENTS.md``, ``SECURITY.md``, ``.github/copilot-instructions.md``,
-   ``docs/*.md``, and ``.agents/skills/*/SKILL.md``.
+   ``AGENTS.md``, ``DESIGN.md``, ``SECURITY.md``,
+   ``.github/copilot-instructions.md``, ``docs/*.md``, and
+   ``.agents/skills/*/SKILL.md``.
 3. Explicit repository code paths in inline code and fenced blocks
    (``crates/...``, ``packaging/...``, ``.github/...``, ``.agents/...``,
    ``assets/...``, ``docs/...``, ``website/...``, ``tests/...``,
@@ -39,6 +41,7 @@ import sys
 import tomllib
 
 AGENTS_MAX_BYTES = 20_000
+DESIGN_MAX_BYTES = 16_000
 COPILOT_MAX_BYTES = 4_000
 DOCS_MAX_BYTES = 55_000
 LARGE_RS_CEILING = 800
@@ -47,6 +50,7 @@ MIN_GRAPHS_MERMAID_BLOCKS = 5
 
 REQUIRED_DOCS = (
     "AGENTS.md",
+    "DESIGN.md",
     "SECURITY.md",
     ".github/copilot-instructions.md",
     "docs/ARCHITECTURE.md",
@@ -59,6 +63,7 @@ REQUIRED_DOCS = (
 
 NORMATIVE_PATH_DOCS = (
     "AGENTS.md",
+    "DESIGN.md",
     ".github/copilot-instructions.md",
     "docs/ARCHITECTURE.md",
     "docs/GRAPHS.md",
@@ -1332,6 +1337,14 @@ def check_repo(root: Path) -> list[str]:
                 f"AGENTS.md: {agents_size} bytes exceeds {AGENTS_MAX_BYTES}-byte context budget"
             )
 
+    design_path = root / "DESIGN.md"
+    if design_path.is_file():
+        design_size = _lf_byte_size(design_path)
+        if design_size > DESIGN_MAX_BYTES:
+            problems.append(
+                f"DESIGN.md: {design_size} bytes exceeds {DESIGN_MAX_BYTES}-byte design budget"
+            )
+
     copilot_path = root / ".github" / "copilot-instructions.md"
     if copilot_path.is_file():
         copilot_size = _lf_byte_size(copilot_path)
@@ -1378,6 +1391,7 @@ def check_repo(root: Path) -> list[str]:
     scanned_md_files: list[Path] = []
     for candidate in (
         agents_path,
+        design_path,
         root / "SECURITY.md",
         copilot_path,
         *doc_md_files,

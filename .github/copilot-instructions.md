@@ -7,7 +7,7 @@ Follow [AGENTS.md](../AGENTS.md) as the authoritative engineering contract for I
 1. Read [AGENTS.md](../AGENTS.md) for Click-and-Play vision, tie-breaker order, verification commands, invariants, and efficiency rules.
 2. Load only needed domain docs:
    - [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md), [docs/GRAPHS.md](../docs/GRAPHS.md): crates, services, stores, launch, engines, mods, splits, Mermaid.
-   - [docs/UI_CONVENTIONS.md](../docs/UI_CONVENTIONS.md), [docs/TRANSLATING.md](../docs/TRANSLATING.md): GPUI / `gpui-kit = "0.8.0"`, themes, layout, i18n, Big Picture.
+   - [DESIGN.md](../DESIGN.md), [docs/UI_CONVENTIONS.md](../docs/UI_CONVENTIONS.md), [docs/TRANSLATING.md](../docs/TRANSLATING.md): tokens, GPUI / `gpui-kit = "0.8.0"`, themes, layout, i18n, Big Picture.
    - [docs/PERFORMANCE.md](../docs/PERFORMANCE.md): virtualization, caches, startup budgets, profiling.
    - [docs/PLATFORMS.md](../docs/PLATFORMS.md), [docs/DESKTOP_THEMING.md](../docs/DESKTOP_THEMING.md), [docs/OVERLAY_AND_CAPTURE.md](../docs/OVERLAY_AND_CAPTURE.md), [docs/RUNTIME_AND_STORES.md](../docs/RUNTIME_AND_STORES.md), [docs/FEATURES.md](../docs/FEATURES.md), [docs/RELEASING.md](../docs/RELEASING.md), [docs/RELEASE_QA.md](../docs/RELEASE_QA.md): OS paths, theming, overlay/capture, runtime/GPU/stores, features, releases.
    - [docs/PROMPTING_PLAYBOOK.md](../docs/PROMPTING_PLAYBOOK.md): context hygiene, model routing, diff audits.
@@ -19,6 +19,8 @@ Follow [AGENTS.md](../AGENTS.md) as the authoritative engineering contract for I
    - [irori-store-protocol](../.agents/skills/irori-store-protocol/SKILL.md): `crates/store-*`, protocols, `irori-secrets`, `TestServer`.
    - [irori-runtime-launch](../.agents/skills/irori-runtime-launch/SKILL.md): Wine/Proton/umu, sandbox, emulators, Lutris scripts.
    - [irori-pr-checks](../.agents/skills/irori-pr-checks/SKILL.md): pre-PR checks, Issues, PR summaries.
+   - [irori-adversarial-review](../.agents/skills/irori-adversarial-review/SKILL.md): Elephant/Goldfish spec and diff audit.
+   - [irori-debug-tdd](../.agents/skills/irori-debug-tdd/SKILL.md): root-cause debugging and offline regression TDD.
    - [irori-release-website](../.agents/skills/irori-release-website/SKILL.md): `website/`, `README.md`, `docs/FEATURES.md` on releases.
    - [irori-packaging-ci](../.agents/skills/irori-packaging-ci/SKILL.md): `packaging/`, release manifests, CI/release workflows.
 
