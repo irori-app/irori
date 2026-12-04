@@ -139,7 +139,11 @@ impl Render for HowItStartsPanel {
                     notes.push(t("settings.how_it_starts.program_from_store"));
                 }
                 if how.sandboxed {
-                    notes.push(t("settings.how_it_starts.sandboxed"));
+                    notes.push(if cfg!(windows) {
+                        t("settings.how_it_starts.sandboxed_windows")
+                    } else {
+                        t("settings.how_it_starts.sandboxed")
+                    });
                 }
                 if how.without_wine {
                     notes.push(t("settings.how_it_starts.without_wine"));

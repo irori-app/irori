@@ -18,6 +18,9 @@ use crate::Backend;
 use crate::inhibit::Inhibitor;
 
 use super::log::{append_log, run_script, write_log_header};
+use super::sandbox_spawn::{
+    LaunchedChild, SpawnedGame, cleanup_firewall, preflight_windows_sandbox, spawn_game,
+};
 use super::{
     LAUNCH_CANCEL_GRACE, LaunchParams, RunningGame, SessionEnd, check_launch, failed_start,
     launch_sandbox, launch_steam_runtime, launch_step, propagate_env_remove,
@@ -57,6 +60,7 @@ impl Backend {
             stream,
             steam,
             skip_save_download,
+            sandbox: sandbox_override,
         } = params;
         if self.is_running(id) {
             bail!("already running");
@@ -117,6 +121,14 @@ impl Backend {
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             settings.sandbox,
         );
+        if let Some(override_sandbox) = sandbox_override {
+            settings.sandbox = launch_sandbox(
+                id.runner,
+                Self::target_platform(&game),
+                false,
+                override_sandbox,
+            );
+        }
         settings.steam_runtime = launch_steam_runtime(
             id.runner,
             self.settings.overrides(id).is_overridden("steamRuntime"),
@@ -222,6 +234,7 @@ impl Backend {
             && irori_runtime::sandbox::applies_to(id.runner)
             && target.platform != InstallPlatform::Browser)
             .then_some(settings.sandbox);
+        preflight_windows_sandbox(self, sandbox).await?;
 
         // "Turn off logs" sends everything to /dev/null; stores and scripts
         // still get a path to write to.
@@ -378,13 +391,30 @@ impl Backend {
                 .abandon_launch(id, &store, &game.title, &log_file, mods)
                 .await);
         }
-        let spawned = process::spawn(&plan.command, Some(&log_file))
-            .and_then(|child| Ok((child.id().context("game exited immediately")?, child)));
-        let (pid, mut child) = match spawned {
+        let SpawnedGame {
+            pid,
+            mut child,
+            sandbox_job,
+            firewall: windows_sandbox_firewall,
+        } = match spawn_game(
+            self,
+            id,
+            &game,
+            sandbox,
+            plan.watch.is_some(),
+            &plan.command,
+            &log_file,
+            app.disable_logs,
+        )
+        .await
+        {
             Ok(started) => started,
             Err(e) => {
                 if mods {
                     self.restore_mods(id, &game.title).await;
+                }
+                if let Err(ae) = store.after_exit(&id.app_name, 0).await {
+                    tracing::warn!("after a failed launch of {id}: {ae:#}");
                 }
                 return Err(e);
             }
@@ -419,6 +449,7 @@ impl Backend {
                 stopping: false,
                 watch: plan.watch.clone(),
                 sandbox,
+                sandbox_job,
                 handoff: handoff.clone(),
                 wine_prefix: None,
             },
@@ -519,10 +550,12 @@ impl Backend {
         let id = id.clone();
         self.spawn(async move {
             let _open = open;
-            let status = match probe {
-                Some(probe) => crate::follow::follow(&mut child, probe, wait).await,
-                None => {
-                    let status = child.wait().await.ok();
+            let status = match (probe, &mut child) {
+                (Some(probe), LaunchedChild::Regular(c)) => {
+                    crate::follow::follow(c, probe, wait).await
+                }
+                _ => {
+                    let status = child.wait().await;
                     // A launcher that handed over: the game it started is
                     // the session.
                     if let Some(handoff) = handoff {
@@ -541,6 +574,7 @@ impl Backend {
                     status
                 }
             };
+            cleanup_firewall(windows_sandbox_firewall, &log_file).await;
             if let Some(hidden) = hidden_gpu {
                 let ended = tokio::task::spawn_blocking(move || hidden.end()).await;
                 if let Ok(Err(e)) = ended {

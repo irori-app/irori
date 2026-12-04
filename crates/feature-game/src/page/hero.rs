@@ -755,7 +755,7 @@ impl GamePage {
                 )
                 .into_any_element(),
             PrimaryAction::Play => row
-                .child(self.render_play_button(stacked, cx))
+                .child(self.render_play_button(stacked, game.browser_url.is_some(), cx))
                 .when(stacked && self.launch_options.len() > 1, |r| {
                     r.child(
                         Select::new(&self.launch_select)
@@ -1011,7 +1011,12 @@ impl GamePage {
     /// Play as a split button: launch options (when the store offers
     /// several), the user's own actions and one-off variants (verbose logs,
     /// no update check).
-    fn render_play_button(&self, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn render_play_button(
+        &self,
+        stacked: bool,
+        is_browser: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let play = self.render_play_pill(stacked, false, cx);
         let page = cx.entity();
         let options = if self.launch_options.len() > 1 {
@@ -1025,6 +1030,8 @@ impl GamePage {
         }
         let current = self.selected_option.clone();
         let emulated = self.id.runner == irori_core::Runner::Emulation;
+        let can_sandbox = irori_runtime::sandbox::applies_to(self.id.runner) && !is_browser;
+        let configured_sandbox = self.sandbox;
         let show_prepare = self.needs_prepare;
         let id = self.id.clone();
         let more = Button::new("play-with")
@@ -1076,6 +1083,20 @@ impl GamePage {
                         .separator();
                 }
                 menu = irori_ui::user_actions::menu_items(menu, &id, true, cx).separator();
+                if can_sandbox {
+                    let (page, option) = (page.clone(), current.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(t("game.menu.play_sandboxed"))
+                            .icon(IconName::ShieldCheck)
+                            .on_click(move |_, window, cx| {
+                                let p = super::sandbox::run_sandboxed_params(
+                                    configured_sandbox,
+                                    option.clone(),
+                                );
+                                page.update(cx, |page, cx| page.play_with(p, window, cx));
+                            }),
+                    );
+                }
                 for (label, icon, params) in super::menu::PLAY_VARIANTS {
                     let page = page.clone();
                     let option = current.clone();

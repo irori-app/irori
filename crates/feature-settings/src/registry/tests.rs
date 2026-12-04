@@ -679,3 +679,17 @@ fn broken_anticheat_is_linux_only_and_saves_heading_matches_page() {
     assert_eq!(field.supported_on_host(), cfg!(target_os = "linux"));
     assert_eq!(FieldSection::Saves.label_key(), "settings.page.backup");
 }
+
+#[test]
+fn sandbox_fields_match_linux_and_windows_support() {
+    let no_net = find("iroriSandbox.noNetwork").expect("iroriSandbox.noNetwork");
+    let no_home = find("iroriSandbox.noHome").expect("iroriSandbox.noHome");
+    let win_panel = find("panel.windows-sandbox").expect("panel.windows-sandbox");
+    let linux_or_win = cfg!(any(target_os = "linux", windows));
+    assert_eq!(no_net.supported_on_host(), linux_or_win);
+    assert_eq!(no_home.supported_on_host(), linux_or_win);
+    assert_eq!(win_panel.supported_on_host(), cfg!(windows));
+    assert_eq!(no_net.group, "settings.group.sandbox");
+    assert_eq!(no_home.group, "settings.group.sandbox");
+    assert_eq!(win_panel.group, "settings.group.sandbox");
+}

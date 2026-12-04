@@ -51,7 +51,7 @@ impl Backend {
 
     /// Stop a running game and everything in its prefix.
     pub async fn stop(&self, id: &GameId) -> Result<()> {
-        let (pid, watch, handoff, wine_prefix) = self
+        let (pid, watch, handoff, wine_prefix, sandbox_job) = self
             .running
             .lock()
             .get_mut(id)
@@ -62,9 +62,13 @@ impl Backend {
                     r.watch.clone(),
                     r.handoff.clone(),
                     r.wine_prefix.clone(),
+                    r.sandbox_job.clone(),
                 )
             })
             .unwrap_or_default();
+        if let Some(job) = &sandbox_job {
+            job.terminate();
+        }
         if let Some(pid) = pid {
             process::kill_group(pid, false);
         }

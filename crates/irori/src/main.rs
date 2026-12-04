@@ -93,6 +93,14 @@ fn main() -> Result<()> {
             args.into_iter().skip(1),
         ));
     }
+    // Started as administrator for Windows sandbox setup, scoped ACLs,
+    // outbound firewall rules, or teardown (`irori_services::windows_sandbox`).
+    #[cfg(target_os = "windows")]
+    if args.first().map(String::as_str) == Some(irori_services::windows_sandbox::HELPER_FLAG) {
+        std::process::exit(irori_services::windows_sandbox::helper_main(
+            args.into_iter().skip(1),
+        ));
+    }
     // Started by "Restart to update" to put the downloaded update in once
     // the Irori that started it has quit (`irori_services::self_update`).
     if args.first().map(String::as_str) == Some(irori_services::self_update::HELPER_FLAG) {

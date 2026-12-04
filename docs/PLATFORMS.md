@@ -697,6 +697,14 @@ kind, and three opt-in tests start a real native program, Wine and umu in it:
 IRORI_SANDBOX_SMOKE=1 IRORI_SANDBOX_PROTON="<Proton folder>" cargo test -p irori-runtime sandbox -- --ignored
 ```
 
+## Sandboxed games (Windows)
+
+Managed games on Windows (all stores Irori installs itself, excluding Steam, third-party launchers, browser apps, and Emulation) can run inside a restricted local Windows user sandbox (`irori-sandbox`), opt-in and disabled by default with zero UAC prompts until enabled or invoked.
+
+- **One-click launch and setup.** The Game Page `Play` dropdown (`Play ▾`) and game menu include "Run in sandbox" on both Linux and Windows. If `irori-sandbox` has not been set up yet on Windows, Irori opens a 1-click "Set up Windows sandbox" prompt, triggers a single Windows UAC prompt for `irori --sandbox-helper provision`, and starts the game automatically once setup finishes.
+- **Settings controls.** `Settings > Game defaults > Launch > Sandbox` and `Game Settings > Launch > Sandbox` expose `iroriSandbox.noNetwork` ("Block the network"), `iroriSandbox.noHome` ("Hide the home folder"), and a compact status panel showing `Ready`, "Set up Windows sandbox", or "Remove Windows sandbox" without triggering UAC while browsing settings.
+- **Isolation mechanics (`crates/services/src/windows_sandbox/`).** Setup creates the non-administrator local user `irori-sandbox`, hides it from the Windows sign-in screen (`Winlogon\SpecialAccounts\UserList`), and saves its 32-byte random password in `irori-secrets` (passed to the elevated helper over a single-instance local named pipe, never in CLI arguments or logs). Before launch, Irori grants scoped Modify ACLs only to the validated game folder and `<data>/sandbox/<runner>/<app>` (validated through `fs_guard`), filters sensitive host environment variables (`is_secret_var`), redirects `USERPROFILE`/`APPDATA`/`LOCALAPPDATA`/`TEMP`/`TMP` into the isolated sandbox folder, and spawns the game via `CreateProcessWithLogonW` (`LOGON_WITH_PROFILE`) inside a Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) so child processes terminate cleanly on exit or Stop. When "Block the network" is enabled, Irori adds an outbound Windows Firewall block rule (`IroriSandbox-*`) scoped to the game executable and removes it on exit, drop, teardown, or startup recovery.
+
 ## Verification and remaining machine tests
 
 The regression suite checks the host/build matrix, unsupported runtime families,
