@@ -421,6 +421,10 @@ fn composes_variables_in_the_launch_s_order() {
     };
     let with_metalfx = compose_env(&app, windows, &mac);
     assert_eq!(
+        with_metalfx["WINEDLLPATH_PREPEND"],
+        "/tools/dxmt/dxmt-v0.60-builtin"
+    );
+    assert_eq!(
         with_metalfx["WINEDLLPATH"],
         "/tools/dxmt/dxmt-v0.60-builtin"
     );
@@ -430,8 +434,8 @@ fn composes_variables_in_the_launch_s_order() {
         overrides.contains("d3d11=b")
             && overrides.contains("dxgi=b")
             && overrides.contains("winemetal=b")
-            && overrides.contains("nvngx=n")
-            && overrides.contains("nvapi64=n")
+            && overrides.contains("nvngx=n,b")
+            && overrides.contains("nvapi64=n,b")
             && overrides.contains("dinput8=n,b"),
         "{overrides}"
     );

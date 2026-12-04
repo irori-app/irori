@@ -759,8 +759,9 @@ async fn check_source(
 
 async fn fetch_releases_at(kind: ReleaseKind, url: &str, arch: &str) -> Result<Vec<Release>> {
     if kind == ReleaseKind::Sikarugir {
-        return crate::sikarugir::fetch_releases_at(url, Some(crate::sikarugir::ENGINE_LIST_URL))
-            .await;
+        let engine_list =
+            (url == crate::sikarugir::RELEASE_URL).then_some(crate::sikarugir::ENGINE_LIST_URL);
+        return crate::sikarugir::fetch_releases_at(url, engine_list).await;
     }
     let gh: Vec<GhRelease> = download::get_json(url)
         .await

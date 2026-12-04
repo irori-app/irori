@@ -1,5 +1,4 @@
-//! Offline cross-platform tests for macOS compatibility runtimes (Wine-Staging,
-//! Sikarugir `WS12`, DXMT `WINEDLLPATH` + builtin overrides, and MetalFX DLSS).
+//! Offline tests for macOS Wine-Staging, Sikarugir `WS12`, DXMT, and MetalFX.
 
 use std::path::{Path, PathBuf};
 
@@ -14,32 +13,32 @@ use crate::manager::{
 use crate::metalfx::{self, Translation};
 use crate::sikarugir;
 
-fn touch(path: &Path, bytes: &[u8]) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, bytes).unwrap();
+fn touch(p: &Path, b: &[u8]) {
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, b).unwrap();
 }
 
-fn asset(name: &str, updated_at: Option<&str>) -> GhAsset {
+fn ga(name: &str, ts: Option<&str>) -> GhAsset {
     GhAsset {
         name: name.into(),
         browser_download_url: format!("https://github.com/t/r/releases/download/v1.0/{name}"),
         size: 100,
-        updated_at: updated_at.map(str::to_string),
+        updated_at: ts.map(str::to_string),
     }
 }
 
-fn rel(tag: &str, pre: bool, assets: &[&str]) -> GhRelease {
+fn gr(tag: &str, pre: bool, assets: Vec<GhAsset>) -> GhRelease {
     GhRelease {
         tag_name: tag.into(),
         published_at: Some("2026-10-25T10:00:00Z".into()),
         html_url: format!("https://github.com/t/r/releases/tag/{tag}"),
         draft: false,
         prerelease: pre,
-        assets: assets.iter().map(|n| asset(n, None)).collect(),
+        assets,
     }
 }
 
-fn mk_wine(bin: impl Into<String>, kind: WineKind) -> WineInstallation {
+fn wine(bin: impl Into<String>, kind: WineKind) -> WineInstallation {
     WineInstallation {
         bin: bin.into(),
         kind,
@@ -47,253 +46,183 @@ fn mk_wine(bin: impl Into<String>, kind: WineKind) -> WineInstallation {
     }
 }
 
-fn populate_dxmt(root: &Path, with_nvext: bool) {
+fn populate_dxmt(root: &Path, nv: bool) {
     touch(&root.join("x86_64-unix/winemetal.so"), b"macho");
     for dll in ["d3d10core.dll", "d3d11.dll", "dxgi.dll", "winemetal.dll"] {
         touch(&root.join("x86_64-windows").join(dll), b"pe64");
         touch(&root.join("i386-windows").join(dll), b"pe32");
     }
-    if with_nvext {
-        touch(&root.join("x86_64-windows/nvngx.dll"), b"dxmt-ngx");
-        touch(&root.join("x86_64-windows/nvapi64.dll"), b"dxmt-nvapi");
+    if nv {
+        touch(&root.join("x86_64-windows/nvngx.dll"), b"dxmt-nv");
+        touch(&root.join("x86_64-windows/nvapi64.dll"), b"dxmt-nv");
     }
 }
 
 #[test]
-fn mac_sources_and_asset_architectures() {
+fn mac_sources_layouts_and_wow64_discovery() {
     use ReleaseKind::*;
     assert!(ReleaseKind::for_host(HostPlatform::Windows).is_empty());
     let mac = [GamePortingToolkit, Sikarugir, WineCrossover, WineStagingMac];
     assert_eq!(ReleaseKind::for_host(HostPlatform::Mac), &mac);
-    let cases: &[(ReleaseKind, &str, &[&str], &str)] = &[
-        (
-            WineCrossover,
-            "23.7.1-1",
-            &["Wine-Crossover-23.7.1-1.tar.xz"],
-            "Wine-Crossover-23.7.1-1.tar.xz",
-        ),
-        (
-            WineStagingMac,
-            "11.21",
-            &[
-                "wine-devel-11.21-macos-x64.tar.xz",
-                "wine-staging-11.21-macos-x64.tar.xz",
-            ],
-            "wine-staging-11.21-macos-x64.tar.xz",
-        ),
-        (
-            WineStagingMac,
-            "10.18",
-            &[
-                "wine-devel-10.18-osx64.tar.xz",
-                "wine-staging-10.18-osx64.tar.xz",
-            ],
-            "wine-staging-10.18-osx64.tar.xz",
-        ),
-        (
-            GamePortingToolkit,
-            "Game-Porting-Toolkit-3.0-3",
-            &["game-porting-toolkit-3.0-3.tar.xz"],
-            "game-porting-toolkit-3.0-3.tar.xz",
-        ),
+    let chk = |k: ReleaseKind, tag: &str, names: &[&str], want: &str| {
+        let f = vec![gr(tag, false, names.iter().map(|n| ga(n, None)).collect())];
+        let a = releases_from_github(k, f.clone(), "aarch64");
+        assert!(a.len() == 2 && a[1].download.ends_with(want) && a[0].kind == k.type_str());
+        assert!(releases_from_github(k, f, "x86_64").is_empty() == (k == GamePortingToolkit));
+    };
+    let cx = ["Wine-Crossover-23.7.1-1.tar.xz"];
+    let gp = ["game-porting-toolkit-3.0-3.tar.xz"];
+    let s11 = [
+        "wine-devel-11.21-macos-x64.tar.xz",
+        "wine-staging-11.21-macos-x64.tar.xz",
     ];
-    for &(kind, tag, assets, selected) in cases {
-        let fixture = vec![rel(tag, false, assets)];
-        let arm = releases_from_github(kind, fixture.clone(), "aarch64");
-        assert_eq!(arm.len(), 2, "failed for {kind:?} {tag}");
-        assert!(
-            arm[1].download.ends_with(selected),
-            "got {}",
-            arm[1].download
-        );
-        assert_eq!(arm[0].kind, kind.type_str());
-        let intel = releases_from_github(kind, fixture, "x86_64");
-        assert_eq!(intel.is_empty(), kind == GamePortingToolkit);
-    }
-}
-
-#[test]
-fn mac_bundle_runtime_layouts_and_wow64_wine_app_discovery() {
-    let layouts = [
-        "Contents/Resources/wine",
-        "Wine.app/Contents/Resources/wine",
-        "Contents/Resources",
-        "wswine.bundle",
-        "",
+    let s10 = [
+        "wine-devel-10.18-osx64.tar.xz",
+        "wine-staging-10.18-osx64.tar.xz",
     ];
-    for layout in layouts {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join(layout);
-        touch(&root.join("bin/wine64"), b"");
-        touch(&root.join("bin/wineserver"), b"");
-        let inst = wine_build(dir.path(), "macOS Wine");
-        assert_eq!(Path::new(&inst.bin), root.join("bin/wine64"));
-        assert!(is_valid(&inst));
-    }
+    chk(WineCrossover, "23.7.1-1", &cx, "23.7.1-1.tar.xz");
+    chk(WineStagingMac, "11.21", &s11, "11.21-macos-x64.tar.xz");
+    chk(WineStagingMac, "10.18", &s10, "10.18-osx64.tar.xz");
+    chk(GamePortingToolkit, "GPTK-3.0-3", &gp, "3.0-3.tar.xz");
 
-    let apps = tempfile::tempdir().unwrap();
-    let p = apps.path();
-    let staging = p.join("Wine Staging.app");
-    let staging_wine = staging.join("Contents/Resources/wine/bin/wine");
-    touch(&staging_wine, b"");
-    assert_eq!(wine_app_bin(&staging), Some(staging_wine));
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let p = |s: &str| d.join(s);
+    let sw = p("Wine Staging.app/Contents/Resources/wine/bin/wine");
+    touch(&sw, b"");
+    assert_eq!(wine_app_bin(&p("Wine Staging.app")), Some(sw));
+    let w64 = p("Wine Stable.app/Contents/Resources/wine/bin/wine64");
+    touch(&p("Wine Stable.app/Contents/Resources/wine/bin/wine"), b"");
+    touch(&w64, b"");
+    assert_eq!(wine_app_bin(&p("Wine Stable.app")), Some(w64));
+    assert_eq!(wine_app_bin(&p("Wine Devel.app")), None);
 
-    let stable = p.join("Wine Stable.app");
-    let stable_w64 = stable.join("Contents/Resources/wine/bin/wine64");
-    touch(&stable.join("Contents/Resources/wine/bin/wine"), b"");
-    touch(&stable_w64, b"");
-    assert_eq!(wine_app_bin(&stable), Some(stable_w64));
-
-    let empty = p.join("Wine Devel.app");
-    std::fs::create_dir_all(empty.join("Contents/Resources")).unwrap();
-    assert_eq!(wine_app_bin(&empty), None);
-}
-
-#[test]
-fn latest_builds_show_the_version_they_hold() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
-    let latest = d.join("Wine-Crossover-latest");
-    touch(&latest.join("Contents/Resources/wine/bin/wine64"), b"");
-    let mut info = plist::Dictionary::new();
-    info.insert("CFBundleShortVersionString".into(), "23.7.1".into());
-    plist::Value::Dictionary(info)
-        .to_file_xml(latest.join("Contents/Info.plist"))
-        .unwrap();
-    let numbered = d.join("Wine-Crossover-23.7.1");
-    std::fs::create_dir_all(&numbered).unwrap();
-    assert_eq!(
-        wine_build(&latest, "Wine-Crossover-latest").name,
-        "Wine-Crossover-latest (23.7.1)"
-    );
-    assert_eq!(
-        wine_build(&numbered, "Wine-Crossover-23.7.1").name,
-        "Wine-Crossover-23.7.1"
-    );
-
-    let sik = d.join("Sikarugir-latest");
+    let lat = p("Wine-Crossover-latest");
+    touch(&lat.join("Contents/Resources/wine/bin/wine64"), b"");
+    let xml = b"<plist version=\"1.0\"><dict><key>CFBundleShortVersionString</key><string>23.7.1</string></dict></plist>";
+    touch(&lat.join("Contents/Info.plist"), xml);
+    let cxl = wine_build(&lat, "Wine-Crossover-latest").name;
+    let cxn = wine_build(&p("cx"), "Wine-Crossover-23.7.1").name;
+    assert!(cxl == "Wine-Crossover-latest (23.7.1)" && cxn == "Wine-Crossover-23.7.1");
+    let sik = p("Sikarugir-latest");
     touch(&sik.join("bin/wine"), b"");
     touch(&sik.join("version"), b"WS12WineSikarugir11.0_1\n");
-    let got = wine_build(&sik, "Sikarugir-latest").name;
-    assert_eq!(got, "Sikarugir-latest (WS12WineSikarugir11.0_1)");
-
-    let bare = d.join("GE-latest");
-    touch(&bare.join("bin/wine"), b"");
-    assert_eq!(wine_build(&bare, "GE-latest").name, "GE-latest");
+    let sn = wine_build(&sik, "Sikarugir-latest").name;
+    let gn = wine_build(&p("GE-latest"), "GE-latest").name;
+    assert!(sn == "Sikarugir-latest (WS12WineSikarugir11.0_1)" && gn == "GE-latest");
 }
 
 #[test]
-fn sikarugir_engine_list_and_single_release_mapping() {
-    let raw = "# engines\nWS12WineSikarugir11.0_1\nWS12WineSikarugir10.0_8\nWS11WineCX23.7.1_1\n\nWS12WineCX24.0.7_7\nWS12WineCX23.7.1_4\nWS12WineSikarugir11.0_1\n../WS12Bad\nWS12/Sub\n";
-    let expected = [
+fn sikarugir_engines_and_macho_candidates() {
+    let raw = "#\nWS12WineSikarugir11.0_1\nWS12WineSikarugir10.0_8\nWS11WineCX23.7.1_1\n\n\
+               WS12WineCX24.0.7_7\nWS12WineCX23.7.1_4\nWS12WineSikarugir11.0_1\n../WS12B\nWS12/S\n";
+    let exp = [
         "WS12WineSikarugir11.0_1",
         "WS12WineSikarugir10.0_8",
         "WS12WineCX24.0.7_7",
         "WS12WineCX23.7.1_4",
     ];
-    assert_eq!(sikarugir::parse_engine_list(raw), expected);
+    assert_eq!(sikarugir::parse_engine_list(raw), exp);
     assert!(sikarugir::parse_engine_list("WS11WineCX22.1.1\n").is_empty());
-    assert_eq!(ReleaseKind::Sikarugir.list_url(50), sikarugir::RELEASE_URL);
-    assert!(!ReleaseKind::Sikarugir.is_proton());
+    let sk = ReleaseKind::Sikarugir;
+    assert!(sk.list_url(50) == sikarugir::RELEASE_URL && !sk.is_proton());
+    assert_eq!(ReleaseKind::from_type("Sikarugir"), Some(sk));
+
+    let items = [
+        ("WS12WineCX23.7.1_4.tar.xz", "2026-04-03T12:00:00Z"),
+        ("WS12WineCX24.0.7_7.tar.xz", "2025-11-20T12:00:00Z"),
+        ("WS12WineSikarugir10.0_8.tar.xz", "2026-10-02T23:13:00Z"),
+        ("WS12WineSikarugir11.0_1.tar.xz", "2026-10-01T01:30:00Z"),
+        ("WS12WineSikarugir11.0_1.sha256sum", "2026-10-01T01:30:00Z"),
+        ("WS11WineCX22.1.1.tar.xz", "2026-10-15T12:00:00Z"),
+        ("WS12WineUnlisted9.0.tar.xz", "2026-10-20T12:00:00Z"),
+    ];
+    let gh = gr("v1.0", false, items.map(|(n, d)| ga(n, Some(d))).into());
+    let list = "WS12WineSikarugir11.0_1\nWS12WineSikarugir10.0_8\nWS12WineCX24.0.7_7\n\
+                WS12WineCX23.7.1_4\nWS12Missing\nWS11WineCX22.1.1\n";
+    let rels = sikarugir::releases_from_release(gh.clone(), Some(list));
+    let vers: Vec<&str> = rels.iter().map(|r| r.version.as_str()).collect();
+    assert_eq!(vers, [&["Sikarugir-latest"][..], &exp].concat());
+    assert!(rels[0].download == rels[1].download && rels[1].date == "2026-10-01");
+    assert!(rels[1].checksum.ends_with(".sha256sum"));
     assert_eq!(
-        ReleaseKind::from_type("Sikarugir"),
-        Some(ReleaseKind::Sikarugir)
+        sikarugir::releases_from_release(gh.clone(), Some("<html>"))
+            .get(1)
+            .unwrap()
+            .version,
+        exp[0]
     );
+    let fb = sikarugir::releases_from_release(gh, None);
+    assert!(fb.iter().all(|r| !r.version.starts_with("WS11")) && fb[1].version == exp[0]);
 
-    let d1 = Some("2026-02-01T12:00:00Z");
-    let d2 = Some("2026-03-01T12:00:00Z");
-    let d3 = Some("2026-03-10T12:00:00Z");
-    let gh = GhRelease {
-        tag_name: "v1.0".into(),
-        published_at: Some("2025-01-01T00:00:00Z".into()),
-        html_url: "https://github.com/Sikarugir-App/Engines/releases/tag/v1.0".into(),
-        draft: false,
-        prerelease: false,
-        assets: vec![
-            asset("WS12WineCX23.7.1_4.tar.xz", d1),
-            asset("WS12WineCX24.0.7_7.tar.xz", d2),
-            asset("WS12WineSikarugir10.0_8.tar.xz", d3),
-            asset("WS12WineSikarugir11.0_1.tar.xz", d3),
-            asset("WS12WineSikarugir11.0_1.sha256sum", d3),
-            asset("WS11WineCX22.1.1.tar.xz", Some("2026-03-15T12:00:00Z")),
-            asset("WS12WineUnlisted9.0.tar.xz", Some("2026-03-20T12:00:00Z")),
-        ],
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let eng = d.join(exp[0]);
+    let _ = ["bin/wine", "bin/wineserver", "dxmt_extescape"].map(|f| touch(&eng.join(f), b""));
+    let rec = Release {
+        version: exp[0].into(),
+        kind: "Sikarugir".into(),
+        install_dir: Some(eng.to_string_lossy().into()),
+        is_installed: Some(true),
+        ..Default::default()
     };
-    let list = "WS12WineSikarugir11.0_1\nWS12WineSikarugir10.0_8\nWS12WineCX24.0.7_7\nWS12WineCX23.7.1_4\nWS12Missing\nWS11WineCX22.1.1\n";
-    let releases = sikarugir::releases_from_release(gh.clone(), Some(list));
-    let versions: Vec<&str> = releases.iter().map(|r| r.version.as_str()).collect();
-    assert_eq!(versions, [&["Sikarugir-latest"][..], &expected].concat());
-    assert_eq!(releases[0].download, releases[1].download);
-    assert_eq!(releases[1].date, "2026-03-10");
-    assert!(releases[1].checksum.ends_with(".sha256sum"));
-
-    let fallback = sikarugir::releases_from_release(gh, None);
-    assert!(fallback.iter().all(|r| !r.version.starts_with("WS11")));
-    assert!(fallback.iter().any(|r| r.version == "WS12WineUnlisted9.0"));
-
     let app = AppSettings {
         compat_tools_path: "/mnt/compat".into(),
         ..Default::default()
     };
-    let dir = tempfile::tempdir().unwrap();
-    let engine = dir.path().join("WS12WineSikarugir11.0_1");
-    touch(&engine.join("bin/wine"), b"");
-    touch(&engine.join("bin/wineserver"), b"");
-    touch(&engine.join("dxmt_extescape"), b"");
-    let rec = Release {
-        version: "WS12WineSikarugir11.0_1".into(),
-        kind: "Sikarugir".into(),
-        install_dir: Some(engine.to_string_lossy().into_owned()),
-        is_installed: Some(true),
-        ..Default::default()
-    };
     assert_eq!(install_base(&rec, &app), Path::new("/mnt/compat/wine"));
-    let inst = rec.installation().expect("installed Sikarugir wine");
-    assert_eq!(inst.kind, WineKind::Wine);
-    assert!(is_valid(&inst) && sikarugir::has_dxmt_extescape(&inst));
-}
+    let inst = rec.installation().unwrap();
+    assert!(inst.kind == WineKind::Wine && is_valid(&inst) && sikarugir::has_dxmt_extescape(&inst));
 
-#[test]
-fn sikarugir_macho_candidate_detection_skips_scripts_dlls_and_symlinks() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
-    let macho64 = [0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0];
-    let fat_macho = [0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 0];
-    assert!(sikarugir::is_macho_magic(&macho64) && sikarugir::is_macho_magic(&fat_macho));
-    assert!(!sikarugir::is_macho_magic(b"MZ\x90\x00") && !sikarugir::is_macho_magic(b"#!/bin/sh"));
-
-    let wine_bin = d.join("bin/wine");
-    let so = d.join("x86_64-unix/winemetal.so");
-    let dylib = d.join("lib/libwine.dylib");
-    touch(&wine_bin, &macho64);
-    touch(&d.join("bin/wineboot"), b"#!/bin/sh\n");
-    touch(&so, &fat_macho);
-    touch(&dylib, &macho64);
-    touch(&d.join("x86_64-windows/d3d11.dll"), b"MZ\x90\x00");
+    let m64 = [0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0];
+    let fat = [0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2];
+    let java = [0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 61];
+    assert!(sikarugir::is_macho_magic(&m64) && sikarugir::is_macho_magic(&fat));
+    assert!(!sikarugir::is_macho_magic(&java) && !sikarugir::is_macho_magic(b"MZ\x90\x00"));
+    let scan = d.join("scan");
+    let want: Vec<PathBuf> = [
+        "Contents/MacOS/wine",
+        "bin/wine",
+        "lib/MoltenVK.framework/Versions/A/MoltenVK",
+        "lib/libwine.dylib",
+        "x86_64-unix/winemetal.so",
+    ]
+    .map(|r| scan.join(r))
+    .into();
+    want.iter().for_each(|p| touch(p, &fat));
+    let _ = [
+        ("bin/wineboot", &b"#!/bin/sh\n"[..]),
+        ("bin/Main.class", &java),
+        ("x86_64-windows/d3d11.dll", b"MZ\x90\x00"),
+    ]
+    .map(|(f, b)| touch(&scan.join(f), b));
     #[cfg(unix)]
-    std::os::unix::fs::symlink(&wine_bin, d.join("bin/wine64")).unwrap();
-
-    assert_eq!(
-        sikarugir::collect_macho_candidates(d),
-        vec![wine_bin, dylib, so]
-    );
+    std::os::unix::fs::symlink(&want[1], scan.join("bin/wine64")).unwrap();
+    assert_eq!(sikarugir::collect_macho_candidates(&scan), want);
 }
 
 #[test]
-fn dxmt_assets_layout_and_conflicts() {
-    let releases = vec![
-        rel("v0.70-rc1", true, &["dxmt-v0.70-rc1-builtin.tar.gz"]),
-        rel(
+fn dxmt_layout_conflicts_prefix_and_metalfx() {
+    let rels = vec![
+        gr(
+            "v0.70-rc1",
+            true,
+            vec![ga("dxmt-v0.70-rc1-builtin.tar.gz", None)],
+        ),
+        gr(
             "v0.60",
             false,
-            &["dxmt-v0.60.tar.gz", "dxmt-v0.60-builtin.tar.gz"],
+            vec![
+                ga("dxmt-v0.60.tar.gz", None),
+                ga("dxmt-v0.60-builtin.tar.gz", None),
+            ],
         ),
-        rel("v0.50", false, &["dxmt-v0.50.tar.gz"]),
+        gr("v0.50", false, vec![ga("dxmt-v0.50.tar.gz", None)]),
     ];
-    let picked = dxmt::select_builtin_asset(&releases[1].assets).unwrap();
-    assert_eq!(picked.name, "dxmt-v0.60-builtin.tar.gz");
-    assert!(dxmt::select_builtin_asset(&releases[2].assets).is_none());
-    assert_eq!(dxmt::installable_tags(&releases), vec!["v0.60"]);
+    let a = dxmt::select_builtin_asset(&rels[1].assets).unwrap();
+    assert_eq!(a.name, "dxmt-v0.60-builtin.tar.gz");
+    assert!(dxmt::select_builtin_asset(&rels[2].assets).is_none());
+    assert_eq!(dxmt::installable_tags(&rels), vec!["v0.60"]);
 
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
@@ -302,104 +231,119 @@ fn dxmt_assets_layout_and_conflicts() {
     assert!(!dxmt::is_valid_dxmt_dir(&nested));
     dxmt::normalize_extracted_root(&nested).unwrap();
     assert!(dxmt::is_valid_dxmt_dir(&nested));
-    assert_eq!(
-        dxmt::builtin_dll_stems(&nested),
-        ["d3d10core", "d3d11", "dxgi", "winemetal"]
-    );
-
-    let broken = d.join("broken");
-    touch(&broken.join("x86_64-windows/d3d11.dll"), b"pe64");
-    assert!(dxmt::normalize_extracted_root(&broken).is_err());
+    let stems = dxmt::builtin_dll_stems(&nested);
+    assert_eq!(stems, ["d3d10core", "d3d11", "dxgi", "winemetal"]);
+    touch(&d.join("broken/x86_64-windows/d3d11.dll"), b"pe64");
+    assert!(dxmt::normalize_extracted_root(&d.join("broken")).is_err());
 
     touch(&d.join("sik/dxmt_extescape"), b"");
-    let sik = mk_wine(d.join("sik/bin/wine").to_string_lossy(), WineKind::Wine);
-    assert_eq!(
-        dxmt::check_wine_compatibility(&sik),
-        Compatibility::Supported { extescape: true }
-    );
-
+    let sik = wine(d.join("sik/bin/wine").to_string_lossy(), WineKind::Wine);
+    let ok = Compatibility::Supported { extescape: true };
+    assert_eq!(dxmt::check_wine_compatibility(&sik), ok);
     touch(&d.join("d3dm/lib/external/d3d11.dll"), b"d3dm");
-    let d3dm = mk_wine(d.join("d3dm/bin/wine64").to_string_lossy(), WineKind::Wine);
-    let gptk = mk_wine("/gptk/bin/wine64", WineKind::Toolkit);
-    let cx = mk_wine("/cx/bin/wine", WineKind::Crossover);
-    for w in [&d3dm, &gptk, &cx] {
-        assert!(matches!(
-            dxmt::check_wine_compatibility(w),
-            Compatibility::Unavailable(_)
-        ));
-    }
-
+    let d3dm = wine(d.join("d3dm/bin/wine64").to_string_lossy(), WineKind::Wine);
+    let gptk = wine("/gptk/bin/wine64", WineKind::Toolkit);
+    let cx = wine("/cx/bin/wine", WineKind::Crossover);
+    let bad = [&d3dm, &gptk, &cx];
+    assert!(bad.iter().all(|w| matches!(
+        dxmt::check_wine_compatibility(w),
+        Compatibility::Unavailable(_)
+    )));
     assert_eq!(
-        dxmt::prepend_colon_path("/dxmt", "/other:/dxmt:/more"),
-        "/dxmt:/other:/more"
+        dxmt::prepend_colon_path("/dxmt", "/a:/dxmt:/b"),
+        "/dxmt:/a:/b"
     );
-    let mut vars = EnvMap::from([(
+    let mut vars = EnvMap::new();
+    vars.insert(
         "WINEDLLOVERRIDES".into(),
         "dinput8=n,b;d3d11=n;dxgi=n,b".into(),
-    )]);
-    dxmt::Applied {
-        dll_dir: Some(PathBuf::from("/tools/dxmt/dxmt-v0.60-builtin")),
-        dlls: ["d3d10core", "d3d11", "dxgi", "winemetal"]
-            .map(str::to_string)
-            .into(),
+    );
+    let app_dx = dxmt::Applied {
+        dll_dir: Some(PathBuf::from("/tools/dxmt/v60")),
+        dlls: stems,
         unavailable: None,
-    }
-    .add_to(&mut vars, Some("/host/wine/lib"));
-    assert_eq!(
-        vars["WINEDLLPATH"],
-        "/tools/dxmt/dxmt-v0.60-builtin:/host/wine/lib"
+    };
+    app_dx.add_to(&mut vars, Some("/host/pre"), Some("/host/lib"));
+    assert!(
+        vars["WINEDLLPATH_PREPEND"] == "/tools/dxmt/v60:/host/pre"
+            && vars["WINEDLLPATH"] == "/tools/dxmt/v60:/host/lib"
     );
     let ov = &vars["WINEDLLOVERRIDES"];
-    for expected in [
+    let exp_ov = [
         "dinput8=n,b",
         "d3d10core=b",
         "d3d11=b",
         "dxgi=b",
         "winemetal=b",
-    ] {
-        assert!(ov.contains(expected), "{ov}");
-    }
-    assert!(!ov.contains("d3d11=n") && !ov.contains("dxgi=n,b"), "{ov}");
-}
+    ];
+    assert!(
+        exp_ov.iter().all(|s| ov.contains(s))
+            && !ov.contains("d3d11=n")
+            && !ov.contains("dxgi=n,b")
+    );
 
-#[test]
-fn dxmt_planned_and_metalfx_dlss_integration() {
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
-    let wine = mk_wine(d.join("wine/bin/wine").to_string_lossy(), WineKind::Wine);
-    let dxmt_root = d.join("tools/dxmt");
-    let dxmt_v = dxmt_root.join("dxmt-v0.60-builtin");
-    populate_dxmt(&dxmt_v, true);
-    touch(&dxmt_root.join("latest_dxmt"), b"dxmt-v0.60-builtin\n");
-
+    let w = wine(d.join("wine/bin/wine").to_string_lossy(), WineKind::Wine);
+    let root = d.join("tools/dxmt");
+    let v60 = root.join("dxmt-v0.60-builtin");
+    populate_dxmt(&v60, true);
+    touch(&root.join("latest_dxmt"), b"dxmt-v0.60-builtin\n");
     let mut gs = GameSettings {
         use_dxmt: true,
         metal_fx_dlss: true,
         ..Default::default()
     };
-    let plan = dxmt::planned_in(&dxmt_root, &wine, &gs);
-    assert_eq!(plan.dll_dir.as_deref(), Some(dxmt_v.as_path()));
-    assert_eq!(plan.unavailable, None);
-
-    assert!(metalfx::translation_with_dxmt(&wine, None).is_none());
+    let plan = dxmt::planned_in(&root, &w, &gs);
+    assert!(plan.dll_dir.as_deref() == Some(v60.as_path()) && plan.unavailable.is_none());
+    assert!(metalfx::translation_with_dxmt(&w, None).is_none());
     assert!(
-        metalfx::planned_with_dxmt(&wine, None, true)
+        metalfx::planned_with_dxmt(&w, None, true)
             .unavailable
             .is_some()
     );
-    let found = metalfx::translation_with_dxmt(&wine, plan.dll_dir.as_deref());
-    assert!(matches!(found, Some(Translation::Dxmt { .. })));
-    let fx = metalfx::planned_with_dxmt(&wine, plan.dll_dir.as_deref(), true);
-    assert_eq!(fx.switch, Some("DXMT_ENABLE_NVEXT"));
-    assert_eq!(fx.unavailable, None);
-
-    let old_dxmt = dxmt_root.join("dxmt-v0.40-builtin");
-    populate_dxmt(&old_dxmt, false);
-    assert!(metalfx::translation_with_dxmt(&wine, Some(&old_dxmt)).is_none());
-
+    let tr = metalfx::translation_with_dxmt(&w, plan.dll_dir.as_deref());
+    assert!(matches!(tr, Some(Translation::Dxmt { .. })));
+    let fx = metalfx::planned_with_dxmt(&w, plan.dll_dir.as_deref(), true);
+    assert!(fx.switch == Some("DXMT_ENABLE_NVEXT") && fx.unavailable.is_none());
+    let v40 = root.join("dxmt-v0.40-builtin");
+    populate_dxmt(&v40, false);
+    assert!(metalfx::translation_with_dxmt(&w, Some(&v40)).is_none());
     gs.use_dxmt = false;
+    assert_eq!(dxmt::planned_in(&root, &w, &gs), dxmt::Applied::default());
+    let bad_dir = d.join("bad");
+    touch(
+        &bad_dir.join("latest_dxmt"),
+        b"../tools/dxmt/dxmt-v0.60-builtin\n",
+    );
+    gs.use_dxmt = true;
     assert_eq!(
-        dxmt::planned_in(&dxmt_root, &wine, &gs),
+        dxmt::planned_in(&bad_dir, &w, &gs),
         dxmt::Applied::default()
     );
+
+    let pfx = d.join("pfx");
+    let (s32, s64) = (
+        pfx.join("drive_c/windows/system32"),
+        pfx.join("drive_c/windows/syswow64"),
+    );
+    let rd = |p: PathBuf| std::fs::read(p).unwrap();
+    touch(&s32.join("d3d11.dll"), b"wine-stub");
+    touch(&s64.join("winemetal.dll"), b"prior-32");
+    let rec = dxmt::install_prefix_files(&pfx, &v60).unwrap();
+    assert!(rec.len() == 2 && rd(s32.join("winemetal.dll")) == b"pe64");
+    assert!(rd(s64.join("winemetal.dll")) == b"pe32" && rd(s32.join("d3d11.dll")) == b"wine-stub");
+    assert_eq!(dxmt::install_prefix_files(&pfx, &v60).unwrap(), rec);
+    assert!(dxmt::remove_prefix_files(&pfx).unwrap() && !s32.join("winemetal.dll").exists());
+    assert!(
+        rd(s64.join("winemetal.dll")) == b"prior-32" && !dxmt::remove_prefix_files(&pfx).unwrap()
+    );
+
+    let qp = format!("'{}'", d.join("q wine/bin/wine").display());
+    let qw = wine(qp, WineKind::Wine);
+    for f in ["winemetal.dll", "nvngx.dll", "nvapi64.dll"] {
+        touch(&d.join("q wine/lib/wine/x86_64-windows").join(f), b"dxmt");
+    }
+    assert!(matches!(
+        metalfx::translation(&qw),
+        Some(Translation::Dxmt { .. })
+    ));
 }

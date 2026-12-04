@@ -641,7 +641,11 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
                 env::apply_dll_overrides(&mut vars, &auto_overrides);
             }
             env::apply_dll_overrides(&mut vars, &effective.dll_overrides);
-            facts.dxmt.add_to(&mut vars, host.get("WINEDLLPATH"));
+            facts.dxmt.add_to(
+                &mut vars,
+                host.get("WINEDLLPATH_PREPEND"),
+                host.get("WINEDLLPATH"),
+            );
             facts.metalfx.add_to(&mut vars);
             if wc.uses_umu
                 && let Some(id) = &facts.umu_game_id
@@ -781,7 +785,7 @@ async fn gather_facts(
             let (dxmt, metalfx) = if cfg!(target_os = "macos") {
                 let (wine, preview_settings) = (wc.wine.clone(), settings.clone());
                 tokio::task::spawn_blocking(move || {
-                    let dxmt = dxmt::planned(&wine, &preview_settings);
+                    let dxmt = dxmt::planned_in(&dxmt::dxmt_dir(), &wine, &preview_settings);
                     let metalfx = metalfx::planned_with_dxmt(
                         &wine,
                         dxmt.dll_dir.as_deref(),
@@ -876,8 +880,8 @@ async fn set_up_prefix(
         }
         note(ctx, &format!("Could not change Retina mode: {e:#}"));
     }
-    let dxmt = if cfg!(target_os = "macos") && settings.use_dxmt {
-        match Box::pin(dxmt::prepare(&wc.wine, &effective, ctx)).await {
+    let dxmt = if cfg!(target_os = "macos") {
+        match Box::pin(dxmt::prepare(&wc.wine, &wc.prefix, &effective, ctx)).await {
             Ok(applied) => {
                 if let Some(why) = applied.unavailable {
                     note(ctx, why);
@@ -894,9 +898,10 @@ async fn set_up_prefix(
             Err(e) => {
                 let reason = format!("{e:#}");
                 note(ctx, &format!("Could not set up DXMT: {reason}"));
+                let outcome = PrepareStepOutcome::Failed { reason };
                 steps.push(PrepareStep {
                     label: "DXMT".into(),
-                    outcome: PrepareStepOutcome::Failed { reason },
+                    outcome,
                     interactive: false,
                 });
                 dxmt::Applied::default()
@@ -1185,7 +1190,7 @@ pub async fn prefetch_runtime_tools(
                 dxmt::check_wine_compatibility(&wine),
                 dxmt::Compatibility::Supported { .. }
             )
-            && let Err(e) = Box::pin(dxmt::prefetch(&effective, ctx)).await
+            && let Err(e) = Box::pin(dxmt::ensure_source(&effective, ctx)).await
         {
             tracing::warn!("prefetching DXMT: {e:#}");
         }

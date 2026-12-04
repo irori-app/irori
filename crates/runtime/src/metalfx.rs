@@ -64,7 +64,8 @@ impl Translation {
 /// Folders of a Wine build where its 64-bit Windows DLLs and add-ons live,
 /// from the build's `bin/wine`.
 pub fn build_dirs(wine: &WineInstallation) -> Vec<PathBuf> {
-    let Some(root) = Path::new(&wine.bin).parent().and_then(Path::parent) else {
+    let bin = crate::discovery::unquote(&wine.bin);
+    let Some(root) = Path::new(&bin).parent().and_then(Path::parent) else {
         return Vec::new();
     };
     [
@@ -274,9 +275,16 @@ impl Applied {
             .find(|k| k.eq_ignore_ascii_case("WINEDLLOVERRIDES"))
             .cloned()
             .unwrap_or_else(|| "WINEDLLOVERRIDES".to_string());
+        // DXMT builds `nvngx.dll` and `-builtin` `nvapi64.dll` with `--builtin`,
+        // which Wine's `load_builtin()` rejects under pure `=n` (`LO_NATIVE`).
+        let mode = if switch == "DXMT_ENABLE_NVEXT" {
+            "n,b"
+        } else {
+            "n"
+        };
         let value = crate::env::add_dll_overrides(
             vars.get(&key).map(String::as_str),
-            &[("nvngx", "n"), ("_nvngx", "n"), ("nvapi64", "n")],
+            &[("nvngx", mode), ("_nvngx", mode), ("nvapi64", mode)],
         );
         vars.insert(key, value);
     }
@@ -491,9 +499,20 @@ mod tests {
         assert_eq!(vars["DXMT_ENABLE_NVEXT"], "1");
         let overrides = &vars["WINEDLLOVERRIDES"];
         assert!(overrides.contains("dxgi=n,b"), "{overrides}");
-        assert!(overrides.contains("nvapi64=n"), "{overrides}");
+        assert!(overrides.contains("nvapi64=n,b"), "{overrides}");
         assert!(!overrides.contains("nvapi64=b"), "{overrides}");
-        assert!(overrides.contains("_nvngx=n"), "{overrides}");
+        assert!(overrides.contains("_nvngx=n,b"), "{overrides}");
+
+        let mut d3dm = EnvMap::new();
+        Applied {
+            switch: Some("D3DM_ENABLE_METALFX"),
+            unavailable: None,
+        }
+        .add_to(&mut d3dm);
+        assert!(
+            d3dm["D3DM_ENABLE_METALFX"] == "1" && d3dm["WINEDLLOVERRIDES"].contains("nvapi64=n")
+        );
+        assert!(!d3dm["WINEDLLOVERRIDES"].contains("nvapi64=n,b"));
     }
 
     #[test]

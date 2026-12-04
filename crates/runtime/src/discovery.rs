@@ -806,6 +806,25 @@ mod tests {
     }
 
     #[test]
+    fn mac_bundle_runtime_layouts() {
+        for layout in [
+            "Contents/Resources/wine",
+            "Wine.app/Contents/Resources/wine",
+            "Contents/Resources",
+            "wswine.bundle",
+            "",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().join(layout);
+            touch(&root.join("bin/wine64"));
+            touch(&root.join("bin/wineserver"));
+            let installation = wine_build(dir.path(), "macOS Wine");
+            assert_eq!(Path::new(&installation.bin), root.join("bin/wine64"));
+            assert!(is_valid(&installation));
+        }
+    }
+
+    #[test]
     fn finds_sikarugir_kegworks_and_wineskin_wrappers() {
         let root = tempfile::tempdir().unwrap();
         let apps = root.path().join("Applications");
