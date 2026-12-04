@@ -296,6 +296,11 @@ pub fn link_dlcs(entries: &mut [MappedRelease]) {
             dlcs.push(dlc);
         }
     }
+    for e in entries.iter_mut() {
+        if e.info.dlcs.len() > 1 {
+            e.info.dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+        }
+    }
 }
 
 /// Keep the previous entries of owned releases whose metadata couldn't be
@@ -315,7 +320,14 @@ fn keep_failed(
             continue;
         }
         tracing::warn!("keeping the last known GOG metadata of {id}");
-        catalogue.insert(id.clone(), old.clone());
+        let kept = if old.dlcs.len() > 1 && !old.dlcs.is_sorted_by_key(|d| d.app_name.as_str()) {
+            let mut canonical = (**old).clone();
+            canonical.dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+            Arc::new(canonical)
+        } else {
+            old.clone()
+        };
+        catalogue.insert(id.clone(), kept);
         if !old.is_dlc {
             continue;
         }
@@ -329,7 +341,9 @@ fn keep_failed(
             && !new_base.dlcs.iter().any(|d| &d.app_name == id)
             && let Some(dlc) = base.dlcs.iter().find(|d| &d.app_name == id)
         {
-            Arc::make_mut(new_base).dlcs.push(dlc.clone());
+            let dlcs = &mut Arc::make_mut(new_base).dlcs;
+            dlcs.push(dlc.clone());
+            dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
         }
     }
 }
@@ -904,5 +918,126 @@ mod tests {
             serde_json::from_value(serde_json::json!({"platform_id": "gog", "external_id": "1"}))
                 .unwrap();
         assert_eq!(none.date_added(), None);
+    }
+
+    #[test]
+    fn catalogue_digest_is_invariant_to_dlc_insertion_order() {
+        let dlc_a = serde_json::json!({
+            "id": "55889890102136001", "external_id": 1111111111, "parent_id": "51811581085313589",
+            "supported_operating_systems": [{"slug": "windows"}],
+            "title": {"*": "DLC Alpha"},
+            "game": {"type": "dlc", "visible_in_library": false}
+        });
+        let dlc_b = serde_json::json!({
+            "id": "55889890102136002", "external_id": 2222222222_u64, "parent_id": "51811581085313589",
+            "supported_operating_systems": [{"slug": "windows"}],
+            "title": {"*": "DLC Beta"},
+            "game": {"type": "dlc", "visible_in_library": false}
+        });
+        let dlc_c = serde_json::json!({
+            "id": "55889890102136003", "external_id": 3333333333_u64, "parent_id": "51811581085313589",
+            "supported_operating_systems": [{"slug": "windows"}],
+            "title": {"*": "DLC Gamma"},
+            "game": {"type": "dlc", "visible_in_library": false}
+        });
+
+        let to_catalogue = |mut entries: Vec<MappedRelease>| -> HashMap<String, Arc<GameInfo>> {
+            link_dlcs(&mut entries);
+            entries
+                .into_iter()
+                .map(|e| (e.info.app_name.clone(), Arc::new(e.info)))
+                .collect()
+        };
+
+        let cat_abc = to_catalogue(vec![
+            gamesdb_to_game_info(&cyberpunk()).expect("base game maps"),
+            gamesdb_to_game_info(&dlc_a).expect("dlc a maps"),
+            gamesdb_to_game_info(&dlc_b).expect("dlc b maps"),
+            gamesdb_to_game_info(&dlc_c).expect("dlc c maps"),
+        ]);
+        let cat_cba = to_catalogue(vec![
+            gamesdb_to_game_info(&dlc_c).expect("dlc c maps"),
+            gamesdb_to_game_info(&dlc_a).expect("dlc a maps"),
+            gamesdb_to_game_info(&cyberpunk()).expect("base game maps"),
+            gamesdb_to_game_info(&dlc_b).expect("dlc b maps"),
+        ]);
+
+        fn dlc_ids(cat: &HashMap<String, Arc<GameInfo>>) -> Vec<&str> {
+            cat["1423049311"]
+                .dlcs
+                .iter()
+                .map(|d| d.app_name.as_str())
+                .collect()
+        }
+        assert_eq!(
+            dlc_ids(&cat_abc),
+            ["1111111111", "2222222222", "3333333333"]
+        );
+        assert_eq!(
+            dlc_ids(&cat_cba),
+            ["1111111111", "2222222222", "3333333333"]
+        );
+        assert_eq!(catalogue_digest(&cat_abc), catalogue_digest(&cat_cba));
+
+        // keep_failed also preserves canonical DLC order regardless of failure order.
+        let mut fresh_base = gamesdb_to_game_info(&cyberpunk())
+            .expect("base game maps")
+            .info;
+        fresh_base.dlcs.push(DlcInfo {
+            app_name: "2222222222".into(),
+            title: "DLC Beta".into(),
+            is_installed: false,
+            owned: true,
+        });
+        let mut cat_kept: HashMap<String, Arc<GameInfo>> = [
+            (fresh_base.app_name.clone(), Arc::new(fresh_base)),
+            ("2222222222".into(), Arc::clone(&cat_abc["2222222222"])),
+        ]
+        .into();
+        keep_failed(
+            &mut cat_kept,
+            &cat_abc,
+            &["3333333333".to_string(), "1111111111".to_string()],
+        );
+        assert_eq!(
+            dlc_ids(&cat_kept),
+            ["1111111111", "2222222222", "3333333333"]
+        );
+        assert_eq!(catalogue_digest(&cat_kept), catalogue_digest(&cat_abc));
+
+        // When a base game itself fails metadata fetch while `previous` holds an
+        // unsorted DLC list from an older cache file, keep_failed still
+        // canonicalizes it so the resulting digest matches a fresh sorted fetch.
+        let mut legacy_base = (*cat_abc["1423049311"]).clone();
+        legacy_base.dlcs.reverse();
+        assert_eq!(
+            legacy_base
+                .dlcs
+                .iter()
+                .map(|d| d.app_name.as_str())
+                .collect::<Vec<_>>(),
+            ["3333333333", "2222222222", "1111111111"]
+        );
+        let mut legacy_previous = cat_abc.clone();
+        legacy_previous.insert("1423049311".into(), Arc::new(legacy_base));
+        let mut cat_failed_base: HashMap<String, Arc<GameInfo>> = [
+            ("1111111111".into(), Arc::clone(&cat_abc["1111111111"])),
+            ("2222222222".into(), Arc::clone(&cat_abc["2222222222"])),
+            ("3333333333".into(), Arc::clone(&cat_abc["3333333333"])),
+        ]
+        .into();
+        keep_failed(
+            &mut cat_failed_base,
+            &legacy_previous,
+            &["1423049311".to_string()],
+        );
+        assert_eq!(
+            dlc_ids(&cat_failed_base),
+            ["1111111111", "2222222222", "3333333333"]
+        );
+        assert_eq!(
+            catalogue_digest(&cat_failed_base),
+            catalogue_digest(&cat_abc)
+        );
     }
 }
