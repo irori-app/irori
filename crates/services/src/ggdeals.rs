@@ -21,6 +21,12 @@ pub(crate) struct GgDealsState {
     api_key: tokio::sync::Mutex<Option<Option<String>>>,
 }
 
+impl GgDealsState {
+    pub(crate) async fn clear_cache(&self) {
+        *self.api_key.lock().await = None;
+    }
+}
+
 fn secret_file() -> PathBuf {
     Paths::get().config.join("ggdeals.json")
 }

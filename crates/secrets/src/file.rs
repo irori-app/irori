@@ -69,8 +69,8 @@ pub(crate) fn read<T: DeserializeOwned>(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    let cipher = vault.and_then(Vault::cipher);
     if let Ok(sealed) = serde_json::from_slice::<Sealed>(&bytes) {
+        let cipher = vault.and_then(Vault::cipher_for_read);
         let plain = cipher
             .as_ref()
             .context("The system keyring is locked or unavailable")
@@ -83,6 +83,11 @@ pub(crate) fn read<T: DeserializeOwned>(
     }
     let value = serde_json::from_slice(&bytes)
         .with_context(|| format!("invalid JSON in {}", path.display()))?;
+    // Avoid creating a new keyring key while upgrading a plain file if another
+    // sealed file already failed to open in this run.
+    let cipher = (!unreadable.load(Ordering::Relaxed))
+        .then(|| vault.and_then(Vault::cipher_for_write))
+        .flatten();
     match cipher {
         Some(cipher) => {
             let moved = serde_json::from_slice::<serde_json::Value>(&bytes)
@@ -103,7 +108,7 @@ pub(crate) fn write<T: Serialize + ?Sized>(
     path: &Path,
     value: &T,
 ) -> Result<()> {
-    let cipher = vault.and_then(Vault::cipher);
+    let cipher = vault.and_then(Vault::cipher_for_write);
     if vault.is_some() && cipher.is_none() {
         static WARNED: Once = Once::new();
         WARNED.call_once(|| {

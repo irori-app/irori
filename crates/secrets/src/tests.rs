@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
+use keyring_core::Error as KeyringError;
 use serde_json::{Value, json};
 
 use crate::file;
+use crate::os_keyring;
 use crate::vault::{Keyring, Vault};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -251,12 +253,12 @@ fn a_prompt_does_not_hold_callers_and_the_key_arrives_after_it() {
         }),
         Duration::from_millis(20),
     );
-    assert!(vault.cipher().is_none());
+    assert!(vault.cipher_for_write().is_none());
 
     tx.send(()).unwrap();
     tx.send(()).unwrap();
     let deadline = Instant::now() + WAIT;
-    while vault.cipher().is_none() {
+    while vault.cipher_for_write().is_none() {
         assert!(Instant::now() < deadline);
     }
 }
@@ -276,9 +278,230 @@ fn asks_the_keyring_once_per_run() {
     }
     let calls = Arc::new(Mutex::new(0));
     let vault = vault(Counting(calls.clone()));
-    assert!(vault.cipher().is_none());
-    assert!(vault.cipher().is_none());
+    assert!(vault.cipher_for_read().is_none());
+    assert!(vault.cipher_for_read().is_none());
     assert_eq!(*calls.lock().unwrap(), 1);
+}
+
+#[derive(Clone)]
+struct RecordingKeyring {
+    inner: Memory,
+    sets: Arc<AtomicUsize>,
+    locked_as_none: Arc<AtomicBool>,
+    locked_error: Arc<Mutex<Option<String>>>,
+}
+
+impl RecordingKeyring {
+    fn new(inner: Memory) -> Self {
+        Self {
+            inner,
+            sets: Arc::new(AtomicUsize::new(0)),
+            locked_as_none: Arc::new(AtomicBool::new(false)),
+            locked_error: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn set_count(&self) -> usize {
+        self.sets.load(Ordering::SeqCst)
+    }
+}
+
+impl Keyring for RecordingKeyring {
+    fn get(&self) -> Result<Option<String>> {
+        if let Some(msg) = self.locked_error.lock().unwrap().as_ref() {
+            bail!("{msg}");
+        }
+        if self.locked_as_none.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        self.inner.get()
+    }
+
+    fn set(&self, key: &str) -> Result<()> {
+        self.sets.fetch_add(1, Ordering::SeqCst);
+        self.inner.set(key)
+    }
+}
+
+#[test]
+fn reading_sealed_file_when_keyring_returns_none_never_calls_set() {
+    let (_dir, path) = temp();
+    let stored = Memory::default();
+    file::write(
+        Some(&vault(stored.clone())),
+        &path,
+        &json!({"token": "original"}),
+    )
+    .unwrap();
+    let original_key = stored.0.lock().unwrap().clone();
+    let before = on_disk(&path);
+
+    // Simulate oo7-daemon returning empty search (NoEntry -> Ok(None)) while locked.
+    let recording = RecordingKeyring::new(stored.clone());
+    recording.locked_as_none.store(true, Ordering::SeqCst);
+    let read_vault = vault(recording.clone());
+    let unreadable = AtomicBool::new(false);
+
+    let result: Result<Option<Value>> = file::read(Some(&read_vault), &path, &unreadable);
+    assert!(result.is_err());
+    assert!(unreadable.load(Ordering::Relaxed));
+    assert_eq!(recording.set_count(), 0);
+    assert_eq!(stored.0.lock().unwrap().clone(), original_key);
+    assert_eq!(before, on_disk(&path));
+}
+
+#[test]
+fn reading_sealed_file_on_format_encoding_or_ambiguous_errors_never_calls_set() {
+    let (_dir, path) = temp();
+    let stored = Memory::default();
+    file::write(
+        Some(&vault(stored.clone())),
+        &path,
+        &json!({"token": "secret"}),
+    )
+    .unwrap();
+    let original_key = stored.0.lock().unwrap().clone();
+
+    struct MappedErrorKeyring {
+        kind: &'static str,
+        sets: Arc<AtomicUsize>,
+    }
+
+    impl Keyring for MappedErrorKeyring {
+        fn get(&self) -> Result<Option<String>> {
+            let res: keyring_core::Result<String> = match self.kind {
+                "bad_encoding" => Err(KeyringError::BadEncoding(vec![0xff, 0xfe])),
+                "bad_format" => Err(KeyringError::BadDataFormat(
+                    vec![1, 2, 3],
+                    Box::new(std::io::Error::other("corrupt secret")),
+                )),
+                "ambiguous" => Err(KeyringError::Ambiguous(Vec::new())),
+                _ => Ok("not-a-valid-base64-key".into()),
+            };
+            os_keyring::map_get_result(res)
+        }
+
+        fn set(&self, _: &str) -> Result<()> {
+            self.sets.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    for kind in ["bad_encoding", "bad_format", "ambiguous", "invalid_key"] {
+        let sets = Arc::new(AtomicUsize::new(0));
+        let read_vault = vault(MappedErrorKeyring {
+            kind,
+            sets: sets.clone(),
+        });
+        let unreadable = AtomicBool::new(false);
+        let result: Result<Option<Value>> = file::read(Some(&read_vault), &path, &unreadable);
+        assert!(result.is_err(), "{kind}: read should fail");
+        assert!(
+            unreadable.load(Ordering::Relaxed),
+            "{kind}: marks unreadable"
+        );
+        assert_eq!(
+            sets.load(Ordering::SeqCst),
+            0,
+            "{kind}: read must never call set()"
+        );
+    }
+
+    assert_eq!(stored.0.lock().unwrap().clone(), original_key);
+}
+
+#[test]
+fn map_get_result_only_treats_no_entry_as_none() {
+    assert_eq!(
+        os_keyring::map_get_result(Ok("abc".into())).unwrap(),
+        Some("abc".into())
+    );
+    assert_eq!(
+        os_keyring::map_get_result(Err(KeyringError::NoEntry)).unwrap(),
+        None
+    );
+    assert!(os_keyring::map_get_result(Err(KeyringError::BadEncoding(vec![0xff]))).is_err());
+    assert!(
+        os_keyring::map_get_result(Err(KeyringError::BadDataFormat(
+            vec![0],
+            Box::new(std::io::Error::other("bad format")),
+        )))
+        .is_err()
+    );
+    assert!(os_keyring::map_get_result(Err(KeyringError::Ambiguous(Vec::new()))).is_err());
+}
+
+#[test]
+fn retrying_after_keyring_unlocks_decrypts_original_sealed_payload() {
+    let (_dir, path) = temp();
+    let stored = Memory::default();
+    let payload = json!({"token": "hunter2", "account": "alice"});
+    file::write(Some(&vault(stored.clone())), &path, &payload).unwrap();
+
+    // Case 1: keyring first returns an error (locked collection / dismissed prompt).
+    let locked_err = RecordingKeyring::new(stored.clone());
+    *locked_err.locked_error.lock().unwrap() = Some("collection locked".into());
+    let v1 = vault(locked_err.clone());
+    let unreadable = AtomicBool::new(false);
+    assert!(file::read::<Value>(Some(&v1), &path, &unreadable).is_err());
+    assert!(unreadable.load(Ordering::Relaxed));
+    assert_eq!(locked_err.set_count(), 0);
+
+    // User unlocks the keyring and retries without restarting.
+    *locked_err.locked_error.lock().unwrap() = None;
+    assert!(v1.retry_for_read().is_some());
+    unreadable.store(false, Ordering::Relaxed);
+    assert_eq!(
+        file::read::<Value>(Some(&v1), &path, &unreadable).unwrap(),
+        Some(payload.clone())
+    );
+    assert!(!unreadable.load(Ordering::Relaxed));
+    assert_eq!(locked_err.set_count(), 0);
+
+    // Case 2: keyring first returns Ok(None) (e.g. locked oo7 returning empty search).
+    let locked_none = RecordingKeyring::new(stored);
+    locked_none.locked_as_none.store(true, Ordering::SeqCst);
+    let v2 = vault(locked_none.clone());
+    assert!(file::read::<Value>(Some(&v2), &path, &unreadable).is_err());
+    assert!(unreadable.load(Ordering::Relaxed));
+    assert_eq!(locked_none.set_count(), 0);
+
+    locked_none.locked_as_none.store(false, Ordering::SeqCst);
+    assert!(v2.retry_for_read().is_some());
+    unreadable.store(false, Ordering::Relaxed);
+    assert_eq!(
+        file::read::<Value>(Some(&v2), &path, &unreadable).unwrap(),
+        Some(payload)
+    );
+    assert!(!unreadable.load(Ordering::Relaxed));
+    assert_eq!(locked_none.set_count(), 0);
+}
+
+#[test]
+fn plain_file_read_does_not_create_key_after_sealed_read_failed() {
+    let (dir, sealed_path) = temp();
+    let plain_path = dir.path().join("stores/legacy.json");
+    let stored = Memory::default();
+    file::write(
+        Some(&vault(stored.clone())),
+        &sealed_path,
+        &json!({"token": "sealed"}),
+    )
+    .unwrap();
+    std::fs::write(&plain_path, r#"{"token": "legacy"}"#).unwrap();
+
+    let recording = RecordingKeyring::new(stored);
+    recording.locked_as_none.store(true, Ordering::SeqCst);
+    let read_vault = vault(recording.clone());
+    let unreadable = AtomicBool::new(false);
+
+    assert!(file::read::<Value>(Some(&read_vault), &sealed_path, &unreadable).is_err());
+    assert!(unreadable.load(Ordering::Relaxed));
+    assert_eq!(
+        file::read::<Value>(Some(&read_vault), &plain_path, &unreadable).unwrap(),
+        Some(json!({"token": "legacy"}))
+    );
+    assert_eq!(recording.set_count(), 0);
 }
 
 /// Reaches the real keyring, so it needs an opt-in and a keyring to spare:

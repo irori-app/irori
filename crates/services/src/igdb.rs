@@ -28,6 +28,12 @@ pub(crate) struct IgdbState {
     endpoints: parking_lot::Mutex<igdb::Endpoints>,
 }
 
+impl IgdbState {
+    pub(crate) async fn clear_cache(&self) {
+        *self.client.lock().await = None;
+    }
+}
+
 /// What the settings panel shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct IgdbStatus {

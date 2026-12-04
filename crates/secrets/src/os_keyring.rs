@@ -15,16 +15,62 @@ pub(crate) struct OsKeyring;
 
 impl Keyring for OsKeyring {
     fn get(&self) -> Result<Option<String>> {
-        match entry()?.get_password() {
-            Ok(key) => Ok(Some(key)),
-            Err(Error::NoEntry | Error::BadEncoding(_) | Error::BadDataFormat(..)) => Ok(None),
-            Err(e) => Err(e).context("reading the key"),
-        }
+        #[cfg(target_os = "linux")]
+        unlock_default_collection()?;
+        map_get_result(entry()?.get_password())
     }
 
     fn set(&self, key: &str) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        unlock_default_collection()?;
         entry()?.set_password(key).context("saving the key")
     }
+}
+
+/// Only a genuine `NoEntry` maps to `Ok(None)`. Format, encoding, and ambiguity
+/// errors propagate so callers never mistake an unreadable entry for a missing
+/// key and overwrite it.
+pub(crate) fn map_get_result(result: keyring_core::Result<String>) -> Result<Option<String>> {
+    match result {
+        Ok(key) => Ok(Some(key)),
+        Err(Error::NoEntry) => Ok(None),
+        Err(e) => Err(e).context("reading the key"),
+    }
+}
+
+/// Unlock the `"default"` Secret Service collection before searching.
+///
+/// `zbus-secret-service-keyring-store` calls `SearchItems` without unlocking
+/// collections first; daemons like `oo7-daemon` return an empty search result
+/// for locked collections instead of listing locked items, which otherwise
+/// looks like `NoEntry`.
+#[cfg(target_os = "linux")]
+fn unlock_default_collection() -> Result<()> {
+    use secret_service::blocking::SecretService;
+    use secret_service::{EncryptionType, Error as SsError};
+
+    let ss = SecretService::connect(EncryptionType::Dh).context("no Secret Service")?;
+    let collection = match ss.get_default_collection() {
+        Ok(collection) => collection,
+        // No "default" collection alias exists yet (fresh keyring or WSL).
+        Err(SsError::NoResult) => return Ok(()),
+        Err(e) => return Err(e).context("reading the default keyring collection"),
+    };
+    if collection
+        .is_locked()
+        .context("checking whether the default keyring collection is locked")?
+    {
+        collection
+            .unlock()
+            .context("unlocking the default keyring collection")?;
+        if collection
+            .is_locked()
+            .context("verifying the default keyring collection unlocked")?
+        {
+            anyhow::bail!("the default keyring collection is still locked");
+        }
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]

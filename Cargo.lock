@@ -5949,6 +5949,7 @@ dependencies = [
  "apple-native-keyring-store",
  "base64 0.22.1",
  "keyring-core",
+ "secret-service",
  "serde",
  "serde_json",
  "tempfile",
