@@ -1737,6 +1737,121 @@ fn rockstar_card_after_adopting_a_prefix(cx: &mut TestAppContext) {
     assert!(program.is_file(), "the prefix stays on disk");
 }
 
+#[cfg(not(windows))]
+#[gpui_kit::test]
+fn launcher_detail_shows_editable_prefix_with_browse_and_reset(cx: &mut TestAppContext) {
+    use irori_core::{AppSettings, EventBus};
+    use irori_launchers::{LauncherKind, LaunchersStore};
+
+    setup(cx);
+    let dir = tempfile::tempdir().expect("temp dir").keep();
+    let install_root = dir.join("Library");
+    let expected_default = install_root.join("Prefixes").join("Battle.net");
+    let app = Arc::new(AppSettings {
+        third_party_launchers: true,
+        default_install_path: install_root.display().to_string(),
+        default_wine_prefix_dir: String::new(),
+        ..Default::default()
+    });
+    let store = LaunchersStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || app.clone()),
+        dir.join("config"),
+        dir.join("cache"),
+    );
+    cx.update(|cx| crate::install_launchers_store(store, cx));
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                let mut section = crate::launchers::LaunchersSection::new(window, cx);
+                section.set_focused(Some(LauncherKind::BattleNet), cx);
+                section
+            })
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1400.), px(900.)));
+    vcx.run_until_parked();
+
+    // Pre-filled with default prefix (via wine_prefixes_root), 1-click Setup visible, Reset hidden.
+    assert!(vcx.debug_bounds("launcher-battlenet-set-up").is_some());
+    assert!(
+        vcx.debug_bounds("launcher-battlenet-prefix-input")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds("launcher-battlenet-prefix-browse")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds("launcher-battlenet-prefix-reset")
+            .is_none(),
+        "Reset stays hidden while the prefix matches the default"
+    );
+    let initial_value = vcx.update(|_, cx| {
+        view.read(cx)
+            .prefix_input(LauncherKind::BattleNet)
+            .expect("prefix input")
+            .read(cx)
+            .value()
+            .to_string()
+    });
+    assert_eq!(initial_value, expected_default.display().to_string());
+
+    // Edit prefix to a custom location -> Reset appears and stays inside card on narrow too.
+    let custom_prefix = dir.join("custom-prefixes/BattleNet");
+    vcx.update(|window, cx| {
+        let input = view
+            .read(cx)
+            .prefix_input(LauncherKind::BattleNet)
+            .expect("prefix input")
+            .clone();
+        input.update(cx, |state, cx| {
+            state.set_value(custom_prefix.display().to_string(), window, cx);
+        });
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("launcher-battlenet-prefix-reset")
+            .is_some(),
+        "Reset appears once the user edits the prefix away from default"
+    );
+
+    // Narrow viewport check (960x600): controls stay within card bounds.
+    vcx.simulate_resize(size(px(960.), px(600.)));
+    vcx.run_until_parked();
+    let card_bounds = vcx
+        .debug_bounds("launcher-prefix-card")
+        .expect("prefix card");
+    let browse_bounds = vcx
+        .debug_bounds("launcher-battlenet-prefix-browse")
+        .expect("browse button");
+    let reset_bounds = vcx
+        .debug_bounds("launcher-battlenet-prefix-reset")
+        .expect("reset button");
+    assert!(browse_bounds.right() <= card_bounds.right());
+    assert!(reset_bounds.right() <= card_bounds.right());
+
+    // 1-click Reset restores the default prefix and hides Reset again.
+    click(&mut vcx, "launcher-battlenet-prefix-reset");
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("launcher-battlenet-prefix-reset")
+            .is_none(),
+        "Reset disappears after restoring the default prefix"
+    );
+    let restored_value = vcx.update(|_, cx| {
+        view.read(cx)
+            .prefix_input(LauncherKind::BattleNet)
+            .expect("prefix input")
+            .read(cx)
+            .value()
+            .to_string()
+    });
+    assert_eq!(restored_value, expected_default.display().to_string());
+}
+
 #[gpui_kit::test]
 fn steam_friends_window_lists_friends_and_offers_only_real_joins(cx: &mut TestAppContext) {
     use irori_core::{AppSettings, EventBus};

@@ -1307,3 +1307,315 @@ async fn watcher_auto_rescans_when_ubisoft_configurations_appears() {
     .await;
     assert_eq!(matched, Ok(true), "expected watcher to detect ubisoft:901");
 }
+
+#[test]
+fn default_prefix_honors_wine_prefixes_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let install_root = dir.path().join("Library");
+    let custom_prefixes = dir.path().join("WinePrefixes");
+
+    // Empty `default_wine_prefix_dir` falls back to `<default_install_path>/Prefixes`.
+    let fallback_app = Arc::new(AppSettings {
+        default_install_path: install_root.display().to_string(),
+        default_wine_prefix_dir: "   ".into(),
+        ..Default::default()
+    });
+    let fallback_store = LaunchersStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || fallback_app.clone()),
+        dir.path().join("config-fallback"),
+        dir.path().join("cache-fallback"),
+    );
+    assert_eq!(
+        fallback_store.default_prefix(Launcher::BattleNet),
+        install_root.join("Prefixes").join("Battle.net")
+    );
+
+    // Explicit `default_wine_prefix_dir` takes precedence and trims whitespace.
+    let explicit_app = Arc::new(AppSettings {
+        default_install_path: install_root.display().to_string(),
+        default_wine_prefix_dir: format!("  {}  ", custom_prefixes.display()),
+        ..Default::default()
+    });
+    let explicit_store = LaunchersStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || explicit_app.clone()),
+        dir.path().join("config-explicit"),
+        dir.path().join("cache-explicit"),
+    );
+    assert_eq!(
+        explicit_store.default_prefix(Launcher::EaApp),
+        custom_prefixes.join("EA app")
+    );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn resolve_setup_prefix_expands_home_and_falls_back_to_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = AppSettings {
+        default_wine_prefix_dir: dir.path().join("prefixes").display().to_string(),
+        ..Default::default()
+    };
+    let wine = WineInstallation {
+        bin: "/usr/bin/wine".into(),
+        name: "Wine".into(),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+    let default_prefix = app
+        .wine_prefixes_root()
+        .join(Launcher::Ubisoft.display_name());
+
+    // `None` preserves the default prefix behavior.
+    let resolved_default =
+        setup::resolve_setup_prefix(&app, default_prefix.clone(), None, &wine).unwrap();
+    assert_eq!(resolved_default, default_prefix);
+
+    // Leading `~` is expanded via `expand_home`, and surrounding whitespace is trimmed.
+    let home = irori_core::paths::expand_home("~");
+    if home.is_absolute() {
+        let resolved_tilde = setup::resolve_setup_prefix(
+            &app,
+            default_prefix.clone(),
+            Some(PathBuf::from("  ~/IroriTestPrefixes/Ubisoft Connect  ")),
+            &wine,
+        )
+        .unwrap();
+        assert_eq!(
+            resolved_tilde,
+            home.join("IroriTestPrefixes/Ubisoft Connect")
+        );
+    }
+
+    let custom = dir.path().join("custom/Ubisoft");
+    let resolved_custom = setup::resolve_setup_prefix(
+        &app,
+        default_prefix,
+        Some(PathBuf::from(format!(" {} ", custom.display()))),
+        &wine,
+    )
+    .unwrap();
+    assert_eq!(resolved_custom, custom);
+}
+
+#[cfg(not(windows))]
+#[tokio::test]
+async fn set_up_rejects_invalid_and_unsafe_prefix_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path(), true);
+    store.init().await.unwrap();
+    let wine = WineInstallation {
+        bin: "/usr/bin/wine".into(),
+        name: "Wine".into(),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+
+    let existing_file = dir.path().join("existing-file");
+    std::fs::write(&existing_file, b"not a dir").unwrap();
+
+    let mut invalid_cases: Vec<(&str, PathBuf)> = vec![
+        ("empty", PathBuf::from("")),
+        ("whitespace", PathBuf::from("   ")),
+        ("relative", PathBuf::from("relative/Battle.net")),
+        (
+            "parent traversal",
+            dir.path().join("prefixes/../outside/Battle.net"),
+        ),
+        ("root", PathBuf::from("/")),
+        ("top-level", PathBuf::from("/BattleNet")),
+        ("system dir", PathBuf::from("/etc/battlenet-prefix")),
+        ("existing file", existing_file.clone()),
+        ("child of file", existing_file.join("Battle.net")),
+    ];
+    let home = irori_core::paths::expand_home("~");
+    if home.is_absolute() {
+        invalid_cases.push(("home root tilde", PathBuf::from("~")));
+        invalid_cases.push(("home root abs", home));
+    }
+
+    #[cfg(unix)]
+    {
+        let system_link = dir.path().join("escape-link");
+        std::os::unix::fs::symlink("/etc", &system_link).unwrap();
+        invalid_cases.push(("symlink into system dir", system_link.join("battlenet")));
+
+        let broken_link = dir.path().join("broken-link");
+        std::os::unix::fs::symlink(dir.path().join("missing-target"), &broken_link).unwrap();
+        invalid_cases.push(("broken symlink", broken_link.join("battlenet")));
+    }
+
+    for (label, bad_path) in invalid_cases {
+        let err = store
+            .set_up(
+                Launcher::BattleNet,
+                Some(wine.clone()),
+                Some(bad_path.clone()),
+                &OpContext::detached(),
+            )
+            .await
+            .expect_err(&format!(
+                "expected set_up to reject {label} ({})",
+                bad_path.display()
+            ));
+        assert!(
+            !format!("{err:#}").is_empty(),
+            "expected actionable error for {label}"
+        );
+    }
+    assert!(
+        store.statuses().iter().all(|s| s.setup.is_none()),
+        "rejected setup paths must not record any setup"
+    );
+}
+
+#[cfg(not(windows))]
+#[tokio::test]
+async fn set_up_rejects_incompatible_prefix_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = AppSettings {
+        third_party_launchers: true,
+        default_wine_prefix_dir: dir.path().join("prefixes").display().to_string(),
+        ..Default::default()
+    };
+    app.game.disable_umu = true;
+    let app = Arc::new(app);
+    let store = LaunchersStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || app.clone()),
+        dir.path().join("config"),
+        dir.path().join("cache"),
+    );
+    store.init().await.unwrap();
+
+    // Direct Proton prefix (`pfx/drive_c`) rejected for plain Wine.
+    let proton_prefix = dir.path().join("existing-proton");
+    std::fs::create_dir_all(proton_prefix.join("pfx/drive_c")).unwrap();
+    let wine = WineInstallation {
+        bin: "/usr/bin/wine".into(),
+        name: "Wine".into(),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+    let err = store
+        .set_up(
+            Launcher::EaApp,
+            Some(wine),
+            Some(proton_prefix),
+            &OpContext::detached(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("pfx"),
+        "expected check_layout error, got: {err:#}"
+    );
+
+    // Flat Wine prefix (`drive_c`) rejected for direct Proton (`disable_umu = true`).
+    let flat_prefix = dir.path().join("existing-flat");
+    std::fs::create_dir_all(flat_prefix.join("drive_c")).unwrap();
+    let proton = WineInstallation {
+        bin: "/opt/proton/proton".into(),
+        name: "Proton".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+    let err = store
+        .set_up(
+            Launcher::EaApp,
+            Some(proton),
+            Some(flat_prefix),
+            &OpContext::detached(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{err:#}").contains("pfx"),
+        "expected check_layout error, got: {err:#}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn set_up_uses_custom_prefix_and_preserves_none_default() {
+    use irori_depot::test_server::{TestServer, serve_bytes};
+
+    let server = TestServer::start(|req| serve_bytes(req, b"MZ-dummy-installer", true));
+    let installer_url = server.url("/battlenet-setup.exe");
+
+    // Custom prefix path: writes strictly inside custom prefix and leaves default untouched.
+    let dir_custom = tempfile::tempdir().unwrap();
+    let store_custom = store(dir_custom.path(), true);
+    store_custom.init().await.unwrap();
+    let default_prefix = store_custom.default_prefix(Launcher::BattleNet);
+    let custom_prefix = dir_custom.path().join("custom-drive/Battle.net");
+    let wine_custom = fake_wine(dir_custom.path(), true);
+
+    let done = tokio::time::timeout(
+        Duration::from_secs(20),
+        store_custom.set_up_from_url(
+            Launcher::BattleNet,
+            Some(wine_custom),
+            Some(custom_prefix.clone()),
+            &installer_url,
+            &OpContext::detached(),
+        ),
+    )
+    .await;
+    let running = std::fs::read_to_string(custom_prefix.parent().unwrap().join("running"));
+    for pid in running.iter().flat_map(|s| s.lines()) {
+        let _ = std::process::Command::new("kill").arg(pid).status();
+    }
+    done.expect("custom setup timed out").unwrap();
+
+    let status = store_custom
+        .statuses()
+        .into_iter()
+        .find(|s| s.launcher == Launcher::BattleNet)
+        .unwrap();
+    assert_eq!(
+        status.setup.as_ref().map(|s| &s.prefix),
+        Some(&custom_prefix)
+    );
+    assert!(status.installed);
+    assert!(
+        !default_prefix.exists(),
+        "custom setup must not write to the default prefix"
+    );
+
+    // `prefix: None`: falls back to `default_prefix`.
+    let dir_default = tempfile::tempdir().unwrap();
+    let store_default = store(dir_default.path(), true);
+    store_default.init().await.unwrap();
+    let expected_default = store_default.default_prefix(Launcher::BattleNet);
+    let wine_default = fake_wine(dir_default.path(), true);
+
+    let done = tokio::time::timeout(
+        Duration::from_secs(20),
+        store_default.set_up_from_url(
+            Launcher::BattleNet,
+            Some(wine_default),
+            None,
+            &installer_url,
+            &OpContext::detached(),
+        ),
+    )
+    .await;
+    let running = std::fs::read_to_string(expected_default.parent().unwrap().join("running"));
+    for pid in running.iter().flat_map(|s| s.lines()) {
+        let _ = std::process::Command::new("kill").arg(pid).status();
+    }
+    done.expect("default setup timed out").unwrap();
+
+    let status = store_default
+        .statuses()
+        .into_iter()
+        .find(|s| s.launcher == Launcher::BattleNet)
+        .unwrap();
+    assert_eq!(
+        status.setup.as_ref().map(|s| &s.prefix),
+        Some(&expected_default)
+    );
+    assert!(status.installed);
+}

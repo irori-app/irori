@@ -1,36 +1,31 @@
 //! Focused detail and top-level Render for LaunchersSection.
 
+use std::path::PathBuf;
+
+use super::prefix::{default_prefix_for, is_prefix_edited, prefix_override, shorten_home_path};
 use super::*;
 
 impl LaunchersSection {
-    fn render_focused_detail(&self, kind: Launcher, cx: &mut Context<Self>) -> AnyElement {
-        let Some(status) = self.statuses.iter().find(|s| s.launcher == kind).cloned() else {
-            return div().into_any_element();
-        };
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let prefix = status
-            .setup
-            .as_ref()
-            .map(|s| s.prefix.clone())
-            .filter(|p| !p.as_os_str().is_empty());
-
-        let prefix_card = (!cfg!(windows)).then(|| {
-            let folder_text = prefix
-                .as_ref()
-                .map(|p| shorten_home_path(p))
-                .unwrap_or_else(|| t("manage.accounts.folder.not_detected").to_string());
-            let open_btn = prefix.clone().map(|dir| {
-                Button::new("launcher-prefix-open")
-                    .small()
-                    .outline()
-                    .icon(IconName::FolderOpen)
-                    .label(t("manage.accounts.folder.open"))
-                    .on_click(move |_, _, cx| cx.reveal_path(&dir))
-            });
-            card(cx)
+    fn render_prefix_card(
+        &self,
+        kind: Launcher,
+        prefix: Option<PathBuf>,
+        is_running: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        if let Some(dir) = prefix {
+            let folder_text = shorten_home_path(&dir);
+            let open_btn = Button::new("launcher-prefix-open")
+                .small()
+                .outline()
+                .rounded(crate::common::PILL)
+                .icon(IconName::FolderOpen)
+                .label(t("manage.accounts.folder.open"))
+                .on_click(move |_, _, cx| cx.reveal_path(&dir));
+            return card(cx)
                 .id("launcher-prefix-card")
+                .debug_selector(|| "launcher-prefix-card".to_string())
                 .p_4()
                 .gap_3()
                 .child(
@@ -48,6 +43,7 @@ impl LaunchersSection {
                                         .text_xs()
                                         .font_semibold()
                                         .text_color(muted)
+                                        .truncate()
                                         .child(t("manage.accounts.folder.prefix_title")),
                                 )
                                 .child(div().text_sm().font_medium().truncate().child(folder_text))
@@ -58,10 +54,123 @@ impl LaunchersSection {
                                         .child(t("manage.accounts.folder.prefix_source")),
                                 ),
                         )
-                        .children(open_btn),
+                        .child(open_btn),
                 )
-                .into_any_element()
+                .into_any_element();
+        }
+
+        let default = default_prefix_for(kind, cx);
+        let raw = self
+            .prefix_inputs
+            .get(&kind)
+            .map(|input| input.read(cx).value())
+            .unwrap_or_default();
+        let is_edited = is_prefix_edited(raw.as_ref(), &default);
+        let is_custom = prefix_override(raw.as_ref(), &default).is_some();
+        let hint = if is_custom {
+            t_args(
+                "manage.launchers.prefix.custom_hint",
+                &[("launcher", kind.display_name())],
+            )
+        } else {
+            t("manage.launchers.prefix.default_hint")
+        };
+        let input_row = self.prefix_inputs.get(&kind).map(|input| {
+            let input_id = format!("launcher-{}-prefix-input", kind.id());
+            let browse_id = format!("launcher-{}-prefix-browse", kind.id());
+            let reset_id = format!("launcher-{}-prefix-reset", kind.id());
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(rems(12.))
+                        .debug_selector({
+                            let id = input_id.clone();
+                            move || id.clone()
+                        })
+                        .child(
+                            Input::new(input)
+                                .id(ElementId::Name(input_id.into()))
+                                .aria_label(t("manage.launchers.prefix.label"))
+                                .small()
+                                .disabled(is_running),
+                        ),
+                )
+                .child(
+                    Button::new(ElementId::Name(browse_id.clone().into()))
+                        .debug_selector(move || browse_id.clone())
+                        .small()
+                        .outline()
+                        .rounded(crate::common::PILL)
+                        .icon(IconName::FolderOpen)
+                        .label(t("manage.launchers.prefix.browse"))
+                        .disabled(is_running)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.browse_prefix(kind, window, cx)
+                        })),
+                )
+                .when(is_edited, |row| {
+                    row.child(
+                        Button::new(ElementId::Name(reset_id.clone().into()))
+                            .debug_selector(move || reset_id.clone())
+                            .small()
+                            .ghost()
+                            .rounded(crate::common::PILL)
+                            .icon(IconName::RotateCcw)
+                            .label(t("manage.launchers.prefix.reset"))
+                            .disabled(is_running)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.reset_prefix(kind, window, cx)
+                            })),
+                    )
+                })
         });
+        card(cx)
+            .id("launcher-prefix-card")
+            .debug_selector(|| "launcher-prefix-card".to_string())
+            .p_4()
+            .gap_2p5()
+            .child(
+                v_flex()
+                    .w_full()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.launchers.prefix.label")),
+                    )
+                    .children(input_row)
+                    .child(div().min_w_0().text_xs().text_color(muted).child(hint)),
+            )
+            .into_any_element()
+    }
+
+    fn render_focused_detail(&self, kind: Launcher, cx: &mut Context<Self>) -> AnyElement {
+        let Some(status) = self.statuses.iter().find(|s| s.launcher == kind).cloned() else {
+            return div().into_any_element();
+        };
+        let prefix = status
+            .setup
+            .as_ref()
+            .map(|s| s.prefix.clone())
+            .filter(|p| !p.as_os_str().is_empty());
+        let is_running = self.running.contains_key(&kind);
+
+        let prefix_card =
+            (!cfg!(windows)).then(|| self.render_prefix_card(kind, prefix, is_running, cx));
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let hairline = irori_ui::surface::hairline_color(cx);
 
         let wine_bar = (!cfg!(windows)).then(|| {
             card(cx)
@@ -175,16 +284,6 @@ impl LaunchersSection {
             .children(wine_bar)
             .into_any_element()
     }
-}
-
-fn shorten_home_path(path: &std::path::Path) -> String {
-    let home = irori_runtime::locations::home();
-    if !home.as_os_str().is_empty()
-        && let Ok(rel) = path.strip_prefix(&home)
-    {
-        return format!("~/{}", rel.display());
-    }
-    path.display().to_string()
 }
 
 impl Render for LaunchersSection {
