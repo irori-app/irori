@@ -351,5 +351,6 @@
   "shell.window.close": "Close",
   "shell.window.maximize": "Maximize",
   "shell.window.minimize": "Minimize",
-  "shell.window.restore": "Restore"
+  "shell.window.restore": "Restore",
+  "shell.notice.add_github_token": "Add GitHub token…"
 }

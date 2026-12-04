@@ -281,6 +281,7 @@ pub struct EmulatorsView {
     bios: HashMap<String, SystemBios>,
     counts: BTreeMap<String, usize>,
     releases: HashMap<String, Vec<Release>>,
+    limited_until: Option<u64>,
     maker_filter: MakerFilter,
     attention_only: bool,
     grid_width: Rc<Cell<Pixels>>,
@@ -335,6 +336,7 @@ impl EmulatorsView {
             bios: HashMap::new(),
             counts: BTreeMap::new(),
             releases: HashMap::new(),
+            limited_until: None,
             maker_filter: MakerFilter::All,
             attention_only: false,
             grid_width: Rc::new(Cell::new(px(0.))),
@@ -379,27 +381,29 @@ impl EmulatorsView {
 
     fn load_releases(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let host = Host::current();
-        let ids: Vec<String> = irori_engines::engines()
-            .iter()
-            .filter(|m| m.downloadable_on(host))
-            .map(|m| m.id.clone())
-            .collect();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
             let mut out = Vec::new();
-            for id in ids {
-                if let Ok(list) = b.engine_releases(&id, false).await {
-                    out.push((id, list));
+            for m in irori_engines::engines()
+                .iter()
+                .filter(|m| m.downloadable_on(host))
+            {
+                if let Ok(list) = b.engine_releases(&m.id, false).await {
+                    out.push((m.id.clone(), list));
                 }
             }
-            Ok(out)
+            Ok((
+                out,
+                irori_core::github_releases::exhausted_until(irori_core::util::unix_now()),
+            ))
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(lists) = task.await else { return };
+            let Ok((lists, limited)) = task.await else {
+                return;
+            };
             let _ = this.update(cx, |this, cx| {
-                for (id, list) in lists {
-                    this.releases.insert(id, list);
-                }
+                this.limited_until = limited;
+                this.releases.extend(lists);
                 cx.notify();
             });
         })
@@ -1150,34 +1154,10 @@ impl Render for EmulatorsView {
                     ),
             );
 
-        // Actionable attention strip when library games need emulators or BIOS files.
         let attention_strip: Option<AnyElement> = if !missing_emulators.is_empty()
             || missing_bios_count > 0
         {
-            let mut parts: Vec<String> = Vec::new();
-            let emu_n = missing_emulators.len();
-            if emu_n == 1 {
-                parts.push(t("manage.emulators.attention.missing_emulators_one").to_string());
-            } else if emu_n > 1 {
-                parts.push(
-                    t_args(
-                        "manage.emulators.attention.missing_emulators_other",
-                        &[("count", &emu_n.to_string())],
-                    )
-                    .to_string(),
-                );
-            }
-            if missing_bios_count == 1 {
-                parts.push(t("manage.emulators.attention.missing_bios_one").to_string());
-            } else if missing_bios_count > 1 {
-                parts.push(
-                    t_args(
-                        "manage.emulators.attention.missing_bios_other",
-                        &[("count", &missing_bios_count.to_string())],
-                    )
-                    .to_string(),
-                );
-            }
+            let summary = ops::attention_summary(missing_emulators.len(), missing_bios_count);
             let to_install = missing_emulators;
             Some(
                 h_flex()
@@ -1203,7 +1183,7 @@ impl Render for EmulatorsView {
                                     .small()
                                     .text_color(warning),
                             )
-                            .child(div().text_xs().font_medium().child(parts.join(" · "))),
+                            .child(div().text_xs().font_medium().child(summary)),
                     )
                     .child(
                         h_flex()
@@ -1488,6 +1468,15 @@ impl Render for EmulatorsView {
                     .gap_4()
                     .child(hero)
                     .when_some(attention_strip, |col, strip| col.child(strip))
+                    .when_some(
+                        crate::common::github_rate_limit_banner_for_reset(
+                            "emulators-rate-limit",
+                            self.limited_until,
+                            None,
+                            cx,
+                        ),
+                        |col, b| col.child(b),
+                    )
                     .child(filter_bar)
                     .child(grid_body),
             )

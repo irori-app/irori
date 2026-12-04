@@ -37,6 +37,7 @@ mod follow;
 pub mod game_window;
 mod games;
 mod ggdeals;
+mod github;
 pub mod gpu_hide;
 pub mod gpu_preference;
 pub mod hidden_lock;
@@ -314,9 +315,9 @@ pub struct Inner {
     igdb: igdb::IgdbState,
     /// The VNDB client, shared so requests stay spaced.
     vndb: vndb::VndbState,
-    /// Optional personal GG.deals API key.
+    /// Optional personal API keys (`irori_secrets`: GG.deals, GitHub, SteamGridDB).
     ggdeals: ggdeals::GgDealsState,
-    /// Optional personal SteamGridDB API key (`irori_secrets`).
+    github: github::GithubState,
     steamgrid: steamgrid::SteamGridState,
 }
 
@@ -449,6 +450,7 @@ impl Backend {
             igdb: Default::default(),
             vndb: Default::default(),
             ggdeals: Default::default(),
+            github: Default::default(),
             steamgrid: Default::default(),
             bus,
         }));
@@ -702,9 +704,8 @@ impl Backend {
             if !interactive || b.isolated {
                 return;
             }
-            // Migrate or warm any saved SteamGridDB key off the UI thread.
-            let sgdb = b.clone();
-            b.spawn(async move { sgdb.preload_steamgrid_key().await });
+            let warm = b.clone();
+            b.spawn(async move { warm.preload_optional_secrets().await });
             b.web_downloads_wake.notify_one();
             // The clip shortcut works from the first game on.
             if cfg!(target_os = "linux") && b.settings.app().game.replay.enabled {

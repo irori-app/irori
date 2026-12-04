@@ -371,6 +371,17 @@ impl Default for Source {
     }
 }
 
+async fn github_response_error(resp: reqwest::Response, not_found: Option<&str>) -> anyhow::Error {
+    let (status, headers) = (resp.status().as_u16(), resp.headers().clone());
+    let body = (status == 403).then(|| resp.text());
+    let body = match body {
+        Some(f) => f.await.ok(),
+        None => None,
+    };
+    let now = irori_core::util::unix_now();
+    crate::app_update::github_http_error(status, &headers, body.as_deref(), not_found, now)
+}
+
 /// Download `version` for `layout`, check it and unpack it beside the
 /// install. Nothing of the install changes; the stage folder goes when any
 /// step fails.
@@ -386,31 +397,22 @@ pub async fn stage(
     let asset = layout
         .asset(version, arch)
         .context("No package of Irori is built for this computer")?;
-    let resp = irori_core::http::client()
-        .get(format!("{}{version}", source.release_by_tag))
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|e| {
-            tracing::debug!("reaching GitHub for v{version}: {e:#}");
-            anyhow::anyhow!("Could not reach GitHub")
-        })?;
-    let status = resp.status();
-    if !status.is_success() {
-        let headers = resp.headers().clone();
-        let body = if status.as_u16() == 403 {
-            resp.text().await.ok()
-        } else {
-            None
-        };
+    let release_url = format!("{}{version}", source.release_by_tag);
+    let resp = irori_core::github_releases::attach_github_auth(
+        irori_core::http::client()
+            .get(&release_url)
+            .header("Accept", "application/vnd.github+json"),
+        &release_url,
+    )
+    .send()
+    .await
+    .map_err(|e| {
+        tracing::debug!("reaching GitHub for v{version}: {e:#}");
+        anyhow::anyhow!("Could not reach GitHub")
+    })?;
+    if !resp.status().is_success() {
         let not_found = format!("Release v{version} was not found on GitHub");
-        return Err(crate::app_update::github_http_error(
-            status.as_u16(),
-            &headers,
-            body.as_deref(),
-            Some(&not_found),
-            irori_core::util::unix_now(),
-        ));
+        return Err(github_response_error(resp, Some(&not_found)).await);
     }
     let body = resp.text().await.map_err(|e| {
         tracing::debug!("reading GitHub release v{version}: {e:#}");
@@ -430,21 +432,12 @@ pub async fn stage(
             tracing::debug!("fetching checksums for v{version}: {e:#}");
             anyhow::anyhow!("Could not reach GitHub")
         })?;
-    let sums_status = sums_resp.status();
-    if !sums_status.is_success() {
-        let headers = sums_resp.headers().clone();
-        let body = if sums_status.as_u16() == 403 {
-            sums_resp.text().await.ok()
-        } else {
-            None
-        };
-        return Err(crate::app_update::github_http_error(
-            sums_status.as_u16(),
-            &headers,
-            body.as_deref(),
+    if !sums_resp.status().is_success() {
+        return Err(github_response_error(
+            sums_resp,
             Some("Couldn't find the release's checksums on GitHub"),
-            irori_core::util::unix_now(),
-        ));
+        )
+        .await);
     }
     let sums = sums_resp.text().await.map_err(|e| {
         tracing::debug!("reading checksums for v{version}: {e:#}");

@@ -29,6 +29,12 @@ impl Paths {
         PATHS.get_or_init(Paths::resolve)
     }
 
+    /// Process-wide paths if already initialised (avoids resolving real OS
+    /// paths in isolated unit tests that have not called [`Paths::init`]).
+    pub fn try_get() -> Option<&'static Paths> {
+        PATHS.get()
+    }
+
     /// Install explicit paths (tests). Returns false when already initialised.
     pub fn init(paths: Paths) -> bool {
         PATHS.set(paths).is_ok()

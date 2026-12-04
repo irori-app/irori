@@ -4,6 +4,7 @@
 mod actions;
 mod control_helpers;
 mod controls;
+mod github;
 mod loaders;
 mod mutations;
 mod render;
@@ -207,6 +208,8 @@ pub struct SettingsForm {
     native: bool,
     /// Game target: Irori can install Windows graphics mods (OptiScaler) for this game.
     supports_optiscaler: bool,
+    /// On-demand GitHub API token test state.
+    github_test: github::GithubTokenTest,
     /// Language of the retained placeholders and select items.
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
@@ -273,6 +276,7 @@ impl SettingsForm {
             controller_test_panel: None,
             native: false,
             supports_optiscaler: false,
+            github_test: github::GithubTokenTest::Idle,
             language: LanguageStamp::new(),
             _subscriptions: Vec::new(),
         };

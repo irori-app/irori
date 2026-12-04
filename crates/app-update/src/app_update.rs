@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
+use irori_core::github_releases::{self, CheckKind, GuardedFetch};
 use irori_core::{json_store, util};
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -624,7 +625,7 @@ impl AppUpdater {
     }
 
     /// Ask GitHub for the newest release and save the answer.
-    pub async fn check(&self, check: irori_core::github_releases::CheckKind) -> Result<()> {
+    pub async fn check(&self, check: CheckKind) -> Result<()> {
         let has_cached = self.saved.read().latest.is_some();
         let fetched = fetch(&self.endpoint, has_cached, check).await?;
         let mut saved = self.saved.read().clone();
@@ -711,12 +712,11 @@ pub(crate) fn github_http_error(
             "GitHub's rate limit was reached. Try again later, or download it from the release page."
         );
     }
-    if status == 404
-        && let Some(msg) = not_found
-    {
-        return anyhow::anyhow!("{msg}");
+    match status {
+        401 => anyhow::Error::new(github_releases::InvalidToken),
+        404 if not_found.is_some() => anyhow::anyhow!("{}", not_found.unwrap_or_default()),
+        _ => anyhow::anyhow!("GitHub returned HTTP {status}"),
     }
-    anyhow::anyhow!("GitHub returned HTTP {status}")
 }
 
 /// The newest stable release: `Ok(None)` when the shared Atom feed or ETag
@@ -725,21 +725,21 @@ pub(crate) fn github_http_error(
 async fn fetch(
     endpoint: &str,
     has_cached: bool,
-    check: irori_core::github_releases::CheckKind,
+    check: CheckKind,
 ) -> Result<Option<Option<Release>>> {
-    let body = if irori_core::github_releases::is_github(endpoint) {
-        match irori_core::github_releases::fetch_guarded_json(
-            endpoint,
-            "app-update:irori",
-            has_cached,
-            check,
-        )
-        .await
+    let body = if github_releases::is_github(endpoint) {
+        match github_releases::fetch_guarded_json(endpoint, "app-update:irori", has_cached, check)
+            .await
         {
-            Ok(irori_core::github_releases::GuardedFetch::Unchanged) => return Ok(None),
-            Ok(irori_core::github_releases::GuardedFetch::NotFound) => return Ok(Some(None)),
-            Ok(irori_core::github_releases::GuardedFetch::Updated(body)) => body,
-            Err(e) if irori_core::github_releases::rate_limited(&e).is_some() => return Err(e),
+            Ok(GuardedFetch::Unchanged) => return Ok(None),
+            Ok(GuardedFetch::NotFound) => return Ok(Some(None)),
+            Ok(GuardedFetch::Updated(body)) => body,
+            Err(e)
+                if github_releases::rate_limited(&e).is_some()
+                    || github_releases::invalid_token(&e) =>
+            {
+                return Err(e);
+            }
             Err(e) => {
                 tracing::debug!("reaching GitHub ({endpoint}): {e:#}");
                 if e.chain()

@@ -7,7 +7,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, Div, ElementId, FocusHandle, InteractiveElement as _,
     IntoElement as _, KeyDownEvent, ParentElement as _, Pixels, SharedString,
@@ -15,6 +18,7 @@ use gpui_kit::{
 };
 use irori_services::Backend;
 use irori_ui::backend;
+use irori_ui::i18n::{t, t_args};
 
 /// Pill/capsule border radius for buttons and chips across management screens.
 pub(crate) const PILL: Pixels = px(999.);
@@ -45,6 +49,83 @@ pub(crate) fn notify_error(
 /// Show a success message whose result is not otherwise visible.
 pub(crate) fn notify_success(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
     window.push_notification(Notification::success(message), cx);
+}
+
+/// Navigate directly to the GitHub API token setting under Settings -> System -> Advanced.
+pub(crate) fn open_github_token_settings(cx: &mut App) {
+    irori_ui::navigate(irori_ui::Route::Settings("field:githubApiToken".into()), cx);
+}
+
+/// Warning banner for GitHub release-check rate limits with a 1-click shortcut
+/// to add a personal GitHub API token in Settings.
+pub(crate) fn github_rate_limit_banner(
+    id: &'static str,
+    title: Option<SharedString>,
+    message: SharedString,
+    cx: &App,
+) -> AnyElement {
+    let (warning, radius) = {
+        let theme = cx.theme();
+        (theme.warning, theme.radius)
+    };
+    let btn_id = ElementId::Name(format!("{id}-add-token").into());
+    h_flex()
+        .id(id)
+        .w_full()
+        .flex_wrap()
+        .gap_2p5()
+        .px_3()
+        .py_2()
+        .rounded(radius)
+        .bg(warning.opacity(0.12))
+        .border_1()
+        .border_color(warning.opacity(0.30))
+        .items_center()
+        .child(Icon::new(IconName::Clock).small().text_color(warning))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .when_some(title, |col, title| {
+                    col.child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(warning)
+                            .child(title),
+                    )
+                })
+                .child(div().text_xs().text_color(warning).child(message)),
+        )
+        .child(
+            Button::new(btn_id)
+                .outline()
+                .xsmall()
+                .rounded(PILL)
+                .icon(IconName::KeyRound)
+                .label(t("manage.github.add_token"))
+                .on_click(|_, _, cx| open_github_token_settings(cx)),
+        )
+        .into_any_element()
+}
+
+/// Render [`github_rate_limit_banner`] only when `limited_until` is still in
+/// the future.
+pub(crate) fn github_rate_limit_banner_for_reset(
+    id: &'static str,
+    limited_until: Option<u64>,
+    title: Option<SharedString>,
+    cx: &App,
+) -> Option<AnyElement> {
+    let now = irori_core::util::unix_now();
+    let reset = limited_until.filter(|&r| r > now)?;
+    let minutes = irori_core::github_releases::RateLimited { reset }.minutes_left(now);
+    let message = t_args(
+        "manage.wine.rate_limited",
+        &[("minutes", &minutes.to_string())],
+    );
+    Some(github_rate_limit_banner(id, title, message, cx))
 }
 
 /// Wrapped plain-language tooltip built lazily on hover.

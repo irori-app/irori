@@ -42,6 +42,11 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) {
         let b = backend(cx);
+        if path == "githubApiToken" && matches!(self.target, FormTarget::App | FormTarget::Defaults)
+        {
+            self.save_github_token(value, window, cx);
+            return;
+        }
         if path == "steamGridDbApiKey"
             && matches!(self.target, FormTarget::App | FormTarget::Defaults)
         {

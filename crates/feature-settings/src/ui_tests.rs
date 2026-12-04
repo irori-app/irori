@@ -3024,3 +3024,31 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         });
     }
 }
+
+#[gpui_kit::test]
+fn github_api_token_field_renders_and_deep_links_on_advanced_compat(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx, |window, cx| {
+        SettingsView::new("field:githubApiToken".into(), window, cx)
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.read(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.section(), SettingsSection::Advanced);
+        assert_eq!(v.advanced_tab_for_test(), "compat");
+        let paths = v.app_form().read(cx).visible_paths();
+        assert!(paths.contains(&"githubApiToken"));
+        assert!(
+            crate::search_catalog::current_value_preview("githubApiToken", cx).is_none(),
+            "secret token must never appear in search previews"
+        );
+    });
+    assert!(vcx.debug_bounds("field-githubApiToken").is_some());
+    assert!(vcx.debug_bounds("github-token-test").is_some());
+    assert!(vcx.debug_bounds("github-token-generate").is_some());
+}

@@ -850,6 +850,7 @@ async fn fetch_cached_github_json(
             .get(url)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28");
+        req = irori_core::github_releases::attach_github_auth(req, url);
         if let Some(etag) = cached.as_ref().and_then(|c| c.etag.as_deref()) {
             req = req.header("If-None-Match", etag);
         }
@@ -888,6 +889,11 @@ async fn fetch_cached_github_json(
         }
 
         if !status.is_success() {
+            if github && status == StatusCode::UNAUTHORIZED {
+                return Err(anyhow::Error::new(
+                    irori_core::github_releases::InvalidToken,
+                ));
+            }
             if let Some(limited) = refused {
                 return Err(anyhow::Error::new(limited))
                     .with_context(|| format!("Could not check {what} releases"));
