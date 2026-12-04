@@ -81,6 +81,7 @@ Load only the document or skill that matches your task:
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crates, layering, `irori-core`, `irori-services`, stores, shell, sign-in, engines, launchers, Steam, mods, ReShade/RenoDX/OptiScaler, Xbox, submodule splits, Rust/test/PR rules, and platform pitfalls |
 | [docs/GRAPHS.md](docs/GRAPHS.md) | Canonical Mermaid diagrams for workspace crate layering, reactive UI/Backend/EventBus flow, game launch pipeline, download/install/delete pipeline, and Rust 2018+ submodule splits |
 | [docs/UI_CONVENTIONS.md](docs/UI_CONVENTIONS.md) | GPUI / `gpui-kit = "0.8.0"` views, models, layout, themes, translucency, accessibility, tooltips, i18n, Big Picture, controllers, in-game overlay, and UI tests |
+| [DESIGN.md](DESIGN.md) | Brand and visual tokens (Irori Night/Day, website palette, typography, shape hierarchy) for HTML mockups, `website/`, and contrast audits |
 | [docs/TRANSLATING.md](docs/TRANSLATING.md) | `en.json`-first localization workflow, crate catalog namespaces, `{placeholder}` rules, and Hosted Weblate setup |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Virtualization, LRU GPU and disk art caches, startup budget, runtime concurrency, build profiles, profiling with `--profile profiling`, and benchmarks |
 | [docs/PLATFORMS.md](docs/PLATFORMS.md) | OS paths, macOS layers, packaging (AppImage/Flatpak/NixOS/Portable), updates, Linux sandboxing, displays, power, and machine verification |
@@ -101,6 +102,8 @@ Load only the document or skill that matches your task:
 | [.agents/skills/irori-store-protocol/SKILL.md](.agents/skills/irori-store-protocol/SKILL.md) | Modifying `crates/store-*`, protocol crates, `irori-secrets`, `irori-depot`, or offline `TestServer` suites |
 | [.agents/skills/irori-runtime-launch/SKILL.md](.agents/skills/irori-runtime-launch/SKILL.md) | Modifying Wine/Proton/umu launch env, bubblewrap sandboxing, emulators, or Lutris scripts in `crates/runtime`, `crates/engines`, or `crates/scripts` |
 | [.agents/skills/irori-pr-checks/SKILL.md](.agents/skills/irori-pr-checks/SKILL.md) | Running pre-PR lints, `pr_rules.py`, `check_agent_docs.py`, cross-OS `#[cfg]` audits, opening Issues, and writing PR summaries |
+| [.agents/skills/irori-adversarial-review/SKILL.md](.agents/skills/irori-adversarial-review/SKILL.md) | Running zero-context Elephant/Goldfish spec checks and five-axis adversarial diff audits before merging high-risk changes |
+| [.agents/skills/irori-debug-tdd/SKILL.md](.agents/skills/irori-debug-tdd/SKILL.md) | Diagnosing bugs from root cause and fixing them with offline Red-Green-Refactor regression tests without timing flakes |
 | [.agents/skills/irori-release-website/SKILL.md](.agents/skills/irori-release-website/SKILL.md) | Auditing and updating `website/`, `README.md`, and `docs/FEATURES.md` whenever preparing or cutting a new release |
 | [.agents/skills/irori-packaging-ci/SKILL.md](.agents/skills/irori-packaging-ci/SKILL.md) | Modifying `packaging/`, release manifests, `SHA256SUMS` coverage, or `.github/workflows/` CI/release pipelines |
 

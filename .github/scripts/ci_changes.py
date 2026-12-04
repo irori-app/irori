@@ -22,6 +22,7 @@ ZERO_SHA = "0" * 40
 DOCS_ONLY_EXACT = frozenset({
     "AGENTS.md",
     "CLAUDE.md",
+    "DESIGN.md",
     "README.md",
     "CONTRIBUTING.md",
     "SECURITY.md",

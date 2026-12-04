@@ -23,6 +23,7 @@ class CiChangesTests(unittest.TestCase):
         self.assertFalse(
             needs_code_ci([
                 "AGENTS.md",
+                "DESIGN.md",
                 "README.md",
                 "CONTRIBUTING.md",
                 "docs/GRAPHS.md",
