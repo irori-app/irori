@@ -106,6 +106,7 @@ keyring-core = "1"
 # async-io, like every other zbus user here: zbus' tokio backend makes a shared
 # D-Bus connection opened on a Tokio thread panic when GPUI's threads use it.
 zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
+secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 windows-native-keyring-store = "1"
 rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sha2"] }

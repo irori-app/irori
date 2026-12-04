@@ -29,6 +29,12 @@ pub(crate) struct SteamGridState {
     cached: RwLock<Option<Option<ApiKey>>>,
 }
 
+impl SteamGridState {
+    pub(crate) fn clear_cache(&self) {
+        *self.cached.write() = None;
+    }
+}
+
 fn secret_file() -> PathBuf {
     Paths::get().config.join("steamgriddb.json")
 }
