@@ -12,8 +12,8 @@ use crate::{AxisInfo, Event, EventType, PlatformError, PowerInfo};
 use objc2_core_foundation::{kCFRunLoopDefaultMode, CFRetained, CFRunLoop, Type};
 use objc2_io_kit::{
     kHIDPage_GenericDesktop, kHIDPage_VendorDefinedStart, kHIDUsage_GD_GamePad,
-    kHIDUsage_GD_Joystick, kHIDUsage_GD_MultiAxisController, IOHIDDevice, IOHIDElement, IOHIDValue,
-    IOReturn,
+    kHIDUsage_GD_Joystick, kHIDUsage_GD_MultiAxisController, kIOHIDOptionsTypeNone, IOHIDDevice,
+    IOHIDElement, IOHIDValue, IOReturn,
 };
 use uuid::Uuid;
 use vec_map::VecMap;
@@ -21,76 +21,139 @@ use vec_map::VecMap;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::os::raw::c_void;
 use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
+
+#[derive(Debug)]
+struct SendRunLoop(CFRetained<CFRunLoop>);
+
+// SAFETY: Apple documents `CFRunLoopStop` as thread-safe and callable from any
+// thread to stop another thread's run loop; `CFRetained` manages its reference
+// count atomically via `CFRetain`/`CFRelease`.
+unsafe impl Send for SendRunLoop {}
+unsafe impl Sync for SendRunLoop {}
 
 #[derive(Debug)]
 pub struct Gilrs {
     gamepads: Vec<Gamepad>,
-    device_infos: Arc<Mutex<Vec<DeviceInfo>>>,
     rx: Receiver<(Event, Option<Device>)>,
+    run_loop: Option<SendRunLoop>,
+    stopped: Arc<AtomicBool>,
+    exited: Arc<AtomicBool>,
+    join_handle: Option<JoinHandle<()>>,
 }
 
 impl Gilrs {
     pub(crate) fn new() -> Result<Self, PlatformError> {
         let gamepads = Vec::new();
         let device_infos = Arc::new(Mutex::new(Vec::new()));
+        let stopped = Arc::new(AtomicBool::new(false));
+        let exited = Arc::new(AtomicBool::new(false));
 
         let (tx, rx) = mpsc::channel();
-        Self::spawn_thread(tx, device_infos.clone());
+        let (run_loop, join_handle) =
+            Self::spawn_thread(tx, device_infos, stopped.clone(), exited.clone())?;
 
         Ok(Gilrs {
             gamepads,
-            device_infos,
             rx,
+            run_loop,
+            stopped,
+            exited,
+            join_handle: Some(join_handle),
         })
     }
 
+    // Irori patch: heap-allocate a single `Box<Context>` whose pointer stays valid
+    // until all callbacks are unregistered and `IOHIDManager` is closed; also expose
+    // the thread's `CFRunLoop` so `Drop` can stop and join the thread cleanly.
     fn spawn_thread(
         tx: Sender<(Event, Option<Device>)>,
         device_infos: Arc<Mutex<Vec<DeviceInfo>>>,
-    ) {
-        thread::Builder::new()
+        stopped: Arc<AtomicBool>,
+        exited: Arc<AtomicBool>,
+    ) -> Result<(Option<SendRunLoop>, JoinHandle<()>), PlatformError> {
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<Option<SendRunLoop>>(1);
+        let join_handle = thread::Builder::new()
             .name("gilrs".to_owned())
             .spawn(move || {
                 let manager = match new_manager() {
                     Some(manager) => manager,
                     None => {
                         error!("Failed to create IOHIDManager object");
+                        exited.store(true, Ordering::Release);
+                        let _ = ready_tx.send(None);
                         return;
                     }
                 };
 
-                let rl = CFRunLoop::current().unwrap();
+                let Some(rl) = CFRunLoop::current() else {
+                    error!("Failed to get current CFRunLoop for gilrs thread");
+                    let _ = manager.close(kIOHIDOptionsTypeNone);
+                    exited.store(true, Ordering::Release);
+                    let _ = ready_tx.send(None);
+                    return;
+                };
+
+                // SAFETY: `kCFRunLoopDefaultMode` is a CoreFoundation constant string static.
+                let Some(default_mode) = (unsafe { kCFRunLoopDefaultMode }) else {
+                    error!("kCFRunLoopDefaultMode is null");
+                    let _ = manager.close(kIOHIDOptionsTypeNone);
+                    exited.store(true, Ordering::Release);
+                    let _ = ready_tx.send(None);
+                    return;
+                };
 
                 // SAFETY: We pass the current thread's runloop, so the
-                // callback will be run on this thread below.
-                unsafe { manager.schedule_with_run_loop(&rl, kCFRunLoopDefaultMode.unwrap()) };
+                // callbacks will run on this thread inside `CFRunLoop::run()` below.
+                unsafe { manager.schedule_with_run_loop(&rl, default_mode) };
 
-                // SAFETY: The contexts pointer is a valid pointer.
-                let context = &(tx.clone(), device_infos.clone()) as *const Context as *mut c_void;
+                // Heap-allocate a single stable `Context` shared across all three
+                // callbacks and freed only after unregistering and closing `manager`.
+                let context_ptr = Box::into_raw(Box::new((tx, device_infos)));
+                let context = context_ptr as *mut c_void;
+
+                // SAFETY: `context` points to the heap-allocated `Context` above,
+                // which remains alive and read-only until after all callbacks are
+                // unregistered and `manager` is unscheduled and closed below.
                 unsafe {
-                    manager.register_device_matching_callback(Some(device_matching_cb), context)
-                };
+                    manager.register_device_matching_callback(Some(device_matching_cb), context);
+                    manager.register_device_removal_callback(Some(device_removal_cb), context);
+                    manager.register_input_value_callback(Some(input_value_cb), context);
+                }
 
-                // SAFETY: Same as above.
-                let context = &(tx.clone(), device_infos.clone()) as *const Context as *mut c_void;
+                let _ = ready_tx.send(Some(SendRunLoop(rl.clone())));
+
+                if !stopped.load(Ordering::Acquire) {
+                    CFRunLoop::run();
+                }
+                exited.store(true, Ordering::Release);
+
+                // SAFETY: Running on the run-loop thread after `CFRunLoop::run()` has
+                // returned; clearing callbacks and unscheduling before closing ensures
+                // no callback can observe `context_ptr` after it is freed.
                 unsafe {
-                    manager.register_device_removal_callback(Some(device_removal_cb), context)
-                };
+                    manager.register_device_matching_callback(None, std::ptr::null_mut());
+                    manager.register_device_removal_callback(None, std::ptr::null_mut());
+                    manager.register_input_value_callback(None, std::ptr::null_mut());
+                    manager.unschedule_from_run_loop(&rl, default_mode);
+                }
+                let _ = manager.close(kIOHIDOptionsTypeNone);
+                drop(manager);
 
-                // SAFETY: Same as above.
-                let context = &(tx, device_infos) as *const Context as *mut c_void;
-                unsafe { manager.register_input_value_callback(Some(input_value_cb), context) };
-
-                CFRunLoop::run();
-
-                // SAFETY: There are no threading requirements from this.
-                unsafe { manager.unschedule_from_run_loop(&rl, kCFRunLoopDefaultMode.unwrap()) };
+                // SAFETY: `context_ptr` was produced by `Box::into_raw` above and no
+                // callback or manager can access it after closing and dropping `manager`.
+                unsafe {
+                    drop(Box::from_raw(context_ptr));
+                }
             })
-            .expect("failed to spawn thread");
+            .map_err(|err| PlatformError::Other(Box::new(err)))?;
+
+        let run_loop = ready_rx.recv().ok().flatten();
+        Ok((run_loop, join_handle))
     }
 
     pub(crate) fn next_event(&mut self) -> Option<Event> {
@@ -112,8 +175,14 @@ impl Gilrs {
         match event {
             Some((event, Some(device))) => {
                 if event.event == EventType::Connected {
-                    if self.gamepads.get(event.id).is_some() {
-                        self.gamepads[event.id].is_connected = true;
+                    if let Some(slot) = self.gamepads.get_mut(event.id) {
+                        // Irori patch: refresh slot metadata when a disconnected slot
+                        // is reused by a reconnected device of the same UUID.
+                        if let Some(gamepad) = Gamepad::open(&device.0) {
+                            *slot = gamepad;
+                        } else {
+                            slot.is_connected = true;
+                        }
                     } else {
                         match Gamepad::open(&device.0) {
                             Some(gamepad) => {
@@ -132,13 +201,6 @@ impl Gilrs {
                 if event.event == EventType::Disconnected {
                     match self.gamepads.get_mut(event.id) {
                         Some(gamepad) => {
-                            match self.device_infos.lock().unwrap().get_mut(event.id) {
-                                Some(device_info) => device_info.is_connected = false,
-                                None => {
-                                    error!("Failed to find device_info: {:?}", event.id);
-                                    return None;
-                                }
-                            };
                             gamepad.is_connected = false;
                         }
                         None => {
@@ -160,6 +222,33 @@ impl Gilrs {
     /// Returns index greater than index of last connected gamepad.
     pub fn last_gamepad_hint(&self) -> usize {
         self.gamepads.len()
+    }
+}
+
+// Irori patch: stop the CFRunLoop and join the HID thread on drop so
+// `IOHIDManager` is closed and the thread does not leak.
+impl Drop for Gilrs {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::Release);
+        if let Some(rl) = self.run_loop.take() {
+            rl.0.stop();
+            while !self.exited.load(Ordering::Acquire) {
+                if self
+                    .join_handle
+                    .as_ref()
+                    .is_some_and(JoinHandle::is_finished)
+                {
+                    break;
+                }
+                rl.0.stop();
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+        if let Some(handle) = self.join_handle.take() {
+            if let Err(err) = handle.join() {
+                warn!("Failed to join macOS gilrs thread: {:?}", err);
+            }
+        }
     }
 }
 
@@ -456,6 +545,7 @@ impl Gamepad {
 struct DeviceInfo {
     entry_id: u64,
     location_id: u32,
+    uuid: Uuid,
     is_connected: bool,
 }
 #[cfg(feature = "serde-serialize")]
@@ -664,15 +754,17 @@ extern "C-unwind" fn device_matching_cb(
     // be pushed into the Gilrs inner gamepads vec, and panics will ensue.
     //
     // Try to open the device early, and if it fails, do not add it to device_infos
-    match Gamepad::open(&device) {
-        Some(gamepad) => drop(gamepad),
+    let uuid = match Gamepad::open(&device) {
+        Some(gamepad) => gamepad.uuid(),
         None => {
             warn!("Failed to open device {device:?}. Skipping.");
             return;
         }
-    }
+    };
 
-    let mut device_infos = device_infos.lock().unwrap();
+    let mut device_infos = device_infos
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let id = match device_infos
         .iter()
         .position(|info| info.entry_id == entry_id && info.is_connected)
@@ -690,13 +782,30 @@ extern "C-unwind" fn device_matching_cb(
                 }
             };
 
-            device_infos.push(DeviceInfo {
-                entry_id,
-                location_id,
-                is_connected: true,
-            });
+            // Irori patch: reuse a disconnected slot with the same UUID (matching
+            // the Linux backend) instead of growing `device_infos` and `gamepads`
+            // without bound across reconnects.
+            if let Some(id) = device_infos
+                .iter()
+                .position(|info| info.uuid == uuid && !info.is_connected)
+            {
+                device_infos[id] = DeviceInfo {
+                    entry_id,
+                    location_id,
+                    uuid,
+                    is_connected: true,
+                };
+                id
+            } else {
+                device_infos.push(DeviceInfo {
+                    entry_id,
+                    location_id,
+                    uuid,
+                    is_connected: true,
+                });
 
-            device_infos.len() - 1
+                device_infos.len() - 1
+            }
         }
     };
     let _ = tx.send((
@@ -725,12 +834,17 @@ unsafe extern "C-unwind" fn device_removal_cb(
         }
     };
 
-    let device_infos = device_infos.lock().unwrap();
+    let mut device_infos = device_infos
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let id = match device_infos
         .iter()
         .position(|info| info.location_id == location_id && info.is_connected)
     {
-        Some(id) => id,
+        Some(id) => {
+            device_infos[id].is_connected = false;
+            id
+        }
         None => {
             warn!("Failed to find device: {:?}", location_id);
             return;
@@ -777,7 +891,9 @@ unsafe extern "C-unwind" fn input_value_cb(
         }
     };
 
-    let device_infos = device_infos.lock().unwrap();
+    let device_infos = device_infos
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let id = match device_infos
         .iter()
         .position(|info| info.entry_id == entry_id && info.is_connected)

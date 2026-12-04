@@ -31,11 +31,12 @@ use std::mem::{self, MaybeUninit};
 use std::ops::Index;
 use std::os::raw::c_char;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::io::{BorrowedFd, RawFd};
+use std::os::unix::io::{AsRawFd, BorrowedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::str;
-use std::sync::mpsc;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const HOTPLUG_DATA: u64 = u64::MAX;
@@ -47,6 +48,8 @@ pub struct Gilrs {
     hotplug_rx: Receiver<HotplugEvent>,
     to_check: VecDeque<usize>,
     discovery_backend: DiscoveryBackend,
+    hotplug_stop: Arc<EventFd>,
+    hotplug_thread: Option<JoinHandle<()>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -60,11 +63,18 @@ const INPUT_DIR_PATH: &str = "/dev/input";
 impl Gilrs {
     pub(crate) fn new() -> Result<Self, PlatformError> {
         let mut gamepads = Vec::new();
-        let epoll = Epoll::new(EpollCreateFlags::empty())
+        // Irori patch: set CLOEXEC on epoll and eventfd descriptors so child
+        // processes (launched games) never inherit gilrs file descriptors.
+        let epoll = Epoll::new(EpollCreateFlags::EPOLL_CLOEXEC)
             .map_err(|e| errno_to_platform_error(e, "creating epoll fd"))?;
 
-        let mut hotplug_event = EventFd::from_value_and_flags(1, EfdFlags::EFD_NONBLOCK)
-            .map_err(|e| errno_to_platform_error(e, "creating eventfd"))?;
+        let mut hotplug_event =
+            EventFd::from_value_and_flags(1, EfdFlags::EFD_NONBLOCK | EfdFlags::EFD_CLOEXEC)
+                .map_err(|e| errno_to_platform_error(e, "creating eventfd"))?;
+        let hotplug_stop = Arc::new(
+            EventFd::from_value_and_flags(0, EfdFlags::EFD_NONBLOCK | EfdFlags::EFD_CLOEXEC)
+                .map_err(|e| errno_to_platform_error(e, "creating stop eventfd"))?,
+        );
         epoll
             .add(
                 &hotplug_event,
@@ -98,7 +108,10 @@ impl Gilrs {
                     Some((gamepad_path, syspath)) => (gamepad_path, syspath),
                     None => continue,
                 };
-                let devpath = CString::new(gamepad_path.to_str().unwrap()).unwrap();
+                let devpath = match CString::new(gamepad_path.as_os_str().as_bytes()) {
+                    Ok(devpath) => devpath,
+                    Err(_) => continue,
+                };
                 if let Some(gamepad) = Gamepad::open(&devpath, &syspath, DiscoveryBackend::Inotify)
                 {
                     let idx = gamepads.len();
@@ -109,14 +122,40 @@ impl Gilrs {
                 }
             }
 
-            std::thread::Builder::new()
+            let thread_stop = hotplug_stop.clone();
+            let hotplug_thread = std::thread::Builder::new()
                 .name("gilrs".to_owned())
                 .spawn(move || {
                     let mut buffer = [0u8; 1024];
                     debug!("Started gilrs inotify thread");
                     loop {
-                        let events = match inotify.read_events_blocking(&mut buffer) {
+                        let mut fds = [
+                            c::pollfd {
+                                fd: inotify.as_raw_fd(),
+                                events: c::POLLIN,
+                                revents: 0,
+                            },
+                            c::pollfd {
+                                fd: thread_stop.as_raw_fd(),
+                                events: c::POLLIN,
+                                revents: 0,
+                            },
+                        ];
+                        // SAFETY: `fds` points to a valid 2-element `pollfd` array.
+                        let ret =
+                            unsafe { c::poll(fds.as_mut_ptr(), fds.len() as c::nfds_t, -1) };
+                        if ret < 0 {
+                            continue;
+                        }
+                        if fds[1].revents & (c::POLLIN | c::POLLHUP | c::POLLERR) != 0 {
+                            return;
+                        }
+                        if fds[0].revents & c::POLLIN == 0 {
+                            continue;
+                        }
+                        let events = match inotify.read_events(&mut buffer) {
                             Ok(events) => events,
+                            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => continue,
                             Err(err) => {
                                 error!("Failed to check for changes to joysticks: {err}");
                                 return;
@@ -129,13 +168,15 @@ impl Gilrs {
                         }
                     }
                 })
-                .expect("failed to spawn thread");
+                .map_err(|err| PlatformError::Other(Box::new(err)))?;
             return Ok(Gilrs {
                 gamepads,
                 epoll,
                 hotplug_rx,
                 to_check: VecDeque::new(),
                 discovery_backend: DiscoveryBackend::Inotify,
+                hotplug_stop,
+                hotplug_thread: Some(hotplug_thread),
             });
         }
         let udev = match Udev::new() {
@@ -177,7 +218,8 @@ impl Gilrs {
         }
 
         let (hotplug_tx, hotplug_rx) = mpsc::channel();
-        std::thread::Builder::new()
+        let thread_stop = hotplug_stop.clone();
+        let hotplug_thread = std::thread::Builder::new()
             .name("gilrs".to_owned())
             .spawn(move || {
                 let udev = match Udev::new() {
@@ -196,9 +238,9 @@ impl Gilrs {
                     }
                 };
 
-                handle_hotplug(hotplug_tx, monitor, hotplug_event)
+                handle_hotplug(hotplug_tx, monitor, hotplug_event, thread_stop)
             })
-            .expect("failed to spawn thread");
+            .map_err(|err| PlatformError::Other(Box::new(err)))?;
 
         Ok(Gilrs {
             gamepads,
@@ -206,6 +248,8 @@ impl Gilrs {
             hotplug_rx,
             to_check: VecDeque::new(),
             discovery_backend: DiscoveryBackend::Udev,
+            hotplug_stop,
+            hotplug_thread: Some(hotplug_thread),
         })
     }
 
@@ -223,7 +267,7 @@ impl Gilrs {
         if self.to_check.is_empty() {
             let mut events = [EpollEvent::new(EpollFlags::empty(), 0); 16];
             let timeout = if let Some(timeout) = timeout {
-                EpollTimeout::try_from(timeout).expect("timeout too large")
+                EpollTimeout::try_from(timeout).unwrap_or(EpollTimeout::MAX)
             } else {
                 EpollTimeout::NONE
             };
@@ -358,6 +402,21 @@ impl Gilrs {
     }
 }
 
+// Irori patch: signal and join the udev/inotify hotplug thread on drop so
+// it never leaks across `Gilrs` restarts.
+impl Drop for Gilrs {
+    fn drop(&mut self) {
+        if let Err(err) = self.hotplug_stop.write(1) {
+            warn!("Failed to signal Linux gilrs hotplug thread to stop: {err}");
+        }
+        if let Some(handle) = self.hotplug_thread.take() {
+            if let Err(err) = handle.join() {
+                warn!("Failed to join Linux gilrs hotplug thread: {err:?}");
+            }
+        }
+    }
+}
+
 enum HotplugEvent {
     New { devpath: CString, syspath: PathBuf },
     Removed(String),
@@ -380,11 +439,12 @@ fn handle_inotify(
     let mut sent = false;
 
     if !(event.mask & (EventMask::CREATE | EventMask::MOVED_TO | EventMask::ATTRIB)).is_empty() {
+        let devpath = match CString::new(gamepad_path.as_os_str().as_bytes()) {
+            Ok(devpath) => devpath,
+            Err(_) => return true,
+        };
         if sender
-            .send(HotplugEvent::New {
-                devpath: CString::new(gamepad_path.to_str().unwrap()).unwrap(),
-                syspath,
-            })
+            .send(HotplugEvent::New { devpath, syspath })
             .is_err()
         {
             debug!("All receivers dropped, ending hot plug loop.");
@@ -430,13 +490,22 @@ fn get_gamepad_path(name: &str) -> Option<(PathBuf, PathBuf)> {
     Some((gamepad_path, syspath))
 }
 
-fn handle_hotplug(sender: Sender<HotplugEvent>, monitor: Monitor, event: EventFd) {
+fn handle_hotplug(
+    sender: Sender<HotplugEvent>,
+    monitor: Monitor,
+    event: EventFd,
+    stop_fd: Arc<EventFd>,
+) {
     loop {
-        if !monitor.wait_hotplug_available() {
-            continue;
+        match monitor.wait_hotplug_available(stop_fd.as_raw_fd()) {
+            HotplugWait::Stop => break,
+            HotplugWait::Retry => continue,
+            HotplugWait::Ready => {}
         }
 
-        let dev = monitor.device();
+        let Some(dev) = monitor.device() else {
+            continue;
+        };
 
         unsafe {
             if let Some(val) = dev.property_value(cstr_new(b"ID_INPUT_JOYSTICK\0")) {
@@ -566,7 +635,8 @@ impl Gamepad {
             return None;
         }
 
-        let fd = unsafe { c::open(path.as_ptr(), c::O_RDWR | c::O_NONBLOCK) };
+        // Irori patch: set O_CLOEXEC so child processes do not inherit evdev fds.
+        let fd = unsafe { c::open(path.as_ptr(), c::O_RDWR | c::O_NONBLOCK | c::O_CLOEXEC) };
         if fd < 0 {
             log!(
                 match discovery_backend {
@@ -915,12 +985,23 @@ impl Gamepad {
     }
 
     fn disconnect(&mut self) {
+        // Irori patch: close Bluetooth battery sysfs fds alongside the evdev fd
+        // and reset them to `-1` so `Drop` does not double-close.
+        // SAFETY: Only valid non-negative fds owned by this `Gamepad` are closed.
         unsafe {
             if self.fd >= 0 {
                 c::close(self.fd);
             }
+            if self.bt_capacity_fd >= 0 {
+                c::close(self.bt_capacity_fd);
+            }
+            if self.bt_status_fd >= 0 {
+                c::close(self.bt_status_fd);
+            }
         }
         self.fd = -2;
+        self.bt_capacity_fd = -1;
+        self.bt_status_fd = -1;
         self.devpath.clear();
         self.is_connected = false;
     }
@@ -944,13 +1025,17 @@ impl Gamepad {
 
                 if len > 0 {
                     let len = len as usize;
-                    let cap = match str::from_utf8_unchecked(&buff[..(len - 1)]).parse() {
+                    let cap_str = match str::from_utf8(&buff[..len]) {
+                        Ok(s) => s.trim(),
+                        Err(err) => {
+                            error!("Invalid UTF-8 in battery capacity: {}", err);
+                            return PowerInfo::Unknown;
+                        }
+                    };
+                    let cap = match cap_str.parse() {
                         Ok(cap) => cap,
                         Err(_) => {
-                            error!(
-                                "Failed to parse battery capacity: {}",
-                                str::from_utf8_unchecked(&buff[..(len - 1)])
-                            );
+                            error!("Failed to parse battery capacity: {}", cap_str);
                             return PowerInfo::Unknown;
                         }
                     };
@@ -963,7 +1048,14 @@ impl Gamepad {
 
                     if len > 0 {
                         let len = len as usize;
-                        return match str::from_utf8_unchecked(&buff[..(len - 1)]) {
+                        let status_str = match str::from_utf8(&buff[..len]) {
+                            Ok(s) => s.trim(),
+                            Err(err) => {
+                                error!("Invalid UTF-8 in battery status: {}", err);
+                                return PowerInfo::Unknown;
+                            }
+                        };
+                        return match status_str {
                             "Charging" => PowerInfo::Charging(cap),
                             "Discharging" => PowerInfo::Discharging(cap),
                             "Full" | "Not charging" => PowerInfo::Charged,

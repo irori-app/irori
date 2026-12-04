@@ -13,8 +13,7 @@ use crate::{utils, AxisInfo, Event, EventType, PlatformError, PowerInfo};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::fmt::{Display, Formatter, Result as FmtResult};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::thread;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 use uuid::Uuid;
@@ -84,13 +83,19 @@ fn controller_key(controller: &RawGameController) -> HSTRING {
 }
 
 #[derive(Debug)]
+enum ThreadSignal {
+    Wake,
+    Stop,
+}
+
+#[derive(Debug)]
 pub struct Gilrs {
     gamepads: Vec<Gamepad>,
     /// Irori patch: events held back behind a synthesized `Connected`.
     pending: VecDeque<Event>,
     rx: Receiver<WgiEvent>,
     join_handle: Option<JoinHandle<()>>,
-    stop_tx: Sender<()>,
+    stop_tx: Sender<ThreadSignal>,
 }
 
 impl Gilrs {
@@ -115,7 +120,7 @@ impl Gilrs {
 
         let (tx, rx) = mpsc::channel();
         let (stop_tx, stop_rx) = mpsc::channel();
-        let join_handle = Some(Self::spawn_thread(tx, stop_rx)?);
+        let join_handle = Some(Self::spawn_thread(tx, stop_tx.clone(), stop_rx)?);
         Ok(Gilrs {
             gamepads,
             pending: VecDeque::new(),
@@ -126,17 +131,22 @@ impl Gilrs {
     }
 
     // Irori patch: no panics here. With `panic = "abort"` one ends the whole
-    // program, and a panic in a WinRT callback can't unwind anyway.
+    // program, and a panic in a WinRT callback can't unwind anyway. Also sleep
+    // on `stop_rx.recv()` when no controllers are connected instead of polling
+    // WinRT at 125 Hz in idle.
     fn spawn_thread(
         tx: Sender<WgiEvent>,
-        stop_rx: Receiver<()>,
+        wake_tx: Sender<ThreadSignal>,
+        stop_rx: Receiver<ThreadSignal>,
     ) -> Result<JoinHandle<()>, PlatformError> {
         let added_tx = tx.clone();
+        let added_wake_tx = wake_tx;
         let added_handler = EventHandler::<RawGameController>::new(move |_, g| {
             if let Some(g) = g.as_ref() {
                 // Fails only once `Gilrs` is gone.
                 let _ = added_tx.send(WgiEvent::new(g.clone(), EventType::Connected));
             }
+            let _ = added_wake_tx.send(ThreadSignal::Wake);
             Ok(())
         });
         let controller_added_token = RawGameController::RawGameControllerAdded(&added_handler)
@@ -167,13 +177,24 @@ impl Gilrs {
                 // and swap their memory
                 let mut readings: Vec<(HSTRING, Reading, Reading)> = Vec::new();
                 loop {
-                    match stop_rx.try_recv() {
-                        Ok(_) => break,
-                        Err(TryRecvError::Disconnected) => {
-                            warn!("stop_rx channel disconnected prematurely");
-                            break;
+                    let mut should_stop = false;
+                    loop {
+                        match stop_rx.try_recv() {
+                            Ok(ThreadSignal::Stop) => {
+                                should_stop = true;
+                                break;
+                            }
+                            Ok(ThreadSignal::Wake) => {}
+                            Err(TryRecvError::Disconnected) => {
+                                warn!("stop_rx channel disconnected prematurely");
+                                should_stop = true;
+                                break;
+                            }
+                            Err(TryRecvError::Empty) => break,
                         }
-                        Err(TryRecvError::Empty) => {}
+                    }
+                    if should_stop {
+                        break;
                     }
                     controllers.clear();
                     // Avoiding using RawGameControllers().into_iter() here due to it causing an
@@ -193,6 +214,15 @@ impl Gilrs {
                     keys.clear();
                     keys.extend(controllers.iter().map(controller_key));
                     readings.retain(|(id, ..)| keys.contains(id));
+
+                    if controllers.is_empty() {
+                        // Irori patch: block with zero wakeups while no controller is
+                        // connected; `RawGameControllerAdded` wakes us via `ThreadSignal::Wake`.
+                        match stop_rx.recv() {
+                            Ok(ThreadSignal::Wake) => continue,
+                            Ok(ThreadSignal::Stop) | Err(_) => break,
+                        }
+                    }
 
                     for (controller, id) in controllers.iter().zip(keys.iter()) {
                         let id = id.clone();
@@ -242,7 +272,10 @@ impl Gilrs {
                             &tx,
                         );
                     }
-                    thread::sleep(Duration::from_millis(EVENT_THREAD_SLEEP_TIME));
+                    match stop_rx.recv_timeout(Duration::from_millis(EVENT_THREAD_SLEEP_TIME)) {
+                        Ok(ThreadSignal::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+                        Ok(ThreadSignal::Wake) | Err(RecvTimeoutError::Timeout) => {}
+                    }
                 }
 
                 if let Err(e) =
@@ -349,11 +382,13 @@ impl Gilrs {
 
 impl Drop for Gilrs {
     fn drop(&mut self) {
-        if let Err(e) = self.stop_tx.send(()) {
+        if let Err(e) = self.stop_tx.send(ThreadSignal::Stop) {
             warn!("Failed to send stop signal to thread: {e:?}");
         }
-        if let Err(e) = self.join_handle.take().unwrap().join() {
-            warn!("Failed to join thread: {e:?}");
+        if let Some(handle) = self.join_handle.take() {
+            if let Err(e) = handle.join() {
+                warn!("Failed to join thread: {e:?}");
+            }
         }
     }
 }
@@ -460,8 +495,7 @@ impl Reading {
                                 index: index as u32,
                             }),
                         );
-                        tx.send(WgiEvent::new(controller.clone(), event_type))
-                            .unwrap()
+                        let _ = tx.send(WgiEvent::new(controller.clone(), event_type));
                     }
                 }
                 for index in 0..new.buttons.len() {
@@ -476,12 +510,11 @@ impl Reading {
                                 index: index as u32,
                             })),
                         };
-                        tx.send(WgiEvent::new(controller.clone(), event_type))
-                            .unwrap()
+                        let _ = tx.send(WgiEvent::new(controller.clone(), event_type));
                     }
                 }
 
-                for index in 0..old.switches.len() {
+                for index in 0..old.switches.len().min(new.switches.len()) {
                     let (old_x, old_y) = direction_from_switch(old.switches[index]);
                     let (new_x, new_y) = direction_from_switch(new.switches[index]);
                     if old_x != new_x {
@@ -492,8 +525,7 @@ impl Reading {
                                 index: (index * 2) as u32,
                             }),
                         );
-                        tx.send(WgiEvent::new(controller.clone(), event_type))
-                            .unwrap()
+                        let _ = tx.send(WgiEvent::new(controller.clone(), event_type));
                     }
                     if old_y != new_y {
                         let event_type = EventType::AxisValueChanged(
@@ -503,8 +535,7 @@ impl Reading {
                                 index: (index * 2) as u32 + 1,
                             }),
                         );
-                        tx.send(WgiEvent::new(controller.clone(), event_type))
-                            .unwrap()
+                        let _ = tx.send(WgiEvent::new(controller.clone(), event_type));
                     }
                 }
             }
@@ -768,9 +799,10 @@ impl Gamepad {
     }
 
     fn collect_axes_and_buttons(&mut self) {
-        let axis_count = self.raw_game_controller.AxisCount().unwrap() as u32;
-        let button_count = self.raw_game_controller.ButtonCount().unwrap() as u32;
-        let switch_count = self.raw_game_controller.SwitchCount().unwrap() as u32;
+        // Irori patch: avoid panicking if a controller disconnects during enumeration.
+        let axis_count = self.raw_game_controller.AxisCount().unwrap_or(0).max(0) as u32;
+        let button_count = self.raw_game_controller.ButtonCount().unwrap_or(0).max(0) as u32;
+        let switch_count = self.raw_game_controller.SwitchCount().unwrap_or(0).max(0) as u32;
         self.buttons = Some(
             (0..button_count)
                 .map(|index| EvCode {

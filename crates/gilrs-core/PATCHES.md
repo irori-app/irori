@@ -12,10 +12,11 @@ patches below again, or drop this folder once upstream has the fixes.
 
 ## Patches
 
-All of them are in the Windows.Gaming.Input backend
-(`src/platform/windows_wgi/gamepad.rs`) and marked `Irori patch`.
+Patches are marked `Irori patch` across the Windows, macOS, and Linux backends.
 
-### Never abort the program
+### Windows (`src/platform/windows_wgi/gamepad.rs`)
+
+#### Never abort the program
 
 Irori's release build has `panic = "abort"`, so a panic anywhere in gilrs ends Irori.
 
@@ -25,6 +26,9 @@ Irori's release build has `panic = "abort"`, so a panic anywhere in gilrs ends I
   the backend unwrapped the handler registrations and the thread spawn. Sends that
   fail are ignored and start-up failures are returned as errors, which Irori logs
   ("controller support unavailable").
+- `Reading::send_events_for_differences` (raw controller arm),
+  `Gamepad::collect_axes_and_buttons`, and `Gilrs::drop` no longer unwrap
+  fallible channel sends, WinRT count queries, or the thread join handle.
 - The reading thread can see a new controller in `RawGameControllers` before its
   `RawGameControllerAdded` event arrives. `handle_event` then made a gamepad for it
   and passed on, say, a button press with a new id, and `gilrs` (which creates a
@@ -32,7 +36,7 @@ Irori's release build has `panic = "abort"`, so a panic anywhere in gilrs ends I
   backend now reports `Connected` first and holds the event back for the next call;
   a `Disconnected` for a controller never seen is dropped.
 
-### Read controllers whose `NonRoamableId` fails
+#### Read controllers whose `NonRoamableId` fails
 
 `NonRoamableId` fails on some Windows builds. Upstream then failed to start when such
 a controller was connected, or dropped all of its input (logging an error every
@@ -40,10 +44,47 @@ minute). Controllers are now keyed by `controller_key`: the `NonRoamableId`, els
 controller object's address. WinRT hands out one object per connected controller,
 and SDL's own WGI backend compares them by address too.
 
-### Keep the reading list bounded
+#### Keep the reading list bounded and eliminate idle 125 Hz WinRT polling
 
-The reading thread kept every controller's last readings forever. It now forgets
-those of controllers that are no longer connected.
+- The reading thread kept every controller's last readings forever. It now forgets
+  those of controllers that are no longer connected.
+- When no controllers are connected, the reading thread blocks on
+  `stop_rx.recv()` with zero wakeups instead of polling `RawGameControllers()`
+  every 8 ms (125 Hz). `RawGameControllerAdded` wakes the thread via
+  `ThreadSignal::Wake`, and `Drop` wakes it via `ThreadSignal::Stop`. While
+  controllers are connected, the loop uses `stop_rx.recv_timeout(8 ms)` so
+  shutdown is immediate.
+
+### macOS (`src/platform/macos/gamepad.rs`)
+
+- Fixed dangling stack-pointer UB in the three `IOHIDManager` callbacks:
+  `spawn_thread` previously took pointers to temporary stack tuples dropped at
+  the semicolon. It now heap-allocates one stable `Box<Context>`, unregisters
+  all three callbacks, unschedules and closes `IOHIDManager`, and frees the box
+  after `CFRunLoop::run()` returns.
+- Implemented `Drop for Gilrs` to stop the thread's `CFRunLoop` via
+  `CFRunLoop::stop` and join the HID thread cleanly.
+- Reused disconnected slots matching the device UUID on reconnect (updating
+  `DeviceInfo::is_connected` on the run-loop thread and refreshing the
+  `Gamepad` entry) instead of pushing new slots without bound.
+- Replaced fallible `unwrap()`/`expect()` calls on `CFRunLoop::current()`,
+  `kCFRunLoopDefaultMode`, mutex locks, and thread spawning with safe handling.
+
+### Linux (`src/platform/linux/gamepad.rs`, `src/platform/linux/udev.rs`)
+
+- Added `EpollCreateFlags::EPOLL_CLOEXEC`, `EfdFlags::EFD_CLOEXEC`, and
+  `libc::O_CLOEXEC` so child processes (launched games) do not inherit epoll,
+  eventfd, or evdev file descriptors.
+- Closed `bt_capacity_fd` and `bt_status_fd` inside `Gamepad::disconnect()`
+  (and reset them to `-1`) so Bluetooth disconnects do not leak two sysfs file
+  descriptors each.
+- Added a stop `EventFd` polled alongside both the udev monitor fd
+  (`Monitor::wait_hotplug_available`) and the inotify fd, plus `Drop for Gilrs`
+  to wake and join the hotplug thread cleanly.
+- Checked `udev_monitor_receive_device` for null pointers, replaced fallible
+  `unwrap()`/`expect()` calls (`CString::new`, `thread::Builder::spawn`,
+  `EpollTimeout::try_from`), and replaced `str::from_utf8_unchecked` in
+  `Gamepad::power_info` with checked `std::str::from_utf8`.
 
 ## Not fixed here
 
