@@ -129,15 +129,24 @@ pub(crate) async fn steam_program(steam_dir: &Path) -> Option<CommandSpec> {
     let candidates: Vec<PathBuf> = if cfg!(windows) {
         vec![steam_dir.join("steam.exe")]
     } else {
-        vec![
-            PathBuf::from("/Applications/Steam.app/Contents/MacOS/steam_osx"),
-            irori_core::paths::expand_home("~/Applications/Steam.app/Contents/MacOS/steam_osx"),
-        ]
+        macos_candidates(steam_dir)
     };
     candidates
         .into_iter()
         .find(|p| p.is_file())
         .map(CommandSpec::new)
+}
+
+/// Where the Steam program lives on macOS, best first: the app bundle of
+/// the install Irori manages (newer self-updated clients live there rather
+/// than in /Applications, and `-shutdown` must signal the running install,
+/// not a stale copy), then the usual locations.
+fn macos_candidates(steam_dir: &Path) -> Vec<PathBuf> {
+    vec![
+        steam_dir.join("Steam.AppBundle/Steam/Contents/MacOS/steam_osx"),
+        PathBuf::from("/Applications/Steam.app/Contents/MacOS/steam_osx"),
+        irori_core::paths::expand_home("~/Applications/Steam.app/Contents/MacOS/steam_osx"),
+    ]
 }
 
 /// The arguments a Steam game gets: the game's launch options in Irori, then
@@ -399,6 +408,20 @@ mod tests {
         if !cfg!(windows) {
             assert_eq!(game_args("-x 'two words'", &[], false), ["-x", "two words"]);
         }
+    }
+
+    #[test]
+    fn managed_bundle_wins_over_applications_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let managed = dir.path().join("Steam.AppBundle/Steam/Contents/MacOS");
+        std::fs::create_dir_all(&managed).unwrap();
+        std::fs::write(managed.join("steam_osx"), "").unwrap();
+        let first = macos_candidates(dir.path()).remove(0);
+        assert_eq!(first, managed.join("steam_osx"));
+        // Without the managed bundle the fallbacks still apply.
+        let plain = macos_candidates(Path::new("/nonexistent-steam"));
+        assert_eq!(plain.len(), 3);
+        assert!(plain[0].ends_with("Steam.AppBundle/Steam/Contents/MacOS/steam_osx"));
     }
 
     #[test]

@@ -72,7 +72,8 @@ fn account_id(steamid: &str) -> Option<u64> {
         .checked_sub(STEAMID64_BASE)
 }
 
-/// The account `config/loginusers.vdf` marks `MostRecent`.
+/// The account `config/loginusers.vdf` marks `MostRecent` (or `AutoLogin`
+/// on newer Steam clients).
 fn most_recent_user(steam_dir: &Path) -> Option<u64> {
     let text = std::fs::read_to_string(steam_dir.join("config").join("loginusers.vdf")).ok()?;
     let doc = vdf::parse(&text);
@@ -83,7 +84,11 @@ fn most_recent_user(steam_dir: &Path) -> Option<u64> {
             let recent = user
                 .get("MostRecent")
                 .and_then(vdf::Vdf::as_str)
-                .is_some_and(|v| v.trim() == "1");
+                .is_some_and(|v| v.trim() == "1")
+                || user
+                    .get("AutoLogin")
+                    .and_then(vdf::Vdf::as_str)
+                    .is_some_and(|v| v.trim() == "1");
             recent.then(|| account_id(steamid)).flatten()
         })
 }

@@ -1,10 +1,14 @@
-//! Safe Steam client account switching via `config/loginusers.vdf`.
+//! Safe Steam client account switching via `config/loginusers.vdf` and
+//! `registry.vdf`.
 //!
-//! Steam reads `config/loginusers.vdf` at startup to decide which remembered
-//! account logs in automatically (`MostRecent` + `AllowAutoLogin`). Splicing
-//! only those keys while Steam is closed, backed up as
-//! `loginusers.vdf.irori-backup`, lets Irori launch a game under the right
-//! Steam account without touching passwords, tokens, or other accounts.
+//! Steam picks the auto-login account at startup from
+//! `registry.vdf`'s `HKCU/Software/Valve/Steam/AutoLoginUser` (the account
+//! *name*); `config/loginusers.vdf` (`MostRecent` + `AllowAutoLogin` on
+//! older clients, `AutoLogin` on newer ones) carries the remembered users.
+//! Splicing only those keys plus the timestamp while Steam is closed, backed
+//! up as `loginusers.vdf.irori-backup` / `registry.vdf.irori-backup`, lets
+//! Irori launch a game under the right Steam account without touching
+//! passwords, tokens, or other accounts.
 
 use std::path::{Path, PathBuf};
 
@@ -56,13 +60,18 @@ pub(crate) fn parse_local_users(text: &str) -> Vec<LocalSteamUser> {
                     .map(str::trim)
                     .unwrap_or("")
             };
+            // Newer Steam clients record the auto-login account as
+            // `AutoLogin = "1"` instead of `MostRecent` +
+            // `AllowAutoLogin`; accept either so switching keeps working
+            // after Steam rewrites the file.
+            let auto_login = get("AutoLogin") == "1";
             Some(LocalSteamUser {
                 steamid: trimmed.to_string(),
                 account_name: get("AccountName").to_string(),
                 persona_name: get("PersonaName").to_string(),
                 remember_password: get("RememberPassword") == "1",
-                allow_auto_login: get("AllowAutoLogin") == "1",
-                most_recent: get("MostRecent") == "1",
+                allow_auto_login: get("AllowAutoLogin") == "1" || auto_login,
+                most_recent: get("MostRecent") == "1" || auto_login,
             })
         })
         .collect()
@@ -77,9 +86,11 @@ pub(crate) fn local_users(steam_dir: &Path) -> Vec<LocalSteamUser> {
 }
 
 /// Rewrite `loginusers.vdf` so `target_steamid` is `MostRecent = "1"`,
-/// `AllowAutoLogin = "1"`, and has an updated `Timestamp`, while every other
-/// user has `MostRecent = "0"`. Leaves all other keys, comments, and spacing
-/// intact.
+/// `AllowAutoLogin = "1"`, `AutoLogin = "1"`, and has an updated
+/// `Timestamp`, while every other user has `MostRecent = "0"` and
+/// `AutoLogin = "0"`. Newer Steam clients pick the auto-login account from
+/// `AutoLogin` and drop `MostRecent` when they rewrite the file, so both
+/// keys are written. Leaves all other keys, comments, and spacing intact.
 pub(crate) fn set_most_recent_user(
     text: &str,
     target_steamid: &str,
@@ -138,6 +149,7 @@ pub(crate) fn set_most_recent_user(
             for (key, desired) in [
                 ("MostRecent", "1"),
                 ("AllowAutoLogin", "1"),
+                ("AutoLogin", "1"),
                 ("Timestamp", ts.as_str()),
             ] {
                 match find(fields, key) {
@@ -165,22 +177,29 @@ pub(crate) fn set_most_recent_user(
             if !insertions.is_empty() {
                 splices.push(insert_before_close(text, *close, insertions, 2, nl));
             }
-        } else if let Some(Node {
-            value:
-                Value::Str {
-                    start,
-                    end,
-                    text: current,
-                },
-            ..
-        }) = find(fields, "MostRecent")
-            && current != "0"
-        {
-            splices.push(Splice {
-                start: *start,
-                end: *end,
-                with: quote("0"),
-            });
+        } else {
+            // Other accounts must not stay marked as the auto-login one,
+            // in either the old (`MostRecent`) or the new (`AutoLogin`)
+            // key Steam reads.
+            for key in ["MostRecent", "AutoLogin"] {
+                if let Some(Node {
+                    value:
+                        Value::Str {
+                            start,
+                            end,
+                            text: current,
+                        },
+                    ..
+                }) = find(fields, key)
+                    && current != "0"
+                {
+                    splices.push(Splice {
+                        start: *start,
+                        end: *end,
+                        with: quote("0"),
+                    });
+                }
+            }
         }
     }
 
@@ -216,10 +235,112 @@ fn verify_switched(edited: &str, target_steamid: &str) -> Result<()> {
     Ok(())
 }
 
+/// `registry.vdf` backup next to it.
+fn registry_file(steam_dir: &Path) -> PathBuf {
+    steam_dir.join("registry.vdf")
+}
+
+fn registry_backup(steam_dir: &Path) -> PathBuf {
+    steam_dir.join("registry.vdf.irori-backup")
+}
+
+/// Read `registry.vdf`'s `HKCU/Software/Valve/Steam/AutoLoginUser` (the
+/// account *name* Steam auto-logs in as), if the file names one. Blocking.
+pub(crate) fn registry_auto_login_user(steam_dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(registry_file(steam_dir)).ok()?;
+    registry_name_of(&text)
+}
+
+/// Rewrite `registry.vdf` so `HKCU/Software/Valve/Steam/AutoLoginUser` is
+/// `account_name`: the account Steam logs in automatically. This is the
+/// key Steam steers by; `loginusers.vdf` alone is not enough. Leaves all
+/// other keys, comments, and spacing intact.
+pub(crate) fn set_auto_login_user(text: &str, account_name: &str) -> Result<String> {
+    let account_name = account_name.trim();
+    if account_name.is_empty() {
+        bail!(
+            "Steam has no saved account name to switch to. Sign in to this account in the Steam client first."
+        );
+    }
+    let root = parse_strict(text).context("Steam's registry.vdf could not be read")?;
+    // Walk to the Steam section, remembering its close offset for inserts.
+    let mut nodes: &[Node] = &root;
+    let mut close = 0usize;
+    for key in ["Registry", "HKCU", "Software", "Valve", "Steam"] {
+        let Some(node) = find(nodes, key) else {
+            bail!(
+                "Steam's registry.vdf has no saved accounts yet. Sign in to Steam once, close it and try again."
+            );
+        };
+        let Value::Obj { children, close: c } = &node.value else {
+            bail!("Steam's registry.vdf has an unexpected layout");
+        };
+        nodes = children;
+        close = *c;
+    }
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    // Account leaf lines sit five tabs deep under HKCU/Software/Valve/Steam.
+    const DEPTH: usize = 5;
+    let edited = match find(nodes, "AutoLoginUser") {
+        Some(Node {
+            value:
+                Value::Str {
+                    start,
+                    end,
+                    text: current,
+                },
+            ..
+        }) if current != account_name => Splice {
+            start: *start,
+            end: *end,
+            with: quote(account_name),
+        }
+        .apply(text),
+        Some(_) => return Ok(text.to_string()),
+        None => insert_before_close(
+            text,
+            close,
+            leaf("AutoLoginUser", account_name, DEPTH, nl),
+            DEPTH,
+            nl,
+        )
+        .apply(text),
+    };
+    // Read back: the steering key must name the target.
+    if registry_name_of(&edited).as_deref() == Some(account_name) {
+        Ok(edited)
+    } else {
+        bail!("The changed registry.vdf doesn't hold the switched account")
+    }
+}
+
+/// `HKCU/Software/Valve/Steam/AutoLoginUser` in parsed `text`, if present.
+fn registry_name_of(text: &str) -> Option<String> {
+    let root = parse_strict(text).ok()?;
+    let mut nodes: &[Node] = &root;
+    for key in ["Registry", "HKCU", "Software", "Valve", "Steam"] {
+        let node = find(nodes, key)?;
+        let Value::Obj { children, .. } = &node.value else {
+            return None;
+        };
+        nodes = children;
+    }
+    match &find(nodes, "AutoLoginUser")?.value {
+        Value::Str { text, .. } => {
+            let name = text.trim().to_string();
+            (!name.is_empty()).then_some(name)
+        }
+        Value::Obj { .. } => None,
+    }
+}
+
 /// Prepare the local Steam client to launch a game as `target_steamid`.
 ///
-/// Returns `Ok(false)` if `target_steamid` is already Steam's `MostRecent`
-/// account, or `Ok(true)` if Steam was switched to `target_steamid`.
+/// Returns `Ok(false)` if Steam already logs in as `target_steamid`, or
+/// `Ok(true)` if Steam was switched to it. Steam steers startup login from
+/// `registry.vdf`'s `AutoLoginUser` (all platforms; the real registry on
+/// Windows), with `config/loginusers.vdf` carrying the remembered users, so
+/// both files are written while Steam is closed.
 pub(crate) async fn prepare_account_for_launch(
     steam_dir: &Path,
     target_steamid: &str,
@@ -227,10 +348,12 @@ pub(crate) async fn prepare_account_for_launch(
 ) -> Result<bool> {
     let dir = steam_dir.to_path_buf();
     let target_id = target_steamid.to_string();
-    let target_user = tokio::task::spawn_blocking(move || {
-        local_users(&dir)
+    let (target_user, registry_name) = tokio::task::spawn_blocking(move || {
+        let user = local_users(&dir)
             .into_iter()
-            .find(|u| u.steamid == target_id)
+            .find(|u| u.steamid == target_id);
+        let registry = registry_auto_login_user(&dir);
+        (user, registry)
     })
     .await?;
 
@@ -239,7 +362,17 @@ pub(crate) async fn prepare_account_for_launch(
             "Sign in to this account once in the Steam client with “Remember my password” enabled to switch to it automatically."
         );
     };
-    if target_user.most_recent {
+    // The registry is what Steam steers by: without the account name
+    // there, loginusers.vdf alone never switches the login.
+    #[cfg(not(windows))]
+    if target_user.account_name.trim().is_empty() {
+        bail!(
+            "Sign in to this account once in the Steam client with “Remember my password” enabled to switch to it automatically."
+        );
+    }
+    let steering_ok =
+        cfg!(windows) || registry_name.as_deref() == Some(target_user.account_name.trim());
+    if target_user.most_recent && steering_ok {
         return Ok(false);
     }
     if !target_user.remember_password {
@@ -267,29 +400,48 @@ pub(crate) async fn prepare_account_for_launch(
             target_user.steamid
         );
         close_steam(steam_dir).await?;
+    } else {
+        // The main process is gone but companion flushers (`Steam Helper`,
+        // `ipcserver`) may still be writing the file: wait for them and
+        // for the file to settle before splicing, or the switch is lost.
+        super::wait_for_steam_idle(steam_dir, super::FILES_TIMEOUT).await?;
     }
 
     let file = loginusers_file(steam_dir);
     let backup = loginusers_backup(steam_dir);
     let target_id = target_user.steamid.clone();
     let now = irori_core::util::unix_now();
-    let changed = tokio::task::spawn_blocking(move || {
+    let changed_users = tokio::task::spawn_blocking(move || {
         edit_file(&file, &backup, |text| {
             set_most_recent_user(text, &target_id, now)
         })
     })
     .await??;
 
+    // Steering key: the account *name* Steam auto-logs in as. The real
+    // registry on Windows, registry.vdf everywhere else.
+    #[cfg(not(windows))]
+    let changed_registry = {
+        let dir = steam_dir.to_path_buf();
+        let name = target_user.account_name.clone();
+        tokio::task::spawn_blocking(move || {
+            edit_file(&registry_file(&dir), &registry_backup(&dir), |text| {
+                set_auto_login_user(text, &name)
+            })
+        })
+        .await??
+    };
     #[cfg(windows)]
-    if changed && !target_user.account_name.is_empty() {
+    let changed_registry = false;
+
+    #[cfg(windows)]
+    if changed_users && !target_user.account_name.is_empty() {
         set_windows_auto_login_user(&target_user.account_name).await;
     }
 
+    let changed = changed_users || changed_registry;
     if changed {
-        tracing::info!(
-            "Switched local Steam loginusers.vdf to {}",
-            target_user.steamid
-        );
+        tracing::info!("Switched local Steam login to {}", target_user.steamid);
     }
     Ok(changed)
 }
@@ -382,6 +534,62 @@ mod tests {
         assert!(!charlie.most_recent);
         assert!(edited.contains("\"WantsOfflineMode\"\t\t\"0\""));
         assert!(edited.contains("\"1800000000\""));
+    }
+
+    #[test]
+    fn switches_newer_autologin_format_and_reads_it_back() {
+        // Newer Steam clients store `AutoLogin` + lowercase `timestamp`
+        // and drop `MostRecent` when they rewrite the file.
+        const NEW_VDF: &str = "\"users\"\n{\n\t\"76561198000000011\"\n\t{\n\t\t\"AccountName\"\t\t\"alice_auto\"\n\t\t\"PersonaName\"\t\t\"Alice Auto\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"AutoLogin\"\t\t\"1\"\n\t\t\"timestamp\"\t\t\"1800000001\"\n\t}\n\t\"76561198000000012\"\n\t{\n\t\t\"AccountName\"\t\t\"bob_auto\"\n\t\t\"PersonaName\"\t\t\"Bob Auto\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"AutoLogin\"\t\t\"0\"\n\t\t\"timestamp\"\t\t\"1790000001\"\n\t}\n}\n";
+        let users = parse_local_users(NEW_VDF);
+        assert_eq!(users.len(), 2);
+        assert!(users[0].most_recent, "AutoLogin 1 counts as most recent");
+        assert!(!users[1].most_recent);
+
+        let edited = set_most_recent_user(NEW_VDF, "76561198000000012", 1800000000).unwrap();
+        let switched = parse_local_users(&edited);
+        let first = switched
+            .iter()
+            .find(|u| u.steamid == "76561198000000011")
+            .unwrap();
+        let second = switched
+            .iter()
+            .find(|u| u.steamid == "76561198000000012")
+            .unwrap();
+        assert!(!first.most_recent);
+        assert!(second.most_recent);
+        assert!(second.allow_auto_login);
+        assert!(edited.contains("\"1800000000\""));
+        // Steam must see the new key too, not just the legacy ones.
+        assert!(edited.contains("\"AutoLogin\"\t\t\"0\""));
+        assert!(edited.contains("\"AutoLogin\"\t\t\"1\""));
+    }
+
+    const SAMPLE_REGISTRY: &str = "\"Registry\"\n{\n\t\"HKCU\"\n\t{\n\t\t\"Software\"\n\t\t{\n\t\t\t\"Valve\"\n\t\t\t{\n\t\t\t\t\"Steam\"\n\t\t\t\t{\n\t\t\t\t\t\"language\"\t\t\"english\"\n\t\t\t\t\t\"AutoLoginUser\"\t\t\"alice_main\"\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n";
+
+    #[test]
+    fn switches_registry_auto_login_user_and_nothing_else() {
+        // Steam steers startup login from registry.vdf's AutoLoginUser
+        // (the account *name*), not loginusers.vdf alone.
+        let edited = set_auto_login_user(SAMPLE_REGISTRY, "bob_alt").unwrap();
+        assert!(edited.contains("\"AutoLoginUser\"\t\t\"bob_alt\""));
+        assert!(!edited.contains("alice_main"));
+        assert!(edited.contains("\"language\"\t\t\"english\""));
+        // Already there: no change, so no backup churn.
+        assert_eq!(set_auto_login_user(&edited, "bob_alt").unwrap(), edited);
+    }
+
+    #[test]
+    fn inserts_missing_registry_auto_login_user() {
+        let bare = SAMPLE_REGISTRY.replace("\t\t\t\t\t\"AutoLoginUser\"\t\t\"alice_main\"\n", "");
+        let edited = set_auto_login_user(&bare, "bob_alt").unwrap();
+        assert!(edited.contains("\"AutoLoginUser\"\t\t\"bob_alt\""));
+    }
+
+    #[test]
+    fn refuses_empty_registry_account_name() {
+        assert!(set_auto_login_user(SAMPLE_REGISTRY, "").is_err());
+        assert!(set_auto_login_user(SAMPLE_REGISTRY, "   ").is_err());
     }
 
     #[test]

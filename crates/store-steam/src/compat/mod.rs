@@ -223,13 +223,19 @@ fn write_launch_options(file: &Path, app_id: &str, line: Option<&str>) -> Result
 /// How long Steam gets to close.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long Steam's settings files must stay untouched before they are
+/// edited: shutting down flushes them after the main process exits.
+const FILES_SETTLE: Duration = Duration::from_secs(2);
+/// How long to wait for the files to settle before giving up.
+const FILES_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Ask Steam to close (`steam -shutdown`, which also reaches Flatpak Steam)
 /// and wait until it has, so its settings file is written and free.
 pub(crate) async fn close_steam(steam_dir: &Path) -> Result<()> {
     if irori_core::platform::in_steam_gamepad_ui() {
         bail!("Steam runs this session, so Irori can't close it.");
     }
-    if !steam_running().await? {
+    if !steam_write_blocked().await? {
         return Ok(());
     }
     let command = match crate::client::steam_program(steam_dir).await {
@@ -239,14 +245,68 @@ pub(crate) async fn close_steam(steam_dir: &Path) -> Result<()> {
     irori_core::process::run(&command, Default::default())
         .await
         .context("Steam couldn't be asked to close")?;
-    let deadline = tokio::time::Instant::now() + CLOSE_TIMEOUT;
+    wait_for_steam_idle(steam_dir, CLOSE_TIMEOUT).await
+}
+
+/// Wait until nothing can still write Steam's settings files: no client
+/// or companion flusher process, and the files themselves quiet.
+/// Used after asking Steam to close, and before editing its files when
+/// the main process is already gone but flushers may linger.
+async fn wait_for_steam_idle(steam_dir: &Path, timeout: Duration) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + timeout;
     while tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(500)).await;
-        if !steam_running().await? {
-            return Ok(());
+        if !steam_write_blocked().await? {
+            break;
         }
     }
-    bail!("Steam didn't close. Close it yourself and try again.")
+    if steam_write_blocked().await? {
+        bail!("Steam didn't close. Close it yourself and try again.");
+    }
+    for file in [
+        steam_dir.join("config").join("loginusers.vdf"),
+        steam_dir.join("registry.vdf"),
+        config_file(steam_dir),
+    ] {
+        wait_for_quiet(file, FILES_SETTLE, FILES_TIMEOUT).await?;
+    }
+    Ok(())
+}
+
+/// Wait until `path` stops changing: its mtime stays unchanged for
+/// `settle`, giving up after `timeout`. Missing files are already quiet.
+async fn wait_for_quiet(path: PathBuf, settle: Duration, timeout: Duration) -> Result<()> {
+    let start = tokio::time::Instant::now();
+    let mut last_mtime: Option<std::time::SystemTime> = None;
+    let mut last_change = start;
+    loop {
+        let mtime = tokio::task::spawn_blocking({
+            let path = path.clone();
+            move || std::fs::metadata(&path).and_then(|m| m.modified()).ok()
+        })
+        .await?;
+        if mtime.is_none() {
+            return Ok(());
+        }
+        // Already untouched longer than the settle window: no wait.
+        if let Some(mtime) = mtime
+            && let Ok(age) = std::time::SystemTime::now().duration_since(mtime)
+            && age >= settle
+        {
+            return Ok(());
+        }
+        if mtime != last_mtime {
+            last_mtime = mtime;
+            last_change = tokio::time::Instant::now();
+        }
+        if last_change.elapsed() >= settle {
+            return Ok(());
+        }
+        if start.elapsed() >= timeout {
+            bail!("Steam didn't close. Close it yourself and try again.");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 /// Whether the Steam client runs, on the host when Irori is a Flatpak.
@@ -278,6 +338,38 @@ async fn steam_running() -> Result<bool> {
     .context("Couldn't tell whether Steam is running")
 }
 
+/// Whether anything that writes Steam's settings files still runs: the
+/// client or a companion flusher. [`close_steam`] and the account switch
+/// wait on this; the settings guards keep using [`steam_running`].
+async fn steam_write_blocked() -> Result<bool> {
+    if cfg!(target_os = "linux") && host::is_flatpak() {
+        let processes = host::processes(None)
+            .await
+            .context("Couldn't tell whether Steam is running")?;
+        return Ok(processes.iter().any(|p| {
+            p.args()
+                .first()
+                .is_some_and(|a| is_steam_shutdown_blocker(a))
+        }));
+    }
+    tokio::task::spawn_blocking(|| {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+        );
+        sys.processes().values().any(|p| {
+            is_steam_program(&p.name().to_string_lossy())
+                || p.exe()
+                    .is_some_and(|e| is_steam_shutdown_blocker(&e.to_string_lossy()))
+        })
+    })
+    .await
+    .context("Couldn't tell whether Steam is running")
+}
+
 /// Whether a program (a path or a process name) is the Steam client
 /// itself, not one of its helpers (`steamwebhelper`, `steam.sh`).
 fn is_steam_program(program: &str) -> bool {
@@ -288,9 +380,85 @@ fn is_steam_program(program: &str) -> bool {
     )
 }
 
+/// Whether a program means Steam's settings files may still be written:
+/// the client, or a Steam-owned companion flusher (`Steam Helper`).
+/// Blocking version of [`is_steam_program`] for the shutdown wait in
+/// [`close_steam`].
+///
+/// `ipcserver` is deliberately not a blocker even under a Steam path:
+/// the URL dispatcher outlives shutdown, so waiting for it never ends.
+/// A bare `ipcserver` (or any other app's helper) must never block, so
+/// companions only count when the string shows Steam ownership.
+fn is_steam_shutdown_blocker(program: &str) -> bool {
+    if is_steam_program(program) {
+        return true;
+    }
+    if !program.to_ascii_lowercase().contains("steam") {
+        return false;
+    }
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    matches!(name.to_ascii_lowercase().as_str(), "steam helper")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_waits_for_macos_companions_but_client_check_does_not() {
+        // The main client keeps `Steam Helper` processes alive briefly
+        // after `steam_osx` exits while they flush settings. Editing
+        // before they are gone loses the switch.
+        assert!(is_steam_shutdown_blocker("steam_osx"));
+        assert!(is_steam_shutdown_blocker("Steam Helper"));
+        assert!(is_steam_shutdown_blocker(
+            "/Users/u/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/Frameworks/Steam Helper.app/Contents/MacOS/Steam Helper"
+        ));
+        // `ipcserver` outlives shutdown (URL dispatcher), so it must
+        // never block: otherwise every switch waits out the timeout.
+        assert!(!is_steam_shutdown_blocker("ipcserver"));
+        assert!(!is_steam_shutdown_blocker(
+            "/Users/u/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/MacOS/ipcserver"
+        ));
+        // Another app's helper with a colliding name must never block.
+        assert!(!is_steam_shutdown_blocker("/usr/local/bin/ipcserver"));
+        assert!(!is_steam_shutdown_blocker("steamwebhelper"));
+        assert!(!is_steam_shutdown_blocker("/usr/bin/steam.sh"));
+        assert!(!is_steam_shutdown_blocker("irori"));
+        // The client-identity check itself is unchanged.
+        assert!(!is_steam_program("Steam Helper"));
+        assert!(!is_steam_program("ipcserver"));
+    }
+
+    #[test]
+    fn quiet_files_need_no_wait_and_missing_files_are_quiet() {
+        let dir = tempfile::tempdir().unwrap();
+        // Missing file: already quiet.
+        let missing = dir.path().join("loginusers.vdf");
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(wait_for_quiet(
+            missing,
+            Duration::from_secs(60),
+            Duration::from_secs(1),
+        ))
+        .unwrap();
+        // Untouched file: mtime older than settle, returns at once.
+        let file = dir.path().join("config.vdf");
+        std::fs::write(&file, "x").unwrap();
+        let age = std::time::SystemTime::now()
+            .duration_since(std::fs::metadata(&file).unwrap().modified().unwrap())
+            .unwrap();
+        assert!(age < Duration::from_secs(60));
+        rt.block_on(wait_for_quiet(
+            file,
+            Duration::from_millis(1),
+            Duration::from_secs(5),
+        ))
+        .unwrap();
+    }
 
     #[test]
     fn knows_the_client_from_its_helpers() {
