@@ -49,7 +49,15 @@ fn is_exo_game(game: &irori_core::GameInfo) -> bool {
     game.tags.iter().any(|tag| {
         matches!(
             tag.as_str(),
-            "eXoDOS" | "eXoWin3x" | "eXoScummVM" | "eXoDemoscene"
+            "eXoDOS"
+                | "eXoWin3x"
+                | "eXoWin9x"
+                | "eXoScummVM"
+                | "eXoDemoscene"
+                | "eXoAppleIIGS"
+                | "eXoDREAMM"
+                | "eXoIF"
+                | "RLP"
         )
     })
 }

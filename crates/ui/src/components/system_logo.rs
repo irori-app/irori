@@ -27,16 +27,19 @@ macro_rules! sys_svg {
 
 const LOGOS: &[SystemSvg] = &[
     sys_svg!("3ds", "3ds.svg"),
+    sys_svg!("apple2gs", "apple2gs.svg"),
     sys_svg!("arcade", "arcade.svg"),
     sys_svg!("doom", "doom.svg"),
     sys_svg!("dos", "dos.svg"),
     sys_svg!("dreamcast", "dreamcast.svg"),
+    sys_svg!("dreamm", "dreamm.svg"),
     sys_svg!("gamecube", "gamecube.svg"),
     sys_svg!("gamegear", "gamegear.svg"),
     sys_svg!("gb", "gb.svg"),
     sys_svg!("gba", "gba.svg"),
     sys_svg!("gbc", "gbc.svg"),
     sys_svg!("genesis", "genesis.svg"),
+    sys_svg!("if", "if.svg"),
     sys_svg!("n64", "n64.svg"),
     sys_svg!("nds", "nds.svg"),
     sys_svg!("nes", "nes.svg"),
@@ -56,6 +59,7 @@ const LOGOS: &[SystemSvg] = &[
     sys_svg!("wii", "wii.svg"),
     sys_svg!("wiiu", "wiiu.svg"),
     sys_svg!("win3x", "win3x.svg"),
+    sys_svg!("win9x", "win9x.svg"),
     sys_svg!("xbox", "xbox.svg"),
 ];
 

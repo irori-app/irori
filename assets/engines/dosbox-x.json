@@ -1,0 +1,80 @@
+{
+  "id": "dosbox-x",
+  "name": "DOSBox-X",
+  "license": "GPL-2.0-or-later",
+  "homepage": "https://dosbox-x.com",
+  "kind": "dosbox",
+  "systems": [
+    "win9x",
+    "dos",
+    "win3x"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "joncampbell123/dosbox-x",
+      "assets": {
+        "macos-aarch64": "^dosbox-x-macosx-arm64-[\\d.]+\\.zip$",
+        "macos-x86_64": "^dosbox-x-macosx-x86_64-[\\d.]+\\.zip$",
+        "windows-x86_64": "^dosbox-x-vsbuild-win64-[\\d.]+-portable\\.zip$",
+        "windows-aarch64": "^dosbox-x-vsbuild-arm64-[\\d.]+-portable\\.zip$"
+      }
+    },
+    {
+      "type": "flatpak",
+      "id": "com.dosbox_x.DOSBox-X"
+    },
+    {
+      "type": "path",
+      "names": [
+        "dosbox-x"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "dosbox-x.app"
+    },
+    {
+      "type": "windows",
+      "paths": [
+        "%ProgramFiles%\\DOSBox-X\\dosbox-x.exe",
+        "C:\\DOSBox-X\\dosbox-x.exe"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "dosbox-x"
+    ],
+    "macos": [
+      "dosbox-x.app",
+      "dosbox-x"
+    ],
+    "windows": [
+      "dosbox-x.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      {
+        "if": "fullscreen",
+        "args": [
+          "-fullscreen"
+        ]
+      }
+    ]
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": false
+    },
+    {
+      "id": "exit_on_quit",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "exitHotkey": "Ctrl+F9"
+}

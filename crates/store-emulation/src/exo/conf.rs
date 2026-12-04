@@ -230,13 +230,13 @@ fn trim_trailing_sep(path: &str) -> String {
     }
 }
 
-fn path_for_dosbox(path: &Path) -> String {
+pub(crate) fn path_for_dosbox(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
 /// Resolve a relative Windows-style token against `host_base`, falling back to
 /// case-insensitive segment lookup on case-sensitive Unix filesystems.
-fn resolve_host_rel(host_base: &Path, rel: &str) -> PathBuf {
+pub(crate) fn resolve_host_rel(host_base: &Path, rel: &str) -> PathBuf {
     let normalized = rel.replace('\\', "/");
     let direct = host_base.join(&normalized);
     if direct.exists() {

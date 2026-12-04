@@ -150,6 +150,8 @@ fn extracts_local_zip_strips_shortcode_and_rejects_traversal() {
         game_dir: exo_root.join("eXo/eXoDOS/quake"),
         config_dir: exo_root.join("eXo/eXoDOS/!dos/quake"),
         conf_path: None,
+        year_dir: None,
+        preferred_engine: None,
         archive_path: Some(zip_path),
         script_path: None,
         installed: false,
@@ -337,4 +339,279 @@ async fn installs_launches_and_uninstalls_exo_games_preserving_archive() {
     )
     .unwrap();
     assert!(conf_path.is_file());
+}
+
+#[tokio::test]
+async fn launches_all_five_new_exo_collections_and_native_script_fallback() {
+    let base = crate::tests::test_dir("exo-new-collections-launch");
+    let exo = base.join("eXoRoot");
+
+    let dosbox = crate::tests::test_dosbox();
+    let dosbox_x = crate::tests::test_dosbox_x();
+    let box86 = crate::tests::test_86box();
+    let gsplus = crate::tests::test_gsplus();
+    let dreamm = crate::tests::test_dreamm();
+    let gargoyle = crate::tests::test_gargoyle();
+
+    // eXoWin9x (DOSBox-X + 86Box)
+    touch(
+        &exo.join("Data/Platforms/Windows 9x.xml"),
+        br#"<LaunchBox>
+  <Game>
+    <Title>Connect4</Title>
+    <Platform>Windows 9x</Platform>
+    <ApplicationPath>eXo\eXoWin9x\!win9x\1995\Connect4 (1995)\Connect4 (1995).bat</ApplicationPath>
+  </Game>
+  <Game>
+    <Title>Boso View Express</Title>
+    <Platform>Windows 9x</Platform>
+    <ApplicationPath>eXo\eXoWin9x\!win9x\1996\Boso View Express (1996)\Boso View Express (1996).bat</ApplicationPath>
+  </Game>
+</LaunchBox>"#,
+    );
+    touch(
+        &exo.join("eXo/util/win9x.txt"),
+        b"Connect4 (1995):x98.bat\nBoso View Express (1996):86Box.bat\n",
+    );
+    touch(
+        &exo.join("eXo/eXoWin9x/!win9x/1995/Connect4 (1995)/Play.conf"),
+        b"[autoexec]\nimgmount c .\\eXoWin9x\\1995\\Connect4 (1995)\\c.vhd\nboot c:\n",
+    );
+    touch(&exo.join("eXo/eXoWin9x/1995/Connect4 (1995)/c.vhd"), b"vhd");
+    if cfg!(windows) {
+        touch(
+            &exo.join("eXo/eXoWin9x/!win9x/1995/Connect4 (1995)/Connect4 (1995).bat"),
+            b"@echo off\n",
+        );
+    } else {
+        touch(
+            &exo.join("eXo/eXoWin9x/!win9x/1995/Connect4 (1995)/Connect4 (1995).command"),
+            b"#!/bin/bash\n",
+        );
+    }
+
+    touch(
+        &exo.join("eXo/eXoWin9x/!win9x/1996/Boso View Express (1996)/play.cfg"),
+        b"[Hard disks]\nhdd_01_fn = .\\boso.vhd\n",
+    );
+    touch(
+        &exo.join("eXo/eXoWin9x/1996/Boso View Express (1996)/boso.vhd"),
+        b"vhd",
+    );
+    std::fs::create_dir_all(exo.join("eXo/emulators/86Box/roms")).unwrap();
+
+    // eXoAppleIIGS
+    touch(
+        &exo.join("Data/Platforms/Apple IIGS.xml"),
+        br#"<LaunchBox>
+  <Game>
+    <Title>Arkanoid</Title>
+    <Platform>Apple IIGS</Platform>
+    <ApplicationPath>eXo\eXoAppleIIGS\!appleiigs\Arkanoid (1988)\Arkanoid (1988).bat</ApplicationPath>
+  </Game>
+</LaunchBox>"#,
+    );
+    touch(&exo.join("eXo/emulators/GSPlus/ROM3"), b"rom3");
+    touch(
+        &exo.join("eXo/eXoAppleIIGS/!appleiigs/Arkanoid (1988)/config.txt"),
+        b"s5d1 = game.po\n",
+    );
+    touch(
+        &exo.join("eXo/eXoAppleIIGS/Arkanoid (1988)/Game.po"),
+        b"disk",
+    );
+
+    // eXoDREAMM (single nested folder unwrapped cleanly)
+    touch(
+        &exo.join("Data/Platforms/DREAMM.xml"),
+        br#"<LaunchBox>
+  <Game>
+    <Title>Monkey Island</Title>
+    <Platform>DREAMM</Platform>
+    <ApplicationPath>eXo\eXoDREAMM\!dreamm\monkey\Monkey Island.bat</ApplicationPath>
+  </Game>
+</LaunchBox>"#,
+    );
+    touch(
+        &exo.join("eXo/eXoDREAMM/monkey/MonkeyCD/MONKEY.000"),
+        b"scumm",
+    );
+
+    // eXoIF
+    touch(
+        &exo.join("Data/Platforms/Interactive Fiction.xml"),
+        br#"<LaunchBox>
+  <Game>
+    <Title>Zork I</Title>
+    <Platform>Interactive Fiction</Platform>
+    <ApplicationPath>eXo\eXoIF\!if\zork1\Zork I (1980).bat</ApplicationPath>
+  </Game>
+</LaunchBox>"#,
+    );
+    touch(&exo.join("eXo/eXoIF/zork1/zork1.z5"), b"z5");
+
+    // RLP
+    touch(
+        &exo.join("Data/Platforms/Retro Learning Pack.xml"),
+        br#"<LaunchBox>
+  <Game>
+    <Title>Oregon Trail</Title>
+    <Platform>Retro Learning Pack</Platform>
+    <ApplicationPath>eXo\RLP\!rlp\oregon\Oregon Trail (1990).bat</ApplicationPath>
+  </Game>
+</LaunchBox>"#,
+    );
+    touch(
+        &exo.join("eXo/RLP/!rlp/oregon/dosbox.conf"),
+        b"[autoexec]\nmount c .\\RLP\\oregon\nc:\nOREGON.EXE\n",
+    );
+    touch(&exo.join("eXo/RLP/oregon/OREGON.EXE"), b"MZ");
+
+    let app = Arc::new(AppSettings {
+        rom_folders: vec![exo.display().to_string()],
+        ..Default::default()
+    });
+    let s = EmulationStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || app.clone()),
+        base.join("config"),
+        base.join("cache"),
+    );
+    s.init().await.unwrap();
+    s.refresh(false).await.unwrap();
+    assert_eq!(s.games().len(), 6);
+
+    let req = LaunchRequest {
+        settings: GameSettings::default(),
+        environment: LaunchEnvironment::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: base.join("game.log"),
+    };
+
+    // 1. eXoWin9x DOSBox-X uses `-conf` (single dash) + translated Play.conf.
+    let c4 = s
+        .games()
+        .into_iter()
+        .find(|g| g.title == "Connect4")
+        .unwrap();
+    let c4_plan = s
+        .launch(&c4.app_name, &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert_eq!(c4_plan.command.program, dosbox_x);
+    let c4_args: Vec<String> = c4_plan
+        .command
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert!(c4_args.iter().any(|a| a == "-conf"), "{c4_args:?}");
+    let c4_conf = c4_args.last().unwrap();
+    assert!(std::fs::read_to_string(c4_conf).unwrap().contains("c.vhd"));
+
+    // Opt-in native script fallback works on eXoWin9x.
+    let mut script_req = req.clone();
+    script_req.settings.exo_use_native_script = true;
+    let c4_script = s
+        .launch(&c4.app_name, &script_req, OpContext::detached())
+        .await
+        .unwrap();
+    assert_ne!(c4_script.command.program, dosbox_x);
+
+    // 2. eXoWin9x 86Box auto-selects 86box and passes --config, --vmpath, --rompath.
+    let boso = s
+        .games()
+        .into_iter()
+        .find(|g| g.title == "Boso View Express")
+        .unwrap();
+    let boso_plan = s
+        .launch(&boso.app_name, &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert_eq!(boso_plan.command.program, box86);
+    let boso_args: Vec<String> = boso_plan
+        .command
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert!(boso_args.iter().any(|a| a == "--config"), "{boso_args:?}");
+    assert!(boso_args.iter().any(|a| a == "--vmpath"), "{boso_args:?}");
+    assert!(boso_args.iter().any(|a| a == "--rompath"), "{boso_args:?}");
+
+    // 3. eXoAppleIIGS launches GSplus with `-cfg <derived>` containing `g_status_enable = 0`.
+    let ark = s
+        .games()
+        .into_iter()
+        .find(|g| g.title == "Arkanoid")
+        .unwrap();
+    let ark_plan = s
+        .launch(&ark.app_name, &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert_eq!(ark_plan.command.program, gsplus);
+    let ark_args: Vec<String> = ark_plan
+        .command
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert!(ark_args.iter().any(|a| a == "-cfg"), "{ark_args:?}");
+    let gs_cfg = std::fs::read_to_string(ark_args.last().unwrap()).unwrap();
+    assert!(gs_cfg.contains("g_status_enable = 0"), "{gs_cfg}");
+    assert!(gs_cfg.contains("Game.po"), "{gs_cfg}");
+    assert!(gs_cfg.contains("ROM3"), "{gs_cfg}");
+
+    // 4. eXoDREAMM passes unwrapped game folder to DREAMM.
+    let mi = s
+        .games()
+        .into_iter()
+        .find(|g| g.title == "Monkey Island")
+        .unwrap();
+    let mi_plan = s
+        .launch(&mi.app_name, &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert_eq!(mi_plan.command.program, dreamm);
+    assert!(
+        mi_plan
+            .command
+            .args
+            .last()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with("MonkeyCD")
+    );
+
+    // 5. eXoIF passes story file to Gargoyle.
+    let zork = s.games().into_iter().find(|g| g.title == "Zork I").unwrap();
+    let zork_plan = s
+        .launch(&zork.app_name, &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert_eq!(zork_plan.command.program, gargoyle);
+    assert!(
+        zork_plan
+            .command
+            .args
+            .last()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with("zork1.z5")
+    );
+
+    // 6. RLP launches via DOSBox Staging with translated conf.
+    let rlp = s
+        .games()
+        .into_iter()
+        .find(|g| g.title == "Oregon Trail")
+        .unwrap();
+    let rlp_plan = s
+        .launch(&rlp.app_name, &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert_eq!(rlp_plan.command.program, dosbox);
 }
