@@ -17,6 +17,7 @@ pub mod dates;
 mod desktop_accent;
 mod desktop_theme;
 mod engine_problem;
+pub mod file_picker;
 pub mod focus_zones;
 pub mod game_log;
 pub mod game_mode;

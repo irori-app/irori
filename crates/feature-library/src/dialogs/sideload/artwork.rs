@@ -131,6 +131,7 @@ impl SideloadDialog {
         if let InstallerState::Running { cancel, .. } = &self.installer {
             cancel.cancel();
         }
+        self.prefix_state.cancel();
         let Some(name) = self.provisional.take().filter(|_| !self.saved) else {
             return;
         };

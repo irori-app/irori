@@ -1,5 +1,8 @@
 //! File/folder picker rows and executable path auto-detection for `SideloadDialog`.
 
+use std::future::Future;
+use std::path::PathBuf;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -8,7 +11,7 @@ use gpui_kit::{Context, Entity, ParentElement as _, Styled as _, Window, div};
 use irori_ui::i18n::t;
 use irori_ui::wine_choice::WineChoice;
 
-use crate::dialogs::{pick_path, text};
+use crate::dialogs::{pick_file_in_dir, pick_path, text};
 
 use super::SideloadDialog;
 use super::helpers::{InstallerState, title_from_executable};
@@ -25,6 +28,8 @@ impl SideloadDialog {
     ) {
         if matches!(event, InputEvent::Change)
             && self.provisional.is_none()
+            && self.created_prefix.is_none()
+            && !self.prefix_state.is_busy()
             && !self.installer.is_busy()
         {
             let title = state.read(cx).value().trim().to_string();
@@ -40,7 +45,27 @@ impl SideloadDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let picked = pick_path(directories, t("library.sideload.picker.select"), cx);
+        let start_dir = (!directories && std::ptr::eq(target(self), &self.executable))
+            .then(|| self.created_prefix.as_ref().map(|c| c.games_dir.clone()))
+            .flatten();
+        if let Some(dir) = start_dir {
+            let picked = pick_file_in_dir(dir, t("library.sideload.picker.select"), cx);
+            self.finish_browse(target, picked, window, cx);
+        } else {
+            let picked = pick_path(directories, t("library.sideload.picker.select"), cx);
+            self.finish_browse(target, picked, window, cx);
+        }
+    }
+
+    pub(super) fn finish_browse<F>(
+        &mut self,
+        target: fn(&Self) -> &Entity<InputState>,
+        picked: F,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) where
+        F: Future<Output = Option<PathBuf>> + 'static,
+    {
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = picked.await else { return };
             this.update_in(cx, |this, window, cx| {
@@ -56,6 +81,7 @@ impl SideloadDialog {
                             .update(cx, |s, cx| s.set_value(title, window, cx));
                     }
                     if this.editing.is_none()
+                        && this.created_prefix.is_none()
                         && let Some(wine) = &this.wine
                         && wine.read(cx).setup(cx).prefix.is_empty()
                         && let Some(detected) = irori_runtime::enclosing_wine_prefix(&path)
@@ -68,6 +94,7 @@ impl SideloadDialog {
                     ) {
                         this.installer = InstallerState::Idle;
                     }
+                    this.prefix_found_exe = None;
                     this.schedule_rom_detection(window, cx);
                 }
                 this.error = None;
