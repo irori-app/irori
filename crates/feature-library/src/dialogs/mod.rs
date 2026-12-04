@@ -49,6 +49,17 @@ pub(crate) fn pick_path(
     async move { rx.await.ok()?.ok()??.into_iter().next() }
 }
 
+/// Ask the user for one file, starting the native file picker inside
+/// `start_dir` when supported by the host OS and falling back to GPUI's picker
+/// otherwise.
+pub(crate) fn pick_file_in_dir(
+    start_dir: PathBuf,
+    prompt: SharedString,
+    cx: &mut App,
+) -> impl Future<Output = Option<PathBuf>> + use<> {
+    irori_ui::file_picker::pick_file_in_dir(start_dir, prompt, cx)
+}
+
 /// Whether a file is a picture usable as cover art (themed icon names and
 /// SVGs are not).
 pub(crate) fn is_picture(path: &Path) -> bool {
