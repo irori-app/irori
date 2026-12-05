@@ -60,7 +60,7 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
         if path.starts_with("/IPlayerService/GetOwnedGames/") {
             Resp::json(serde_json::json!({"response": {"game_count": 2, "games": [
                 {"appid": 620, "name": "Portal 2", "playtime_forever": 300},
-                {"appid": 70, "name": "Half-Life", "playtime_forever": 42}
+                {"appid": 70, "name": "Half-Life", "playtime_forever": 42, "rtime_last_played": 1600000000}
             ]}}))
         } else if path.starts_with("/IFamilyGroupsService/GetFamilyGroupForUser/") {
             Resp::json(serde_json::json!({"response": {"family_groupid": "9"}}))
@@ -125,6 +125,10 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
     assert_eq!(accounts[0].installed, 1);
     // The account's playtime counts where this computer has none.
     assert_eq!(s.remote_playtime().await.unwrap()["70"], 42);
+    assert_eq!(
+        s.remote_last_played().await.unwrap()["70"],
+        "2020-09-13T12:26:40Z"
+    );
     assert!(
         s.launch(
             "70",

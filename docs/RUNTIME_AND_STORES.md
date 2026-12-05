@@ -164,7 +164,11 @@ updating and validating flags while Steam prepares the launch. Found processes a
 checked again directly every 3 seconds instead of scanning every process. Stop ends
 the reaper and the game's processes, never the Steam client. Playtime is the larger of
 the minutes Steam keeps in `userdata/<user>/config/localconfig.vdf` (the logged-in
-account's own folder when there is one) and the account's own total.
+account's own folder when there is one) and the account's own total. Last played is
+the latest of that file's `LastPlayed` (for games it records playtime for), the
+account's and the client read's, and Irori's own last session. Every `LastPlayed` in the
+file, including those an install or first launch set, also counts as the game's activity
+for the Recent activity sort.
 
 On Linux a Steam game's settings (Wine & Proton) choose the compatibility tool Steam runs
 it with, next to its ProtonDB rating: Steam's default, Valve's Proton builds installed in

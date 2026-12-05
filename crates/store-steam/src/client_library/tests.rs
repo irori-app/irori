@@ -277,6 +277,8 @@ async fn lists_what_was_read_until_an_account_signs_in() {
                 app_id: "70".into(),
                 name: "Half-Life".into(),
                 playtime_minutes: 42,
+                acquired: 86_400,
+                last_activity: 4_102_444_800,
                 hidden: true,
                 ..Default::default()
             },

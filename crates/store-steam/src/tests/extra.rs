@@ -214,17 +214,42 @@ async fn client_links_go_through_the_opener() {
 }
 
 #[tokio::test]
-async fn playtime_follows_the_sync_setting() {
+async fn an_unplayed_install_is_activity_but_not_play() {
+    let dir = tempfile::tempdir().unwrap();
+    write_manifest(dir.path(), "400", "Portal");
+    let config = dir.path().join("userdata/42/config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("localconfig.vdf"),
+        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"400\" { \"LastPlayed\" \"1700000000\" } } } } } }",
+    )
+    .unwrap();
+    let s = store(dir.path(), AppSettings::default());
+    s.init().await.unwrap();
+    assert_eq!(
+        s.game("400").unwrap().last_activity.as_deref(),
+        Some("2023-11-14T22:13:20Z")
+    );
+    assert!(s.remote_last_played().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn playtime_and_last_played_follow_the_sync_setting() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("userdata/42/config");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
         config.join("localconfig.vdf"),
-        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"400\" { \"Playtime\" \"61\" } } } } } }",
+        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"400\" { \"Playtime\" \"61\" \"LastPlayed\" \"1700000000\" } \"10\" { \"Playtime\" \"5\" \"LastPlayed\" \"86400\" } \"20\" { \"Playtime\" \"5\" \"LastPlayed\" \"4102444800\" } } } } } }",
     )
     .unwrap();
     let s = store(dir.path(), AppSettings::default());
     assert_eq!(s.remote_playtime().await.unwrap()["400"], 61);
+    let last_played = s.remote_last_played().await.unwrap();
+    assert_eq!(
+        last_played,
+        HashMap::from([("400".to_string(), "2023-11-14T22:13:20Z".to_string())])
+    );
     let off = store(
         dir.path(),
         AppSettings {
@@ -233,6 +258,7 @@ async fn playtime_follows_the_sync_setting() {
         },
     );
     assert!(off.remote_playtime().await.unwrap().is_empty());
+    assert!(off.remote_last_played().await.unwrap().is_empty());
 }
 
 #[tokio::test]

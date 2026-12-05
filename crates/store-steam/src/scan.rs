@@ -1,6 +1,6 @@
 //! Reading Steam's own files: the library folders it knows, the app
 //! manifests (`appmanifest_<id>.acf`) of what it installed in them, and the
-//! playtime it recorded per user (`localconfig.vdf`).
+//! playtime and last-played times it recorded per user (`localconfig.vdf`).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -302,31 +302,71 @@ pub(crate) fn installed_apps(installs: &[PathBuf]) -> Vec<InstalledApp> {
 /// user's `userdata` folder.
 const STEAMID64_BASE: u64 = 76_561_197_960_265_728;
 
-/// Minutes played per app ID, from the `localconfig.vdf` of `steamid` (the
-/// signed-in account) when Steam has one for it, else of the Steam user who
-/// used this computer last (the most recently written one).
+/// Minutes played per app ID, from the signed-in account's
+/// `localconfig.vdf`, or with no account signed in, the most recently
+/// written one (the last Steam user on this computer).
 pub(crate) fn playtime_minutes(steam_dir: &Path, steamid: Option<&str>) -> HashMap<String, u64> {
-    let own = steamid
-        .and_then(|id| id.parse::<u64>().ok())
-        .and_then(|id| id.checked_sub(STEAMID64_BASE))
-        .map(|account| {
+    local_config(steam_dir, steamid)
+        .map(|text| parse_playtime(&text))
+        .unwrap_or_default()
+}
+
+/// Unix time each app was last played, from the same `localconfig.vdf` as
+/// [`playtime_minutes`].
+pub(crate) fn last_played(steam_dir: &Path, steamid: Option<&str>) -> HashMap<String, u64> {
+    local_config(steam_dir, steamid)
+        .map(|text| parse_last_played(&text))
+        .unwrap_or_default()
+}
+
+/// Unix time of each app's latest activity in Steam on this computer, from
+/// the same `localconfig.vdf` as [`playtime_minutes`]: its `LastPlayed`,
+/// which a game's install or first launch sets too.
+pub(crate) fn last_activity(steam_dir: &Path, steamid: Option<&str>) -> HashMap<String, u64> {
+    local_config(steam_dir, steamid)
+        .map(|text| {
+            per_app(&text, |app| {
+                number(app, "LastPlayed").filter(|at| is_plausible(*at))
+            })
+        })
+        .unwrap_or_default()
+}
+
+/// The largest value `read` finds per app across the accounts in
+/// `steamids`, or for the last Steam user when `steamids` is empty.
+pub(crate) fn read_for_accounts(
+    steam_dir: &Path,
+    steamids: &[String],
+    read: fn(&Path, Option<&str>) -> HashMap<String, u64>,
+) -> HashMap<String, u64> {
+    if steamids.is_empty() {
+        return read(steam_dir, None);
+    }
+    let mut combined: HashMap<String, u64> = HashMap::new();
+    for sid in steamids {
+        for (app, value) in read(steam_dir, Some(sid)) {
+            let entry = combined.entry(app).or_default();
+            *entry = (*entry).max(value);
+        }
+    }
+    combined
+}
+
+fn local_config(steam_dir: &Path, steamid: Option<&str>) -> Option<String> {
+    let config = match steamid {
+        Some(id) => {
+            let account = id.parse::<u64>().ok()?.checked_sub(STEAMID64_BASE)?;
             steam_dir
                 .join("userdata")
                 .join(account.to_string())
                 .join("config")
                 .join("localconfig.vdf")
-        })
-        .filter(|p| p.is_file());
-    let Some(config) = own.or_else(|| latest_local_config(steam_dir)) else {
-        return HashMap::new();
-    };
-    match std::fs::read_to_string(&config) {
-        Ok(text) => parse_playtime(&text),
-        Err(e) => {
-            tracing::debug!("reading {}: {e}", config.display());
-            HashMap::new()
         }
-    }
+        None => latest_local_config(steam_dir)?,
+    };
+    std::fs::read_to_string(&config)
+        .inspect_err(|e| tracing::debug!("reading {}: {e}", config.display()))
+        .ok()
 }
 
 fn latest_local_config(steam_dir: &Path) -> Option<PathBuf> {
@@ -345,6 +385,39 @@ fn latest_local_config(steam_dir: &Path) -> Option<PathBuf> {
 /// `UserLocalConfigStore/Software/Valve/Steam/apps/<id>/Playtime`, in
 /// minutes. Steam's key case varies between versions; lookups ignore it.
 pub(crate) fn parse_playtime(text: &str) -> HashMap<String, u64> {
+    per_app(text, playtime)
+}
+
+/// Steam's launch, 2003-09-12. Steam writes placeholder last-played times
+/// such as 86400 for games it never ran.
+const STEAM_EPOCH: u64 = 1_063_324_800;
+
+/// Whether a Unix time from Steam is real: not a placeholder, and not from a
+/// clock set ahead, which would pin a game as the latest for years.
+pub(crate) fn is_plausible(at: u64) -> bool {
+    let horizon = irori_core::util::unix_now().saturating_add(86_400);
+    (STEAM_EPOCH..=horizon).contains(&at)
+}
+
+/// `UserLocalConfigStore/Software/Valve/Steam/apps/<id>/LastPlayed`, in Unix
+/// seconds, of apps with playtime. Steam also writes it when Play only
+/// accepts a EULA or installs the game, a time it doesn't show as played.
+pub(crate) fn parse_last_played(text: &str) -> HashMap<String, u64> {
+    per_app(text, |app| {
+        playtime(app)?;
+        number(app, "LastPlayed").filter(|at| is_plausible(*at))
+    })
+}
+
+fn playtime(app: &Vdf) -> Option<u64> {
+    number(app, "Playtime").filter(|minutes| *minutes > 0)
+}
+
+fn number(app: &Vdf, key: &str) -> Option<u64> {
+    app.get(key)?.as_str()?.trim().parse().ok()
+}
+
+fn per_app(text: &str, field: impl Fn(&Vdf) -> Option<u64>) -> HashMap<String, u64> {
     let doc = vdf::parse(text);
     let apps = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"]
         .iter()
@@ -354,10 +427,7 @@ pub(crate) fn parse_playtime(text: &str) -> HashMap<String, u64> {
     };
     apps.entries()
         .iter()
-        .filter_map(|(id, app)| {
-            let minutes: u64 = app.get("Playtime")?.as_str()?.trim().parse().ok()?;
-            (minutes > 0).then(|| (id.clone(), minutes))
-        })
+        .filter_map(|(id, app)| Some((id.clone(), field(app)?)))
         .collect()
 }
 
