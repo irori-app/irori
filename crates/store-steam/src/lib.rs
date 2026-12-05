@@ -544,6 +544,17 @@ impl SteamStore {
         let account_games = self.merged_account_games();
         let client = self.client_games();
         let remote = self.remote_art.read().clone();
+        let activity: HashMap<&str, u64> = client
+            .games
+            .iter()
+            .filter(|g| g.last_activity > 0)
+            .map(|g| (g.app_id.as_str(), g.last_activity))
+            .collect();
+        let rfc3339 = |times: &HashMap<&str, u64>, id: &str| {
+            times
+                .get(id)
+                .and_then(|t| irori_core::util::rfc3339_from_unix(i64::try_from(*t).ok()?))
+        };
         let client_hidden: HashSet<&str> = client
             .games
             .iter()
@@ -558,6 +569,7 @@ impl SteamStore {
             .map(|a| {
                 let mut game = entries::installed(a, art.get(&a.app_id), remote.get(&a.app_id));
                 game.store_hidden = is_hidden(&a.app_id);
+                game.last_activity = rfc3339(&activity, &a.app_id);
                 Arc::new(game)
             })
             .collect();
@@ -572,6 +584,7 @@ impl SteamStore {
                 .map(|g| {
                     let mut game = entries::owned(g, art.get(&g.app_id), remote.get(&g.app_id));
                     game.store_hidden = is_hidden(&g.app_id);
+                    game.last_activity = rfc3339(&activity, &g.app_id);
                     Arc::new(game)
                 }),
         );

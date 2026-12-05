@@ -155,6 +155,7 @@ pub(crate) fn same(a: &GameInfo, b: &GameInfo) -> bool {
         && a.is_installed == b.is_installed
         && a.is_linux_native == b.is_linux_native
         && a.store_hidden == b.store_hidden
+        && a.last_activity == b.last_activity
         && (
             &a.art_cover,
             &a.art_background,
