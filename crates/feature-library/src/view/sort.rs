@@ -1,7 +1,7 @@
 //! Sort & Group controls embedded inside the unified Filters & Sort popover.
 //!
 //! Shows the 6 primary sorts, 5 primary groupings, an Asc/Desc toggle, and a
-//! collapsible "More options" drawer holding the remaining 4 sorts and 7
+//! collapsible "More options" drawer holding the remaining 5 sorts and 7
 //! groupings (auto-expanding whenever a secondary sort or grouping is active).
 
 use gpui_kit::assets::IconName;
@@ -30,7 +30,8 @@ pub(crate) const PRIMARY_SORTS: [LibrarySort; 6] = [
 ];
 
 /// Secondary sort orders housed inside "More options".
-pub(crate) const SECONDARY_SORTS: [LibrarySort; 4] = [
+pub(crate) const SECONDARY_SORTS: [LibrarySort; 5] = [
+    LibrarySort::RecentActivity,
     LibrarySort::TimesPlayed,
     LibrarySort::Rating,
     LibrarySort::ReleaseDate,
@@ -389,6 +390,7 @@ mod tests {
             LibrarySort::Score,
             LibrarySort::TimesPlayed,
             LibrarySort::Rating,
+            LibrarySort::RecentActivity,
         ] {
             assert!(!sort_is_ascending(desc_natural, false));
             assert!(sort_is_ascending(desc_natural, true));

@@ -191,6 +191,24 @@ impl TabKey {
     }
 }
 
+/// A sort order; one a newer Irori saved reads as none, so the rest of the
+/// file still loads.
+pub(crate) fn lenient_sort<'de, D>(d: D) -> Result<Option<LibrarySort>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Repr {
+        Known(Option<LibrarySort>),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Repr::deserialize(d)? {
+        Repr::Known(sort) => sort,
+        Repr::Other(_) => None,
+    })
+}
+
 /// Visualization preferences remembered independently for one library tab:
 /// layout, cover shape, size, and sort/group order.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -206,7 +224,11 @@ pub struct TabViewPrefs {
     pub list_row_size: Option<ListRowSize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus_cover_size: Option<FocusCoverSize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_sort"
+    )]
     pub sort: Option<LibrarySort>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub descending: Option<bool>,

@@ -163,11 +163,15 @@ pub enum LibrarySort {
     TimesPlayed,
     /// The user's highest-rated first.
     Rating,
+    /// Latest activity first: the store's own time, else the newer of last
+    /// played and the store's date added.
+    RecentActivity,
 }
 
 impl LibrarySort {
-    pub const ALL: [LibrarySort; 10] = [
+    pub const ALL: [LibrarySort; 11] = [
         LibrarySort::Title,
+        LibrarySort::RecentActivity,
         LibrarySort::LastPlayed,
         LibrarySort::Playtime,
         LibrarySort::TimesPlayed,
@@ -191,6 +195,7 @@ impl LibrarySort {
             LibrarySort::Score => "Score",
             LibrarySort::TimesPlayed => "Times played",
             LibrarySort::Rating => "Your rating",
+            LibrarySort::RecentActivity => "Recent activity",
         }
     }
 }
@@ -388,12 +393,46 @@ impl LibraryFilter {
                     user.ratings.get(&g.id().key()).copied()
                 });
             }
+            LibrarySort::RecentActivity => {
+                return known_first(games, self.descending, |g| {
+                    recent_activity(
+                        g.last_activity.as_deref(),
+                        user.playtime
+                            .get(&g.id().key())
+                            .and_then(|p| p.last_played.as_deref()),
+                        g.date_added.as_deref(),
+                    )
+                });
+            }
         }
         if self.descending {
             games.reverse();
         }
         games
     }
+}
+
+/// Unix time of a game's latest activity: the store's own activity time,
+/// or Irori's last session when that is newer. Without a store time, the
+/// newer of last played and the store's date added. All are RFC 3339;
+/// `added` may be a bare `YYYY-MM-DD` (read as that day's midnight UTC).
+pub fn recent_activity(
+    store_activity: Option<&str>,
+    last_played: Option<&str>,
+    added: Option<&str>,
+) -> Option<i64> {
+    let played = last_played.and_then(parse_date_time);
+    match store_activity.and_then(parse_date_time) {
+        Some(at) => Some(at).max(played),
+        None => played.max(added.and_then(parse_date_time)),
+    }
+}
+
+/// Unix time of an RFC 3339 time or a bare `YYYY-MM-DD` (that day's
+/// midnight UTC).
+pub fn parse_date_time(s: &str) -> Option<i64> {
+    irori_core::util::parse_rfc3339(s)
+        .or_else(|| irori_core::util::parse_rfc3339(&format!("{}T00:00:00Z", s.get(..10)?)))
 }
 
 /// Sort by `key`, largest first (oldest or lowest first when `ascending`),
