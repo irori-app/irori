@@ -203,6 +203,8 @@ pub(crate) struct LibraryGame {
     pub playtime_minutes: u64,
     /// Unix time.
     pub last_played: u64,
+    /// Unix time the account bought it; 0 when Steam didn't say.
+    pub acquired: u64,
     /// Unix time it was last played, installed or bought; 0 when Steam
     /// didn't say.
     pub last_activity: u64,
@@ -486,6 +488,7 @@ fn merge(owned: Vec<OwnedGame>, shared: Vec<SharedApp>, steamid: u64) -> Vec<Lib
             name: g.name,
             playtime_minutes: g.playtime_forever,
             last_played: g.rtime_last_played,
+            acquired: 0,
             last_activity: 0,
             shared_by: None,
             hidden: false,
@@ -506,6 +509,7 @@ fn merge(owned: Vec<OwnedGame>, shared: Vec<SharedApp>, steamid: u64) -> Vec<Lib
                 // local files.
                 playtime_minutes: 0,
                 last_played: 0,
+                acquired: 0,
                 last_activity: 0,
                 shared_by: a.owner_steamids.into_iter().next(),
                 hidden: false,

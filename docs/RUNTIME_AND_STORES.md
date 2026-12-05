@@ -147,7 +147,8 @@ file again (the port closes at Steam's next start); "Keep it on" leaves it and r
 library refreshes. A file another program created (Decky Loader) is left alone. The games
 read are kept in `client-games.json` in Steam's cache folder and never leave the computer.
 The read also gives when each game was last played, installed or bought (its purchase only
-when owned), which the Recent activity sort uses first.
+when owned), which the Recent activity sort uses first, and each owned game's purchase time,
+used as its "date added" (without it, the date added is when Irori first saw the game).
 Millennium can open the port itself on another port, or keep it closed; Irori reads the port
 from the web helper's command line and says so when it finds none.
 

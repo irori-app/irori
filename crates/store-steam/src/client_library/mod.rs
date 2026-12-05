@@ -5,7 +5,7 @@
 //! computer when `.cef-enable-remote-debugging` exists at its start
 //! ([`marker`]). While it does, one read-only expression evaluated in the
 //! client's shared page lists the games of its library with their names,
-//! ownership, install state, activity times, and the games the user hid
+//! ownership, install state, purchase and activity times, and the games the user hid
 //! in Steam ([`devtools`], [`EXPRESSION`]). The games are kept in
 //! `client-games.json` in Steam's cache folder and listed like the games a
 //! signed-in account adds; a signed-in account wins over them.
@@ -326,6 +326,7 @@ pub(crate) fn parse_answer(value: serde_json::Value) -> Result<ClientRead, Clien
                     a.minutes.max(0.) as u64
                 },
                 last_played: a.last_played.max(0.) as u64,
+                acquired: if owned { a.purchased.max(0.) as u64 } else { 0 },
                 // For an owned game this is `rt_recent_activity_time`. A
                 // borrowed game's purchase time may be the owner's, and
                 // without the ownership getters a borrowed game looks owned.

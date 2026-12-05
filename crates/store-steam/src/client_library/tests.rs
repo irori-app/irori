@@ -30,21 +30,18 @@ fn reads_owned_and_borrowed_games() {
     assert_eq!(portal.name, "Portal 2");
     assert_eq!(portal.playtime_minutes, 95);
     assert_eq!(portal.last_played, 1700000000);
+    assert_eq!(portal.acquired, 1600000000);
     assert_eq!(portal.last_activity, 1700000000);
     assert_eq!(portal.shared_by, None);
     let borrowed = &games[2];
     assert_eq!(borrowed.shared_by.as_deref(), Some("76561197960265730"));
     assert_eq!(borrowed.playtime_minutes, 0, "the owner's time isn't ours");
-    assert_eq!(
-        borrowed.last_activity, 1640000000,
-        "the owner's purchase isn't ours"
-    );
+    assert_eq!(borrowed.acquired, 0, "the owner's purchase isn't ours");
+    assert_eq!(borrowed.last_activity, 1640000000);
     // Without the ownership getters a game in the library counts as owned.
     assert_eq!(games[0].name, "Half-Life 2");
-    assert_eq!(
-        games[0].last_activity, 1400000000,
-        "a client that didn't say"
-    );
+    assert_eq!(games[0].acquired, 0, "a client that didn't say");
+    assert_eq!(games[0].last_activity, 1400000000);
 }
 
 #[test]
@@ -272,6 +269,7 @@ async fn lists_what_was_read_until_an_account_signs_in() {
                 app_id: "620".into(),
                 name: "Portal 2".into(),
                 playtime_minutes: 95,
+                acquired: 1_600_000_000,
                 last_activity: 1_700_000_000,
                 ..Default::default()
             },
@@ -296,6 +294,11 @@ async fn lists_what_was_read_until_an_account_signs_in() {
     let half_life = s.game("70").unwrap();
     assert!(!half_life.is_installed && half_life.installable);
     assert!(half_life.cover_art().unwrap().contains("/70/"));
+    assert_eq!(
+        s.game("620").unwrap().date_added.as_deref(),
+        Some("2020-09-13T12:26:40Z")
+    );
+    assert_eq!(half_life.date_added, None);
     assert_eq!(
         s.game("620").unwrap().last_activity.as_deref(),
         Some("2023-11-14T22:13:20Z")
