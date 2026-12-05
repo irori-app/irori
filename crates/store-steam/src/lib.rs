@@ -460,6 +460,7 @@ impl SteamStore {
                         existing.playtime_minutes =
                             existing.playtime_minutes.max(game.playtime_minutes);
                         existing.last_played = existing.last_played.max(game.last_played);
+                        existing.last_activity = existing.last_activity.max(game.last_activity);
                         existing.hidden |= game.hidden;
                     }
                 }
@@ -580,9 +581,9 @@ impl SteamStore {
             .iter()
             .map(|(id, at)| (id.as_str(), *at))
             .collect();
-        for g in client
-            .games
+        for g in account_games
             .iter()
+            .chain(client.games.iter())
             .filter(|g| scan::is_plausible(g.last_activity))
         {
             let at = activity.entry(g.app_id.as_str()).or_default();
@@ -715,7 +716,7 @@ impl SteamStore {
         }
         .await;
 
-        let (steamid, games) = match fetched {
+        let (steamid, mut games) = match fetched {
             Ok(v) => {
                 if let Some(s) = self
                     .account_slots
@@ -751,6 +752,18 @@ impl SteamStore {
             }
         };
 
+        // Saving an empty list would lose the activity times `keep_activity`
+        // recorded.
+        if games.is_empty() && !slot.library.games.is_empty() && slot.library.steamid == steamid {
+            tracing::warn!("Steam listed no games for an account; keeping its last list");
+            return Ok(false);
+        }
+        account::keep_activity(
+            &mut games,
+            &slot.library,
+            &steamid,
+            irori_core::util::unix_now(),
+        );
         let mut cache = (*slot.library).clone();
         let changed = cache.games != games || cache.steamid != steamid;
         cache.steamid = steamid;
@@ -1209,7 +1222,7 @@ impl Store for SteamStore {
         let session = account::parse_login_input(input)?;
         let client = self.client()?;
         let session = account::fresh(client, &session).await?.unwrap_or(session);
-        let (games, renewed) = account::fetch_library_renewing(client, &session).await?;
+        let (mut games, renewed) = account::fetch_library_renewing(client, &session).await?;
         let mut session = renewed.unwrap_or(session);
         if session.account_name.trim().is_empty()
             && let Some(auth) = session.auth()
@@ -1263,6 +1276,22 @@ impl Store for SteamStore {
             }
         };
 
+        // Signing in again to an account that expired keeps what its
+        // refreshes noticed.
+        let old = self
+            .account_slots
+            .read()
+            .iter()
+            .find(|s| s.id == target_slot)
+            .map(|s| s.library.clone());
+        if let Some(old) = old {
+            account::keep_activity(
+                &mut games,
+                &old,
+                &session.steamid,
+                irori_core::util::unix_now(),
+            );
+        }
         let files = self.files.for_slot(&target_slot);
         let cache = LibraryCache {
             steamid: session.steamid.clone(),

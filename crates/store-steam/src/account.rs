@@ -205,8 +205,8 @@ pub(crate) struct LibraryGame {
     pub last_played: u64,
     /// Unix time the account bought it; 0 when Steam didn't say.
     pub acquired: u64,
-    /// Unix time it was last played, installed or bought; 0 when Steam
-    /// didn't say.
+    /// Unix time it was last played, installed or bought (for an account,
+    /// when a refresh first listed it as owned); 0 when unknown.
     pub last_activity: u64,
     /// The family member sharing it (SteamID64), for games the account
     /// doesn't own itself.
@@ -519,6 +519,32 @@ fn merge(owned: Vec<OwnedGame>, shared: Vec<SharedApp>, steamid: u64) -> Vec<Lib
     games
 }
 
+/// Gives `games`, just fetched for `steamid`, the activity times `old`
+/// knew, and `now` to the games the account got since: new to its list, or
+/// shared before and owned now. `GetOwnedGames` has no purchase time.
+pub(crate) fn keep_activity(
+    games: &mut [LibraryGame],
+    old: &LibraryCache,
+    steamid: &str,
+    now: u64,
+) {
+    // Another account's list, or none yet, says nothing about what is new:
+    // the first fetch lists the whole library. An empty one doesn't either,
+    // or a refresh Steam answered with no games (a private profile) would
+    // make every game new at the next.
+    if old.steamid != steamid || old.games.is_empty() {
+        return;
+    }
+    let before: HashMap<&str, &LibraryGame> =
+        old.games.iter().map(|g| (g.app_id.as_str(), g)).collect();
+    for game in games.iter_mut().filter(|g| g.shared_by.is_none()) {
+        game.last_activity = match before.get(game.app_id.as_str()) {
+            Some(was) if was.shared_by.is_none() => was.last_activity,
+            _ => now,
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -616,5 +642,50 @@ mod tests {
         files.remove_session().unwrap();
         files.remove_session().unwrap();
         assert!(files.read_session().is_none());
+    }
+
+    #[test]
+    fn a_refresh_notices_the_games_the_account_got() {
+        let game = |id: &str, shared_by: Option<&str>, activity: u64| LibraryGame {
+            app_id: id.into(),
+            shared_by: shared_by.map(Into::into),
+            last_activity: activity,
+            ..Default::default()
+        };
+        let old = LibraryCache {
+            steamid: "1".into(),
+            games: vec![game("10", None, 500), game("20", Some("2"), 0)],
+            ..Default::default()
+        };
+        let fetched = || {
+            vec![
+                game("10", None, 0),
+                game("20", None, 0),
+                game("30", None, 0),
+                game("40", Some("2"), 0),
+            ]
+        };
+        let activity =
+            |games: &[LibraryGame]| -> Vec<u64> { games.iter().map(|g| g.last_activity).collect() };
+
+        let mut games = fetched();
+        keep_activity(&mut games, &old, "1", 900);
+        // Kept, bought after being shared, bought, and only shared.
+        assert_eq!(activity(&games), [500, 900, 900, 0]);
+
+        for old in [
+            LibraryCache {
+                steamid: "3".into(),
+                ..old.clone()
+            },
+            LibraryCache {
+                steamid: "1".into(),
+                ..Default::default()
+            },
+        ] {
+            let mut games = fetched();
+            keep_activity(&mut games, &old, "1", 900);
+            assert_eq!(activity(&games), [0, 0, 0, 0], "{old:?}");
+        }
     }
 }

@@ -168,7 +168,9 @@ account's own folder when there is one) and the account's own total. Last played
 the latest of that file's `LastPlayed` (for games it records playtime for), the
 account's and the client read's, and Irori's own last session. Every `LastPlayed` in the
 file, including those an install or first launch set, also counts as the game's activity
-for the Recent activity sort.
+for the Recent activity sort. The Web API has no purchase time, so a game a signed-in
+account's refresh finds newly owned counts as activity from that refresh (the first fetch
+after signing in counts none).
 
 On Linux a Steam game's settings (Wine & Proton) choose the compatibility tool Steam runs
 it with, next to its ProtonDB rating: Steam's default, Valve's Proton builds installed in
