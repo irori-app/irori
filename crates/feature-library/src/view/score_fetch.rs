@@ -1,6 +1,7 @@
 //! Local cache harvesting and discreet 1-click bulk fetching for
 //! provider-specific review scores (Metacritic, OpenCritic, IGDB).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use futures::StreamExt as _;
@@ -10,10 +11,10 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Styled as _, Task, div, rems,
+    SharedString, Styled as _, Task, div, rems,
 };
-use irori_core::GameInfo;
 use irori_core::process::CancellationToken;
+use irori_core::{GameId, GameInfo};
 use irori_services::{LibrarySort, ScoreProvider};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
@@ -21,6 +22,78 @@ use irori_ui::motion::gliding_progress;
 
 use super::LibraryView;
 use crate::filter::ViewFilter;
+
+/// Minimum missing-score count before the load banner adds an approximate
+/// duration estimate (~0.5 s per game, rounded to minutes, minimum 1 min).
+const ESTIMATE_MIN_GAMES: usize = 40;
+
+/// Iterate over `games` that lack a score for `provider` and have not already
+/// been attempted for `provider` in this session (zero `Vec` allocation).
+fn missing_score_iter<'a>(
+    games: &'a [Arc<GameInfo>],
+    attempted: &'a HashSet<(GameId, ScoreProvider)>,
+    provider: ScoreProvider,
+) -> impl Iterator<Item = &'a Arc<GameInfo>> {
+    let slice = if provider.is_default() { &[] } else { games };
+    slice.iter().filter(move |g| {
+        provider.score_of(g).is_none()
+            && (attempted.is_empty() || !attempted.contains(&(g.id(), provider)))
+    })
+}
+
+/// Count games in `games` missing `provider`'s score without allocating a `Vec`.
+fn missing_score_count_in(
+    games: &[Arc<GameInfo>],
+    attempted: &HashSet<(GameId, ScoreProvider)>,
+    provider: ScoreProvider,
+) -> usize {
+    missing_score_iter(games, attempted, provider).count()
+}
+
+/// Collect games in `games` missing `provider`'s score.
+fn missing_score_games_in(
+    games: &[Arc<GameInfo>],
+    attempted: &HashSet<(GameId, ScoreProvider)>,
+    provider: ScoreProvider,
+) -> Vec<Arc<GameInfo>> {
+    missing_score_iter(games, attempted, provider)
+        .cloned()
+        .collect()
+}
+
+/// Approximate duration in minutes for fetching `missing` games (~0.5 s per
+/// game, rounded to the nearest minute, minimum 1 min) when
+/// `missing >= ESTIMATE_MIN_GAMES`.
+pub(super) fn estimate_fetch_minutes(missing: usize) -> Option<usize> {
+    if missing < ESTIMATE_MIN_GAMES {
+        return None;
+    }
+    Some((missing.saturating_add(60) / 120).max(1))
+}
+
+/// Format the idle score-fetch banner text for `provider_name` and `missing`.
+pub(super) fn score_fetch_banner_text(provider_name: &str, missing: usize) -> SharedString {
+    if missing == 1 {
+        t_args(
+            "library.scores.load_banner_one",
+            &[("provider", provider_name)],
+        )
+    } else if let Some(minutes) = estimate_fetch_minutes(missing) {
+        t_args(
+            "library.scores.load_banner_other_estimated",
+            &[
+                ("provider", provider_name),
+                ("count", &missing.to_string()),
+                ("minutes", &minutes.to_string()),
+            ],
+        )
+    } else {
+        t_args(
+            "library.scores.load_banner_other",
+            &[("provider", provider_name), ("count", &missing.to_string())],
+        )
+    }
+}
 
 /// Owns an in-flight bulk score fetch and cancels its `CancellationToken` on
 /// drop (when cancelled by the user, when switching sort/provider, or when the
@@ -77,21 +150,17 @@ impl LibraryView {
         self.score_harvest_task = Some(ui_task);
     }
 
+    /// Count of visible games that lack a score for `provider` and have not
+    /// already been attempted for `provider` in this session (zero `Vec`
+    /// allocation).
+    pub(super) fn missing_score_count(&self, provider: ScoreProvider) -> usize {
+        missing_score_count_in(&self.frame.games, &self.score_fetch_attempted, provider)
+    }
+
     /// Games currently shown that lack a score for `provider` and have not
     /// already been attempted for `provider` in this session.
     pub(super) fn missing_score_games(&self, provider: ScoreProvider) -> Vec<Arc<GameInfo>> {
-        if provider.is_default() {
-            return Vec::new();
-        }
-        self.frame
-            .games
-            .iter()
-            .filter(|g| {
-                provider.score_of(g).is_none()
-                    && !self.score_fetch_attempted.contains(&(g.id(), provider))
-            })
-            .cloned()
-            .collect()
+        missing_score_games_in(&self.frame.games, &self.score_fetch_attempted, provider)
     }
 
     /// Start a polite, rate-limited, cancellable bulk fetch for visible games
@@ -105,7 +174,6 @@ impl LibraryView {
             return;
         }
         let total = games.len();
-        let game_ids: Vec<_> = games.iter().map(|g| g.id()).collect();
         let cancel = CancellationToken::new();
         let cancel_bg = cancel.clone();
         let (tx, mut rx) = futures::channel::mpsc::unbounded();
@@ -137,7 +205,7 @@ impl LibraryView {
             }
             let report = io_task.await.unwrap_or_default();
             this.update(cx, |this, cx| {
-                for id in game_ids.into_iter().take(report.attempted) {
+                for id in report.attempted_ids {
                     this.score_fetch_attempted.insert((id, provider));
                 }
                 if this
@@ -247,21 +315,11 @@ impl LibraryView {
             );
         }
 
-        let missing = self.missing_score_games(provider).len();
+        let missing = self.missing_score_count(provider);
         if missing == 0 {
             return None;
         }
-        let text = if missing == 1 {
-            t_args(
-                "library.scores.load_banner_one",
-                &[("provider", provider_name)],
-            )
-        } else {
-            t_args(
-                "library.scores.load_banner_other",
-                &[("provider", provider_name), ("count", &missing.to_string())],
-            )
-        };
+        let text = score_fetch_banner_text(provider_name, missing);
         Some(
             h_flex()
                 .id("library-score-fetch-banner")
@@ -300,5 +358,142 @@ impl LibraryView {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use irori_core::{ReviewScores, Runner};
+
+    use super::*;
+
+    fn game_with_scores(app: &str, scores: ReviewScores) -> Arc<GameInfo> {
+        Arc::new(GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: app.into(),
+            title: app.into(),
+            scores,
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn missing_score_count_matches_missing_score_games_len() {
+        let g1 = game_with_scores(
+            "g1",
+            ReviewScores {
+                metacritic: Some(88),
+                ..Default::default()
+            },
+        );
+        let g2 = game_with_scores(
+            "g2",
+            ReviewScores {
+                opencritic: Some(91),
+                ..Default::default()
+            },
+        );
+        let g3 = game_with_scores("g3", ReviewScores::default());
+        let g4 = game_with_scores(
+            "g4",
+            ReviewScores {
+                metacritic: Some(80),
+                opencritic: Some(82),
+                igdb: Some(85),
+            },
+        );
+        let games = vec![g1, g2.clone(), g3.clone(), g4];
+        let mut attempted = HashSet::new();
+
+        for provider in ScoreProvider::ALL {
+            assert_eq!(
+                missing_score_count_in(&games, &attempted, provider),
+                missing_score_games_in(&games, &attempted, provider).len(),
+                "mismatch for {provider:?} before attempts"
+            );
+        }
+        assert_eq!(
+            missing_score_count_in(&games, &attempted, ScoreProvider::Default),
+            0
+        );
+        assert_eq!(
+            missing_score_count_in(&games, &attempted, ScoreProvider::Metacritic),
+            2
+        );
+        assert_eq!(
+            missing_score_count_in(&games, &attempted, ScoreProvider::OpenCritic),
+            2
+        );
+        assert_eq!(
+            missing_score_count_in(&games, &attempted, ScoreProvider::Igdb),
+            3
+        );
+
+        // Marking a game as attempted for Metacritic hides it for Metacritic only.
+        attempted.insert((g2.id(), ScoreProvider::Metacritic));
+        attempted.insert((g3.id(), ScoreProvider::OpenCritic));
+        for provider in ScoreProvider::ALL {
+            assert_eq!(
+                missing_score_count_in(&games, &attempted, provider),
+                missing_score_games_in(&games, &attempted, provider).len(),
+                "mismatch for {provider:?} after attempts"
+            );
+        }
+        assert_eq!(
+            missing_score_count_in(&games, &attempted, ScoreProvider::Metacritic),
+            1
+        );
+        assert_eq!(
+            missing_score_count_in(&games, &attempted, ScoreProvider::OpenCritic),
+            1
+        );
+        assert_eq!(
+            missing_score_count_in(&games, &attempted, ScoreProvider::Igdb),
+            3
+        );
+    }
+
+    #[test]
+    fn score_fetch_banner_text_formats_duration_estimate_from_threshold() {
+        crate::i18n::register();
+
+        assert_eq!(estimate_fetch_minutes(0), None);
+        assert_eq!(estimate_fetch_minutes(1), None);
+        assert_eq!(estimate_fetch_minutes(39), None);
+        assert_eq!(estimate_fetch_minutes(40), Some(1));
+        assert_eq!(estimate_fetch_minutes(60), Some(1));
+        assert_eq!(estimate_fetch_minutes(120), Some(1));
+        assert_eq!(estimate_fetch_minutes(179), Some(1));
+        assert_eq!(estimate_fetch_minutes(180), Some(2));
+        assert_eq!(estimate_fetch_minutes(300), Some(3));
+
+        let one = score_fetch_banner_text("Metacritic", 1);
+        assert_eq!(one.as_ref(), "Load missing Metacritic scores (1 game)");
+
+        let under = score_fetch_banner_text("Metacritic", 39);
+        assert_eq!(under.as_ref(), "Load missing Metacritic scores (39 games)");
+
+        let at_threshold = score_fetch_banner_text("Metacritic", 40);
+        assert_eq!(
+            at_threshold.as_ref(),
+            "Load missing Metacritic scores (40 games, ~1 min)"
+        );
+
+        let one_min = score_fetch_banner_text("Metacritic", 120);
+        assert_eq!(
+            one_min.as_ref(),
+            "Load missing Metacritic scores (120 games, ~1 min)"
+        );
+
+        let two_min = score_fetch_banner_text("OpenCritic", 180);
+        assert_eq!(
+            two_min.as_ref(),
+            "Load missing OpenCritic scores (180 games, ~2 min)"
+        );
+
+        for text in [&one, &under, &at_threshold, &one_min, &two_min] {
+            assert!(!text.contains('\u{2014}'), "unexpected em dash in {text}");
+            assert!(!text.contains('\u{2013}'), "unexpected en dash in {text}");
+        }
     }
 }

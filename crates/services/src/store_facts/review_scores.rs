@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use irori_core::process::CancellationToken;
-use irori_core::{GameInfo, Paths, ReviewScores, Runner, json_store};
+use irori_core::{GameId, GameInfo, Paths, ReviewScores, Runner, json_store};
 use irori_extras::{igdb, wiki};
 use serde::Deserialize;
 
@@ -27,9 +27,10 @@ pub struct ScoreFetchProgress {
 }
 
 /// Final summary of a [`Backend::fetch_missing_scores`] run.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScoreFetchReport {
     pub attempted: usize,
+    pub attempted_ids: Vec<GameId>,
     pub found: usize,
     pub cancelled: bool,
     pub offline: bool,
@@ -253,6 +254,34 @@ impl Backend {
         scores
     }
 
+    /// Sort a bulk score fetch queue so direct Steam lookups run first,
+    /// followed by installed games, then remaining games ordered by title with
+    /// a deterministic `(runner, app_name)` tie-break.
+    fn prioritize_score_queue(&self, games: Vec<Arc<GameInfo>>) -> Vec<Arc<GameInfo>> {
+        let mut keyed: Vec<(bool, bool, Option<String>, Arc<GameInfo>)> = games
+            .into_iter()
+            .map(|game| {
+                let has_direct_steam = game.runner() == Runner::Steam
+                    || self.steam_links.linked(&game).app_id().is_some();
+                let fallback_title = game
+                    .sort_title
+                    .is_empty()
+                    .then(|| game.title.to_lowercase());
+                (!has_direct_steam, !game.is_installed, fallback_title, game)
+            })
+            .collect();
+        keyed.sort_by(|a, b| {
+            let ta = a.2.as_deref().unwrap_or(a.3.sort_title.as_str());
+            let tb = b.2.as_deref().unwrap_or(b.3.sort_title.as_str());
+            a.0.cmp(&b.0)
+                .then(a.1.cmp(&b.1))
+                .then_with(|| ta.cmp(tb))
+                .then_with(|| a.3.runner().cmp(&b.3.runner()))
+                .then_with(|| a.3.app_name.cmp(&b.3.app_name))
+        });
+        keyed.into_iter().map(|(_, _, _, game)| game).collect()
+    }
+
     async fn fetch_missing_scores_with<F, Fut>(
         &self,
         provider: ScoreProvider,
@@ -275,6 +304,7 @@ impl Backend {
             return report;
         }
 
+        let games = self.prioritize_score_queue(games);
         let total = games.len();
         let mut pending: Vec<(String, ReviewScores)> = Vec::new();
         for (ix, game) in games.into_iter().enumerate() {
@@ -300,7 +330,8 @@ impl Backend {
                 }
             }
 
-            let key = game.id().key();
+            let id = game.id();
+            let key = id.key();
             let fetched_scores = tokio::select! {
                 _ = cancel.cancelled() => {
                     report.cancelled = true;
@@ -309,6 +340,7 @@ impl Backend {
                 scores = fetch_one(game) => scores,
             };
             report.attempted += 1;
+            report.attempted_ids.push(id);
             if !fetched_scores.is_empty() {
                 if provider_present(provider, fetched_scores) {
                     report.found += 1;
@@ -377,8 +409,7 @@ mod tests {
 
     #[tokio::test]
     async fn harvests_wiki_igdb_and_steam_caches_without_network() {
-        let tmp = tempfile::tempdir().unwrap();
-        Paths::init(Paths::under(tmp.path()));
+        crate::tests::isolate_paths();
 
         let g1 = test_game(Runner::Gog, "harvest-wiki-1", "Hades");
         let g2 = test_game(Runner::Sideload, "harvest-igdb-2", "Celeste");
@@ -473,8 +504,7 @@ mod tests {
 
     #[tokio::test]
     async fn bulk_fetch_respects_cancellation_and_offline_guard() {
-        let tmp = tempfile::tempdir().unwrap();
-        Paths::init(Paths::under(tmp.path()));
+        crate::tests::isolate_paths();
         let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
 
         let games = vec![
@@ -610,5 +640,116 @@ mod tests {
         assert_eq!(json[&key]["scores"]["igdb"], 93);
         let empty = serde_json::to_value(crate::store_facts::Learned::default()).unwrap();
         assert!(empty.get("scores").is_none());
+    }
+
+    #[tokio::test]
+    async fn bulk_fetch_prioritizes_steam_and_linked_then_installed_then_title() {
+        crate::tests::isolate_paths();
+        let backend = Backend::start_for_tests(|_, _| Vec::new()).unwrap();
+
+        let make = |runner: Runner, app: &str, title: &str, installed: bool| {
+            let mut g = test_game(runner, app, title);
+            g.is_installed = installed;
+            Arc::new(g)
+        };
+
+        let uninst_zeta = make(Runner::Legendary, "prio-zeta", "Zeta", false);
+        let uninst_alpha_none = make(Runner::Gog, "prio-alpha-none", "Alpha", false);
+        let tie_gog_b2 = make(Runner::Gog, "prio-b2", "Beta", false);
+        let tie_gog_b1 = make(Runner::Gog, "prio-b1", "Beta", false);
+        let tie_epic_e1 = make(Runner::Legendary, "prio-e1", "Beta", false);
+        let inst_omega = make(Runner::Gog, "prio-omega", "Omega", true);
+        let inst_gamma = make(Runner::Legendary, "prio-gamma", "Gamma", true);
+        let steam_uninst_delta = make(Runner::Steam, "90400", "Delta", false);
+        let linked_uninst_charlie = make(Runner::Gog, "prio-linked-c", "Charlie", false);
+        let steam_inst_echo = make(Runner::Steam, "90500", "Echo", true);
+        let linked_inst_bravo = make(Runner::Gog, "prio-linked-b", "Bravo", true);
+
+        // Seed steam-links.json: two GOG games linked to Steam apps, one explicitly "none".
+        backend.set_steam_link(&linked_uninst_charlie.id(), Some("620".into()));
+        backend.set_steam_link(&linked_inst_bravo.id(), Some("730".into()));
+        backend.set_steam_link(&uninst_alpha_none.id(), Some(crate::STEAM_NONE.to_string()));
+
+        let input = vec![
+            uninst_zeta.clone(),
+            uninst_alpha_none.clone(),
+            tie_gog_b2.clone(),
+            inst_omega.clone(),
+            steam_uninst_delta.clone(),
+            tie_gog_b1.clone(),
+            linked_uninst_charlie.clone(),
+            inst_gamma.clone(),
+            tie_epic_e1.clone(),
+            steam_inst_echo.clone(),
+            linked_inst_bravo.clone(),
+        ];
+
+        let seen = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let seen_ref = seen.clone();
+        let report = backend
+            .fetch_missing_scores_with(
+                ScoreProvider::Metacritic,
+                input.clone(),
+                CancellationToken::new(),
+                Duration::ZERO,
+                move |game| {
+                    let seen_ref = seen_ref.clone();
+                    async move {
+                        seen_ref.lock().push(game.id());
+                        ReviewScores::default()
+                    }
+                },
+                |_| {},
+            )
+            .await;
+
+        let expected = vec![
+            // 1. Direct Steam resolution (installed first, then by title).
+            linked_inst_bravo.id(),
+            steam_inst_echo.id(),
+            linked_uninst_charlie.id(),
+            steam_uninst_delta.id(),
+            // 2. Installed non-Steam games (by title).
+            inst_gamma.id(),
+            inst_omega.id(),
+            // 3. Remaining games ordered by title with deterministic (runner, app_name) tie-break.
+            uninst_alpha_none.id(),
+            tie_epic_e1.id(),
+            tie_gog_b1.id(),
+            tie_gog_b2.id(),
+            uninst_zeta.id(),
+        ];
+
+        assert_eq!(*seen.lock(), expected);
+        assert_eq!(report.attempted, expected.len());
+        assert_eq!(report.attempted_ids, expected);
+
+        // Mid-batch cancellation reports attempted_ids in prioritized order, not input order.
+        let cancel = CancellationToken::new();
+        let cancel_ref = cancel.clone();
+        let partial = backend
+            .fetch_missing_scores_with(
+                ScoreProvider::Metacritic,
+                input,
+                cancel,
+                Duration::ZERO,
+                move |game| {
+                    let cancel_ref = cancel_ref.clone();
+                    async move {
+                        if game.app_name == "90500" {
+                            cancel_ref.cancel();
+                        }
+                        ReviewScores::default()
+                    }
+                },
+                |_| {},
+            )
+            .await;
+        assert!(partial.cancelled);
+        assert_eq!(partial.attempted, 2);
+        assert_eq!(
+            partial.attempted_ids,
+            vec![linked_inst_bravo.id(), steam_inst_echo.id()]
+        );
     }
 }
