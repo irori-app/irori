@@ -255,9 +255,14 @@ fn resolves_registry_vdf_across_macos_linux_flatpak_snap_and_custom_layouts() {
     let home = tempfile::tempdir().unwrap();
     let h = home.path();
 
-    // macOS: ~/Library/Application Support/Steam/registry.vdf
+    // macOS: ~/Library/Application Support/Steam/registry.vdf (both absent and existing)
     let macos_steam = h.join("Library/Application Support/Steam");
     std::fs::create_dir_all(&macos_steam).unwrap();
+    assert_eq!(
+        resolve_registry_vdf(&macos_steam),
+        Some(macos_steam.join("registry.vdf"))
+    );
+    std::fs::write(macos_steam.join("registry.vdf"), SAMPLE_REGISTRY_VDF).unwrap();
     assert_eq!(
         resolve_registry_vdf(&macos_steam),
         Some(macos_steam.join("registry.vdf"))
@@ -438,4 +443,193 @@ fn parses_windows_reg_query_output() {
     let empty_val = "HKEY_CURRENT_USER\\Software\\Valve\\Steam\n    AutoLoginUser    REG_SZ    \n";
     assert_eq!(parse_reg_query_auto_login_user(empty_val), None);
     assert_eq!(parse_reg_query_auto_login_user("ERROR: not found"), None);
+}
+
+const NEWER_AUTOLOGIN_VDF: &str = "\"users\"\n{\n\t\"76561198000000011\"\n\t{\n\t\t\"AccountName\"\t\t\"alice_auto\"\n\t\t\"PersonaName\"\t\t\"Alice Auto\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"AutoLogin\"\t\t\"1\"\n\t\t\"timestamp\"\t\t\"1800000001\"\n\t}\n\t\"76561198000000012\"\n\t{\n\t\t\"AccountName\"\t\t\"bob_auto\"\n\t\t\"PersonaName\"\t\t\"Bob Auto\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"AutoLogin\"\t\t\"0\"\n\t\t\"timestamp\"\t\t\"1790000001\"\n\t}\n}\n";
+
+#[test]
+fn parses_and_switches_newer_autologin_format_without_most_recent() {
+    let users = parse_local_users(NEWER_AUTOLOGIN_VDF);
+    assert_eq!(users.len(), 2);
+    assert!(users[0].most_recent);
+    assert!(users[0].allow_auto_login);
+    assert!(!users[1].most_recent);
+    assert!(!users[1].allow_auto_login);
+
+    let edited =
+        set_most_recent_user(NEWER_AUTOLOGIN_VDF, "76561198000000012", 1800000000).unwrap();
+    let switched = parse_local_users(&edited);
+    let alice = switched
+        .iter()
+        .find(|u| u.steamid == "76561198000000011")
+        .unwrap();
+    let bob = switched
+        .iter()
+        .find(|u| u.steamid == "76561198000000012")
+        .unwrap();
+    assert!(!alice.most_recent);
+    assert!(!alice.allow_auto_login);
+    assert!(bob.most_recent);
+    assert!(bob.allow_auto_login);
+
+    // Check raw VDF keys: target receives legacy + newer keys, other user's AutoLogin cleared,
+    // and lowercase `timestamp` updated in place without inserting a duplicate key.
+    let doc = vdf::parse(&edited);
+    let users_vdf = doc.get("users").unwrap();
+    let alice_vdf = users_vdf.get("76561198000000011").unwrap();
+    let bob_vdf = users_vdf.get("76561198000000012").unwrap();
+    assert_eq!(alice_vdf.get("AutoLogin").and_then(Vdf::as_str), Some("0"));
+    assert_eq!(bob_vdf.get("AutoLogin").and_then(Vdf::as_str), Some("1"));
+    assert_eq!(bob_vdf.get("MostRecent").and_then(Vdf::as_str), Some("1"));
+    assert_eq!(
+        bob_vdf.get("AllowAutoLogin").and_then(Vdf::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        bob_vdf.get("timestamp").and_then(Vdf::as_str),
+        Some("1800000000")
+    );
+    assert_eq!(
+        bob_vdf
+            .entries()
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case("timestamp"))
+            .count(),
+        1
+    );
+
+    // Idempotent when called again with the same target and timestamp.
+    assert_eq!(
+        set_most_recent_user(&edited, "76561198000000012", 1800000000).unwrap(),
+        edited
+    );
+}
+
+#[tokio::test]
+async fn switches_newer_autologin_format_on_macos_steam_dir_registry_vdf() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam_dir = dir.path().join("Library/Application Support/Steam");
+    std::fs::create_dir_all(steam_dir.join("config")).unwrap();
+    std::fs::write(steam_dir.join("config/loginusers.vdf"), NEWER_AUTOLOGIN_VDF).unwrap();
+    let macos_registry = SAMPLE_REGISTRY_VDF.replace("\"alice_main\"", "\"alice_auto\"");
+    std::fs::write(steam_dir.join("registry.vdf"), &macos_registry).unwrap();
+
+    assert_eq!(
+        resolve_registry_vdf(&steam_dir),
+        Some(steam_dir.join("registry.vdf"))
+    );
+
+    // Alice is already active via AutoLogin="1" and matching macOS registry.vdf: no shutdown.
+    let host = FakeHost::new(true);
+    let already_active = prepare_account_for_launch_with(
+        &steam_dir,
+        "76561198000000011",
+        false,
+        false,
+        1800000005,
+        &host,
+    )
+    .await
+    .unwrap();
+    assert!(!already_active);
+    assert_eq!(host.shutdowns.load(Ordering::SeqCst), 0);
+
+    // Switching to Bob closes Steam and updates both loginusers.vdf and macOS steam_dir/registry.vdf.
+    let switched = prepare_account_for_launch_with(
+        &steam_dir,
+        "76561198000000012",
+        false,
+        false,
+        1800000010,
+        &host,
+    )
+    .await
+    .unwrap();
+    assert!(switched);
+    assert_eq!(host.shutdowns.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        read_registry_auto_login_user(&steam_dir).as_deref(),
+        Some("bob_auto")
+    );
+    assert_eq!(
+        std::fs::read_to_string(steam_dir.join("registry.vdf.irori-backup")).unwrap(),
+        macos_registry
+    );
+    let updated = local_users(&steam_dir);
+    assert!(
+        !updated
+            .iter()
+            .find(|u| u.steamid == "76561198000000011")
+            .unwrap()
+            .most_recent
+    );
+    assert!(
+        updated
+            .iter()
+            .find(|u| u.steamid == "76561198000000012")
+            .unwrap()
+            .most_recent
+    );
+}
+
+#[tokio::test]
+async fn does_not_return_early_when_autologin_conflicts_with_most_recent() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam_dir = dir.path().join("Library/Application Support/Steam");
+    std::fs::create_dir_all(steam_dir.join("config")).unwrap();
+
+    // Mixed state: Alice has MostRecent=1/AllowAutoLogin=1 but AutoLogin=0,
+    // while Bob still carries AutoLogin=1.
+    let conflicting_vdf = "\"users\"\n{\n\t\"76561198000000001\"\n\t{\n\t\t\"AccountName\"\t\t\"alice_main\"\n\t\t\"PersonaName\"\t\t\"Alice\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"AllowAutoLogin\"\t\t\"1\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t\t\"AutoLogin\"\t\t\"0\"\n\t\t\"Timestamp\"\t\t\"1700000000\"\n\t}\n\t\"76561198000000002\"\n\t{\n\t\t\"AccountName\"\t\t\"bob_alt\"\n\t\t\"PersonaName\"\t\t\"Bob\"\n\t\t\"RememberPassword\"\t\t\"1\"\n\t\t\"MostRecent\"\t\t\"0\"\n\t\t\"AutoLogin\"\t\t\"1\"\n\t\t\"Timestamp\"\t\t\"1690000000\"\n\t}\n}\n";
+    std::fs::write(steam_dir.join("config/loginusers.vdf"), conflicting_vdf).unwrap();
+    std::fs::write(steam_dir.join("registry.vdf"), SAMPLE_REGISTRY_VDF).unwrap();
+
+    let host = FakeHost::new(true);
+    let switched = prepare_account_for_launch_with(
+        &steam_dir,
+        "76561198000000001",
+        false,
+        false,
+        1800000020,
+        &host,
+    )
+    .await
+    .unwrap();
+    assert!(switched, "must repair conflicting AutoLogin flags");
+    assert_eq!(host.shutdowns.load(Ordering::SeqCst), 1);
+
+    let text = std::fs::read_to_string(steam_dir.join("config/loginusers.vdf")).unwrap();
+    let doc = vdf::parse(&text);
+    let users = doc.get("users").unwrap();
+    assert_eq!(
+        users
+            .get("76561198000000001")
+            .unwrap()
+            .get("AutoLogin")
+            .and_then(Vdf::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        users
+            .get("76561198000000002")
+            .unwrap()
+            .get("AutoLogin")
+            .and_then(Vdf::as_str),
+        Some("0")
+    );
+
+    // Once repaired, launching Alice again returns early without shutting down Steam.
+    host.steam_running.store(true, Ordering::SeqCst);
+    let switched_again = prepare_account_for_launch_with(
+        &steam_dir,
+        "76561198000000001",
+        false,
+        false,
+        1800000021,
+        &host,
+    )
+    .await
+    .unwrap();
+    assert!(!switched_again);
+    assert_eq!(host.shutdowns.load(Ordering::SeqCst), 1);
 }

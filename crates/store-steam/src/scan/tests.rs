@@ -295,6 +295,21 @@ fn reads_the_persona_name() {
 }
 
 #[test]
+fn detects_most_recent_steamid_with_newer_autologin_key() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    std::fs::write(
+        dir.path().join("config/loginusers.vdf"),
+        "\"users\" { \"76561198000000011\" { \"AutoLogin\" \"0\" } \"76561198000000012\" { \"AutoLogin\" \"1\" } }",
+    )
+    .unwrap();
+    assert_eq!(
+        most_recent_steamid(dir.path()).as_deref(),
+        Some("76561198000000012")
+    );
+}
+
+#[test]
 fn detects_proton_windows_builds_without_platform_override() {
     let dir = tempfile::tempdir().unwrap();
     let lib = dir.path();

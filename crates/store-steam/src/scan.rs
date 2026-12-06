@@ -484,7 +484,11 @@ pub(crate) fn most_recent_steamid(steam_dir: &Path) -> Option<String> {
         let recent = user
             .get("MostRecent")
             .and_then(vdf::Vdf::as_str)
-            .is_some_and(|v| v.trim() == "1");
+            .is_some_and(|v| v.trim() == "1")
+            || user
+                .get("AutoLogin")
+                .and_then(vdf::Vdf::as_str)
+                .is_some_and(|v| v.trim() == "1");
         recent.then(|| valid_id(steamid)).flatten()
     }) {
         return Some(id);

@@ -1,13 +1,13 @@
 //! Safe Steam client account switching via `config/loginusers.vdf` and
 //! `registry.vdf` (or the Windows registry `AutoLoginUser` key).
 //!
-//! Steam reads both `config/loginusers.vdf` (`MostRecent` + `AllowAutoLogin`)
-//! and `AutoLoginUser` (`registry.vdf` on macOS/Linux, `HKCU\Software\Valve\Steam`
-//! on Windows) at startup to decide which remembered account logs in
-//! automatically. Splicing only those keys while Steam is closed, with
-//! `.irori-backup` copies and read-back verification, lets Irori launch a game
-//! under the right Steam account without touching passwords, tokens, or other
-//! accounts.
+//! Steam reads both `config/loginusers.vdf` (`MostRecent` + `AllowAutoLogin`
+//! on older clients, `AutoLogin` on newer ones) and `AutoLoginUser`
+//! (`registry.vdf` on macOS/Linux, `HKCU\Software\Valve\Steam` on Windows) at
+//! startup to decide which remembered account logs in automatically. Splicing
+//! only those keys while Steam is closed, with `.irori-backup` copies and
+//! read-back verification, lets Irori launch a game under the right Steam
+//! account without touching passwords, tokens, or other accounts.
 
 #[cfg(any(not(windows), test))]
 mod registry;
@@ -58,20 +58,23 @@ pub(crate) fn parse_local_users(text: &str) -> Vec<LocalSteamUser> {
             if parsed < MIN_STEAMID64 {
                 return None;
             }
-            let get = |k: &str| {
-                entry
-                    .get(k)
-                    .and_then(Vdf::as_str)
-                    .map(str::trim)
-                    .unwrap_or("")
-            };
+            let get_opt = |k: &str| entry.get(k).and_then(Vdf::as_str).map(str::trim);
+            let get = |k: &str| get_opt(k).unwrap_or("");
+            // Newer Steam clients record the auto-login account with
+            // `AutoLogin = "1"` instead of `MostRecent` + `AllowAutoLogin`.
+            // Accept either so switching and active-account detection keep
+            // working after Steam rewrites the file, while treating an explicit
+            // `AutoLogin = "0"` as not enabled for auto-login.
+            let auto_login_raw = get_opt("AutoLogin");
+            let auto_login = auto_login_raw == Some("1");
             Some(LocalSteamUser {
                 steamid: trimmed.to_string(),
                 account_name: get("AccountName").to_string(),
                 persona_name: get("PersonaName").to_string(),
                 remember_password: get("RememberPassword") == "1",
-                allow_auto_login: get("AllowAutoLogin") == "1",
-                most_recent: get("MostRecent") == "1",
+                allow_auto_login: (get("AllowAutoLogin") == "1" || auto_login)
+                    && auto_login_raw != Some("0"),
+                most_recent: get("MostRecent") == "1" || auto_login,
             })
         })
         .collect()
@@ -85,10 +88,12 @@ pub(crate) fn local_users(steam_dir: &Path) -> Vec<LocalSteamUser> {
     parse_local_users(&text)
 }
 
-/// Rewrite `loginusers.vdf` so `target_steamid` is `MostRecent = "1"`,
-/// `AllowAutoLogin = "1"`, and has an updated `Timestamp`, while every other
-/// user has `MostRecent = "0"`. Leaves all other keys, comments, and spacing
-/// intact.
+/// Rewrite `loginusers.vdf` so `target_steamid` has `MostRecent = "1"`,
+/// `AllowAutoLogin = "1"`, `AutoLogin = "1"`, and an updated `Timestamp`,
+/// while every other user has `MostRecent = "0"` and `AutoLogin = "0"` when
+/// those keys are present. Newer Steam clients steer from `AutoLogin` and drop
+/// `MostRecent` on rewrite, so both formats are written. Leaves all other
+/// keys, comments, and spacing intact.
 pub(crate) fn set_most_recent_user(
     text: &str,
     target_steamid: &str,
@@ -149,6 +154,7 @@ pub(crate) fn set_most_recent_user(
             for (key, desired) in [
                 ("MostRecent", "1"),
                 ("AllowAutoLogin", "1"),
+                ("AutoLogin", "1"),
                 ("Timestamp", ts.as_str()),
             ] {
                 match find(fields, key) {
@@ -176,22 +182,26 @@ pub(crate) fn set_most_recent_user(
             if !insertions.is_empty() {
                 splices.push(insert_before_close(text, *close, insertions, 2, nl));
             }
-        } else if let Some(Node {
-            value:
-                Value::Str {
-                    start,
-                    end,
-                    text: current,
-                },
-            ..
-        }) = find(fields, "MostRecent")
-            && current != "0"
-        {
-            splices.push(Splice {
-                start: *start,
-                end: *end,
-                with: quote("0"),
-            });
+        } else {
+            for key in ["MostRecent", "AutoLogin"] {
+                if let Some(Node {
+                    value:
+                        Value::Str {
+                            start,
+                            end,
+                            text: current,
+                        },
+                    ..
+                }) = find(fields, key)
+                    && current != "0"
+                {
+                    splices.push(Splice {
+                        start: *start,
+                        end: *end,
+                        with: quote("0"),
+                    });
+                }
+            }
         }
     }
 
@@ -211,17 +221,32 @@ pub(crate) fn set_most_recent_user(
 }
 
 fn verify_switched(edited: &str, target_steamid: &str) -> Result<()> {
-    let users = parse_local_users(edited);
-    let Some(target) = users.iter().find(|u| u.steamid == target_steamid) else {
+    parse_strict(edited).context("Steam's loginusers.vdf could not be read back after editing")?;
+    let doc = vdf::parse(edited);
+    let Some(users_vdf) = doc.get("users").map(Vdf::entries) else {
+        bail!("Steam's loginusers.vdf lost its users section after editing");
+    };
+    fn field<'a>(entry: &'a Vdf, key: &str) -> &'a str {
+        entry
+            .get(key)
+            .and_then(Vdf::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+    }
+    let Some((_, target_entry)) = users_vdf.iter().find(|(id, _)| id.trim() == target_steamid)
+    else {
         bail!("Steam's loginusers.vdf lost the target account after editing");
     };
-    if !target.most_recent || !target.allow_auto_login {
+    if field(target_entry, "MostRecent") != "1"
+        || field(target_entry, "AllowAutoLogin") != "1"
+        || field(target_entry, "AutoLogin") != "1"
+    {
         bail!("Steam's loginusers.vdf did not record the switched account");
     }
-    if users
-        .iter()
-        .any(|u| u.steamid != target_steamid && u.most_recent)
-    {
+    if users_vdf.iter().any(|(id, entry)| {
+        id.trim() != target_steamid
+            && (field(entry, "MostRecent") == "1" || field(entry, "AutoLogin") == "1")
+    }) {
         bail!("Steam's loginusers.vdf still marked another account as most recent");
     }
     Ok(())
@@ -282,10 +307,11 @@ impl SwitchHost for SystemHost {
 /// Prepare the local Steam client to launch a game or run a client action as
 /// `target_steamid`.
 ///
-/// Returns `Ok(false)` when both `loginusers.vdf` (`MostRecent == "1"`) and
-/// `AutoLoginUser` (`registry.vdf` on macOS/Linux, Windows registry on Windows)
-/// already match `target_steamid`, or `Ok(true)` when Steam's files were
-/// updated to switch accounts.
+/// Returns `Ok(false)` when both `loginusers.vdf` (`MostRecent == "1"` or
+/// `AutoLogin == "1"`, with no other account active) and `AutoLoginUser`
+/// (`registry.vdf` on macOS/Linux, Windows registry on Windows) already match
+/// `target_steamid`, or `Ok(true)` when Steam's files were updated to switch
+/// accounts.
 pub(crate) async fn prepare_account_for_launch(
     steam_dir: &Path,
     target_steamid: &str,
@@ -311,17 +337,14 @@ async fn prepare_account_for_launch_with<H: SwitchHost>(
     host: &H,
 ) -> Result<bool> {
     let dir = steam_dir.to_path_buf();
-    let target_id = target_steamid.to_string();
-    let target_user = tokio::task::spawn_blocking(move || {
-        local_users(&dir)
-            .into_iter()
-            .find(|u| u.steamid == target_id)
-    })
-    .await?;
+    let users = tokio::task::spawn_blocking(move || local_users(&dir)).await?;
 
-    let Some(target_user) = target_user else {
+    let Some(target_user) = users.iter().find(|u| u.steamid == target_steamid) else {
         return Err(SteamAutoLoginRequired::new(None).into());
     };
+    let other_active = users
+        .iter()
+        .any(|u| u.steamid != target_steamid && u.most_recent);
 
     let auto_login_matches = if target_user.account_name.is_empty() {
         true
@@ -330,6 +353,7 @@ async fn prepare_account_for_launch_with<H: SwitchHost>(
             == Some(target_user.account_name.as_str())
     };
     if target_user.most_recent
+        && !other_active
         && auto_login_matches
         && (!target_user.remember_password || target_user.allow_auto_login)
     {
