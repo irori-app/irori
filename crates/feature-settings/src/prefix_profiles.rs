@@ -1,4 +1,4 @@
-//! 1-click Winetricks prefix profile selector (`None | Gaming (Recommended) | Custom…`)
+//! 1-click Winetricks prefix profile selector (`None | Gaming | Custom…`)
 //! with progressive disclosure for grouped presets, individual verb picking,
 //! and saving/deleting custom profiles.
 
@@ -567,7 +567,7 @@ impl Render for PrefixProfilePicker {
         options.push(SegmentedOption {
             id: ElementId::Name("prefix-profile-gaming".into()),
             debug_id: "prefix-profile-gaming".into(),
-            label: t("settings.prefix_profile.gaming_recommended"),
+            label: t("settings.prefix_profile.gaming"),
             selected: !self.custom_open && resolved.id == PROFILE_GAMING_ID,
             on_click: Box::new(cx.listener(|this, _, _, cx| {
                 this.select_profile(PROFILE_GAMING_ID.to_string(), cx);

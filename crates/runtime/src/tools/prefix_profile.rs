@@ -344,7 +344,7 @@ pub async fn apply_configured_prefix_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use irori_core::{CustomPrefixProfile, PROFILE_GAMING_ID, WineInstallation};
+    use irori_core::{PROFILE_GAMING_ID, WineInstallation};
 
     #[test]
     fn winetricks_log_parsing_merges_proton_and_flat_and_deduplicates() {
@@ -427,6 +427,8 @@ mod tests {
     #[tokio::test]
     async fn apply_profile_installs_only_missing_verbs_and_writes_marker() {
         use std::os::unix::fs::PermissionsExt as _;
+
+        use irori_core::CustomPrefixProfile;
 
         let dir = tempfile::tempdir().unwrap();
         let prefix = dir.path().join("prefix");
