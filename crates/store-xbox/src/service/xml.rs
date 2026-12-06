@@ -49,6 +49,11 @@ pub async fn parse_message(
             let result = crate::service::store_license::handle(context, &buffer).await;
             Ok(quick_xml::se::to_string(&result)?.into_bytes())
         }
+        XodusMessageType::StoreUserStoreIdRequest => {
+            // Collections/purchase ID keys are minted by Microsoft, never here.
+            let result = crate::service::user_store_id::handle(context, &buffer).await;
+            Ok(quick_xml::se::to_string(&result)?.into_bytes())
+        }
         XodusMessageType::MsaTokenRequest => {
             tracing::debug!("Raw buffer: {buffer:?}");
             let string_buf = std::str::from_utf8(&buffer)?;
