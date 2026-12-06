@@ -17,6 +17,9 @@ The rules are documented in AGENTS.md ("Deterministic offline testing and PR met
 - Non-draft pull requests touching UI source paths without a screenshot or
   recording in the PR body emit a non-blocking warning unless labeled
   ``no-visual-change``.
+- Any key added, modified, or removed in ``crates/*/locales/en.json`` must keep
+  all 19 ``<lang>.json`` catalogs in that crate synchronized with matching
+  ``{placeholder}`` tokens.
 
 Bot branches (Dependabot, Renovate) are exempt from the branch, body,
 diff-size, and large-file rules.
@@ -68,6 +71,28 @@ LARGE_PR_LABEL_COLOR = "fbca04"
 LARGE_PR_LABEL_DESCRIPTION = "Pull request adds more than 1,500 lines across *.rs files"
 LARGE_RS_WARN_LINES = 800
 NO_VISUAL_CHANGE_LABEL = "no-visual-change"
+LOCALE_CODES = (
+    "en",
+    "cs",
+    "de",
+    "es",
+    "fr",
+    "it",
+    "nl",
+    "pl",
+    "pt",
+    "pt_BR",
+    "ro",
+    "sv",
+    "tr",
+    "ru",
+    "uk",
+    "ja",
+    "ko",
+    "zh_Hans",
+    "zh_Hant",
+)
+PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)\}")
 GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 HTTP_TIMEOUT_SECS = 30
 
@@ -439,9 +464,172 @@ def check_ui_screenshots(
         f"This PR touches UI files ({sample}) without a screenshot or recording in the PR body. "
         "Attach dark and light screenshots across affected aspect ratios (16:9, 21:9, 16:10, "
         "32:9, and narrow viewports; for example via "
-        "website/scripts/screenshots/pr_shot.sh --preset matrix; see AGENTS.md) "
+        "website/scripts/screenshots/pr_shot.sh --preset matrix target/quick/irori irori://library /tmp/irori-shots; see AGENTS.md) "
         f"or add the '{NO_VISUAL_CHANGE_LABEL}' label if there is no visual change."
     ]
+
+
+def _placeholders(text: str) -> set[str]:
+    return set(PLACEHOLDER_RE.findall(text))
+
+
+def check_i18n_catalog_parity(
+    crate_locales_dir: str,
+    base_en: Mapping[str, object],
+    head_catalogs: Mapping[str, Mapping[str, object] | None],
+    *,
+    locales: Iterable[str] = LOCALE_CODES,
+) -> list[str]:
+    """Verify touched or removed keys in ``en.json`` stay synchronized across all 19 locales."""
+    problems: list[str] = []
+    locale_list = tuple(locales)
+    head_en = head_catalogs.get("en")
+    if head_en is None:
+        return [f"{crate_locales_dir}/en.json: missing or invalid JSON catalog."]
+
+    touched_keys = sorted(k for k, v in head_en.items() if base_en.get(k) != v)
+    removed_keys = sorted(k for k in base_en if k not in head_en)
+    if not touched_keys and not removed_keys:
+        return []
+
+    for code in locale_list:
+        cat = head_catalogs.get(code)
+        if cat is None:
+            problems.append(
+                f"{crate_locales_dir}/{code}.json: missing or invalid JSON catalog while "
+                f"{crate_locales_dir}/en.json changed."
+            )
+            continue
+
+        missing = [
+            k
+            for k in touched_keys
+            if not isinstance(cat.get(k), str) or not str(cat.get(k)).strip()
+        ]
+        if missing:
+            sample = ", ".join(missing[:5])
+            if len(missing) > 5:
+                sample += f" (+{len(missing) - 5} more)"
+            problems.append(
+                f"{crate_locales_dir}/{code}.json is missing non-empty translations for touched "
+                f"English key(s): {sample}. Update all 19 locale files per AGENTS.md."
+            )
+
+        if code == "en":
+            continue
+
+        orphans = [k for k in removed_keys if k in cat]
+        if orphans:
+            sample = ", ".join(orphans[:5])
+            if len(orphans) > 5:
+                sample += f" (+{len(orphans) - 5} more)"
+            problems.append(
+                f"{crate_locales_dir}/{code}.json still contains key(s) removed from en.json: {sample}."
+            )
+
+        bad_placeholders = [
+            k
+            for k in touched_keys
+            if isinstance(cat.get(k), str)
+            and isinstance(head_en.get(k), str)
+            and _placeholders(str(cat[k])) != _placeholders(str(head_en[k]))
+        ]
+        if bad_placeholders:
+            sample = ", ".join(bad_placeholders[:5])
+            if len(bad_placeholders) > 5:
+                sample += f" (+{len(bad_placeholders) - 5} more)"
+            problems.append(
+                f"{crate_locales_dir}/{code}.json has mismatched '{{placeholder}}' tokens vs en.json "
+                f"for key(s): {sample}."
+            )
+
+    return problems
+
+
+def _git_read_json_dict(
+    root: Path, rev: str, rel_path: str
+) -> tuple[bool, dict[str, object] | None]:
+    """Return ``(exists, parsed_dict_or_none)`` for ``rev:rel_path``."""
+    proc = subprocess.run(
+        ["git", "show", f"{rev}:{rel_path}"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return False, None
+    try:
+        parsed = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return True, None
+    if not isinstance(parsed, dict):
+        return True, None
+    return True, parsed
+
+
+def git_i18n_parity_problems(
+    base_sha: str,
+    head_sha: str,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Check 19-locale parity for any ``crates/*/locales/en.json`` changed in ``base_sha...head_sha``."""
+    root = (repo_root or Path.cwd()).resolve()
+    diff_proc = subprocess.run(
+        [
+            "git",
+            "diff",
+            "--name-only",
+            f"{base_sha}...{head_sha}",
+            "--",
+            "crates/*/locales/en.json",
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    en_paths = sorted({ln.strip() for ln in diff_proc.stdout.splitlines() if ln.strip()})
+    if not en_paths:
+        return []
+
+    mb_proc = subprocess.run(
+        ["git", "merge-base", base_sha, head_sha],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    base_rev = mb_proc.stdout.strip() if mb_proc.returncode == 0 and mb_proc.stdout.strip() else base_sha
+
+    problems: list[str] = []
+    for en_rel in en_paths:
+        locales_dir = Path(en_rel).parent.as_posix()
+        en_exists_head, head_en = _git_read_json_dict(root, head_sha, en_rel)
+        if not en_exists_head:
+            any_other = any(
+                _git_read_json_dict(root, head_sha, f"{locales_dir}/{code}.json")[0]
+                for code in LOCALE_CODES
+                if code != "en"
+            )
+            if not any_other:
+                continue
+        base_exists, base_en = _git_read_json_dict(root, base_rev, en_rel)
+        if not base_exists or base_en is None:
+            base_en = {}
+
+        head_catalogs: dict[str, Mapping[str, object] | None] = {"en": head_en}
+        for code in LOCALE_CODES:
+            if code == "en":
+                continue
+            _, parsed = _git_read_json_dict(root, head_sha, f"{locales_dir}/{code}.json")
+            head_catalogs[code] = parsed
+
+        problems.extend(
+            check_i18n_catalog_parity(locales_dir, base_en, head_catalogs)
+        )
+
+    return problems
 
 
 def git_changed_files(
@@ -753,6 +941,7 @@ def main(argv: list[str]) -> int:
     for warning in check_large_pr(rs_added, bot=bot):
         print(f"{warn_prefix}{warning}")
     if not bot and args.base_sha and args.head_sha:
+        problems.extend(git_i18n_parity_problems(args.base_sha, args.head_sha))
         for warning in git_large_rs_warnings(args.base_sha, args.head_sha):
             print(f"{warn_prefix}{warning}")
         for warning in check_ui_screenshots(
