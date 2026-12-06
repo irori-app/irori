@@ -93,6 +93,11 @@ OPTIONAL_LINK_DOCS = (
     *OPTIONAL_NORMATIVE_DOCS,
 )
 
+# Build-time generated files documented in release/QA prose that are not tracked in Git.
+GENERATED_REPO_PATHS = frozenset({
+    "packaging/flatpak/cargo-sources.json",
+})
+
 REPO_PATH_PREFIXES = (
     "crates/",
     "packaging/",
@@ -603,6 +608,13 @@ def verify_repo_path_candidate(
         wants_dir = expanded.endswith("/")
         clean = expanded.rstrip("/")
         if not clean:
+            continue
+        if clean in GENERATED_REPO_PATHS:
+            parent_dir = (root / clean).parent
+            if not parent_dir.is_dir():
+                problems.append(
+                    f"{rel_doc}:{line_no}: parent directory '{parent_dir.relative_to(root).as_posix()}' for generated path `{expanded}` does not exist"
+                )
             continue
         target = root / clean
         if not target.exists():

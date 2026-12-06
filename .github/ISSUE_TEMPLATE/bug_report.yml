@@ -106,7 +106,7 @@ body:
     attributes:
       label: Relevant log excerpt
       description: |
-        Paste relevant lines from `data/logs/irori.log` (or `crash-*.txt`) inside Irori's data directory.
+        Paste relevant lines from `logs/irori.log`, `logs/crash-*.txt`, or per-game `logs/games/<runner>-<app>.log` inside Irori's data directory.
         Review logs before posting, redact personal paths or usernames if desired, and strip any tokens, cookies, or secrets.
       render: text
   - type: checkboxes

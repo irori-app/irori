@@ -66,8 +66,8 @@ These directories sit in `[workspace].exclude` in root `Cargo.toml` so upstream 
 | --- | --- | --- |
 | `crates/gpui-pre-windows` | `gpui-pre-windows` | Patched GPUI Windows DirectX backend (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre-windows/PATCHES.md`) |
 | `crates/gpui-pre-linux` | `gpui-pre-linux` | Patched GPUI Linux Wayland/X11/Vulkan backend (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre-linux/PATCHES.md`) |
-| `crates/gilrs` | `gilrs` | Patched `gilrs` gamepad library (`0.11.2`, MIT; idle force-feedback sleep delta in `crates/gilrs/PATCHES.md`) |
-| `crates/gilrs-core` | `gilrs-core` | Patched `gilrs-core` Windows, macOS, and Linux gamepad backends (`0.6.8`, MIT; delta in `crates/gilrs-core/PATCHES.md`) |
+| `crates/gilrs` | `gilrs` | Patched `gilrs` gamepad library (`0.11.2`, Apache-2.0 OR MIT plus bundled `SDL_GameControllerDB` under Zlib in [`crates/gilrs/SDL_GameControllerDB/LICENSE`](../crates/gilrs/SDL_GameControllerDB/LICENSE); idle force-feedback sleep delta in `crates/gilrs/PATCHES.md`) |
+| `crates/gilrs-core` | `gilrs-core` | Patched `gilrs-core` Windows, macOS, and Linux gamepad backends (`0.6.8`, Apache-2.0 OR MIT; delta in `crates/gilrs-core/PATCHES.md`) |
 | `fuzz/` | `irori-fuzz` | Isolated nightly `cargo-fuzz` workspace for untrusted binary/text parsers ([fuzz/README.md](../fuzz/README.md)) |
 
 ### Store Registration Order (`crates/irori/src/stores.rs`)
@@ -76,7 +76,7 @@ These directories sit in `[workspace].exclude` in root `Cargo.toml` so upstream 
 
 ## 2. Workspace Crate Dependency DAG
 
-Every active workspace crate in root `Cargo.toml` appears in Graph 1 below (verified bidirectionally by `.github/scripts/check_agent_docs.py`).
+Every active workspace crate in root `Cargo.toml` appears in Graph 1 below (verified bidirectionally by `.github/scripts/check_agent_docs.py`). Solid arrows (`-->`) denote compile-time `Cargo.toml` dependencies; the single dotted arrow (`-.->`) denotes runtime `DynStore` trait-object injection without a compile-time dependency.
 
 ```mermaid
 flowchart TD
@@ -192,12 +192,20 @@ flowchart TD
     Ui -- "models + focus_zones + hooks" --> FeatManage
     Ui -- "models + focus_zones + hooks" --> FeatBp
     Ui -- "models + focus_zones + hooks" --> FeatSettings
-    FeatBp -. "gamepad + overlay::support" .-> FeatSettings
+    FeatBp -- "gamepad + overlay::support" --> FeatSettings
+    Core --> FeatLib
+    Core --> FeatGame
+    Core --> FeatManage
+    Core --> FeatBp
+    Core --> FeatSettings
     Services --> FeatLib
     Services --> FeatGame
     Services --> FeatManage
     Services --> FeatBp
     Services --> FeatSettings
+    RecompApi --> FeatGame
+    RecompApi --> FeatManage
+    RetroApi --> FeatManage
     Domain --> FeatLib
     Domain --> FeatGame
     Domain --> FeatManage
@@ -208,6 +216,12 @@ flowchart TD
     StoreAdapters --> FeatManage
     StoreAdapters --> FeatSettings
 
+    Core --> AppBin
+    Secrets --> AppBin
+    Runtime --> AppBin
+    Engines --> AppBin
+    Extras --> AppBin
+    Ui --> AppBin
     FeatLib --> AppBin
     FeatGame --> AppBin
     FeatManage --> AppBin
@@ -215,7 +229,7 @@ flowchart TD
     FeatSettings --> AppBin
     StoreAdapters --> AppBin
     BackendFacade --> AppBin
-    SignInBin -. "separate process on Linux; linked on macOS/Windows" .-> AppBin
+    SignInBin -- "linked on macOS/Windows; separate process on Linux" --> AppBin
 ```
 
 ## 3. Reactive UI, `irori-io` Runtime, `DynStore`, and `EventBus` Loop

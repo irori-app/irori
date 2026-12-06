@@ -35,4 +35,4 @@ Platforms and viewports verified (and any not verified directly): <!-- Linux (Wa
 
 ## Screenshots
 
-<!-- Required when UI or UX changed: attach before-and-after light and dark captures across affected aspect ratios (`website/scripts/screenshots/pr_shot.sh --preset matrix` in an isolated IRORI_HOME; never commit PNGs). Delete this section only for non-UI PRs. -->
+<!-- Required when UI or UX changed: attach before-and-after light and dark captures across affected aspect ratios (`website/scripts/screenshots/pr_shot.sh --preset matrix target/quick/irori irori://library /tmp/irori-shots` in an isolated IRORI_HOME; never commit PNGs, and if opening via `gh pr create --draft` from CLI, list the `/tmp/...` screenshot paths for a human reviewer to attach before marking ready for review). Delete this section only for non-UI PRs. -->

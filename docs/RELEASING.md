@@ -53,7 +53,7 @@ Attach a copy of this checklist to every GitHub release note, marking each physi
 - [ ] `python3 -m unittest discover -s packaging -p "test_*.py"`
 - [ ] `python3 -m unittest discover -s .github/scripts -p "test_*.py"` and `python3 .github/scripts/check_agent_docs.py`
 - [ ] `appstreamcli validate --pedantic --explain packaging/linux/app.irori.Irori.metainfo.xml`
-- [ ] `flatpak-builder-lint appstream packaging/linux/app.irori.Irori.metainfo.xml` and `flatpak-builder-lint manifest packaging/flatpak/app.irori.Irori.yml`
+- [ ] `flatpak-builder-lint appstream packaging/linux/app.irori.Irori.metainfo.xml` and `flatpak-builder-lint manifest packaging/flatpak/app.irori.Irori.yml` (in a clean checkout, generate `packaging/flatpak/cargo-sources.json` from `Cargo.lock` with `flatpak-cargo-generator.py` first as in `.github/workflows/release.yml`, then remove the untracked JSON afterward)
 - [ ] `sha256sum -c SHA256SUMS` and `gh attestation verify <artifact> --repo irori-app/irori`
 
 ### Physical hardware smoke matrix
