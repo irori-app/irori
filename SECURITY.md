@@ -39,7 +39,7 @@ Store credentials, refresh tokens, session cookies, and third-party API keys (IG
 
 ## Memory Safety Guarantees
 
-Every first-party crate that does not call OS FFI directly (42 of 48 workspace crates — covering all store APIs, store adapters, UI features, runtime orchestration, mod staging, cryptography wrappers, archive handlers, script interpreters, PE header readers, and credential vaults) prohibits `unsafe` Rust code at compile time by default via `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml` (only the 6 OS FFI crates — `core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui` — opt out for audited OS calls), and `[workspace.lints.clippy]` enforces `unwrap_used = "deny"` across all 48 crates in production code:
+Every first-party crate that does not call OS FFI directly (42 of 49 active workspace crates, covering store APIs, store adapters, UI features, runtime orchestration, mod staging, cryptography wrappers, archive handlers, script interpreters, PE header readers, and credential vaults) prohibits `unsafe` Rust code at compile time via `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml`. Across the 49 active workspace crates (48 first-party crates plus vendored `crates/comet`), only the 6 audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`) opt out for OS calls, and `[workspace.lints.clippy]` enforces `unwrap_used = "deny"` across all 48 first-party crates in production code:
 
 - `crates/amazon` (`crates/amazon/src/lib.rs`)
 - `crates/app-update` (`crates/app-update/src/lib.rs`)

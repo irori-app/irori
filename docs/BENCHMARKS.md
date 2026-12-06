@@ -7,9 +7,7 @@ so anyone can check them.
 
 Measured on 25 November 2026 on CachyOS (Linux `7.3.5-2-cachyos-bore`, KDE Plasma
 on Wayland) with an AMD Radeon RX 9070 XT (`radv`, Mesa `26.3.1-arch3.5`) using
-the `irori 1.1.0` release binary (`/usr/bin/irori`, `108.1 MB`). This run uses
-the `1.1.0` release binary as the pre-v1.3 baseline and should be re-run once
-`v1.3.0` is tagged.
+the `irori 1.1.0` release binary (`/usr/bin/irori`, `108.1 MB`).
 
 Each scenario ran 2 rounds with `--settle 45` and `--idle 30` (`compare.py`
 strips host overlay environment variables such as `MANGOHUD` so FPS HUD polling

@@ -1,121 +1,112 @@
 # AGENTS.md
 
-Root engineering contract for humans and coding agents working on Irori. Read this file before your first change, then load the relevant on-demand doc from the routing table below.
+Canonical engineering rulebook for humans and AI coding agents working on Irori (`Rust 1.95+`, edition `2024`, `gpui-kit = "0.8.0"`). Source code on disk is ground truth whenever prose and code disagree.
 
-Irori is a native Rust (edition 2024, Rust 1.95+) game launcher for Linux, macOS, and Windows built with GPUI through GPUI Kit (`gpui-kit = "0.8.0"`).
+## Pre-Coding Inspection Protocol
 
-## Product vision: Click-and-Play first
+Complete these checks before writing or modifying a single line of code:
 
-Irori's goal is a lightweight, fast, modern, feature-rich native launcher built around 1-click play and 1-click recovery.
+1. Read the target module and its `Cargo.toml` first. Directory names and Cargo package names differ across the workspace (`crates/store-epic` is `irori-epic`, `crates/epic` is `irori-epic-api`, `crates/launchers` is `irori-launchers-data`, and `crates/feature-{library,game,manage,settings,bigpicture}` are `irori-{library,game,manage,settings,bigpicture}`). Always pass the package name from `Cargo.toml` or `docs/ARCHITECTURE.md` to `cargo -p`.
+2. Verify GPUI and GPUI Kit signatures directly in `~/.cargo/registry/src/index.crates.io-*/{gpui-kit-0.8.0,gpui-component-0.8.0,gpui-base-0.8.0,gpui-pre-0.3.9}` before calling any component, trait, or style method. Never guess or invent `gpui-kit` APIs.
+3. Read `crates/core/src/{store,events,paths,settings,process,fs_guard}.rs` before modifying backend services, store adapters, launch logic, persistence, or deletion flows.
+4. Read `crates/ui/src/{style,surface,theme,i18n,models,hooks}.rs` before modifying GPUI views, dialogs, layouts, navigation, controller focus, or translations.
+5. Apply Irori's tie-breaker order whenever requirements compete: correctness and user-data safety > low hardware footprint > 1-click defaults and recovery > progressive disclosure for advanced settings.
+6. Automate safe defaults silently (installed Proton/Wine/umu builds, default prefix path, connected controllers, emulators, ROM folders, and drives with free space), and require an explicit 1-click user action for destructive operations, Lutris community install scripts (`Approvals` in `crates/scripts/src/consent.rs`), and large downloads.
 
-When goals compete, apply this tie-breaker order: correctness and user-data safety > lightweight speed > 1-click simplicity (sensible defaults) > maximum features under progressive disclosure.
+Load these secondary reference files only when your change touches their scope:
 
-Core pillars:
-
-1. Click-and-Play by default. Take the user from opening Irori to playing in the fewest clicks possible, ideally one click. Auto-detect safe defaults (installed Proton, Wine, or umu runtime, default prefix path, connected controllers, emulators, ROMs, and an install drive with free space) instead of asking for manual setup. When something is missing or fails, explain it in plain language and offer a direct 1-click recovery button right where the user sees the message.
-2. Maximum features without visual clutter. Deliver broad capabilities (stores, emulators, Wine/Proton/umu, cloud and Ludusavi saves, mods, ReShade/MangoHud, overlay, Big Picture, Sunshine/Steam shortcuts, and controller tools) so most users never need advanced settings while power users find every knob under progressive disclosure, settings search, and per-game overrides with 1-click reset.
-3. Lightweight, native, instant speed as UX. Keep startup fast, scrolling smooth across large libraries, idle CPU at zero, and memory bounded. No feature justifies embedding a web engine, running polling loops, or blocking the UI thread.
-4. Clean, modern craft across every screen shape. Make Irori feel like a contemporary native app across light and dark themes, desktop windows, and Big Picture with controllers, designed from day one for 16:9, 21:9 ultrawide, 16:10 portable/laptop, 32:9 super-ultrawide, and narrow/half-screen tiling viewports. Let game artwork carry the color while surrounding chrome stays calm, uncluttered (zero card-in-card cages, button walls, or decorative non-interactive badges), and legible in long translations.
-
-Automation safety boundary:
-
-- Automate silently by default: picking the best already-installed runtime, choosing the default prefix path, detecting controllers, emulators, and ROMs, applying safe known game fixes, and pre-selecting a drive with free space.
-- Require an explicit 1-click user action (never silent): destructive actions (uninstall, delete prefix, overwrite saves), third-party install scripts (Lutris `Approvals` consent plan), and heavy downloads (show a direct 1-click button such as "Install Proton" rather than downloading hundreds of megabytes in the background).
-
-1-Click UX Litmus Test (apply before designing or implementing any feature, dialog, setting, or error state):
-
-1. Can we cut clicks or manual steps between the user and playing?
-2. Can Irori auto-detect or pick a safe default instead of asking the user?
-3. If something is missing or fails, does the message give a plain-language explanation and a direct 1-click fix?
-4. Does the screen stay clean, modern, and fast across 16:9, 21:9, 16:10, 32:9, and narrow viewports, with one primary CTA per region, semantic mode/filter controls, and expert knobs tucked under progressive disclosure?
-
-## Verification commands
-
-Run all commands from the repository root:
-
-| Task | Command |
+| Reference | Read before changing |
 | --- | --- |
-| Format check | `cargo fmt --all -- --check` |
-| Lint (CI parity) | `cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings` |
-| Full test suite | `cargo test --locked --workspace --no-fail-fast --profile ci` (wrap in `xvfb-run -a` on headless Linux) |
-| Fast local build | `cargo build --locked --profile quick -p irori` |
-| Sign-in helper (Linux) | `cargo build --locked --profile quick -p irori-sign-in` (build for the same profile as `irori`) |
-| Profile with symbols | `cargo build --locked --profile profiling -p irori` |
-| Single crate check/test | `cargo test -p <package>` (directory names differ from package names; see `docs/ARCHITECTURE.md`) |
-| Packaging tests | `python3 -m unittest discover -s packaging -p "test_*.py"` |
-| Dependency & license policy | `cargo deny check` (`deny.toml`) |
-| PR & doc rule tests | `python3 -m unittest discover -s .github/scripts -p "test_*.py"` |
-| Agent docs & graph sync | `python3 .github/scripts/check_agent_docs.py` |
-| PR naming, body & size check | `python3 .github/scripts/pr_rules.py --title "<type>(<scope>): <summary>" --head <type>/<kebab-name> --base-sha origin/main --head-sha HEAD --body-file <file>` |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Workspace crate table (49 active + 3 `[patch.crates-io]` crates), dependency DAG, or reactive UI/EventBus flow |
+| [SECURITY.md](SECURITY.md) | External network hosts, local sockets, `unsafe_code = "forbid"` crate boundaries, `irori-secrets`, `fs_guard`, or helper binaries |
+| [fuzz/README.md](fuzz/README.md) | Untrusted-input parsers (`pe_parse`, `torrent_meta`, `scripts_parse`, `rich_text_html`, `archive_guard`, `playnite_litedb`) |
 
-## Core architectural invariants
+## Architecture and Module Boundaries
 
-1. Never link WebKitGTK or GTK3 into `irori` on Linux, and never embed a web engine inside Irori's main window. Keep `irori-sign-in` as a separate process with a stable command line.
-2. Keep `[lints] workspace = true` intact so `[workspace.lints.rust] unsafe_code = "forbid"` stays enforced across 42 of 48 crates (`SECURITY.md` lists every crate). Only the 6 OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, `ui`) opt out for audited OS API calls with a `// SAFETY:` comment.
-3. Preserve strict crate layering: protocol crates never depend directly on `irori-core`, `irori-services` talks to stores only through `DynStore`, and feature crates never depend on each other (except `irori-settings` reading `irori-bigpicture` gamepad and overlay support tables; cross-feature UI flows use `irori_ui::hooks` and shell routing).
-4. Use theme tokens (`cx.theme().*`) and `rem` helpers only. Never use raw colors, and never use `px(...)` except for hairlines and art. Never invent `gpui-kit` APIs; verify against `~/.cargo/registry/src/index.crates.io-*/{gpui-kit-0.8.0,gpui-component-0.8.0,gpui-base-0.8.0,gpui-pre-0.3.9}`.
-5. Put every new or changed user-facing UI string in `crates/<crate>/locales/en.json` using intent-based keys with `t()`/`t_args()` and matching `{placeholder}` names. English is the source catalog and runtime fallback; updating the other 18 locales is optional in code PRs and flows through Weblate or `i18n` PRs (`docs/TRANSLATING.md`). Each crate's i18n tests reject missing English keys, orphan non-English keys, blank strings, and placeholder mismatches.
-6. Never rename Heroic-compatible settings keys (including existing typos like `enviromentOptions`), never delete files recursively without `fs_guard::ensure_deletable`, and never write credentials outside `irori-secrets`.
-7. Never enable `gpui-kit`'s `test-support` feature (it conflicts with `gpui-pre`); use `gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }` as a dev-dependency.
-8. Keep vendored crates (`crates/comet`, `crates/gpui-pre-windows`, `crates/gpui-pre-linux`, `crates/gilrs-core`) out of workspace lints and in lockstep with their `PATCHES.md` or `README.md`.
+### Five-layer workspace DAG (49 active crates)
 
-## Code efficiency and transparency contract
+Dependencies flow strictly downward across five layers (full table and Mermaid DAG in `docs/ARCHITECTURE.md`):
 
-Mandatory for all new code:
+1. Foundation: `irori-secrets` (`crates/secrets`) and `irori-core` (`crates/core`) have zero internal workspace dependencies; `irori-depot` (`crates/depot`) depends only on `irori-core`.
+2. Protocol, archive, and companion crates: `crates/{epic,gog,amazon,itch,steam,retroachievements,xbox,msstore,msixvc,recomp,comet,gog-galaxy,launchers}`. Protocol crates never depend on `irori-core`, `Paths`, `EventBus`, settings, or UI crates; callers pass endpoints, HTTP clients, and token callbacks explicitly.
+3. Domain and runtime engines: `crates/{runtime,engines,scripts,mods,reshade,app-update,ludusavi,sunshine,web-downloads,file-achievements,sync,troubleshoot,extras}`. Domain crates never depend on concrete store adapters (`crates/store-*`) or UI crates.
+4. Store adapters and backend facade: `crates/store-{epic,gog,amazon,zoom,itch,xbox,steam,launchers,emulation,recomp,sideload}` implement `irori_core::Store` and expose offline test constructors (`with_paths`, `with_endpoints`, `with_layout`). `irori-services` (`crates/services`) drives stores strictly through `DynStore = Arc<dyn Store>`, and multi-account wrapping (`MultiAccountStore`) happens only in `crates/irori/src/stores.rs`.
+5. UI bridge, features, and binaries: `irori-ui` (`crates/ui`), feature crates `crates/feature-{library,game,manage,settings,bigpicture}`, desktop shell `irori` (`crates/irori`), and standalone sign-in helper `irori-sign-in` (`crates/sign-in`). Feature crates never depend on each other except `irori-settings` reading `irori_bigpicture::gamepad` and `irori_bigpicture::overlay::support`; cross-feature flows use `irori_ui::hooks` and shell events.
+6. Never link WebKitGTK or GTK3 into `irori` on Linux, and never embed a web engine in Irori's main window.
 
-1. Zero panics in production. `[workspace.lints.clippy]` enforces `unwrap_used = "deny"` across all 48 crates; also forbid `.expect()`, unchecked slice indexing (`[i]`), and raw UTF-8 byte slicing (`&s[a..b]`, `split_at`; use `.get(a..b)` or `.char_indices()`) outside `#[cfg(test)]`. Return `Result`/`Option` with actionable user-facing errors (`.context(...)` / `.with_context(...)`, formatted with `{e:#}`) and log unexpected failures with `tracing::warn!` instead of silent `let _ = ...`.
-2. Event-driven OS primitives over polling. Prefer `pidfd_open`/poll, async channels, `notify`, and wakeups. Keep idle CPU at zero and never run blocking filesystem, network, keyring, or subprocess calls on the GPUI UI thread (use `irori_ui::run` or `backend.spawn_blocking`).
-3. GPUI render discipline. Never run I/O, `Regex::new`, or full-library re-sorting or cloning inside `Render::render`. Pre-compute derived state on model or revision change (`cx.observe`) and virtualize lists past ~50 items.
-4. Bounded resources and clean cancellation. Every in-memory or GPU cache must have an explicit size cap or TTL (LRU). Every async `Task` and child process must cancel or clean up on `Drop`. Every HTTP, TCP, or WebSocket call must have an explicit timeout and `MAX_*_BYTES` cap.
-5. Network, disk, and subprocess transparency. Any new external domain, path outside `Paths`, or spawned helper must update `SECURITY.md` in the same PR. Opt-in integrations stay strictly lazy (zero startup network calls). Never log tokens, cookies, passwords, or API keys.
-6. Dependency diet. Check `std` and existing workspace crates before adding any crate to `Cargo.toml`. Declare shared crates in `[workspace.dependencies]` with minimal features, keep `deny.toml` (`cargo deny check`) green, and justify every new dependency (license, size, maintenance) in the PR description.
-7. File size, submodule splits, and lint hygiene. Split `.rs` modules before they grow past roughly 600 to 800 lines using a thin `<module>.rs` facade plus `<module>/*.rs` submodules, and place `#[cfg(test)] mod tests;` in `<module>/tests.rs` for modules past roughly 300 lines. `.github/scripts/check_agent_docs.py` hard-enforces an 800-line ceiling for new non-test `.rs` modules and the ratchet in `.github/scripts/large_rs_baseline.json` (never grow past baseline, and remove a file's baseline entry as soon as a split brings it to 800 lines or fewer). Keep PRs focused and reviewable (PRs adding more than 1,500 lines across `*.rs` files are tagged `large-pr` automatically without blocking CI), and run `check_agent_docs.py` whenever adding, splitting, moving, or renaming files or crates. Workspace lints enforce `unsafe_code = "forbid"` by default, deny `dbg_macro`, `todo`, `unimplemented`, and `unwrap_used`, and warn on `large_futures` (`future-size-threshold = 12288` in `clippy.toml` so Linux catches borderline futures with `Box::pin(...)` before Windows MSVC crosses 16 KiB) and `needless_collect`. Every new `#[allow(dead_code)]` or `#[allow(clippy::...)]` requires an inline justification comment.
-8. Offline cross-platform tests. Every bug fix requires a regression test that fails without the fix. Never touch the real network, real user accounts, real keyring, or `$HOME` (use `tempfile` and `Paths::init(Paths::under(tmp))`). Keep every change building and passing tests on Linux, macOS, and Windows CI, including `packaging/test_*.py` (gate OS-specific shell scripts, symlinks, or tool checks with `sys.platform`, `os.name`, and `shutil.which`) and `cfg!(windows)` / `#[cfg(windows)]` branches (never inspect host `SystemRoot` or host registry when scanning a Wine or Proton prefix). Tests sharing `Paths::init` files (such as `userdata.json`) or process-global state must serialize mutations, clean up on `Drop`, and never depend on local CPU speed against background workers.
+### Correctness, safety, and module hygiene invariants
 
-## On-demand documentation
+- Filter `!game.is_dlc` everywhere full games are counted, listed, or summed for playtime (`store.games()` includes DLC entries, and Epic mirrors base-game playtime onto DLC records).
+- Inspect every `releaseInfo` entry on Epic titles rather than index `0` alone.
+- Return `irori_core::SessionExpired` only on authoritative HTTP `400` or `401` rejections from a store token endpoint, never on timeouts, DNS errors, or `5xx` responses, so transient outages never sign users out or drop cached libraries.
+- Keep launch environment composition pure and cross-OS testable via `compose_env` and `wine_env_for` in `crates/runtime/src/env.rs` (gating Linux-only variables by `HostPlatform`, shared with `preview_launch`).
+- Build bubblewrap arguments purely via `bwrap_args` in `crates/runtime/src/sandbox.rs`, returning `SandboxUnavailable` if `iroriSandbox` is enabled and bubblewrap cannot run.
+- Keep `[lints] workspace = true` on all 42 non-FFI first-party crates (`unsafe_code = "forbid"`, `unwrap_used = "deny"`, `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`). Only the 6 audited OS FFI crates (`crates/{core,feature-bigpicture,irori,services,sign-in,ui}`) allow `unsafe` blocks, each requiring a `// SAFETY:` justification.
+- Outside `#[cfg(test)]`, forbid `.unwrap()`, `.expect()`, unchecked slice indexing (`[i]`), and raw UTF-8 byte slicing (`&s[a..b]`, `split_at`; use `.get(a..b)` or `.char_indices()`).
+- Propagate errors with `anyhow::Context` (`{e:#}`), log unexpected recoverable failures with `tracing::warn!` instead of silent `let _ = ...`, and justify any `#[allow(...)]` attribute inline.
+- Preserve Heroic-compatible camelCase settings keys (including `enviromentOptions`) and mark new serde fields `#[serde(default)]`.
+- Persist JSON state atomically via `crates/core/src/json_store.rs`, and store all tokens, cookies, passwords, and API keys exclusively via `irori-secrets` (`crates/secrets/src/lib.rs`), stripping URLs from `reqwest` errors via `without_url` and never logging secrets.
+- Validate every recursive directory deletion with `fs_guard::ensure_deletable` (`crates/core/src/fs_guard.rs`), and sanitize untrusted archive entries with `archive_guard` and path segments with `paths::sanitize`.
+- Split `.rs` files before 600 to 800 lines into a thin `<module>.rs` facade plus `<module>/*.rs` submodules (`<module>/tests.rs` past ~300 lines). `.github/scripts/check_agent_docs.py` enforces an 800-line ceiling on new production `.rs` files and the ratchet in `.github/scripts/large_rs_baseline.json` (remove an entry as soon as a split brings it to 800 lines or fewer).
+- Check `std` and existing workspace crates before adding dependencies to `[workspace.dependencies]`, and keep `deny.toml` (`cargo deny check`) green.
+- Keep vendored crates (`crates/{comet,gpui-pre-windows,gpui-pre-linux,gilrs-core}`) in sync with their `PATCHES.md` or `README.md` and `THIRD-PARTY-NOTICES.md`.
+- Update `SECURITY.md` in the same PR whenever adding external domains, local listeners, paths outside `Paths`, or helper subprocesses.
 
-Load only the document or skill that matches your task:
+## Runtime Efficiency and Low Hardware Footprint
 
-| Document | Read when changing |
+- Prefer event-driven OS and kernel primitives over polling: use `pidfd_open(2)` with `poll(2)` on Linux (`crates/core/src/process.rs`, `crates/services/src/follow.rs`, `crates/app-update/src/self_update.rs`), `notify` filesystem watchers, Tokio `Notify`/`watch`/`broadcast` channels, and blocking event readers (`crates/feature-bigpicture/src/gamepad/reader.rs`).
+- Keep idle CPU at 0%: never add idle polling loops or run periodic timers when no session, download, or enabled integration requires them. Opt-in integrations stay strictly lazy with zero startup network traffic.
+- Cache stable lookups and identifiers with clean invalidation on error rather than repeating expensive IPC, D-Bus, filesystem, or network round-trips on hot paths: reuse `irori_core::http::client()`, query local OS connectivity first (`ashpd::desktop::network_monitor::NetworkMonitor` on Linux and `GetNetworkConnectivityHint` on Windows in `crates/services/src/network.rs`), cache per-binary CLI probes (`gamescope_new_cli` in `crates/runtime/src/lib.rs`), and persist `(path, size, mtime)` caches for storage, screenshots, ROM scanning, and BIOS hashes.
+- Never run blocking or heavy work on the GPUI UI thread or inside `Render::render`: forbid `std::fs` (including `.exists()`, `.is_file()`, `.metadata()`, `read_to_string`), SQLite, OS keyring access, network calls, subprocesses, `Regex::new`, and full-library sorting or cloning on the UI thread.
+- Dispatch backend futures via `irori_ui::run` onto the `irori-io` Tokio runtime (`3` workers, `16` blocking threads in `crates/services/src/lib.rs`) or `backend.spawn_blocking`.
+- Never hold `parking_lot` lock guards across `.await` points.
+- Inside GPUI dialog callbacks (which run inside a window update), schedule follow-up window updates with `cx.defer` to avoid re-entrant `WindowHandle::update` failures.
+- Subscribe UI views to `Event::LibraryUpdated` through `models(cx)` (`crates/ui/src/models.rs`), never raw `Event::LibraryChanged`, and derive filtered or sorted view slices inside `cx.observe` callbacks keyed by revision rather than per frame.
+- Virtualize every list or grid past ~50 items (`v_virtual_list`, `List`, `DataTable`), cap concurrent image decodes (`MAX_DECODES = 2` in `crates/ui/src/art.rs`), and wrap art-heavy views in `LruImageCache::new(n, cx)`.
+- Release main-window state when hiding to the tray (`crates/irori/src/tray_hide.rs`), keep `Store::init` strictly disk-only, cancel tasks and child processes on `Drop`, enforce explicit timeouts and `MAX_*_BYTES` caps on network/archive/binary readers, and box large async futures (`Box::pin(...)`) within `future-size-threshold = 12288` (`clippy.toml`).
+
+## Responsive UI: Steam Deck (16:10), 16:9, and Ultrawide (21:9 / 32:9)
+
+- Use `gpui-kit = "0.8.0"` theme tokens (`cx.theme().*`) and `crates/ui/src/surface.rs` helpers (`surface`, `glass_panel`, `hairline`, `elevation_shadow`) backed by `assets/themes/irori.json` (`website/src/styles/global.css` for `website/` and HTML mockups).
+- Express spacing, sizing, and breakpoints in `rem` (`1 rem = 18 px` on desktop via `DESKTOP_INTERFACE_SCALE = 1.125` in `crates/ui/src/theme.rs`; `1 rem = 16 px * zoom` in Big Picture). Never use raw color literals, and never use `px(...)` except `1px` hairlines, `px(999.)` pill radii, and intrinsic artwork dimensions.
+- Always compute window dimensions from `irori_ui::style::visible_size(window)` and `visible_bounds(window)` (`crates/ui/src/style.rs`), which subtract the `20 px` per-side Linux client-side decoration shadow margin. Never size views, dialogs, or overlays from `window.viewport_size()`, and read modal dim from `theme::modal_dim`.
+- Steam Deck (`1280x800`, `16:10`, 100% to 200% scale, handheld viewing distance): auto-enter Big Picture when `XDG_CURRENT_DESKTOP=gamescope` or `SteamGamepadUI=1` (`crates/core/src/platform.rs`), keep primary interactive controls `>= 2.0 rem` tall and primary/body text `>= 0.8125 rem` (`13 px`), compact vertical chrome when usable height drops below `42.0 rem` (`COMPACT_BELOW = 40.0` in `crates/feature-bigpicture/src/layout/mod.rs`) with internal `overflow_y_scrollbar()` scrolling so footers and CTAs never clip, clamp dialog widths to `.min(vis.width - rem * 4.0)`, and collapse auxiliary desktop rails below `sidebar::NARROW_WINDOW_REM` (`68.0 rem` in `crates/irori/src/sidebar.rs`).
+- Standard `16:9` (`1920x1080`, `2560x1440`, `3840x2160`) and narrow/half-screen tiling windows (down to default `960x600` and minimum `800x540` in `crates/irori/src/placement.rs`): avoid card-in-card cages and button walls, keep at most one `.primary()` CTA per region, maintain WCAG contrast (`style::legible`: `4.5:1` text, `3:1` icons), and leave 30% to 40% horizontal label room for longer translations.
+- Ultrawide `21:9` (`2560x1080`, `3440x1440`) and super-ultrawide `32:9` (`5120x1440`): let multi-column grids, shelves, Master-Detail hubs, and Bento cards expand fluidly across `ULTRAWIDE_REM = 112.` and `SUPERWIDE_REM = 155.` (`crates/feature-game/src/page/mod.rs`) and `FOCUS_PAGE_MIN_REM = 50.0` (`crates/feature-library/src/layouts.rs`), preserve cover and hero aspect ratios with `ObjectFit` without stretching, and cap single-column forms and reading prose at `48` to `74 rem` so lines never stretch across ultrawide monitors.
+- Mark custom clickable elements `.keyboard_focusable(cx)` with a stable `id`, call `cx.propagate()` when arrow navigation crosses a list or grid edge so D-pad and keyboard focus never get trapped, and never bind `F24` (reserved by `crates/feature-bigpicture/src/gamepad/pointer.rs` for cursor hiding).
+- Pair flex text children with `.min_w_0()` + `.truncate()` and sibling icons/badges with `.flex_shrink_0()`, and run zero idle animations while honoring `irori_ui::style::reduce_motion(cx)`.
+- Preview non-trivial UI redesigns in `/tmp/irori-mockup-<slug>.html` across dark/light and `16:10`/`16:9`/`21:9`/`32:9`/narrow viewports before compiling Rust (never commit mockups or PNGs).
+
+## Localization Across All 19 Languages (i18n)
+
+- Irori ships 19 interface languages in `irori_ui::i18n::LANGUAGES` (`crates/ui/src/i18n.rs`), in exact registration order: `en`, `cs`, `de`, `es`, `fr`, `it`, `nl`, `pl`, `pt`, `pt_BR`, `ro`, `sv`, `tr`, `ru`, `uk`, `ja`, `ko`, `zh_Hans`, `zh_Hant`.
+- Seven crates own flat UTF-8 JSON catalogs (`2`-space indentation, no nested objects) with dedicated prefixes: `crates/ui/locales/*.json` (`ui.`), `crates/irori/locales/*.json` (`shell.`), `crates/feature-library/locales/*.json` (`library.`), `crates/feature-game/locales/*.json` (`game.`), `crates/feature-settings/locales/*.json` (`settings.`), `crates/feature-manage/locales/*.json` (`manage.`), and `crates/feature-bigpicture/locales/*.json` (`bigpicture.`).
+- Forbid hardcoded user-facing strings in Rust. Route every visible label, heading, button, tooltip, empty state, and error notice through `irori_ui::i18n::{t, t_args}` using intent-based keys (`game.uninstall.title`), complete sentences (never fragment concatenation), `_one` / `_other` keys for plurals, `snake_case` `{placeholder}` tokens, and unaltered brand/tool names (`Steam`, `GOG`, `Proton`, `Wine`, `DXVK`).
+- Every pull request that adds, edits, renames, or removes a UI translation key must update all **19 `<lang>.json` files** in that crate's `locales/` directory in the same PR with exact `{placeholder}` set parity across all 19 locales.
+- At runtime (`crates/ui/src/i18n.rs`), `resolve_locale` maps OS/BCP-47 tags (`pt-BR` to `pt_BR`, `zh-TW`/`zh-HK` to `zh_Hant`, `zh-CN` to `zh_Hans`) and falls back to `en.json` only for pre-existing untranslated legacy keys.
+- Verify all 19 catalogs across all 7 UI crates with `cargo test --locked -p irori-ui -p irori -p irori-library -p irori-game -p irori-manage -p irori-settings -p irori-bigpicture --profile ci`, which rejects invalid JSON, wrong `LANGUAGES` order, wrong prefixes, blank values, orphan non-English keys, missing `en.json` keys used in `src/`, and `{placeholder}` mismatches.
+
+## Verification Commands and Pull Request Gate
+
+Run verification from the repository root before opening or updating a pull request:
+
+| Check | Command |
 | --- | --- |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crates, layering, `irori-core`, `irori-services`, stores, shell, sign-in, engines, launchers, Steam, mods, ReShade/RenoDX/OptiScaler, Xbox, submodule splits, Rust/test/PR rules, and platform pitfalls |
-| [docs/GRAPHS.md](docs/GRAPHS.md) | Canonical Mermaid diagrams for workspace crate layering, reactive UI/Backend/EventBus flow, game launch pipeline, download/install/delete pipeline, and Rust 2018+ submodule splits |
-| [docs/UI_CONVENTIONS.md](docs/UI_CONVENTIONS.md) | GPUI / `gpui-kit = "0.8.0"` views, models, layout, themes, translucency, accessibility, tooltips, i18n, Big Picture, controllers, in-game overlay, and UI tests |
-| [DESIGN.md](DESIGN.md) | Brand and visual tokens (Irori Night/Day, website palette, typography, shape hierarchy) for HTML mockups, `website/`, and contrast audits |
-| [docs/TRANSLATING.md](docs/TRANSLATING.md) | `en.json`-first localization workflow, crate catalog namespaces, `{placeholder}` rules, and Hosted Weblate setup |
-| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Virtualization, LRU GPU and disk art caches, startup budget, runtime concurrency, build profiles, profiling with `--profile profiling`, and benchmarks |
-| [docs/PLATFORMS.md](docs/PLATFORMS.md) | OS paths, macOS layers, packaging (AppImage/Flatpak/NixOS/Portable), updates, Linux sandboxing, displays, power, and machine verification |
-| [docs/DESKTOP_THEMING.md](docs/DESKTOP_THEMING.md) | Window translucency, Omarchy/COSMIC/KDE integration, wallpaper palettes, `appearance.json`, accent colours, and font/size scaling |
-| [docs/OVERLAY_AND_CAPTURE.md](docs/OVERLAY_AND_CAPTURE.md) | Screenshots, trailers, replay buffer, clip/screenshot hotkeys, in-game overlay, achievement popups, and MangoHud |
-| [docs/RUNTIME_AND_STORES.md](docs/RUNTIME_AND_STORES.md) | Wine/Proton/umu paths, Linux/Windows GPU preferences and hiding, Steam/itch/Xbox/Playnite behavior, troubleshoot, mods, ReShade/RenoDX, storage, backups/sync, and Sunshine |
-| [docs/FEATURES.md](docs/FEATURES.md) | User-facing feature catalog (update when adding, changing, or removing visible capabilities) |
-| [docs/RELEASING.md](docs/RELEASING.md) | Release workflow, `SHA256SUMS`, SLSA attestations, and package channels (AUR, Homebrew, Scoop, winget, COPR, Flathub) |
-| [docs/RELEASE_QA.md](docs/RELEASE_QA.md) | Pre-release hardware QA checklist attached to release notes |
-| [docs/PROMPTING_PLAYBOOK.md](docs/PROMPTING_PLAYBOOK.md) | Context window management, model routing, XML prompt templates, multimodal screenshot verification, and diff audit checklist |
-| [SECURITY.md](SECURITY.md) | Threat model, credential storage, `unsafe_code = "forbid"` crates, `fs_guard`, script consent, and external network domains |
-| [fuzz/README.md](fuzz/README.md) | Untrusted-input parser fuzz targets (`pe_parse`, `torrent_meta`, `scripts_parse`, `rich_text_html`, `archive_guard`, `playnite_litedb`) |
+| Formatting | `cargo fmt --all -- --check` |
+| Workspace lints (CI parity) | `cargo clippy --locked --workspace --all-targets --profile ci -- -D warnings` |
+| Offline test suite | `xvfb-run -a cargo test --locked --workspace --no-fail-fast --profile ci` (omit `xvfb-run -a` on macOS, Windows, or active Linux displays; CI runs `cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci`) |
+| Fast local binaries | `cargo build --locked --profile quick -p irori -p irori-sign-in` (`--profile profiling` for `perf` or `heaptrack`) |
+| Dependency & license policy | `cargo deny check` |
+| Packaging regression tests | `python3 -m unittest discover -s packaging -p "test_*.py"` |
+| CI & PR guardrail tests | `python3 -m unittest discover -s .github/scripts -p "test_*.py"` |
+| Agent docs & Mermaid sync | `python3 .github/scripts/check_agent_docs.py` |
+| External host inventory | `python3 .github/scripts/check_security_domains.py` |
+| UI aspect-ratio captures | `website/scripts/screenshots/pr_shot.sh --preset matrix` (isolated `IRORI_HOME`; attach dark/light captures in PR body without committing PNGs) |
 
-| Skill | Load when executing |
-| --- | --- |
-| [.agents/skills/irori-submodule-refactor/SKILL.md](.agents/skills/irori-submodule-refactor/SKILL.md) | Splitting a 600+ line `.rs` file into `<module>.rs` + `<module>/*.rs` without changing public crate APIs |
-| [.agents/skills/irori-gpui-ui/SKILL.md](.agents/skills/irori-gpui-ui/SKILL.md) | Building or modifying GPUI views, dialogs, layouts, controller focus, or UI tests |
-| [.agents/skills/irori-i18n/SKILL.md](.agents/skills/irori-i18n/SKILL.md) | Adding or updating `en.json` translation keys, `{placeholder}` arguments, or plural forms |
-| [.agents/skills/irori-store-protocol/SKILL.md](.agents/skills/irori-store-protocol/SKILL.md) | Modifying `crates/store-*`, protocol crates, `irori-secrets`, `irori-depot`, or offline `TestServer` suites |
-| [.agents/skills/irori-runtime-launch/SKILL.md](.agents/skills/irori-runtime-launch/SKILL.md) | Modifying Wine/Proton/umu launch env, bubblewrap sandboxing, emulators, or Lutris scripts in `crates/runtime`, `crates/engines`, or `crates/scripts` |
-| [.agents/skills/irori-pr-checks/SKILL.md](.agents/skills/irori-pr-checks/SKILL.md) | Running pre-PR lints, `pr_rules.py`, `check_agent_docs.py`, cross-OS `#[cfg]` audits, opening Issues, and writing PR summaries |
-| [.agents/skills/irori-adversarial-review/SKILL.md](.agents/skills/irori-adversarial-review/SKILL.md) | Running zero-context Elephant/Goldfish spec checks and five-axis adversarial diff audits before merging high-risk changes |
-| [.agents/skills/irori-debug-tdd/SKILL.md](.agents/skills/irori-debug-tdd/SKILL.md) | Diagnosing bugs from root cause and fixing them with offline Red-Green-Refactor regression tests without timing flakes |
-| [.agents/skills/irori-release-website/SKILL.md](.agents/skills/irori-release-website/SKILL.md) | Auditing and updating `website/`, `README.md`, and `docs/FEATURES.md` whenever preparing or cutting a new release |
-| [.agents/skills/irori-packaging-ci/SKILL.md](.agents/skills/irori-packaging-ci/SKILL.md) | Modifying `packaging/`, release manifests, `SHA256SUMS` coverage, or `.github/workflows/` CI/release pipelines |
+### Deterministic offline testing and PR metadata rules
 
-## Branches, commits, and pull requests
-
-Enforced by `.github/workflows/pr-rules.yml` and `.github/scripts/pr_rules.py`:
-
-- Name branches `<type>/<short-kebab-description>` matching the PR title `<type>(<scope>): <summary>` or `<type>: <summary>` (max 72 chars, imperative lower-case summary, no trailing period, matching type). Valid types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `i18n`, `build`, `ci`, `chore`, `revert`.
-- Target `main` (or another convention-named branch for stacked work), never commit to `main` directly, and keep pull requests focused (PRs adding more than 1,500 lines across `*.rs` files receive an automatic `large-pr` label and a non-blocking advisory warning; touched `.rs` files over 800 lines trigger a non-blocking split advisory).
-- Every non-bot PR body is validated by CI: it must open with `## Plain-language summary` (plain prose for end users with no fenced code blocks, optional leading Draft blockquote allowed) followed by `## Technical details`, verification commands run, and any platforms or screens not verified directly. Do not use `## Summary` or `## Changes` as top-level headings.
-- Mandatory pre-create gate: write the PR body to a file, run `python3 .github/scripts/pr_rules.py --title "<title>" --head "<branch>" --base "<base>" --base-sha "$(git merge-base origin/<base> HEAD)" --head-sha HEAD --body-file <file>`, and only call `gh pr create --body-file <file>` after it prints `OK`.
-- When opening GitHub Issues (manually or via `gh issue create`), follow `.github/ISSUE_TEMPLATE/bug_report.yml` or `.github/ISSUE_TEMPLATE/feature_request.yml`: lead with plain-language impact before logs or technical details, and never include tokens, cookies, or secrets.
-- For meaningful visual changes (new screens, layouts, new components, dialogs, redesigns, or visual `website/` changes), build a self-contained HTML mockup outside the repo (`/tmp/irori-mockup-<slug>.html`) with an `Irori Night`/`Irori Day` theme toggle, a viewport/aspect-ratio switcher (`16:9`, `21:9`, `16:10`, `32:9`, and narrow/half-screen), and key states (empty, error, hover), and pause for approval before editing or compiling Rust (skip for trivial one-line fixes; never commit mockups). See `.agents/skills/irori-gpui-ui/SKILL.md`.
-- Never claim to have visually checked a UI screen you did not render. Capture real dark and light screenshots across affected aspect ratios in an isolated `IRORI_HOME` (`website/scripts/screenshots/pr_shot.sh` and `--preset matrix` on Linux, or browser captures for `website/`) without committing PNGs to the branch: attach them in `## Screenshots` via browser, or open the PR as Draft via `gh` with exact `/tmp/irori-pr-shots/` paths so the contributor can drag them in before marking ready for review (non-draft UI PRs without an image emit a non-blocking `pr_rules.py` warning unless labeled `no-visual-change`).
+- Every bug fix requires an offline regression test that fails without the fix.
+- Never touch live networks, `$HOME`, real store accounts, OS keyrings, host Windows `SystemRoot`/registry when testing Wine prefixes, or POSIX-only `/usr/bin/true`. Isolate state with `tempfile`, `Paths::init(Paths::under(tmp))`, store `with_paths`/`with_endpoints`/`with_layout` constructors, `irori_depot::test_server::TestServer`, and `crate::shell::title_bar_tests::lock_tour_test()` (`crates/irori/src/shell.rs`) when testing global guided-tour state.
+- For GPUI UI tests (`#[gpui_kit::test]`), declare `gpui = { package = "gpui-pre", version = "=0.3.9", features = ["test-support"] }` under `[dev-dependencies]`; never enable `gpui-kit`'s `test-support` feature.
+- Follow `.github/workflows/pr-rules.yml` and `.github/scripts/pr_rules.py`: name branches `<type>/<short-kebab-description>` matching PR title `<type>(<scope>): <summary>` or `<type>: <summary>` (`<= 72` chars, lower-case summary, no trailing period; types `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `i18n`, `build`, `ci`, `chore`, `revert`) targeting `main`.
+- Start every PR body with `## Plain-language summary` (plain user-facing prose, no fenced code blocks) followed by `## Technical details`, list exact checks run and any unverified platforms or viewports, and validate with `python3 .github/scripts/pr_rules.py --title "<title>" --head "<branch>" --base main --base-sha "$(git merge-base origin/main HEAD)" --head-sha HEAD --body-file <file>` before `gh pr create`.
