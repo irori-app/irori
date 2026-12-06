@@ -1,6 +1,6 @@
 ---
 import BrandLockup from './BrandLockup.vue'
-import { ALTERNATIVETO, DISCORD, REPO, X_ACCOUNT } from '../data/site'
+import { ALTERNATIVETO, DISCORD, REPO, SPONSORS, X_ACCOUNT } from '../data/site'
 import { usesGameCovers } from '../lib/wall'
 import { dictionary, localePath, type Locale } from '../i18n/config'
 
@@ -40,6 +40,14 @@ const columns = [
       { href: p('/code-signing/'), label: t.footer.signing },
     ],
   },
+  {
+    title: t.footer.support,
+    links: [
+      { href: SPONSORS.github, label: t.footer.githubSponsors },
+      { href: SPONSORS.kofi, label: t.footer.kofi },
+      { href: SPONSORS.buyMeACoffee, label: t.footer.buyMeACoffee },
+    ],
+  },
 ]
 ---
 
@@ -59,7 +67,7 @@ const columns = [
         <img src="/badges/alternativeto-dark.svg" alt={t.footer.alternativeTo} width="183" height="62" loading="lazy" class="hidden dark:block" />
       </a>
     </div>
-    <div class="grid min-w-0 grid-cols-2 gap-8 sm:grid-cols-3">
+    <div class="grid min-w-0 grid-cols-2 gap-8 sm:grid-cols-4 md:grid-cols-2 lg:grid-cols-4">
       {
         columns.map((column) => (
           <nav aria-label={column.title} class="flex min-w-0 flex-col gap-3">

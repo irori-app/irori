@@ -22,6 +22,7 @@ ZERO_SHA = "0" * 40
 DOCS_ONLY_EXACT = frozenset({
     "AGENTS.md",
     "CLAUDE.md",
+    "DESIGN.md",
     "README.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
@@ -32,6 +33,7 @@ DOCS_ONLY_EXACT = frozenset({
     ".github/copilot-instructions.md",
     ".github/CODEOWNERS",
     ".github/workflows/pr-rules.yml",
+    ".github/workflows/pr-large-label.yml",
     ".github/workflows/website.yml",
     ".github/workflows/check-aria2-release.yml",
 })

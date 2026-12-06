@@ -28,7 +28,7 @@ Each UI crate owns its own `locales/` directory and key namespace so catalogs ne
 
 ## Hosted Weblate setup (maintainers)
 
-Once Irori completes its relicensing to `GPL-3.0-or-later` (`#214`), the repository qualifies for the Hosted Weblate Libre Plan (`hosted.weblate.org`).
+Irori is licensed under `GPL-3.0-or-later`, qualifying the repository for the Hosted Weblate Libre Plan (`hosted.weblate.org`).
 
 ### Component Discovery addon
 

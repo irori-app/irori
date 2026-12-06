@@ -18,6 +18,7 @@ if str(SCRIPT_DIR) not in sys.path:
 from check_agent_docs import (  # noqa: E402
     AGENTS_MAX_BYTES,
     COPILOT_MAX_BYTES,
+    DESIGN_MAX_BYTES,
     DOCS_MAX_BYTES,
     LARGE_RS_BASELINE_REL,
     LARGE_RS_CEILING,
@@ -63,6 +64,10 @@ def _build_minimal_valid_repo(root: Path) -> None:
     _write(
         root / ".github/copilot-instructions.md",
         "# Copilot\n\nRead [AGENTS.md](../AGENTS.md) and [docs/GRAPHS.md](../docs/GRAPHS.md).\n",
+    )
+    _write(
+        root / "DESIGN.md",
+        "---\nname: Sample\n---\n\n# Design\n\nSee [docs/UI_CONVENTIONS.md](docs/UI_CONVENTIONS.md) and `crates/alpha/src/lib.rs`.\n",
     )
     _write(
         root / "SECURITY.md",
@@ -489,6 +494,24 @@ class CheckAgentDocsTests(unittest.TestCase):
             _write(root / legacy_path, "// line\n" * LARGE_RS_CEILING)
             problems = check_repo(root)
             self.assertTrue(any("remove it from the baseline" in p for p in problems), problems)
+
+    def test_design_md_budget_and_path_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+
+            _write(
+                root / "DESIGN.md",
+                "# Design\n\nBroken `crates/alpha/src/missing.rs` and [bad](docs/MISSING.md).\n"
+                + ("x" * (DESIGN_MAX_BYTES + 10))
+                + "\n",
+            )
+            problems = check_repo(root)
+            joined = "\n".join(problems)
+            self.assertIn("DESIGN.md:", joined)
+            self.assertIn("design budget", joined)
+            self.assertIn("crates/alpha/src/missing.rs", joined)
+            self.assertIn("broken relative link 'docs/MISSING.md'", joined)
 
 
 if __name__ == "__main__":

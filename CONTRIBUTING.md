@@ -64,7 +64,7 @@ AI coding tools can help draft fixes and tests, provided a human contributor sta
 - Understand and review every line in your diff before opening a pull request.
 - Build and test the change manually on real hardware; never submit unverified generated patches.
 - Disclose significant AI assistance in the pull request description so reviewers know how the change was produced and tested.
-- Keep pull requests small, single-purpose, and reviewable. Pull requests adding more than 1,500 lines across `*.rs` files fail CI unless split into stacked PRs or approved with the `large-pr-approved` label.
+- Keep pull requests small, single-purpose, and reviewable. Pull requests adding more than 1,500 lines across `*.rs` files are tagged `large-pr` automatically (non-blocking) so reviewers know to expect a larger diff.
 
 ## Scope and Non-Goals
 
@@ -84,9 +84,10 @@ If you want to propose a large new feature, start a conversation on [GitHub Disc
 - Title the pull request `<type>(<scope>): <summary>`, with the same type as the
   branch, for example `fix(epic): treat Mac ports released separately as native`.
   The types are `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `i18n`, `build`,
-  `ci`, `chore` and `revert`. A CI check enforces naming, the 1,500-line Rust diff
-  limit, and the PR body structure (`## Plain-language summary` before
-  `## Technical details`); you can run it locally:
+  `ci`, `chore` and `revert`. A CI check enforces naming and the PR body
+  structure (`## Plain-language summary` before `## Technical details`), and
+  tags PRs adding more than 1,500 `*.rs` lines with `large-pr`; you can run it
+  locally:
 
   ```bash
   python3 .github/scripts/pr_rules.py --title "fix(epic): ..." --head fix/epic-login --body-file pr_body.md
