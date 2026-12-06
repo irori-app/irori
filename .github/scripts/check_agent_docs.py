@@ -8,17 +8,19 @@ Runs automatically in CI through ``.github/workflows/pr-rules.yml`` (via
 
 Checks performed:
 1. Context-window size and line budgets on ``AGENTS.md`` (<= 20,000 bytes,
-   <= 250 lines) and thin regular-file pointer invariants on ``CLAUDE.md`` and
-   ``.github/copilot-instructions.md`` (not symlinks, <= 600 bytes, <= 5 lines,
-   referencing ``AGENTS.md``).
+   <= 250 lines) and thin regular-file pointer invariants on ``CLAUDE.md``
+   (requiring ``@AGENTS.md``) and ``.github/copilot-instructions.md`` (not
+   symlinks, <= 600 bytes, 2 to 3 lines, referencing ``AGENTS.md``).
 2. Relative Markdown links and ``#heading-anchor`` fragments across all
-   normative and repository README docs.
+   normative and repository README docs, plus prose hygiene (zero em/en dashes
+   or ``- **Label:**`` bold list headers in normative docs, and no lowercase
+   ``.github/pull_request_template.md`` case collision).
 3. Explicit repository code paths in inline code and fenced blocks
    (``crates/...``, ``packaging/...``, ``.github/...``, ``assets/...``,
-   ``docs/...``, ``website/...``, ``tests/...``, ``<package>/src/...`` aliases,
-   and ``<subdir>/<file>.rs`` module paths).
-4. Bidirectional active workspace crate parity between root ``Cargo.toml``,
-   the crate table in ``docs/ARCHITECTURE.md``, and Graph 1 in
+   ``docs/...``, ``website/...``, ``tests/...``, ``fuzz/...``,
+   ``<package>/src/...`` aliases, and ``<subdir>/<file>.rs`` module paths).
+4. Bidirectional active and excluded workspace crate parity between root
+   ``Cargo.toml``, the crate tables in ``docs/ARCHITECTURE.md``, and Graph 1 in
    ``docs/ARCHITECTURE.md``.
 5. Mermaid diagram headers, balanced ``subgraph``/sequence blocks, quoted
    parentheses in bracketed and rounded node labels, unescaped ``#`` entity
@@ -42,7 +44,8 @@ import tomllib
 AGENTS_MAX_BYTES = 20_000
 AGENTS_MAX_LINES = 250
 POINTER_MAX_BYTES = 600
-POINTER_MAX_LINES = 5
+POINTER_MIN_LINES = 2
+POINTER_MAX_LINES = 3
 DOCS_MAX_BYTES = 55_000
 LARGE_RS_CEILING = 800
 LARGE_RS_BASELINE_REL = ".github/scripts/large_rs_baseline.json"
@@ -79,11 +82,15 @@ NORMATIVE_PATH_DOCS = (
     "docs/BENCHMARKS.md",
 )
 
+OPTIONAL_NORMATIVE_DOCS = (
+    "fuzz/README.md",
+    "tests/postman/README.md",
+)
+
 OPTIONAL_LINK_DOCS = (
     "README.md",
     "website/README.md",
-    "fuzz/README.md",
-    "tests/postman/README.md",
+    *OPTIONAL_NORMATIVE_DOCS,
 )
 
 REPO_PATH_PREFIXES = (
@@ -95,6 +102,7 @@ REPO_PATH_PREFIXES = (
     "docs/",
     "website/",
     "tests/",
+    "fuzz/",
 )
 
 CRATE_SUBPATH_ROOTS = {
@@ -121,8 +129,9 @@ SEQUENCE_BLOCK_OPEN_RE = re.compile(
 TEMPLATE_MARKERS_RE = re.compile(r"[*<>\{\}\$\(\?]")
 BRACE_GROUP_RE = re.compile(r"\{([a-zA-Z0-9_.,-]+)\}")
 FENCED_REPO_PATH_RE = re.compile(
-    r"(?<![a-zA-Z0-9_/:.-])(?:crates|packaging|\.github|\.agents|assets|docs|website|tests)/[a-zA-Z0-9_<>/.*{},-]+(?:\.[a-zA-Z0-9_]+)?"
+    r"(?<![a-zA-Z0-9_/:.-])(?:crates|packaging|\.github|\.agents|assets|docs|website|tests|fuzz)/[a-zA-Z0-9_<>/.*{},-]+(?:\.[a-zA-Z0-9_]+)?"
 )
+BOLD_INLINE_LIST_HEADER_RE = re.compile(r"^\s*[-*+]\s+(?:\*\*[^*\n]+:\*\*|\*\*[^*\n]+\*\*:)")
 RELATIVE_RS_SUBPATH_RE = re.compile(r"^[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)+\.rs$")
 ARCH_CRATE_TABLE_ROW_RE = re.compile(
     r"^\|\s*`(crates/[a-zA-Z0-9_-]+)`\s*\|\s*`([a-zA-Z0-9_-]+)`\s*\|"
@@ -914,7 +923,7 @@ def check_fenced_block_paths(
 
 
 def check_thin_pointers(root: Path, problems: list[str]) -> None:
-    """Ensure CLAUDE.md and .github/copilot-instructions.md stay thin non-symlink pointer files."""
+    """Ensure CLAUDE.md and .github/copilot-instructions.md stay 2-3 line non-symlink pointer files."""
     for rel in THIN_POINTER_DOCS:
         path = root / rel
         if path.is_symlink():
@@ -930,13 +939,15 @@ def check_thin_pointers(root: Path, problems: list[str]) -> None:
                 f"{rel}: {size} bytes exceeds {POINTER_MAX_BYTES}-byte thin-pointer budget; keep rules in AGENTS.md"
             )
         lines = path.read_text(encoding="utf-8").splitlines()
-        if len(lines) > POINTER_MAX_LINES:
+        if len(lines) < POINTER_MIN_LINES or len(lines) > POINTER_MAX_LINES:
             problems.append(
-                f"{rel}: {len(lines)} lines exceeds {POINTER_MAX_LINES}-line thin-pointer budget; keep rules in AGENTS.md"
+                f"{rel}: {len(lines)} lines outside {POINTER_MIN_LINES}-{POINTER_MAX_LINES} line thin-pointer contract; keep rules in AGENTS.md"
             )
         text = "\n".join(lines)
         if "AGENTS.md" not in text:
             problems.append(f"{rel}: thin pointer must reference `AGENTS.md`")
+        if rel == "CLAUDE.md" and "@AGENTS.md" not in [ln.strip() for ln in lines]:
+            problems.append("CLAUDE.md: must include `@AGENTS.md` directive")
 
 
 def check_workspace_crate_coverage(
@@ -948,21 +959,65 @@ def check_workspace_crate_coverage(
 
     arch_text = arch_path.read_text(encoding="utf-8")
     arch_non_fenced, arch_fences = iter_markdown_structure(arch_text)
-    arch_table_pairs: dict[str, tuple[int, str]] = {}
+    active_dirs = {rel_dir for rel_dir, _ in workspace.active_members}
+    active_table_pairs: dict[str, tuple[int, str]] = {}
+    excluded_table_pairs: dict[str, tuple[int, str]] = {}
+    in_excluded_section = False
+    saw_excluded_heading = False
+
     for line_no, line in arch_non_fenced:
+        heading_match = ATX_HEADING_RE.match(line)
+        if heading_match:
+            hashes = line.lstrip(" ").split()[0]
+            heading_lower = heading_match.group(1).lower()
+            if "excluded" in heading_lower or "patch.crates-io" in heading_lower:
+                in_excluded_section = True
+                saw_excluded_heading = True
+            elif len(hashes) <= 2:
+                in_excluded_section = False
+            continue
+
         row_match = ARCH_CRATE_TABLE_ROW_RE.match(line.strip())
-        if row_match:
-            row_dir, row_pkg = row_match.group(1), row_match.group(2)
-            arch_table_pairs[row_dir] = (line_no, row_pkg)
-            expected_pkg = workspace.all_crate_pkgs.get(row_dir)
-            if expected_pkg is None:
+        if not row_match:
+            continue
+
+        row_dir, row_pkg = row_match.group(1), row_match.group(2)
+        target_map = excluded_table_pairs if in_excluded_section else active_table_pairs
+        table_label = "excluded crate table" if in_excluded_section else "active crate table"
+        if row_dir in target_map:
+            problems.append(
+                f"docs/ARCHITECTURE.md:{line_no}: duplicate `{row_dir}` row in {table_label}"
+            )
+        target_map[row_dir] = (line_no, row_pkg)
+
+        expected_pkg = workspace.all_crate_pkgs.get(row_dir)
+        if expected_pkg is None:
+            problems.append(
+                f"docs/ARCHITECTURE.md:{line_no}: {table_label} lists `{row_dir}`, which does not exist in `crates/`"
+            )
+            continue
+        if expected_pkg != row_pkg:
+            problems.append(
+                f"docs/ARCHITECTURE.md:{line_no}: {table_label} maps `{row_dir}` to `{row_pkg}`, expected `{expected_pkg}`"
+            )
+        if in_excluded_section:
+            if row_dir in active_dirs or row_dir not in workspace.excluded_dirs:
                 problems.append(
-                    f"docs/ARCHITECTURE.md:{line_no}: crate table lists `{row_dir}`, which does not exist in `crates/`"
+                    f"docs/ARCHITECTURE.md:{line_no}: excluded crate table lists `{row_dir}`, which is not in `[workspace].exclude`"
                 )
-            elif expected_pkg != row_pkg:
-                problems.append(
-                    f"docs/ARCHITECTURE.md:{line_no}: crate table maps `{row_dir}` to `{row_pkg}`, expected `{expected_pkg}`"
-                )
+        elif row_dir not in active_dirs:
+            problems.append(
+                f"docs/ARCHITECTURE.md:{line_no}: active crate table lists `{row_dir}`, which is excluded or missing from `[workspace].members`"
+            )
+
+    if saw_excluded_heading:
+        for ex_dir in sorted(workspace.excluded_dirs):
+            if ex_dir.startswith("crates/") and (root / ex_dir / "Cargo.toml").is_file():
+                if ex_dir not in excluded_table_pairs:
+                    ex_pkg = workspace.all_crate_pkgs.get(ex_dir, ex_dir)
+                    problems.append(
+                        f"docs/ARCHITECTURE.md: excluded crate `{ex_pkg}` (`{ex_dir}`) is missing from the excluded `[patch.crates-io]` table"
+                    )
 
     mermaid_blocks = [
         (open_ln, "\n".join(line for _, line in lines))
@@ -977,10 +1032,9 @@ def check_workspace_crate_coverage(
         return
 
     graph1_line, graph1 = mermaid_blocks[0]
-    active_dirs = {rel_dir for rel_dir, _ in workspace.active_members}
 
     for rel_dir, pkg_name in workspace.active_members:
-        table_entry = arch_table_pairs.get(rel_dir)
+        table_entry = active_table_pairs.get(rel_dir)
         if table_entry is None or table_entry[1] != pkg_name:
             problems.append(
                 f"docs/ARCHITECTURE.md: active workspace crate `{pkg_name}` (`{rel_dir}`) is missing from the crate map table"
@@ -1088,13 +1142,21 @@ def check_repo(root: Path) -> list[str]:
 
     check_thin_pointers(root, problems)
 
+    github_dir = root / ".github"
+    if github_dir.is_dir() and "pull_request_template.md" in os.listdir(github_dir):
+        problems.append(
+            ".github/pull_request_template.md: legacy lowercase PR template conflicts with .github/PULL_REQUEST_TEMPLATE.md on case-insensitive filesystems"
+        )
+
     for rel in REQUIRED_DOCS:
         path = root / rel
         if path.is_symlink():
             if rel not in THIN_POINTER_DOCS:
                 problems.append(f"{rel}: documentation file must not be a symlink")
             continue
-        if not path.is_file():
+        if not path.is_file() or (
+            path.parent.is_dir() and path.name not in os.listdir(path.parent)
+        ):
             problems.append(f"{rel}: required documentation file is missing")
 
     agents_path = root / "AGENTS.md"
@@ -1151,17 +1213,29 @@ def check_repo(root: Path) -> list[str]:
         ):
             scanned_md_files.append(candidate)
 
-    normative_set = {(root / rel).resolve() for rel in NORMATIVE_PATH_DOCS} | {
-        df.resolve() for df in doc_md_files
-    }
+    required_resolved = {(root / rel).resolve() for rel in REQUIRED_DOCS}
+    normative_set = (
+        {(root / rel).resolve() for rel in (*NORMATIVE_PATH_DOCS, *OPTIONAL_NORMATIVE_DOCS)}
+        | {df.resolve() for df in doc_md_files}
+    )
 
     for md_file in scanned_md_files:
         rel_doc = md_file.relative_to(root).as_posix()
         text = md_file.read_text(encoding="utf-8")
         non_fenced, fenced_blocks = iter_markdown_structure(text, rel_doc, problems)
         check_paths = md_file.resolve() in normative_set
+        check_prose_style = md_file.resolve() in required_resolved
 
         for line_no, line in non_fenced:
+            if check_prose_style:
+                if "\u2014" in line or "\u2013" in line:
+                    problems.append(
+                        f"{rel_doc}:{line_no}: em/en dashes (`—` / `–`) are disallowed in normative docs; use commas, colons, or parentheses"
+                    )
+                if BOLD_INLINE_LIST_HEADER_RE.match(line):
+                    problems.append(
+                        f"{rel_doc}:{line_no}: `- **Label:**` bold inline list headers are disallowed; write direct prose or subheadings"
+                    )
             code_spans, links = scan_line_spans_and_links(line)
             for link in links:
                 check_relative_link(root, md_file, line_no, link, slug_cache, problems)

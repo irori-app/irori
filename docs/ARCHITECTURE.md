@@ -24,7 +24,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/comet` | `comet` | Vendored GOG Galaxy communication daemon library (Apache-2.0; upstream delta in `crates/comet/README.md`) |
 | `crates/gog-galaxy` | `irori-gog-galaxy` | Loopback `127.0.0.1:9977` host wrapper around `comet` for active GOG sessions |
 | `crates/launchers` | `irori-launchers-data` | Local state readers for Battle.net (`product.db`), Ubisoft Connect, EA app, Rockstar, and Windows Xbox packages (`.GamingRoot`) |
-| `crates/runtime` | `irori-runtime` | Wine/Proton/CrossOver/GPTK discovery and downloads, prefixes, DXVK/VKD3D/umu, `compose_env` (`env.rs`), Gamescope/MangoHud wrappers, bubblewrap (`sandbox.rs`) |
+| `crates/runtime` | `irori-runtime` | Wine/Proton/CrossOver/GPTK discovery and downloads, prefixes, DXVK/VKD3D/umu, `compose_env` (`lib.rs`) and `wine_env_for` (`env.rs`), Gamescope/MangoHud wrappers, bubblewrap (`sandbox.rs`) |
 | `crates/engines` | `irori-engines` | Emulator manifests (`assets/engines/`), managed installs, RetroArch core manager, incremental BIOS hashing, launch builders |
 | `crates/scripts` | `irori-scripts` | Typed Lutris script parser, `Approvals` consent planner (`consent.rs`), confined executor with rollback (`exec.rs`), `lutris.net` client |
 | `crates/mods` | `irori-mods` | Per-game mod storage, load order, link/overlay deployment, cross-drive NTFS mirror (`mirror.rs`), FOMOD, Thunderstore/GameBanana/Nexus clients |
@@ -49,7 +49,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/store-recomp` | `irori-recomp` | PC recompilations `Store` adapter (`Runner::Recomp`: cached catalog, SHA-256 GitHub release installs, non-destructive BYOD linking) |
 | `crates/store-sideload` | `irori-sideload` | Manually added native, Windows/Proton, installer, and web apps `Store` adapter (`Runner::Sideload`) |
 | `crates/services` | `irori-services` | `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, saves/backups/sync, OS network/display/power/replay bridges |
-| `crates/ui` | `irori-ui` | GPUI bridge (`irori_ui::run`), reactive `models`, `nav`, `hooks`, `surface`, `style`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n` |
+| `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `nav`, `hooks`, `focus_zones` (`ZoneSlot`), `surface`, `style`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n` |
 | `crates/feature-library` | `irori-library` | Library Grid/List/Focus views (`layouts.rs`), filters, hybrid collections, stats, Year in Review, sideload and Lutris dialogs |
 | `crates/feature-game` | `irori-game` | Game page (`page/`), Cinema media rail, install/uninstall/import/modify sheets, cloud-save conflict UI, per-game mods and troubleshoot |
 | `crates/feature-manage` | `irori-manage` | Unified Downloads (`downloads/`), Wine Manager (`wine/`), Emulators (`emulators/`), Stores Hub (Accounts, Deals, News, Recomp, PC Mod Store), Onboarding, Friends |
@@ -66,7 +66,8 @@ These directories sit in `[workspace].exclude` in root `Cargo.toml` so upstream 
 | --- | --- | --- |
 | `crates/gpui-pre-windows` | `gpui-pre-windows` | Patched GPUI Windows DirectX backend (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre-windows/PATCHES.md`) |
 | `crates/gpui-pre-linux` | `gpui-pre-linux` | Patched GPUI Linux Wayland/X11/Vulkan backend (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre-linux/PATCHES.md`) |
-| `crates/gilrs-core` | `gilrs-core` | Patched `gilrs-core` Windows.Gaming.Input backend (`0.6.8`, MIT; delta in `crates/gilrs-core/PATCHES.md`) |
+| `crates/gilrs` | `gilrs` | Patched `gilrs` gamepad library (`0.11.2`, MIT; idle force-feedback sleep delta in `crates/gilrs/PATCHES.md`) |
+| `crates/gilrs-core` | `gilrs-core` | Patched `gilrs-core` Windows, macOS, and Linux gamepad backends (`0.6.8`, MIT; delta in `crates/gilrs-core/PATCHES.md`) |
 | `fuzz/` | `irori-fuzz` | Isolated nightly `cargo-fuzz` workspace for untrusted binary/text parsers ([fuzz/README.md](../fuzz/README.md)) |
 
 ### Store Registration Order (`crates/irori/src/stores.rs`)
@@ -117,7 +118,7 @@ flowchart TD
         Troubleshoot["irori-troubleshoot (crates/troubleshoot)"]
     end
 
-    subgraph StoresAndServices["4. Store adapters and Backend facade"]
+    subgraph StoreAdapters["4a. Store adapters"]
         StoreEpic["irori-epic (crates/store-epic)"]
         StoreGog["irori-gog (crates/store-gog)"]
         StoreAmazon["irori-amazon (crates/store-amazon)"]
@@ -129,6 +130,9 @@ flowchart TD
         StoreEmulation["irori-emulation (crates/store-emulation)"]
         StoreRecomp["irori-recomp (crates/store-recomp)"]
         StoreSideload["irori-sideload (crates/store-sideload)"]
+    end
+
+    subgraph BackendFacade["4b. Backend facade"]
         Services["irori-services (crates/services)"]
     end
 
@@ -164,13 +168,18 @@ flowchart TD
     SteamApi --> FileAchievements
     Extras --> Troubleshoot
 
-    Core --> StoresAndServices
-    Secrets --> StoresAndServices
-    Depot --> StoresAndServices
-    Protocols --> StoresAndServices
-    Domain --> StoresAndServices
-    SteamApi --> Services
-    StoreRecomp -. "DynStore / MultiAccountStore" .-> Services
+    Core --> StoreAdapters
+    Secrets --> StoreAdapters
+    Depot --> StoreAdapters
+    Protocols --> StoreAdapters
+    Domain --> StoreAdapters
+
+    Core --> BackendFacade
+    Secrets --> BackendFacade
+    Depot --> BackendFacade
+    SteamApi --> BackendFacade
+    Domain --> BackendFacade
+    StoreAdapters -. "DynStore / MultiAccountStore via stores.rs" .-> BackendFacade
 
     Services --> Ui
     Core --> Ui
@@ -178,24 +187,34 @@ flowchart TD
     Engines --> Ui
     Extras --> Ui
 
-    Ui -- "models + irori_ui::hooks" --> FeatLib
-    Ui -- "models + irori_ui::hooks" --> FeatGame
-    Ui -- "models + irori_ui::hooks" --> FeatManage
-    Ui -- "models + irori_ui::hooks" --> FeatBp
-    Ui -- "models + irori_ui::hooks" --> FeatSettings
+    Ui -- "models + focus_zones + hooks" --> FeatLib
+    Ui -- "models + focus_zones + hooks" --> FeatGame
+    Ui -- "models + focus_zones + hooks" --> FeatManage
+    Ui -- "models + focus_zones + hooks" --> FeatBp
+    Ui -- "models + focus_zones + hooks" --> FeatSettings
     FeatBp -. "gamepad + overlay::support" .-> FeatSettings
     Services --> FeatLib
     Services --> FeatGame
     Services --> FeatManage
     Services --> FeatBp
     Services --> FeatSettings
+    Domain --> FeatLib
+    Domain --> FeatGame
+    Domain --> FeatManage
+    Domain --> FeatSettings
+    Engines --> FeatBp
+    StoreAdapters --> FeatLib
+    StoreAdapters --> FeatGame
+    StoreAdapters --> FeatManage
+    StoreAdapters --> FeatSettings
 
     FeatLib --> AppBin
     FeatGame --> AppBin
     FeatManage --> AppBin
     FeatBp --> AppBin
     FeatSettings --> AppBin
-    StoresAndServices --> AppBin
+    StoreAdapters --> AppBin
+    BackendFacade --> AppBin
     SignInBin -. "separate process on Linux; linked on macOS/Windows" .-> AppBin
 ```
 

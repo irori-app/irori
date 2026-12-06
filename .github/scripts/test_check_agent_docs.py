@@ -68,7 +68,7 @@ def _build_minimal_valid_repo(root: Path) -> None:
     )
     _write(
         root / ".github/copilot-instructions.md",
-        "Read and obey [AGENTS.md](../AGENTS.md) before modifying code.\n",
+        "Read and obey [AGENTS.md](../AGENTS.md) before modifying code.\nEvery engineering guardrail lives in `AGENTS.md`.\n",
     )
     _write(
         root / ".github/PULL_REQUEST_TEMPLATE.md",
@@ -117,6 +117,12 @@ def _build_minimal_valid_repo(root: Path) -> None:
                 "| Directory | Package | Role |",
                 "| --- | --- | --- |",
                 "| `crates/alpha` | `irori-alpha` | Alpha crate |",
+                "",
+                "### Excluded `[patch.crates-io]` Crates",
+                "",
+                "| Path | Package | Purpose |",
+                "| --- | --- | --- |",
+                "| `crates/vendored` | `vendored-patch` | Excluded patch crate |",
                 "",
                 "Core files: `crates/alpha/src/{lib,settings}.rs` and `crates/alpha/src/window.rs::helper`.",
                 "Branch example: `docs/agents-md`. Feature example: `irori-alpha/test-server`.",
@@ -196,14 +202,29 @@ class CheckAgentDocsTests(unittest.TestCase):
             _write(copilot, "\n".join(["Read AGENTS.md"] * (POINTER_MAX_LINES + 1)) + "\n")
             problems = check_repo(root)
             self.assertTrue(
-                any("copilot-instructions.md" in p and "lines exceeds" in p for p in problems),
+                any("copilot-instructions.md" in p and "thin-pointer contract" in p for p in problems),
                 problems,
             )
 
-            _write(copilot, "No canonical reference here.\n")
+            _write(copilot, "Read AGENTS.md\n")
+            problems = check_repo(root)
+            self.assertTrue(
+                any("copilot-instructions.md" in p and "thin-pointer contract" in p for p in problems),
+                problems,
+            )
+
+            _write(copilot, "No canonical reference here.\nStill no reference.\n")
             problems = check_repo(root)
             self.assertTrue(
                 any("copilot-instructions.md" in p and "must reference `AGENTS.md`" in p for p in problems),
+                problems,
+            )
+
+            _build_minimal_valid_repo(root)
+            _write(root / "CLAUDE.md", "Read AGENTS.md\nObey AGENTS.md.\n")
+            problems = check_repo(root)
+            self.assertTrue(
+                any("CLAUDE.md: must include `@AGENTS.md` directive" in p for p in problems),
                 problems,
             )
 
@@ -286,6 +307,30 @@ class CheckAgentDocsTests(unittest.TestCase):
             )
 
             _build_minimal_valid_repo(root)
+            bad_active_table = arch.read_text(encoding="utf-8").replace(
+                "| `crates/alpha` | `irori-alpha` | Alpha crate |",
+                "| `crates/alpha` | `irori-alpha` | Alpha crate |\n| `crates/vendored` | `vendored-patch` | Misplaced excluded crate |",
+            )
+            _write(arch, bad_active_table)
+            problems = check_repo(root)
+            self.assertTrue(
+                any("active crate table lists `crates/vendored`, which is excluded" in p for p in problems),
+                problems,
+            )
+
+            _build_minimal_valid_repo(root)
+            missing_excluded = "\n".join(
+                line for line in arch.read_text(encoding="utf-8").splitlines()
+                if not line.startswith("| `crates/vendored`")
+            ) + "\n"
+            _write(arch, missing_excluded)
+            problems = check_repo(root)
+            self.assertTrue(
+                any("excluded crate `vendored-patch` (`crates/vendored`) is missing" in p for p in problems),
+                problems,
+            )
+
+            _build_minimal_valid_repo(root)
             bad_graph = arch.read_text(encoding="utf-8").replace(
                 'A["irori-alpha (crates/alpha)"]',
                 'V["vendored-patch (crates/vendored)"]',
@@ -295,6 +340,30 @@ class CheckAgentDocsTests(unittest.TestCase):
             joined = "\n".join(problems)
             self.assertIn("`irori-alpha` (`crates/alpha`) is missing from Graph 1", joined)
             self.assertIn("`crates/vendored` in Graph 1 is not an active `[workspace]` crate", joined)
+
+    def test_validates_fuzz_paths_prose_style_and_lowercase_pr_template_collision(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+            _write(root / "fuzz/fuzz_targets/pe_parse.rs", "//! Harness.\n")
+            _write(
+                root / "fuzz/README.md",
+                "# Fuzz\n\nValid `fuzz/fuzz_targets/pe_parse.rs`.\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            _write(root / "fuzz/README.md", "# Fuzz\n\nTarget `fuzz/missing_manifest.toml`.\n")
+            _write(root / ".github/pull_request_template.md", "## Plain-language summary\n")
+            _write(
+                root / "CONTRIBUTING.md",
+                "# Contributing\n\nFollow [AGENTS.md](AGENTS.md) \u2014 always.\n- **Rule:** no bold headers\n",
+            )
+            problems = check_repo(root)
+            joined = "\n".join(problems)
+            self.assertIn("fuzz/missing_manifest.toml", joined)
+            self.assertIn(".github/pull_request_template.md: legacy lowercase PR template", joined)
+            self.assertIn("em/en dashes", joined)
+            self.assertIn("bold inline list headers", joined)
 
     def test_detects_new_workspace_crate_missing_from_architecture_table_and_graph(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

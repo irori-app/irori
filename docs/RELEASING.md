@@ -12,7 +12,7 @@ Two GitHub Actions workflows build and publish Irori releases:
 Update delivery matches how Irori was installed (`crates/app-update/src/lib.rs`):
 
 - Package-manager installs (`apt`, `dnf`, `zypper`, `pacman`, `flatpak`, `winget`, `brew`, `scoop`) never overwrite managed files directly; Linux package-manager installs offer one-click interactive handoff in the user's terminal emulator (`crates/app-update/src/app_update/terminal.rs`), and Windows winget installs (`Channel=winget` in `install.ini`) offer `winget upgrade`.
-- Standalone installs (Linux AppImage, Linux `--user` tarball under `~/.local`, macOS `.app`, Windows `windows-setup.exe`, and Windows portable zip) verify SHA-256 checksums against `SHA256SUMS` and apply staged updates with rollback via `irori --apply-update` (`crates/app-update/src/self_update.rs`).
+- Standalone installs (Linux AppImage, Linux `--user` tarball under `~/.local`, macOS `.app`, Windows `windows-setup.exe`, Windows `.zip`, and Windows portable `.zip`) verify SHA-256 checksums against `SHA256SUMS` and apply staged updates with rollback via `irori --apply-update` (`crates/app-update/src/self_update.rs`).
 
 ## Cutting a Release
 

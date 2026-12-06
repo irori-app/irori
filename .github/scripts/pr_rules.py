@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a pull request's branch, title, base, body, and Rust diff size.
 
-The rules are documented in AGENTS.md ("Branches, commits and pull requests"):
+The rules are documented in AGENTS.md ("Deterministic offline testing and PR metadata rules"):
 
 - Branch: ``<type>/<short-kebab-description>``, for example ``fix/epic-login``.
 - Title: a Conventional Commit header, ``<type>(<scope>): <summary>`` or
