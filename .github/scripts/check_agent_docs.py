@@ -8,13 +8,15 @@ Runs automatically in CI through ``.github/workflows/pr-rules.yml`` (via
 
 Checks performed:
 1. Context-window size and line budgets on ``AGENTS.md`` (<= 20,000 bytes,
-   <= 250 lines) and thin regular-file pointer invariants on ``CLAUDE.md``
+   150 to 250 lines) and thin regular-file pointer invariants on ``CLAUDE.md``
    (requiring ``@AGENTS.md``) and ``.github/copilot-instructions.md`` (not
    symlinks, <= 600 bytes, 2 to 3 lines, referencing ``AGENTS.md``).
 2. Relative Markdown links and ``#heading-anchor`` fragments across all
    normative and repository README docs, plus prose hygiene (zero em/en dashes
-   or ``- **Label:**`` bold list headers in normative docs, and no lowercase
-   ``.github/pull_request_template.md`` case collision).
+   or ``- **Label:**`` bold list headers in normative docs, repository READMEs,
+   and ``.github/ISSUE_TEMPLATE/*.yml``, zero recreated bloat docs such as
+   ``DESIGN.md``, ``MAINTAINERS.md``, or unapproved ``docs/**/*.md``, and no
+   lowercase ``.github/pull_request_template.md`` case collision).
 3. Explicit repository code paths in inline code and fenced blocks
    (``crates/...``, ``packaging/...``, ``.github/...``, ``assets/...``,
    ``docs/...``, ``website/...``, ``tests/...``, ``fuzz/...``,
@@ -42,6 +44,7 @@ import sys
 import tomllib
 
 AGENTS_MAX_BYTES = 20_000
+AGENTS_MIN_LINES = 150
 AGENTS_MAX_LINES = 250
 POINTER_MAX_BYTES = 600
 POINTER_MIN_LINES = 2
@@ -93,6 +96,18 @@ OPTIONAL_LINK_DOCS = (
     *OPTIONAL_NORMATIVE_DOCS,
 )
 
+APPROVED_DOCS_MD = frozenset({
+    "docs/ARCHITECTURE.md",
+    "docs/RELEASING.md",
+    "docs/BENCHMARKS.md",
+})
+
+DISALLOWED_BLOAT_DOCS = (
+    "DESIGN.md",
+    "MAINTAINERS.md",
+    "tests/postman/simulations/runtime-releases.context.md",
+)
+
 # Build-time generated files documented in release/QA prose that are not tracked in Git.
 GENERATED_REPO_PATHS = frozenset({
     "packaging/flatpak/cargo-sources.json",
@@ -136,7 +151,9 @@ BRACE_GROUP_RE = re.compile(r"\{([a-zA-Z0-9_.,-]+)\}")
 FENCED_REPO_PATH_RE = re.compile(
     r"(?<![a-zA-Z0-9_/:.-])(?:crates|packaging|\.github|\.agents|assets|docs|website|tests|fuzz)/[a-zA-Z0-9_<>/.*{},-]+(?:\.[a-zA-Z0-9_]+)?"
 )
-BOLD_INLINE_LIST_HEADER_RE = re.compile(r"^\s*[-*+]\s+(?:\*\*[^*\n]+:\*\*|\*\*[^*\n]+\*\*:)")
+BOLD_INLINE_LIST_HEADER_RE = re.compile(
+    r'^\s*[-*+]\s+["\']?(?:\*\*[^*\n]+:\*\*|\*\*[^*\n]+\*\*:)'
+)
 RELATIVE_RS_SUBPATH_RE = re.compile(r"^[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)+\.rs$")
 ARCH_CRATE_TABLE_ROW_RE = re.compile(
     r"^\|\s*`(crates/[a-zA-Z0-9_-]+)`\s*\|\s*`([a-zA-Z0-9_-]+)`\s*\|"
@@ -1147,18 +1164,85 @@ def check_large_rs_ratchet(
             )
 
 
+def check_issue_template_prose(root: Path, problems: list[str]) -> None:
+    """Forbid em/en dashes and bold inline list headers in .github/ISSUE_TEMPLATE/*.yml."""
+    issue_tpl_dir = root / ".github" / "ISSUE_TEMPLATE"
+    if not issue_tpl_dir.is_dir():
+        return
+
+    for yml_path in sorted(issue_tpl_dir.iterdir()):
+        if yml_path.suffix.lower() not in (".yml", ".yaml"):
+            continue
+        rel_yml = yml_path.relative_to(root).as_posix()
+        if yml_path.is_symlink():
+            problems.append(f"{rel_yml}: issue template must not be a symlink")
+            continue
+        if not yml_path.is_file():
+            continue
+
+        in_fence = False
+        fence_char = ""
+        fence_len = 0
+        for line_no, line in enumerate(
+            yml_path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            stripped = line.lstrip(" ")
+            if not in_fence:
+                if stripped.startswith("#"):
+                    continue
+                fence_match = FENCE_OPEN_RE.match(stripped)
+                if fence_match and not (
+                    fence_match.group(1)[0] == "`" and "`" in fence_match.group(2)
+                ):
+                    in_fence = True
+                    fence_char = fence_match.group(1)[0]
+                    fence_len = len(fence_match.group(1))
+                    continue
+                if "\u2014" in line or "\u2013" in line:
+                    problems.append(
+                        f"{rel_yml}:{line_no}: em/en dashes (`—` / `–`) are disallowed in issue templates; use commas, colons, or parentheses"
+                    )
+                if BOLD_INLINE_LIST_HEADER_RE.match(line):
+                    problems.append(
+                        f"{rel_yml}:{line_no}: `- **Label:**` bold inline list headers are disallowed; write direct prose or subheadings"
+                    )
+            else:
+                if stripped.startswith(fence_char * fence_len) and stripped.rstrip(
+                    " \t"
+                ) == fence_char * len(stripped.rstrip(" \t")):
+                    in_fence = False
+
+
 def check_repo(root: Path) -> list[str]:
     """Validate ``root`` and return every problem found (empty when clean)."""
     problems: list[str] = []
     slug_cache: dict[Path, set[str]] = {}
 
     check_thin_pointers(root, problems)
+    check_issue_template_prose(root, problems)
 
     github_dir = root / ".github"
     if github_dir.is_dir() and "pull_request_template.md" in os.listdir(github_dir):
         problems.append(
             ".github/pull_request_template.md: legacy lowercase PR template conflicts with .github/PULL_REQUEST_TEMPLATE.md on case-insensitive filesystems"
         )
+
+    disallowed_root_lower = {"design.md", "maintainers.md"}
+    if root.is_dir():
+        for entry_name in sorted(os.listdir(root)):
+            if entry_name.lower() in disallowed_root_lower:
+                problems.append(
+                    f"{entry_name}: deleted bloat doc must not be recreated; consolidate rules in AGENTS.md and CONTRIBUTING.md"
+                )
+
+    for rel_bloat in DISALLOWED_BLOAT_DOCS:
+        if rel_bloat.lower() in disallowed_root_lower:
+            continue
+        bloat_path = root / rel_bloat
+        if bloat_path.exists() or bloat_path.is_symlink():
+            problems.append(
+                f"{rel_bloat}: deleted bloat doc must not be recreated; consolidate rules in AGENTS.md or tests/postman/README.md"
+            )
 
     for rel in REQUIRED_DOCS:
         path = root / rel
@@ -1179,7 +1263,11 @@ def check_repo(root: Path) -> list[str]:
                 f"AGENTS.md: {agents_size} bytes exceeds {AGENTS_MAX_BYTES}-byte context budget"
             )
         agents_lines = len(agents_path.read_text(encoding="utf-8").splitlines())
-        if agents_lines > AGENTS_MAX_LINES:
+        if agents_lines < AGENTS_MIN_LINES:
+            problems.append(
+                f"AGENTS.md: {agents_lines} lines is below {AGENTS_MIN_LINES}-line minimum target ({AGENTS_MIN_LINES}-{AGENTS_MAX_LINES} lines)"
+            )
+        elif agents_lines > AGENTS_MAX_LINES:
             problems.append(
                 f"AGENTS.md: {agents_lines} lines exceeds {AGENTS_MAX_LINES}-line context budget"
             )
@@ -1203,11 +1291,28 @@ def check_repo(root: Path) -> list[str]:
             )
 
     docs_dir = root / "docs"
-    doc_md_files = sorted(docs_dir.rglob("*.md")) if docs_dir.is_dir() else []
-    for doc_file in doc_md_files:
+    doc_md_candidates = (
+        sorted(
+            p
+            for p in docs_dir.rglob("*")
+            if (p.is_file() or p.is_symlink()) and p.suffix.lower() == ".md"
+        )
+        if docs_dir.is_dir()
+        else []
+    )
+    doc_md_files: list[Path] = []
+    for doc_file in doc_md_candidates:
+        rel_doc = doc_file.relative_to(root).as_posix()
+        if rel_doc not in APPROVED_DOCS_MD:
+            problems.append(
+                f"{rel_doc}: unapproved Markdown file under docs/ (allowed: {', '.join(sorted(APPROVED_DOCS_MD))}); consolidate agent rules in AGENTS.md"
+            )
+            continue
+        if doc_file.is_symlink():
+            continue
+        doc_md_files.append(doc_file)
         doc_size = _lf_byte_size(doc_file)
         if doc_size > DOCS_MAX_BYTES:
-            rel_doc = doc_file.relative_to(root).as_posix()
             problems.append(
                 f"{rel_doc}: {doc_size} bytes exceeds {DOCS_MAX_BYTES}-byte doc budget"
             )
@@ -1225,7 +1330,9 @@ def check_repo(root: Path) -> list[str]:
         ):
             scanned_md_files.append(candidate)
 
-    required_resolved = {(root / rel).resolve() for rel in REQUIRED_DOCS}
+    prose_checked_resolved = {
+        (root / rel).resolve() for rel in (*REQUIRED_DOCS, *OPTIONAL_LINK_DOCS)
+    } | {df.resolve() for df in doc_md_files}
     normative_set = (
         {(root / rel).resolve() for rel in (*NORMATIVE_PATH_DOCS, *OPTIONAL_NORMATIVE_DOCS)}
         | {df.resolve() for df in doc_md_files}
@@ -1236,7 +1343,7 @@ def check_repo(root: Path) -> list[str]:
         text = md_file.read_text(encoding="utf-8")
         non_fenced, fenced_blocks = iter_markdown_structure(text, rel_doc, problems)
         check_paths = md_file.resolve() in normative_set
-        check_prose_style = md_file.resolve() in required_resolved
+        check_prose_style = md_file.resolve() in prose_checked_resolved
 
         for line_no, line in non_fenced:
             if check_prose_style:

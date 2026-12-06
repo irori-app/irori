@@ -18,6 +18,7 @@ if str(SCRIPT_DIR) not in sys.path:
 from check_agent_docs import (  # noqa: E402
     AGENTS_MAX_BYTES,
     AGENTS_MAX_LINES,
+    AGENTS_MIN_LINES,
     DOCS_MAX_BYTES,
     LARGE_RS_BASELINE_REL,
     LARGE_RS_CEILING,
@@ -86,20 +87,19 @@ def _build_minimal_valid_repo(root: Path) -> None:
         root / "THIRD-PARTY-NOTICES.md",
         "# Third-Party Notices\n\nVendored `crates/vendored`.\n",
     )
+    agents_header = [
+        "# AGENTS.md",
+        "",
+        "- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)",
+        "- [SECURITY.md](SECURITY.md)",
+        "",
+        "Uses `irori-alpha/src/lib.rs`, `view/editor/mod.rs`, and `[ignored](not-a-link.md)`.",
+        "Run `python3 .github/scripts/check_agent_docs.py --head docs/sample-branch`.",
+    ]
+    filler_count = AGENTS_MIN_LINES - len(agents_header)
     _write(
         root / "AGENTS.md",
-        "\n".join(
-            [
-                "# AGENTS.md",
-                "",
-                "- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)",
-                "- [SECURITY.md](SECURITY.md)",
-                "",
-                "Uses `irori-alpha/src/lib.rs`, `view/editor/mod.rs`, and `[ignored](not-a-link.md)`.",
-                "Run `python3 .github/scripts/check_agent_docs.py --head docs/sample-branch`.",
-            ]
-        )
-        + "\n",
+        "\n".join([*agents_header, *(f"- Guardrail rule {i}." for i in range(1, filler_count + 1))]) + "\n",
     )
 
     two_graphs = "\n\n".join(
@@ -189,6 +189,14 @@ class CheckAgentDocsTests(unittest.TestCase):
             _write(agents, base + ("\nline" * AGENTS_MAX_LINES))
             problems = check_repo(root)
             self.assertTrue(any("AGENTS.md:" in p and "line" in p for p in problems), problems)
+
+            too_short = "\n".join(base.splitlines()[: AGENTS_MIN_LINES - 1]) + "\n"
+            _write(agents, too_short)
+            problems = check_repo(root)
+            self.assertTrue(
+                any("AGENTS.md:" in p and "below" in p and "minimum target" in p for p in problems),
+                problems,
+            )
 
             _write(agents, base)
             copilot = root / ".github/copilot-instructions.md"
@@ -502,6 +510,61 @@ class CheckAgentDocsTests(unittest.TestCase):
             _write(root / legacy_path, "// line\n" * LARGE_RS_CEILING)
             problems = check_repo(root)
             self.assertTrue(any("remove it from the baseline" in p for p in problems), problems)
+
+    def test_rejects_recreated_bloat_and_unapproved_docs_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+
+            _write(root / "DESIGN.md", "# Design\n")
+            _write(root / "MAINTAINERS.md", "# Maintainers\n")
+            _write(root / "tests/postman/simulations/runtime-releases.context.md", "# Context\n")
+            _write(root / "docs/GRAPHS.md", "# Graphs\n")
+            _write(root / "docs/design/engines.md", "# Engines\n")
+
+            problems = check_repo(root)
+            joined = "\n".join(problems)
+            self.assertIn("DESIGN.md: deleted bloat doc must not be recreated", joined)
+            self.assertIn("MAINTAINERS.md: deleted bloat doc must not be recreated", joined)
+            self.assertIn(
+                "tests/postman/simulations/runtime-releases.context.md: deleted bloat doc must not be recreated",
+                joined,
+            )
+            self.assertIn("docs/GRAPHS.md: unapproved Markdown file under docs/", joined)
+            self.assertIn("docs/design/engines.md: unapproved Markdown file under docs/", joined)
+
+    def test_enforces_prose_hygiene_across_issue_templates_and_all_readmes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+            (root / "packaging/flatpak").mkdir(parents=True)
+            _write(
+                root / "docs/RELEASING.md",
+                "# Releasing\n\nGenerate `packaging/flatpak/cargo-sources.json` first.\n",
+            )
+            _write(
+                root / ".github/ISSUE_TEMPLATE/bug_report.yml",
+                "# Comment with \u2014 allowed\nname: Bug\ndescription: |\n  ```text\n  fenced \u2014 ok\n  ```\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            _write(
+                root / ".github/ISSUE_TEMPLATE/bug_report.yml",
+                'name: Bug \u2014 report\noptions:\n  - "**Label:** bad"\n',
+            )
+            _write(root / "README.md", "# Irori\n\nFast \u2013 native.\n")
+            _write(root / "fuzz/README.md", "# Fuzz\n\n- **Target:** pe_parse\n")
+            _write(root / "tests/postman/README.md", "# Postman\n\nMock \u2014 suite.\n")
+            _write(root / "website/README.md", "# Website\n\n- **Stack:** Astro\n")
+
+            problems = check_repo(root)
+            joined = "\n".join(problems)
+            self.assertIn(".github/ISSUE_TEMPLATE/bug_report.yml:1: em/en dashes", joined)
+            self.assertIn(".github/ISSUE_TEMPLATE/bug_report.yml:3: `- **Label:**`", joined)
+            self.assertIn("README.md:3: em/en dashes", joined)
+            self.assertIn("fuzz/README.md:3: `- **Label:**`", joined)
+            self.assertIn("tests/postman/README.md:3: em/en dashes", joined)
+            self.assertIn("website/README.md:3: `- **Label:**`", joined)
 
 
 if __name__ == "__main__":
