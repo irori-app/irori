@@ -1112,9 +1112,36 @@ def check_repo(root: Path) -> list[str]:
     check_workspace_crate_coverage(root, workspace, problems)
     check_large_rs_ratchet(root, workspace, problems)
 
+    skills_dir = root / ".agents" / "skills"
+    if skills_dir.exists():
+        skill_mds = sorted(skills_dir.rglob("*.md"))
+        if skill_mds:
+            for smd in skill_mds:
+                rel_smd = smd.relative_to(root).as_posix()
+                problems.append(
+                    f"{rel_smd}: fragmented skill docs are disallowed; consolidate rules in AGENTS.md"
+                )
+        else:
+            problems.append(
+                ".agents/skills: empty legacy skills directory should be removed"
+            )
+
+    docs_dir = root / "docs"
+    doc_md_files = sorted(docs_dir.rglob("*.md")) if docs_dir.is_dir() else []
+    for doc_file in doc_md_files:
+        doc_size = _lf_byte_size(doc_file)
+        if doc_size > DOCS_MAX_BYTES:
+            rel_doc = doc_file.relative_to(root).as_posix()
+            problems.append(
+                f"{rel_doc}: {doc_size} bytes exceeds {DOCS_MAX_BYTES}-byte doc budget"
+            )
+
     scanned_md_files: list[Path] = []
-    for rel in (*REQUIRED_DOCS, *OPTIONAL_LINK_DOCS):
-        candidate = root / rel
+    for candidate in (
+        *(root / rel for rel in REQUIRED_DOCS),
+        *doc_md_files,
+        *(root / rel for rel in OPTIONAL_LINK_DOCS),
+    ):
         if (
             candidate.is_file()
             and not candidate.is_symlink()
@@ -1122,16 +1149,9 @@ def check_repo(root: Path) -> list[str]:
         ):
             scanned_md_files.append(candidate)
 
-    for doc_rel in ("docs/ARCHITECTURE.md", "docs/RELEASING.md", "docs/BENCHMARKS.md"):
-        doc_file = root / doc_rel
-        if doc_file.is_file():
-            doc_size = _lf_byte_size(doc_file)
-            if doc_size > DOCS_MAX_BYTES:
-                problems.append(
-                    f"{doc_rel}: {doc_size} bytes exceeds {DOCS_MAX_BYTES}-byte doc budget"
-                )
-
-    normative_set = {(root / rel).resolve() for rel in NORMATIVE_PATH_DOCS}
+    normative_set = {(root / rel).resolve() for rel in NORMATIVE_PATH_DOCS} | {
+        df.resolve() for df in doc_md_files
+    }
 
     for md_file in scanned_md_files:
         rel_doc = md_file.relative_to(root).as_posix()

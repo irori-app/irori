@@ -217,6 +217,18 @@ class CheckAgentDocsTests(unittest.TestCase):
                 problems,
             )
 
+    def test_rejects_reintroduced_fragmented_skill_docs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+
+            _write(root / ".agents/skills/legacy-skill/SKILL.md", "# Legacy\n")
+            problems = check_repo(root)
+            self.assertTrue(
+                any("fragmented skill docs are disallowed" in p for p in problems),
+                problems,
+            )
+
     def test_detects_stale_path_in_inline_fenced_and_relative_rs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
