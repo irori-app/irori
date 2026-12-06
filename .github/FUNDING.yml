@@ -1,0 +1,5 @@
+# The Sponsor button on GitHub. The website's footer links the same accounts
+# (website/src/data/site.ts, SPONSORS); keep the two in step.
+github: countradooku
+ko_fi: radudiaconu
+buy_me_a_coffee: radooku

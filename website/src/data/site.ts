@@ -10,6 +10,12 @@ export const X_ACCOUNT = 'https://x.com/irorilauncher'
 export const DISCORD = 'https://discord.gg/SxqY7ExZxY'
 /** Irori's AlternativeTo listing; the query string is the one their badge code uses. */
 export const ALTERNATIVETO = 'https://alternativeto.net/software/irori/about/?utm_source=badge&utm_medium=referral'
+/** Where people can fund Irori; the same accounts as `.github/FUNDING.yml`. Labels are in the dictionaries (`footer`). */
+export const SPONSORS = {
+  github: 'https://github.com/sponsors/countradooku',
+  kofi: 'https://ko-fi.com/radudiaconu',
+  buyMeACoffee: 'https://buymeacoffee.com/radooku',
+} as const
 
 /** Measured performance figures highlighted on the home page (see docs/BENCHMARKS.md). Heroic from 0.2.0 comparison baseline. */
 export const MEASURED = {
