@@ -331,6 +331,8 @@ def git_rs_added(base_sha: str, head_sha: str, repo_root: Path | None = None) ->
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     return rs_added_from_numstat(proc.stdout, excluded_prefixes=load_excluded_crates(root))
 
@@ -372,6 +374,8 @@ def git_large_rs_warnings(
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     excluded = load_excluded_crates(root)
     counts: dict[str, int] = {}
@@ -473,19 +477,58 @@ def _placeholders(text: str) -> set[str]:
     return set(PLACEHOLDER_RE.findall(text))
 
 
+def _parse_locale_json(raw: bytes | str) -> tuple[dict[str, object] | None, str | None]:
+    """Parse a flat UTF-8 locale catalog, rejecting invalid UTF-8, non-objects, and duplicate keys."""
+    if isinstance(raw, bytes):
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            return None, f"invalid UTF-8 ({exc})"
+    else:
+        text = raw
+
+    duplicates: list[str] = []
+
+    def _no_dup_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        seen: set[str] = set()
+        out: dict[str, object] = {}
+        for key, val in pairs:
+            if key in seen and key not in duplicates:
+                duplicates.append(key)
+            seen.add(key)
+            out[key] = val
+        return out
+
+    try:
+        parsed = json.loads(text, object_pairs_hook=_no_dup_pairs)
+    except json.JSONDecodeError as exc:
+        return None, f"invalid JSON ({exc.msg} at line {exc.lineno})"
+    if not isinstance(parsed, dict):
+        return None, "root value must be a flat JSON object"
+    if duplicates:
+        sample = ", ".join(duplicates[:5])
+        if len(duplicates) > 5:
+            sample += f" (+{len(duplicates) - 5} more)"
+        return None, f"duplicate JSON key(s): {sample}"
+    return parsed, None
+
+
 def check_i18n_catalog_parity(
     crate_locales_dir: str,
     base_en: Mapping[str, object],
     head_catalogs: Mapping[str, Mapping[str, object] | None],
     *,
     locales: Iterable[str] = LOCALE_CODES,
+    parse_errors: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Verify touched or removed keys in ``en.json`` stay synchronized across all 19 locales."""
     problems: list[str] = []
     locale_list = tuple(locales)
+    err_map = parse_errors or {}
     head_en = head_catalogs.get("en")
     if head_en is None:
-        return [f"{crate_locales_dir}/en.json: missing or invalid JSON catalog."]
+        detail = f" ({err_map['en']})" if "en" in err_map else ""
+        return [f"{crate_locales_dir}/en.json: missing or invalid JSON catalog{detail}."]
 
     touched_keys = sorted(k for k, v in head_en.items() if base_en.get(k) != v)
     removed_keys = sorted(k for k in base_en if k not in head_en)
@@ -495,8 +538,9 @@ def check_i18n_catalog_parity(
     for code in locale_list:
         cat = head_catalogs.get(code)
         if cat is None:
+            detail = f" ({err_map[code]})" if code in err_map else ""
             problems.append(
-                f"{crate_locales_dir}/{code}.json: missing or invalid JSON catalog while "
+                f"{crate_locales_dir}/{code}.json: missing or invalid JSON catalog{detail} while "
                 f"{crate_locales_dir}/en.json changed."
             )
             continue
@@ -546,26 +590,242 @@ def check_i18n_catalog_parity(
     return problems
 
 
+def _check_single_locale_against_en(
+    crate_locales_dir: str,
+    code: str,
+    head_en: Mapping[str, object],
+    head_cat: Mapping[str, object] | None,
+    base_cat: Mapping[str, object] | None,
+    *,
+    parse_error: str | None = None,
+    already_checked_touched: set[str] | None = None,
+    already_checked_removed: set[str] | None = None,
+) -> list[str]:
+    """Validate a modified locale catalog even when ``en.json`` itself was not modified."""
+    if head_cat is None:
+        detail = f" ({parse_error})" if parse_error else ""
+        return [f"{crate_locales_dir}/{code}.json: missing or invalid JSON catalog{detail}."]
+
+    problems: list[str] = []
+    skip_touched = already_checked_touched or set()
+    skip_removed = already_checked_removed or set()
+
+    blank_keys = sorted(
+        k
+        for k, v in head_cat.items()
+        if k not in skip_touched and (not isinstance(v, str) or not v.strip())
+    )
+    if blank_keys:
+        sample = ", ".join(blank_keys[:5])
+        if len(blank_keys) > 5:
+            sample += f" (+{len(blank_keys) - 5} more)"
+        problems.append(
+            f"{crate_locales_dir}/{code}.json has empty or non-string translation value(s) for: {sample}."
+        )
+
+    if code == "en":
+        return problems
+
+    orphans = sorted(k for k in head_cat if k not in head_en and k not in skip_removed)
+    if orphans:
+        sample = ", ".join(orphans[:5])
+        if len(orphans) > 5:
+            sample += f" (+{len(orphans) - 5} more)"
+        problems.append(
+            f"{crate_locales_dir}/{code}.json contains orphan key(s) absent from en.json: {sample}."
+        )
+
+    bad_placeholders = sorted(
+        k
+        for k, v in head_cat.items()
+        if k not in skip_touched
+        and k in head_en
+        and isinstance(v, str)
+        and isinstance(head_en.get(k), str)
+        and _placeholders(v) != _placeholders(str(head_en[k]))
+    )
+    if bad_placeholders:
+        sample = ", ".join(bad_placeholders[:5])
+        if len(bad_placeholders) > 5:
+            sample += f" (+{len(bad_placeholders) - 5} more)"
+        problems.append(
+            f"{crate_locales_dir}/{code}.json has mismatched '{{placeholder}}' tokens vs en.json "
+            f"for key(s): {sample}."
+        )
+
+    if base_cat is not None:
+        dropped = sorted(k for k in base_cat if k in head_en and k not in head_cat)
+        if dropped:
+            sample = ", ".join(dropped[:5])
+            if len(dropped) > 5:
+                sample += f" (+{len(dropped) - 5} more)"
+            problems.append(
+                f"{crate_locales_dir}/{code}.json dropped existing translation(s) still in en.json: {sample}."
+            )
+
+    return problems
+
+
 def _git_read_json_dict(
     root: Path, rev: str, rel_path: str
-) -> tuple[bool, dict[str, object] | None]:
-    """Return ``(exists, parsed_dict_or_none)`` for ``rev:rel_path``."""
+) -> tuple[bool, dict[str, object] | None, str | None]:
+    """Return ``(exists, parsed_dict_or_none, parse_error_or_none)`` for ``rev:rel_path``."""
     proc = subprocess.run(
         ["git", "show", f"{rev}:{rel_path}"],
         cwd=root,
         check=False,
         capture_output=True,
-        text=True,
     )
     if proc.returncode != 0:
-        return False, None
+        return False, None, None
+    parsed, err = _parse_locale_json(proc.stdout)
+    return True, parsed, err
+
+
+def _disk_read_json_dict(
+    root: Path, rel_path: str
+) -> tuple[bool, dict[str, object] | None, str | None]:
+    """Return ``(exists, parsed_dict_or_none, parse_error_or_none)`` for working-tree ``rel_path``."""
+    file_path = root / rel_path
+    if not file_path.is_file():
+        return False, None, None
     try:
-        parsed = json.loads(proc.stdout)
-    except json.JSONDecodeError:
-        return True, None
-    if not isinstance(parsed, dict):
-        return True, None
-    return True, parsed
+        raw = file_path.read_bytes()
+    except OSError as exc:
+        return True, None, str(exc)
+    parsed, err = _parse_locale_json(raw)
+    return True, parsed, err
+
+
+def _parse_locale_diff_entries(name_status_output: str) -> tuple[
+    dict[str, set[str]],
+    dict[tuple[str, str], str],
+    list[str],
+]:
+    """Parse ``git diff --name-status -M`` output for ``crates/*/locales/*.json``."""
+    touched_by_dir: dict[str, set[str]] = {}
+    old_path_by_head: dict[tuple[str, str], str] = {}
+    unknown_locale_problems: list[str] = []
+    valid_codes = frozenset(LOCALE_CODES)
+
+    for raw_line in name_status_output.splitlines():
+        if not raw_line.strip():
+            continue
+        parts = raw_line.split("\t")
+        status = parts[0].strip()
+        if status.startswith(("R", "C")) and len(parts) >= 3:
+            old_rel = parts[1].strip().replace("\\", "/")
+            new_rel = parts[2].strip().replace("\\", "/")
+        elif len(parts) >= 2:
+            old_rel = None
+            new_rel = parts[1].strip().replace("\\", "/")
+        else:
+            continue
+
+        p = Path(new_rel)
+        if len(p.parts) != 4 or p.parts[0] != "crates" or p.parts[2] != "locales" or p.suffix != ".json":
+            continue
+        locales_dir = p.parent.as_posix()
+        code = p.stem
+        if code not in valid_codes:
+            if not status.startswith("D"):
+                unknown_locale_problems.append(
+                    f"{new_rel}: unknown locale code '{code}' (expected one of {', '.join(LOCALE_CODES)})."
+                )
+            continue
+        touched_by_dir.setdefault(locales_dir, set()).add(code)
+        if old_rel is not None:
+            old_path_by_head[(locales_dir, code)] = old_rel
+
+    return touched_by_dir, old_path_by_head, unknown_locale_problems
+
+
+def _evaluate_touched_locales(
+    touched_by_dir: Mapping[str, set[str]],
+    old_path_by_head: Mapping[tuple[str, str], str],
+    read_base,
+    read_head,
+) -> list[str]:
+    problems: list[str] = []
+    for locales_dir in sorted(touched_by_dir):
+        touched_codes = touched_by_dir[locales_dir]
+        en_rel = f"{locales_dir}/en.json"
+        en_exists_head, head_en, en_err = read_head(en_rel)
+        if not en_exists_head:
+            any_other = any(
+                read_head(f"{locales_dir}/{code}.json")[0]
+                for code in LOCALE_CODES
+                if code != "en"
+            )
+            if not any_other:
+                continue
+
+        old_en_rel = old_path_by_head.get((locales_dir, "en"))
+        if old_en_rel is None:
+            for (d, c), old_p in old_path_by_head.items():
+                if d == locales_dir and Path(old_p).stem == c:
+                    old_en_rel = f"{Path(old_p).parent.as_posix()}/en.json"
+                    break
+        if old_en_rel is None:
+            old_en_rel = en_rel
+
+        base_exists, base_en, _ = read_base(old_en_rel)
+        if not base_exists or base_en is None:
+            base_en = {}
+
+        checked_touched: set[str] = set()
+        checked_removed: set[str] = set()
+        ran_full_en_parity = False
+
+        if "en" in touched_codes or head_en is None:
+            head_catalogs: dict[str, Mapping[str, object] | None] = {"en": head_en}
+            parse_errors: dict[str, str] = {}
+            if en_err:
+                parse_errors["en"] = en_err
+            for code in LOCALE_CODES:
+                if code == "en":
+                    continue
+                _, parsed, err = read_head(f"{locales_dir}/{code}.json")
+                head_catalogs[code] = parsed
+                if err:
+                    parse_errors[code] = err
+            if head_en is not None:
+                checked_touched = {k for k, v in head_en.items() if base_en.get(k) != v}
+                checked_removed = {k for k in base_en if k not in head_en}
+            parity_errs = check_i18n_catalog_parity(
+                locales_dir,
+                base_en,
+                head_catalogs,
+                parse_errors=parse_errors,
+            )
+            problems.extend(parity_errs)
+            ran_full_en_parity = bool(checked_touched or checked_removed or head_en is None)
+
+        if head_en is None:
+            continue
+
+        for code in sorted(touched_codes):
+            _, head_cat, head_err = read_head(f"{locales_dir}/{code}.json")
+            if head_cat is None and ran_full_en_parity:
+                continue
+            old_code_rel = old_path_by_head.get((locales_dir, code))
+            if old_code_rel is None:
+                old_code_rel = f"{Path(old_en_rel).parent.as_posix()}/{code}.json"
+            _, base_cat, _ = read_base(old_code_rel)
+            problems.extend(
+                _check_single_locale_against_en(
+                    locales_dir,
+                    code,
+                    head_en,
+                    head_cat,
+                    base_cat,
+                    parse_error=head_err,
+                    already_checked_touched=checked_touched,
+                    already_checked_removed=checked_removed,
+                )
+            )
+
+    return problems
 
 
 def git_i18n_parity_problems(
@@ -573,62 +833,145 @@ def git_i18n_parity_problems(
     head_sha: str,
     repo_root: Path | None = None,
 ) -> list[str]:
-    """Check 19-locale parity for any ``crates/*/locales/en.json`` changed in ``base_sha...head_sha``."""
+    """Check 19-locale parity for any ``crates/*/locales/*.json`` changed in ``base_sha...head_sha``."""
     root = (repo_root or Path.cwd()).resolve()
-    diff_proc = subprocess.run(
-        [
-            "git",
-            "diff",
-            "--name-only",
-            f"{base_sha}...{head_sha}",
-            "--",
-            "crates/*/locales/en.json",
-        ],
-        cwd=root,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    en_paths = sorted({ln.strip() for ln in diff_proc.stdout.splitlines() if ln.strip()})
-    if not en_paths:
-        return []
-
     mb_proc = subprocess.run(
         ["git", "merge-base", base_sha, head_sha],
         cwd=root,
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     base_rev = mb_proc.stdout.strip() if mb_proc.returncode == 0 and mb_proc.stdout.strip() else base_sha
 
-    problems: list[str] = []
-    for en_rel in en_paths:
-        locales_dir = Path(en_rel).parent.as_posix()
-        en_exists_head, head_en = _git_read_json_dict(root, head_sha, en_rel)
-        if not en_exists_head:
-            any_other = any(
-                _git_read_json_dict(root, head_sha, f"{locales_dir}/{code}.json")[0]
-                for code in LOCALE_CODES
-                if code != "en"
-            )
-            if not any_other:
-                continue
-        base_exists, base_en = _git_read_json_dict(root, base_rev, en_rel)
-        if not base_exists or base_en is None:
-            base_en = {}
+    diff_proc = subprocess.run(
+        [
+            "git",
+            "diff",
+            "--name-status",
+            "-M",
+            base_rev,
+            head_sha,
+            "--",
+            "crates/*/locales/*.json",
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    touched_by_dir, old_path_by_head, unknown_problems = _parse_locale_diff_entries(diff_proc.stdout)
+    if not touched_by_dir and not unknown_problems:
+        return []
 
-        head_catalogs: dict[str, Mapping[str, object] | None] = {"en": head_en}
-        for code in LOCALE_CODES:
-            if code == "en":
-                continue
-            _, parsed = _git_read_json_dict(root, head_sha, f"{locales_dir}/{code}.json")
-            head_catalogs[code] = parsed
-
-        problems.extend(
-            check_i18n_catalog_parity(locales_dir, base_en, head_catalogs)
+    problems = list(unknown_problems)
+    problems.extend(
+        _evaluate_touched_locales(
+            touched_by_dir,
+            old_path_by_head,
+            lambda rel: _git_read_json_dict(root, base_rev, rel),
+            lambda rel: _git_read_json_dict(root, head_sha, rel),
         )
+    )
+    return problems
 
+
+def _resolve_default_base_rev(root: Path, base_sha: str | None) -> str:
+    """Resolve ``merge-base`` for local ``--check-i18n`` runs, falling back cleanly to ``HEAD``."""
+    candidates = [base_sha] if base_sha else ["origin/main", "main"]
+    for cand in candidates:
+        if not cand:
+            continue
+        mb = subprocess.run(
+            ["git", "merge-base", cand, "HEAD"],
+            cwd=root,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if mb.returncode == 0 and mb.stdout.strip():
+            return mb.stdout.strip()
+        rev = subprocess.run(
+            ["git", "rev-parse", "--verify", f"{cand}^{{commit}}"],
+            cwd=root,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if rev.returncode == 0 and rev.stdout.strip():
+            return rev.stdout.strip()
+    return "HEAD"
+
+
+def working_tree_i18n_parity_problems(
+    base_sha: str | None = None,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Check 19-locale parity across uncommitted and branch changes in the working tree."""
+    root = (repo_root or Path.cwd()).resolve()
+    base_rev = _resolve_default_base_rev(root, base_sha)
+
+    diff_proc = subprocess.run(
+        [
+            "git",
+            "diff",
+            "--name-status",
+            "-M",
+            base_rev,
+            "--",
+            "crates/*/locales/*.json",
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    untracked_proc = subprocess.run(
+        [
+            "git",
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "crates/*/locales/*.json",
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    combined_lines = list(diff_proc.stdout.splitlines())
+    for untracked in untracked_proc.stdout.splitlines():
+        if untracked.strip():
+            combined_lines.append(f"A\t{untracked.strip()}")
+
+    touched_by_dir, old_path_by_head, unknown_problems = _parse_locale_diff_entries(
+        "\n".join(combined_lines)
+    )
+    if not touched_by_dir and not unknown_problems:
+        return []
+
+    problems = list(unknown_problems)
+    problems.extend(
+        _evaluate_touched_locales(
+            touched_by_dir,
+            old_path_by_head,
+            lambda rel: _git_read_json_dict(root, base_rev, rel),
+            lambda rel: _disk_read_json_dict(root, rel),
+        )
+    )
     return problems
 
 
@@ -645,6 +988,8 @@ def git_changed_files(
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
 
@@ -888,11 +1233,23 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--body", default=os.environ.get("PR_BODY"))
     parser.add_argument("--body-file", type=Path, default=None)
     parser.add_argument("--draft", action="store_true", default=_parse_bool(os.environ.get("PR_DRAFT")))
+    parser.add_argument("--check-i18n", action="store_true", help="Verify 19-locale i18n parity in the working tree.")
     parser.add_argument("--sync-large-pr-label", action="store_true")
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY"))
     parser.add_argument("--pr-number", type=int, default=default_pr_number)
     parser.add_argument("--api-url", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
     args = parser.parse_args(argv)
+
+    is_gha = bool(os.environ.get("GITHUB_ACTIONS"))
+    err_prefix = "::error::" if is_gha else "error: "
+
+    if args.check_i18n:
+        i18n_problems = working_tree_i18n_parity_problems(base_sha=args.base_sha)
+        for problem in i18n_problems:
+            print(f"{err_prefix}{problem}")
+        if not i18n_problems:
+            print("OK: 19-locale i18n catalog parity verified")
+        return 1 if i18n_problems else 0
 
     if args.sync_large_pr_label:
         token = os.environ.get("GITHUB_TOKEN", "").strip()
@@ -935,7 +1292,6 @@ def main(argv: list[str]) -> int:
         body=body,
     )
 
-    is_gha = bool(os.environ.get("GITHUB_ACTIONS"))
     bot = args.head.startswith(BOT_PREFIXES)
     warn_prefix = "::warning::" if is_gha else "warning: "
     for warning in check_large_pr(rs_added, bot=bot):
@@ -952,7 +1308,6 @@ def main(argv: list[str]) -> int:
         ):
             print(f"{warn_prefix}{warning}")
 
-    err_prefix = "::error::" if is_gha else "error: "
     for problem in problems:
         # GitHub shows ::error lines as annotations on the run.
         print(f"{err_prefix}{problem}")

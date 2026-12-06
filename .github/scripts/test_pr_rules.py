@@ -29,6 +29,7 @@ from pr_rules import (
     rs_added_from_numstat,
     rs_added_from_pr_files,
     sync_large_pr_label,
+    working_tree_i18n_parity_problems,
 )
 
 VALID_BODY = """## Plain-language summary
@@ -477,6 +478,102 @@ class PullRequestRules(unittest.TestCase):
             good_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
 
             self.assertEqual(git_i18n_parity_problems(base_sha, good_sha, repo_root=repo), [])
+
+    def test_git_i18n_parity_handles_renames_non_en_regressions_duplicates_and_utf8(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "test@irori.app"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+
+            old_dir = repo / "crates/feature-old/locales"
+            old_dir.mkdir(parents=True)
+            (old_dir / "en.json").write_text(
+                json.dumps({"old.legacy": "Legacy only", "old.play": "Play {title}"}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            for code in LOCALE_CODES:
+                if code == "en":
+                    continue
+                sample = "再生 {title}" if code == "ja" else f"[{code}] Play {{title}}"
+                (old_dir / f"{code}.json").write_text(
+                    json.dumps({"old.play": sample}, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+            base_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True, encoding="utf-8"
+            ).strip()
+
+            # Pure git mv must preserve legacy untranslated allowance without false failures.
+            subprocess.run(["git", "mv", "crates/feature-old", "crates/feature-new"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "rename crate"], cwd=repo, check=True)
+            mv_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True, encoding="utf-8"
+            ).strip()
+            self.assertEqual(git_i18n_parity_problems(base_sha, mv_sha, repo_root=repo), [])
+
+            # Non-en regressions without touching en.json: duplicate key in de, invalid UTF-8 in fr, dropped key in it.
+            new_dir = repo / "crates/feature-new/locales"
+            (new_dir / "de.json").write_text(
+                '{\n  "old.play": "Spielen {title}",\n  "old.play": "Nochmal {title}"\n}\n',
+                encoding="utf-8",
+            )
+            (new_dir / "fr.json").write_bytes(b'{"old.play": "\xff\xfe"}')
+            (new_dir / "it.json").write_text(
+                json.dumps({"old.orphan": "Orfano", "old.legacy": "   "}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "break non-en"], cwd=repo, check=True)
+            broken_sha = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo, text=True, encoding="utf-8"
+            ).strip()
+
+            probs = git_i18n_parity_problems(mv_sha, broken_sha, repo_root=repo)
+            joined = "\n".join(probs)
+            self.assertIn("de.json: missing or invalid JSON catalog (duplicate JSON key(s): old.play)", joined)
+            self.assertIn("fr.json: missing or invalid JSON catalog (invalid UTF-8", joined)
+            self.assertIn("it.json has empty or non-string translation value(s) for: old.legacy", joined)
+            self.assertIn("it.json contains orphan key(s) absent from en.json: old.orphan", joined)
+            self.assertIn("it.json dropped existing translation(s) still in en.json: old.play", joined)
+
+    def test_working_tree_check_i18n_cli_and_missing_locale_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "test@irori.app"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+            (repo / "README.md").write_text("# Test\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+            # Untracked new crate en.json without the other 18 files must fail (even with no origin/main ref).
+            loc_dir = repo / "crates/new-ui/locales"
+            loc_dir.mkdir(parents=True)
+            (loc_dir / "en.json").write_text(
+                json.dumps({"new.hello": "Hello {user}"}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            wt_probs = working_tree_i18n_parity_problems(repo_root=repo)
+            self.assertEqual(len(wt_probs), 18, wt_probs)
+
+            for code in LOCALE_CODES:
+                if code == "en":
+                    continue
+                val = "こんにちは {user}" if code == "ja" else f"[{code}] Hello {{user}}"
+                (loc_dir / f"{code}.json").write_text(
+                    json.dumps({"new.hello": val}, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+            self.assertEqual(working_tree_i18n_parity_problems(repo_root=repo), [])
+
+            buf = io.StringIO()
+            with mock.patch.object(Path, "cwd", return_value=repo), redirect_stdout(buf):
+                rc = main(["--check-i18n"])
+            self.assertEqual(rc, 0)
+            self.assertIn("OK: 19-locale i18n catalog parity verified", buf.getvalue())
 
 
 if __name__ == "__main__":

@@ -533,6 +533,86 @@ class CheckAgentDocsTests(unittest.TestCase):
             self.assertIn("docs/GRAPHS.md: unapproved Markdown file under docs/", joined)
             self.assertIn("docs/design/engines.md: unapproved Markdown file under docs/", joined)
 
+    def test_graph1_edge_parity_catches_missing_phantom_and_dotted_compile_edges(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+            _write(
+                root / "crates/beta/Cargo.toml",
+                '[package]\nname = "irori-beta"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\nirori-alpha = { path = "../alpha" }\n',
+            )
+            _write(root / "crates/beta/src/lib.rs", "//! Beta crate.\n")
+            _write(
+                root / "crates/gamma/Cargo.toml",
+                '[package]\nname = "irori-gamma"\nversion = "0.1.0"\nedition = "2024"\n',
+            )
+            _write(root / "crates/gamma/src/lib.rs", "//! Gamma crate.\n")
+
+            def write_arch_with_edges(edge_block: str) -> None:
+                graph1 = "\n".join(
+                    [
+                        "```mermaid",
+                        "flowchart TD",
+                        '    subgraph Layer["Core (workspace)"]',
+                        '        A["irori-alpha (crates/alpha)"]',
+                        '        B["irori-beta (crates/beta)"]',
+                        '        G["irori-gamma (crates/gamma)"]',
+                        "    end",
+                        edge_block,
+                        "```",
+                    ]
+                )
+                graph2 = "```mermaid\nsequenceDiagram\n    participant UI as View\n    participant B as Backend\n    UI->>B: run\n```"
+                _write(
+                    root / "docs/ARCHITECTURE.md",
+                    "\n".join(
+                        [
+                            "# Architecture",
+                            "",
+                            "| Directory | Package | Role |",
+                            "| --- | --- | --- |",
+                            "| `crates/alpha` | `irori-alpha` | Alpha crate |",
+                            "| `crates/beta` | `irori-beta` | Beta crate |",
+                            "| `crates/gamma` | `irori-gamma` | Gamma crate |",
+                            "",
+                            "### Excluded `[patch.crates-io]` Crates",
+                            "",
+                            "| Path | Package | Purpose |",
+                            "| --- | --- | --- |",
+                            "| `crates/vendored` | `vendored-patch` | Excluded patch crate |",
+                            "",
+                            "Core files: `crates/alpha/src/{lib,settings}.rs` and `crates/alpha/src/window.rs::helper`.",
+                            "",
+                            graph1,
+                            "",
+                            graph2,
+                        ]
+                    )
+                    + "\n",
+                )
+
+            # 1. Missing compile-time edge irori-alpha -> irori-beta
+            write_arch_with_edges("    B -.-> G")
+            problems = check_repo(root)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("`irori-alpha -> irori-beta` is missing from Graph 1", problems[0])
+
+            # 2. Dotted arrow used on compile-time Cargo.toml edge
+            write_arch_with_edges("    A -.-> B")
+            problems = check_repo(root)
+            joined = "\n".join(problems)
+            self.assertIn("dotted arrow `A -.-> B` in Graph 1 covers compile-time Cargo.toml dependency", joined)
+
+            # 3. Phantom solid arrow with zero Cargo.toml dependency
+            write_arch_with_edges("    A --> B\n    B --> G")
+            problems = check_repo(root)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("solid arrow `B --> G` in Graph 1 matches zero compile-time Cargo.toml dependencies", problems[0])
+
+            # 4. Exact solid compile-time arrow + runtime-only dotted arrow passes
+            write_arch_with_edges('    A --> B\n    B -. "runtime trait object" .-> G')
+            self.assertEqual(check_repo(root), [])
+
     def test_enforces_prose_hygiene_across_issue_templates_and_all_readmes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -550,7 +630,7 @@ class CheckAgentDocsTests(unittest.TestCase):
 
             _write(
                 root / ".github/ISSUE_TEMPLATE/bug_report.yml",
-                'name: Bug \u2014 report\noptions:\n  - "**Label:** bad"\n',
+                'name: Bug \u2014 report\noptions:\n  - "**Label:** bad"\ndescription: |\n  ## Heading \u2014 inside block scalar\n  Stale `docs/PLATFORMS.md`.\n',
             )
             _write(root / "README.md", "# Irori\n\nFast \u2013 native.\n")
             _write(root / "fuzz/README.md", "# Fuzz\n\n- **Target:** pe_parse\n")
@@ -561,6 +641,8 @@ class CheckAgentDocsTests(unittest.TestCase):
             joined = "\n".join(problems)
             self.assertIn(".github/ISSUE_TEMPLATE/bug_report.yml:1: em/en dashes", joined)
             self.assertIn(".github/ISSUE_TEMPLATE/bug_report.yml:3: `- **Label:**`", joined)
+            self.assertIn(".github/ISSUE_TEMPLATE/bug_report.yml:5: em/en dashes", joined)
+            self.assertIn(".github/ISSUE_TEMPLATE/bug_report.yml:6: referenced path `docs/PLATFORMS.md`", joined)
             self.assertIn("README.md:3: em/en dashes", joined)
             self.assertIn("fuzz/README.md:3: `- **Label:**`", joined)
             self.assertIn("tests/postman/README.md:3: em/en dashes", joined)

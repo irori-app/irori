@@ -21,9 +21,9 @@ Checks performed:
    (``crates/...``, ``packaging/...``, ``.github/...``, ``assets/...``,
    ``docs/...``, ``website/...``, ``tests/...``, ``fuzz/...``,
    ``<package>/src/...`` aliases, and ``<subdir>/<file>.rs`` module paths).
-4. Bidirectional active and excluded workspace crate parity between root
-   ``Cargo.toml``, the crate tables in ``docs/ARCHITECTURE.md``, and Graph 1 in
-   ``docs/ARCHITECTURE.md``.
+4. Bidirectional active and excluded workspace crate parity and compile-time
+   ``Cargo.toml`` dependency edge parity between root ``Cargo.toml``, the crate
+   tables in ``docs/ARCHITECTURE.md``, and Graph 1 in ``docs/ARCHITECTURE.md``.
 5. Mermaid diagram headers, balanced ``subgraph``/sequence blocks, quoted
    parentheses in bracketed and rounded node labels, unescaped ``#`` entity
    hazards, and raw ``<tag>`` substrings stripped by GitHub's DOMPurify HTML
@@ -160,10 +160,31 @@ ARCH_CRATE_TABLE_ROW_RE = re.compile(
 )
 MERMAID_RAW_HTML_TAG_RE = re.compile(r"<(?!br\s*/?>)[a-zA-Z/][^>]*>")
 MERMAID_BAD_HASH_RE = re.compile(r"#(?!(?:quot|amp|lt|gt|[0-9]+);)")
+YAML_BLOCK_SCALAR_HEADER_RE = re.compile(r":\s*[|>][+-]?[0-9]*\s*(?:#.*)?$")
+GRAPH_SUBGRAPH_RE = re.compile(r"^subgraph\s+([A-Za-z0-9_]+)\b")
+GRAPH_NODE_DEF_RE = re.compile(
+    r'^([A-Za-z0-9_]+)\["([^\(\"]+)\s*\(\s*(crates/[a-zA-Z0-9_-]+)\s*\)"\]$'
+)
+GRAPH_SOLID_ARROW_RE = re.compile(
+    r'^([A-Za-z0-9_]+)\s+-(?:-\s*"[^"]*"\s*-)?->\s+([A-Za-z0-9_]+)$'
+)
+GRAPH_DOTTED_ARROW_RE = re.compile(
+    r'^([A-Za-z0-9_]+)\s+-\.(?:\s*"[^"]*"\s*\.)?->\s+([A-Za-z0-9_]+)$'
+)
+
+
+def _collect_manifest_dep_names(table: object, out: set[str]) -> None:
+    if not isinstance(table, dict):
+        return
+    for dep_key, dep_val in table.items():
+        if isinstance(dep_val, dict) and isinstance(dep_val.get("package"), str):
+            out.add(dep_val["package"])
+        else:
+            out.add(str(dep_key))
 
 
 class WorkspaceInfo:
-    """Active workspace members, excluded crates, package aliases, and `.rs` suffix index."""
+    """Active workspace members, excluded crates, package aliases, Cargo edges, and `.rs` suffix index."""
 
     def __init__(
         self,
@@ -172,12 +193,14 @@ class WorkspaceInfo:
         all_crate_pkgs: dict[str, str],
         rs_suffixes: set[str],
         excluded_dirs: set[str] | None = None,
+        cargo_edges: set[tuple[str, str]] | None = None,
     ) -> None:
         self.active_members = active_members
         self.alias_to_dir = alias_to_dir
         self.all_crate_pkgs = all_crate_pkgs
         self.rs_suffixes = rs_suffixes
         self.excluded_dirs = excluded_dirs or set()
+        self.cargo_edges = cargo_edges or set()
 
 
 def _index_crate_rs_suffixes(crate_dir: Path, suffixes: set[str]) -> None:
@@ -217,6 +240,7 @@ def load_workspace_info(root: Path, problems: list[str]) -> WorkspaceInfo:
     alias_to_dir: dict[str, str] = {}
     all_crate_pkgs: dict[str, str] = {}
     rs_suffixes: set[str] = set()
+    raw_compile_deps: dict[str, set[str]] = {}
 
     # Map both active and excluded crates under crates/ so `<pkg>/src/...` aliases resolve cleanly.
     crates_dir = root / "crates"
@@ -247,11 +271,35 @@ def load_workspace_info(root: Path, problems: list[str]) -> WorkspaceInfo:
         all_crate_pkgs[rel] = pkg_name
         if crate_dir in member_dirs and rel not in excluded:
             active_members.append((rel, pkg_name))
+            deps: set[str] = set()
+            _collect_manifest_dep_names(crate_toml.get("dependencies"), deps)
+            _collect_manifest_dep_names(crate_toml.get("build-dependencies"), deps)
+            targets_tbl = crate_toml.get("target")
+            if isinstance(targets_tbl, dict):
+                for target_cfg in targets_tbl.values():
+                    if isinstance(target_cfg, dict):
+                        _collect_manifest_dep_names(target_cfg.get("dependencies"), deps)
+                        _collect_manifest_dep_names(target_cfg.get("build-dependencies"), deps)
+            raw_compile_deps[pkg_name] = deps
 
     if not active_members:
         problems.append("Cargo.toml: no active workspace crates discovered")
 
-    return WorkspaceInfo(active_members, alias_to_dir, all_crate_pkgs, rs_suffixes, excluded)
+    active_pkgs = {pkg for _, pkg in active_members}
+    cargo_edges: set[tuple[str, str]] = set()
+    for consumer_pkg, deps in raw_compile_deps.items():
+        for dep_pkg in deps & active_pkgs:
+            if dep_pkg != consumer_pkg:
+                cargo_edges.add((dep_pkg, consumer_pkg))
+
+    return WorkspaceInfo(
+        active_members,
+        alias_to_dir,
+        all_crate_pkgs,
+        rs_suffixes,
+        excluded,
+        cargo_edges,
+    )
 
 
 def _strip_frontmatter_lines(lines: list[str]) -> int:
@@ -1049,7 +1097,7 @@ def check_workspace_crate_coverage(
                     )
 
     mermaid_blocks = [
-        (open_ln, "\n".join(line for _, line in lines))
+        (open_ln, lines)
         for open_ln, info, lines in arch_fences
         if info == "mermaid"
     ]
@@ -1060,8 +1108,10 @@ def check_workspace_crate_coverage(
     if not mermaid_blocks:
         return
 
-    graph1_line, graph1 = mermaid_blocks[0]
+    graph1_line, graph1_lines = mermaid_blocks[0]
+    graph1 = "\n".join(line for _, line in graph1_lines)
 
+    missing_graph_nodes = False
     for rel_dir, pkg_name in workspace.active_members:
         table_entry = active_table_pairs.get(rel_dir)
         if table_entry is None or table_entry[1] != pkg_name:
@@ -1073,15 +1123,99 @@ def check_workspace_crate_coverage(
             rf"(?<![a-zA-Z0-9_-]){re.escape(pkg_name)}(?![a-zA-Z0-9_-])[^\"\n]*\(\s*{re.escape(rel_dir)}\s*\)"
         )
         if not node_pair_re.search(graph1):
+            missing_graph_nodes = True
             problems.append(
                 f"docs/ARCHITECTURE.md:{graph1_line}: active workspace crate `{pkg_name}` (`{rel_dir}`) is missing from Graph 1"
             )
 
     for mentioned_dir in sorted(set(re.findall(r"\bcrates/[a-zA-Z0-9_-]+\b", graph1))):
         if mentioned_dir not in active_dirs:
+            missing_graph_nodes = True
             problems.append(
                 f"docs/ARCHITECTURE.md:{graph1_line}: `{mentioned_dir}` in Graph 1 is not an active `[workspace]` crate in `Cargo.toml`"
             )
+
+    if missing_graph_nodes:
+        return
+
+    subgraph_pkgs: dict[str, set[str]] = {}
+    node_to_pkg: dict[str, str] = {}
+    sg_stack: list[str] = []
+    solid_arrows: list[tuple[int, str, str, str]] = []
+    dotted_arrows: list[tuple[int, str, str, str]] = []
+
+    for ln, raw_line in graph1_lines:
+        stmt = raw_line.split("%%", 1)[0].strip()
+        if not stmt:
+            continue
+        sg_match = GRAPH_SUBGRAPH_RE.match(stmt)
+        if sg_match:
+            sg_id = sg_match.group(1)
+            sg_stack.append(sg_id)
+            subgraph_pkgs.setdefault(sg_id, set())
+            continue
+        if re.match(r"^end\s*$", stmt):
+            if sg_stack:
+                sg_stack.pop()
+            continue
+        node_match = GRAPH_NODE_DEF_RE.match(stmt)
+        if node_match:
+            node_id, pkg_str = node_match.group(1), node_match.group(2).strip()
+            node_to_pkg[node_id] = pkg_str
+            for sg_id in sg_stack:
+                subgraph_pkgs[sg_id].add(pkg_str)
+            continue
+        solid_match = GRAPH_SOLID_ARROW_RE.match(stmt)
+        if solid_match:
+            solid_arrows.append((ln, solid_match.group(1), solid_match.group(2), stmt))
+            continue
+        dotted_match = GRAPH_DOTTED_ARROW_RE.match(stmt)
+        if dotted_match:
+            dotted_arrows.append((ln, dotted_match.group(1), dotted_match.group(2), stmt))
+
+    if len(node_to_pkg) != len(workspace.active_members):
+        return
+
+    def _resolve_endpoint(ln: int, ident: str) -> set[str]:
+        if ident in node_to_pkg:
+            return {node_to_pkg[ident]}
+        if ident in subgraph_pkgs:
+            return set(subgraph_pkgs[ident])
+        problems.append(
+            f"docs/ARCHITECTURE.md:{ln}: unknown Mermaid node or subgraph identifier `{ident}` in Graph 1"
+        )
+        return set()
+
+    covered_pairs: set[tuple[str, str]] = set()
+    for ln, src_id, dst_id, raw_stmt in solid_arrows:
+        srcs = _resolve_endpoint(ln, src_id)
+        dsts = _resolve_endpoint(ln, dst_id)
+        if not srcs or not dsts:
+            continue
+        pairs = {(a, b) for a in srcs for b in dsts if a != b}
+        if not (pairs & workspace.cargo_edges):
+            problems.append(
+                f"docs/ARCHITECTURE.md:{ln}: solid arrow `{raw_stmt}` in Graph 1 matches zero compile-time Cargo.toml dependencies"
+            )
+        covered_pairs |= pairs
+
+    for ln, src_id, dst_id, raw_stmt in dotted_arrows:
+        srcs = _resolve_endpoint(ln, src_id)
+        dsts = _resolve_endpoint(ln, dst_id)
+        if not srcs or not dsts:
+            continue
+        pairs = {(a, b) for a in srcs for b in dsts if a != b}
+        compile_hits = sorted(pairs & workspace.cargo_edges)
+        if compile_hits:
+            dep_pkg, cons_pkg = compile_hits[0]
+            problems.append(
+                f"docs/ARCHITECTURE.md:{ln}: dotted arrow `{raw_stmt}` in Graph 1 covers compile-time Cargo.toml dependency `{dep_pkg} -> {cons_pkg}`; use a solid `-->` arrow"
+            )
+
+    for dep_pkg, cons_pkg in sorted(workspace.cargo_edges - covered_pairs):
+        problems.append(
+            f"docs/ARCHITECTURE.md:{graph1_line}: compile-time Cargo.toml dependency `{dep_pkg} -> {cons_pkg}` is missing from Graph 1"
+        )
 
 
 def _lf_byte_size(path: Path) -> int:
@@ -1164,8 +1298,13 @@ def check_large_rs_ratchet(
             )
 
 
-def check_issue_template_prose(root: Path, problems: list[str]) -> None:
-    """Forbid em/en dashes and bold inline list headers in .github/ISSUE_TEMPLATE/*.yml."""
+def check_issue_template_prose(
+    root: Path,
+    workspace: WorkspaceInfo,
+    slug_cache: dict[Path, set[str]],
+    problems: list[str],
+) -> None:
+    """Validate prose hygiene, links, and explicit repo paths in .github/ISSUE_TEMPLATE/*.yml."""
     issue_tpl_dir = root / ".github" / "ISSUE_TEMPLATE"
     if not issue_tpl_dir.is_dir():
         return
@@ -1183,13 +1322,23 @@ def check_issue_template_prose(root: Path, problems: list[str]) -> None:
         in_fence = False
         fence_char = ""
         fence_len = 0
+        block_scalar_indent: int | None = None
         for line_no, line in enumerate(
             yml_path.read_text(encoding="utf-8").splitlines(), start=1
         ):
             stripped = line.lstrip(" ")
+            indent = len(line) - len(stripped)
             if not in_fence:
-                if stripped.startswith("#"):
-                    continue
+                if block_scalar_indent is not None and stripped and indent <= block_scalar_indent:
+                    block_scalar_indent = None
+
+                if block_scalar_indent is None:
+                    if not stripped or stripped.startswith("#"):
+                        continue
+                    if YAML_BLOCK_SCALAR_HEADER_RE.search(stripped):
+                        block_scalar_indent = indent
+                        continue
+
                 fence_match = FENCE_OPEN_RE.match(stripped)
                 if fence_match and not (
                     fence_match.group(1)[0] == "`" and "`" in fence_match.group(2)
@@ -1206,7 +1355,20 @@ def check_issue_template_prose(root: Path, problems: list[str]) -> None:
                     problems.append(
                         f"{rel_yml}:{line_no}: `- **Label:**` bold inline list headers are disallowed; write direct prose or subheadings"
                     )
+                code_spans, links = scan_line_spans_and_links(line)
+                for link in links:
+                    check_relative_link(root, yml_path, line_no, link, slug_cache, problems)
+                for span in code_spans:
+                    check_code_span_paths(root, rel_yml, line_no, span, workspace, problems)
             else:
+                if (
+                    block_scalar_indent is not None
+                    and stripped
+                    and indent <= block_scalar_indent
+                ):
+                    in_fence = False
+                    block_scalar_indent = None
+                    continue
                 if stripped.startswith(fence_char * fence_len) and stripped.rstrip(
                     " \t"
                 ) == fence_char * len(stripped.rstrip(" \t")):
@@ -1219,30 +1381,34 @@ def check_repo(root: Path) -> list[str]:
     slug_cache: dict[Path, set[str]] = {}
 
     check_thin_pointers(root, problems)
-    check_issue_template_prose(root, problems)
 
     github_dir = root / ".github"
-    if github_dir.is_dir() and "pull_request_template.md" in os.listdir(github_dir):
-        problems.append(
-            ".github/pull_request_template.md: legacy lowercase PR template conflicts with .github/PULL_REQUEST_TEMPLATE.md on case-insensitive filesystems"
-        )
-
-    disallowed_root_lower = {"design.md", "maintainers.md"}
-    if root.is_dir():
-        for entry_name in sorted(os.listdir(root)):
-            if entry_name.lower() in disallowed_root_lower:
+    if github_dir.is_dir():
+        for gh_entry in sorted(os.listdir(github_dir)):
+            if (
+                gh_entry != "PULL_REQUEST_TEMPLATE.md"
+                and gh_entry.lower() == "pull_request_template.md"
+            ):
                 problems.append(
-                    f"{entry_name}: deleted bloat doc must not be recreated; consolidate rules in AGENTS.md and CONTRIBUTING.md"
+                    f".github/{gh_entry}: legacy lowercase PR template conflicts with .github/PULL_REQUEST_TEMPLATE.md on case-insensitive filesystems"
                 )
 
     for rel_bloat in DISALLOWED_BLOAT_DOCS:
-        if rel_bloat.lower() in disallowed_root_lower:
+        bloat_target = Path(rel_bloat)
+        parent_dir = root / bloat_target.parent
+        if not parent_dir.is_dir():
             continue
-        bloat_path = root / rel_bloat
-        if bloat_path.exists() or bloat_path.is_symlink():
-            problems.append(
-                f"{rel_bloat}: deleted bloat doc must not be recreated; consolidate rules in AGENTS.md or tests/postman/README.md"
-            )
+        target_lower = bloat_target.name.lower()
+        for entry_name in sorted(os.listdir(parent_dir)):
+            if entry_name.lower() == target_lower:
+                matched_rel = (
+                    entry_name
+                    if bloat_target.parent == Path(".")
+                    else f"{bloat_target.parent.as_posix()}/{entry_name}"
+                )
+                problems.append(
+                    f"{matched_rel}: deleted bloat doc must not be recreated; consolidate rules in AGENTS.md, CONTRIBUTING.md, or tests/postman/README.md"
+                )
 
     for rel in REQUIRED_DOCS:
         path = root / rel
@@ -1273,6 +1439,7 @@ def check_repo(root: Path) -> list[str]:
             )
 
     workspace = load_workspace_info(root, problems)
+    check_issue_template_prose(root, workspace, slug_cache, problems)
     check_workspace_crate_coverage(root, workspace, problems)
     check_large_rs_ratchet(root, workspace, problems)
 

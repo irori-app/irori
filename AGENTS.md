@@ -182,8 +182,8 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
   checks catalog syntax/order/prefixes/placeholders without scanning `crates/ui/src/`, the 6 app/feature
   crates scan `src/` (plus `crates/services/src/` for `shell.`) against `en.json`, and only `irori-manage`
   and `irori-bigpicture` fail on unused `en.json` keys.
-- Verify 19-locale parity on touched `en.json` keys locally (also enforced by `.github/scripts/pr_rules.py`):
-  `python3 -c 'import json,pathlib as P,subprocess as S; bad=[(str(f),m) for p in S.check_output(["git","diff","--name-only","origin/main","--","crates/*/locales/en.json"],text=True).splitlines() if (o:=json.loads(S.run(["git","show","origin/main:"+p],capture_output=True,text=True).stdout or "{}")) is not None and (t:={k for k,v in json.loads(P.Path(p).read_text()).items() if o.get(k)!=v}) for f in sorted(P.Path(p).parent.glob("*.json")) if (m:=sorted(t-set(json.loads(f.read_text()))))]; assert not bad,bad'`
+- Verify 19-locale parity across uncommitted and branch locale edits before opening a PR (also
+  enforced in CI by `.github/scripts/pr_rules.py`): `python3 .github/scripts/pr_rules.py --check-i18n`.
 
 ## Verification Commands and Pull Request Gate
 
