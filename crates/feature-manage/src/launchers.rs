@@ -258,7 +258,7 @@ impl LaunchersSection {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, not(windows)))]
     pub(crate) fn prefix_input(&self, launcher: Launcher) -> Option<&Entity<InputState>> {
         self.prefix_inputs.get(&launcher)
     }
