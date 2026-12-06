@@ -42,14 +42,8 @@ tempfile = "3"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 sysinfo.workspace = true
-# The accent, high contrast, transparency effects, and file picker, at the version GPUI builds.
-windows = { version = "0.62", features = [
-    "Foundation",
-    "UI_ViewManagement",
-    "Win32_Foundation",
-    "Win32_System_Com",
-    "Win32_UI_Shell",
-] }
+# The accent, high contrast and transparency effects, at the version GPUI builds.
+windows = { version = "0.62", features = ["Foundation", "UI_ViewManagement"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The accent, highlight colour and display options, at the versions GPUI builds.
