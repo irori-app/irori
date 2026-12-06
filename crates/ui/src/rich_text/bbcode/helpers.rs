@@ -209,7 +209,11 @@ fn is_renderable_image_url(url: &str) -> bool {
     let is_steam_cdn = host == "steamstatic.com"
         || host.ends_with(".steamstatic.com")
         || host == "steamcdn-a.akamaihd.net";
-    is_steam_cdn && !path.ends_with(".svg") && !path.ends_with(".mp4") && !path.ends_with(".webm")
+    is_steam_cdn
+        && !path.ends_with(".avif")
+        && !path.ends_with(".svg")
+        && !path.ends_with(".mp4")
+        && !path.ends_with(".webm")
 }
 
 pub(super) fn push_image_block(

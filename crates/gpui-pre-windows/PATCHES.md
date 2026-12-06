@@ -63,3 +63,37 @@ Now:
 `handle_destroy_msg` now calls `SendMessageW` instead of asynchronous
 `PostMessageW` to notify the platform window on the same UI thread, avoiding a
 transient stale window entry while closing to the tray.
+
+### Auto-detach DirectX GPU and stop `VSyncProvider` when the last window closes
+
+Closing all windows to the tray kept `DirectXDevices` alive (~328 MiB of GPU
+committed / write-combined memory) and left the `VSyncProvider` thread running
+continuously.
+
+Now:
+
+- When `WM_GPUI_CLOSE_ONE_WINDOW` removes the last tracked window,
+  `WindowsPlatformInner::detach_gpu` signals `VSyncProvider` to stop, releases
+  `DirectWriteTextSystem`'s GPU state, calls `ClearState()` and `Flush()` on
+  the D3D11 immediate context, and drops `DirectXDevices`.
+- `DirectXRenderer::drop` releases `direct_composition` and `resources`, unbinds
+  render targets (`OMSetRenderTargets(None, None)`), and calls `Flush()` so
+  swap chains and textures free immediately without clearing shared rasterizer
+  state for other open windows.
+- `WindowsPlatform` tracks `explicit_headless` separately from an auto-detached
+  GPU so `open_window()` transparently calls `attach_gpu()` for every window
+  entry point while still rejecting windows in true headless mode.
+
+### Release path intermediate and MSAA textures on `SIZE_MINIMIZED`
+
+`DirectXResources` previously allocated full-resolution non-MSAA and 4x MSAA
+path intermediate textures (~40 to 160 MiB) eagerly and kept them alive while
+minimized.
+
+Now:
+
+- `DirectXResources` allocates `PathIntermediateResources` lazily on the first
+  path draw (`ensure_path_intermediate`) and clears it on `resize`.
+- `WM_SIZE` with `SIZE_MINIMIZED` calls
+  `DirectXRenderer::release_intermediate_textures`, which drops the textures,
+  unbinds shader resource slot 0, and flushes the D3D11 immediate context.

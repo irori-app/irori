@@ -52,6 +52,7 @@ pub(crate) fn open_detail_dialog(
             selected_ix: initial_ix,
             expanded_desc: false,
             expanded_features: false,
+            images: irori_ui::art::LruImageCache::new(12, cx),
             _art_sub: art_sub,
         }
     });
@@ -67,6 +68,7 @@ struct RecompDetailDialog {
     selected_ix: usize,
     expanded_desc: bool,
     expanded_features: bool,
+    images: gpui_kit::Entity<irori_ui::art::LruImageCache>,
     _art_sub: Subscription,
 }
 
@@ -327,6 +329,7 @@ impl Render for RecompDetailDialog {
         let max_body_h = (window.viewport_size().height - rem * 14.).clamp(rem * 20., rem * 42.);
 
         v_flex()
+            .image_cache(self.images.clone())
             .gap_4()
             .child(
                 div()

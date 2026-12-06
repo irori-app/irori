@@ -124,6 +124,24 @@ impl StoreFactsService {
         self.hltb.read().clone()
     }
 
+    /// Whether [`Self::complete`] would modify `game`.
+    pub fn would_complete(&self, key: &str, game: &GameInfo) -> bool {
+        let known = self.known.read();
+        let Some(learned) = known.get(key) else {
+            return false;
+        };
+        let adds_rating = learned
+            .age_ratings
+            .iter()
+            .any(|r| !game.age_ratings.iter().any(|e| e.system == r.system));
+        let adds_score = game.rating.is_none() && learned.score.is_some();
+        let adds_controller = game.controller_support.is_none()
+            && learned.controller.or(learned.wiki_controller).is_some();
+        let adds_modes = game.game_modes.is_empty()
+            && (!learned.game_modes.is_empty() || !learned.wiki_modes.is_empty());
+        adds_rating || adds_score || adds_controller || adds_modes
+    }
+
     /// Add what was learned to a library entry: ratings of boards its own
     /// data doesn't name, game modes when its data has none (the store
     /// page's, else the wiki's), and a critics' score when it has none.

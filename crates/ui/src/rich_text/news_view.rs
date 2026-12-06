@@ -194,17 +194,17 @@ fn open_image_lightbox(
     let max_dialog_w = (vis.width - rem * 4.).clamp(rem * 24., rem * 68.);
     let max_img_h = (vis.height - rem * 12.).clamp(rem * 12., rem * 44.);
 
+    let image_cache = image_cache.unwrap_or_else(|| LruImageCache::new(8, cx));
+
     window.open_dialog(cx, move |dialog, _, cx| {
         let preview: AnyElement = match art_image(&image_url, NEWS_INLINE_IMAGE_PX, false, cx) {
             ArtImage::Ready(img) => {
-                let mut styled = img
+                let styled = img
+                    .image_cache(&image_cache)
                     .w_full()
                     .max_h(max_img_h)
                     .rounded_md()
                     .object_fit(ObjectFit::Contain);
-                if let Some(cache) = &image_cache {
-                    styled = styled.image_cache(cache);
-                }
                 div()
                     .w_full()
                     .flex()
@@ -494,13 +494,14 @@ fn render_video_card(args: VideoCardArgs<'_>, cx: &mut App) -> AnyElement {
                 .border_color(pill_border)
                 .bg(surface_bg)
                 .cursor_pointer()
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
                     if let Some(host) = &host_for_play {
                         host.update(cx, |h, cx| {
                             h.play(
                                 play_slot.clone(),
                                 source.clone(),
                                 cache_for_play.clone(),
+                                Some(window),
                                 cx,
                             );
                         });
@@ -569,13 +570,14 @@ fn render_video_card(args: VideoCardArgs<'_>, cx: &mut App) -> AnyElement {
                             .primary()
                             .icon(IconName::Play)
                             .label(t("ui.trailer.play"))
-                            .on_click(move |_, _, cx| {
+                            .on_click(move |_, window, cx| {
                                 if let Some(host) = &host_for_play {
                                     host.update(cx, |h, cx| {
                                         h.play(
                                             play_slot.clone(),
                                             source.clone(),
                                             cache_for_play.clone(),
+                                            Some(window),
                                             cx,
                                         );
                                     });

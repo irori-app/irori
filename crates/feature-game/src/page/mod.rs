@@ -594,10 +594,10 @@ impl GamePage {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.extra = Load::from_result(result);
                 this.refresh_pc_check();
-                this.sync_trailer(cx);
+                this.sync_trailer(Some(window), cx);
                 cx.notify();
             });
         })
@@ -718,7 +718,8 @@ impl GamePage {
                 self.load_reception(window, cx);
                 self.news = Load::Idle;
                 self.news_expanded.clear();
-                self.news_video.update(cx, |host, cx| host.stop(cx));
+                self.news_video
+                    .update(cx, |host, cx| host.stop(Some(window), cx));
                 if self.tab == InfoTab::News {
                     self.load_news(false, window, cx);
                 }
@@ -995,6 +996,7 @@ impl GamePage {
 impl Render for GamePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let base = div()
+            .image_cache(self.image_cache.clone())
             .id("game-page")
             .key_context(GAME_PAGE_CONTEXT)
             .track_focus(&self.focus)

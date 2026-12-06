@@ -214,6 +214,14 @@ fn cache(cx: &mut App) -> Entity<DealsCache> {
     entity
 }
 
+/// Drop the cached deals catalog and enrichment lookups (e.g. when hiding to
+/// the tray) without instantiating the cache if it was never used.
+pub fn clear_deals_cache(cx: &mut App) {
+    if let Some(entity) = cx.try_global::<DealsCacheHandle>().map(|h| h.0.clone()) {
+        entity.update(cx, |c, _| *c = DealsCache::default());
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn seed_deals_cache_for_test(
     free_games: Vec<FreeGame>,

@@ -37,6 +37,7 @@ impl Render for AddFolderDialog {
         let hint_bg = cx.theme().secondary.opacity(0.4);
         let unrecognized_roms = self.unrecognized_roms;
         v_flex()
+            .image_cache(self.images.clone())
             .id("folder-dialog-body")
             .gap_3()
             .child(div().text_sm().text_color(muted).child(summary))

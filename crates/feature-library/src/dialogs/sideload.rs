@@ -170,6 +170,7 @@ pub struct SideloadDialog {
     next_flash_seq: u64,
     /// The SteamGridDB picker, shown instead of the form while open.
     picker: Option<Entity<ArtPicker>>,
+    images: Entity<irori_ui::art::LruImageCache>,
     _picker_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -434,6 +435,7 @@ impl SideloadDialog {
             find_online_flash: None,
             next_flash_seq: 0,
             picker: None,
+            images: irori_ui::art::LruImageCache::new(16, cx),
             _picker_subscription: None,
             _subscriptions: subscriptions,
         };

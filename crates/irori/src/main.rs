@@ -2,7 +2,6 @@
 //! Irori: a fast, native game launcher for Linux.
 
 mod actions;
-#[cfg(feature = "mimalloc")]
 mod allocator;
 mod app_update;
 mod autostart;
@@ -78,7 +77,26 @@ pub enum ShellCommand {
     QuickLaunch,
 }
 
+/// Strip `MANGOHUD` from Irori's own process environment on Linux so the
+/// MangoHud Vulkan layer does not attach to Irori's UI (which keeps a
+/// background `mangohud-amdgpu` polling thread alive even in the tray and leaks
+/// sysfs FDs). The original value is saved in `irori_core::process` so spawned
+/// games still inherit it unless overridden by a HUD plan.
+#[cfg(target_os = "linux")]
+fn isolate_mangohud_env() {
+    if let Some(orig) = std::env::var_os("MANGOHUD") {
+        irori_core::process::save_host_mangohud(orig);
+        // SAFETY: Called at the very beginning of `main()` on the main thread
+        // before any secondary threads (Tokio, GPUI, tracing, IPC) are spawned.
+        unsafe {
+            std::env::remove_var("MANGOHUD");
+        }
+    }
+}
+
 fn main() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    isolate_mangohud_env();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Started by the login dialog to show a store's sign-in page.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -100,6 +118,7 @@ fn main() -> Result<()> {
             args.into_iter().skip(1),
         ));
     }
+    allocator::init();
     irori_secrets::use_os_keyring();
     // A renamed Mac account leaves the old home's paths in saved files.
     irori_core::home_rename::enable();
@@ -324,9 +343,11 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// glibc gives every thread that allocates concurrently its own arena (up to
-/// 8 × cores) and rarely returns their memory; image decoding on the worker
-/// threads would otherwise leave tens of MiB stranded in each.
+/// Limit glibc malloc arenas on Linux/gnu.
+///
+/// When `mimalloc` is active as Rust's global allocator, this applies only to
+/// C allocations (such as Mesa, Vulkan, and other system libraries); under
+/// `--no-default-features` it also bounds Rust worker-thread arenas.
 fn limit_malloc_arenas() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: mallopt only adjusts allocator tunables; called before other threads allocate.
@@ -398,6 +419,9 @@ fn restrict_logs_dir() {
 fn open_main_window(app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
     #[cfg(target_os = "macos")]
     cx.activate(true);
+    // Cancel any pending or active tray-hide memory reclaim sweep so GPUI
+    // background workers are immediately available for the reopened window.
+    tray_hide::cancel_reclaim(cx);
     // Opened for any reason, the window is no longer waiting in the tray
     // for a game to end.
     app.lock().hidden = None;

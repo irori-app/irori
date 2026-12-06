@@ -39,24 +39,42 @@ static MARK: Lazy<Arc<Image>> =
 /// cleanly while repeated sidebar frames reuse the same image handle.
 static WORDMARK_CACHE: Mutex<Option<(u32, Arc<Image>)>> = Mutex::new(None);
 
-fn wordmark_image(color: Hsla) -> Arc<Image> {
+fn wordmark_image(color: Hsla, cx: &mut App) -> Arc<Image> {
     let (r, g, b) = hsla_to_rgb(color);
     let key = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
-    let mut cache = WORDMARK_CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((cached_key, img)) = cache.as_ref()
-        && *cached_key == key
-    {
-        return img.clone();
+    let (image, replaced) = {
+        let mut cache = WORDMARK_CACHE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((cached_key, img)) = cache.as_ref()
+            && *cached_key == key
+        {
+            return img.clone();
+        }
+        let hex = format!("#{r:02x}{g:02x}{b:02x}");
+        let image = Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            wordmark_svg(&hex).into_bytes(),
+        ));
+        let replaced = cache.replace((key, image.clone())).map(|(_, old)| old);
+        (image, replaced)
+    };
+    if let Some(old) = replaced {
+        old.remove_asset(cx);
     }
-    let hex = format!("#{r:02x}{g:02x}{b:02x}");
-    let image = Arc::new(Image::from_bytes(
-        ImageFormat::Svg,
-        wordmark_svg(&hex).into_bytes(),
-    ));
-    *cache = Some((key, image.clone()));
     image
+}
+
+/// Remove any cached tinted wordmark from GPUI's global asset table.
+pub fn clear_wordmark_cache(cx: &mut App) {
+    let old = WORDMARK_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
+        .map(|(_, img)| img);
+    if let Some(img) = old {
+        img.remove_asset(cx);
+    }
 }
 
 /// The app icon: the RPG bonfire and sword mark.
@@ -91,8 +109,8 @@ impl BrandWordmark {
 }
 
 impl RenderOnce for BrandWordmark {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        img(wordmark_image(self.color))
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        img(wordmark_image(self.color, cx))
             .h(self.height)
             .w(self.height * WORDMARK_ASPECT)
             .flex_shrink_0()

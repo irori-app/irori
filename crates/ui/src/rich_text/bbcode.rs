@@ -40,6 +40,10 @@ thread_local! {
         RefCell::new(VecDeque::with_capacity(PREPARED_NEWS_CACHE_CAPACITY));
 }
 
+pub(super) fn clear_bbcode_cache() {
+    PREPARED_NEWS_CACHE.with(|cache| cache.borrow_mut().clear());
+}
+
 /// One renderable block in a prepared Steam news announcement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NewsBlock {

@@ -111,6 +111,7 @@ pub struct AddFolderDialog {
     adding: bool,
     sizes: Rc<Vec<Size<Pixels>>>,
     sized_for: (usize, Pixels),
+    images: Entity<irori_ui::art::LruImageCache>,
     _renaming: Option<Subscription>,
     _art_sub: Subscription,
 }
@@ -180,6 +181,7 @@ impl AddFolderDialog {
             adding: false,
             sizes: Rc::default(),
             sized_for: (0, px(0.)),
+            images: irori_ui::art::LruImageCache::new(24, cx),
             _renaming: None,
             _art_sub,
         }

@@ -23,11 +23,14 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, rems,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div,
+    rems,
 };
 use irori_core::GameId;
 use irori_services::JournalEntry;
 use irori_services::journal::MAX_LINKED_SCREENSHOTS;
+
+use crate::art::{LruImageCache, art_store};
 
 use crate::components::{art_img, clip_mark, is_clip, physical_width};
 use crate::i18n::{t, t_args};
@@ -87,6 +90,8 @@ struct JournalEditor {
     /// oldest first; `None` while they are read.
     shots: Option<Vec<String>>,
     linked: Vec<String>,
+    images: Entity<LruImageCache>,
+    _art: Subscription,
 }
 
 impl JournalEditor {
@@ -125,6 +130,8 @@ impl JournalEditor {
                 .default_value(entry.text.clone())
         });
         let linked = entry.screenshots.clone();
+        let store = art_store(cx);
+        let _art = cx.observe(&store, |_, _, cx| cx.notify());
         let mut editor = Self {
             id,
             day,
@@ -137,6 +144,8 @@ impl JournalEditor {
             text,
             shots: None,
             linked,
+            images: LruImageCache::new(16, cx),
+            _art,
         };
         editor.load_shots(cx);
         editor
@@ -346,6 +355,7 @@ impl Render for JournalEditor {
             .clone()
             .map(|path| picture(&path, CAPTURE_REM, window, cx));
         v_flex()
+            .image_cache(self.images.clone())
             .id("journal-editor")
             .gap_4()
             .when_some(capture, |c, capture| {

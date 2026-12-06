@@ -612,7 +612,7 @@ async fn resolve_gamerpower_redirect(url: String) -> Option<String> {
         return None;
     }
     resolve_redirect_hops(
-        irori_core::http::no_redirect_client(),
+        &irori_core::http::no_redirect_client(),
         &url,
         is_gamerpower_redirect_url,
     )

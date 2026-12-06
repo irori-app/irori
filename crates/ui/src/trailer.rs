@@ -204,14 +204,19 @@ impl TrailerPlayer {
     }
 
     /// The page's trailers changed (its store details arrived).
-    pub fn set_videos(&mut self, videos: Vec<Video>, cx: &mut Context<Self>) {
+    pub fn set_videos(
+        &mut self,
+        videos: Vec<Video>,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
         if videos == self.videos {
             return;
         }
         self.halt();
         self.videos = videos;
         self.index = 0;
-        self.reset(cx);
+        self.reset(window, cx);
         cx.notify();
     }
 
@@ -274,11 +279,11 @@ impl TrailerPlayer {
     }
 
     /// Show the trailer `delta` away, playing it when one played.
-    pub fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+    pub fn step(&mut self, delta: isize, window: Option<&mut Window>, cx: &mut Context<Self>) {
         let was_playing = self.playing();
         self.halt();
         self.index = step(self.index, self.videos.len(), delta);
-        self.reset(cx);
+        self.reset(window, cx);
         if was_playing {
             self.start(cx);
         }
@@ -294,11 +299,11 @@ impl TrailerPlayer {
     }
 
     /// Back to the still of the current trailer.
-    fn reset(&mut self, cx: &mut Context<Self>) {
+    fn reset(&mut self, mut window: Option<&mut Window>, cx: &mut Context<Self>) {
         self.position = Duration::ZERO;
         self.state = State::Idle;
         for image in self.frame.take().into_iter().chain(self.retired.take()) {
-            cx.drop_image(image, None);
+            cx.drop_image(image, window.as_deref_mut());
         }
     }
 
@@ -811,7 +816,9 @@ impl TrailerPlayer {
                         .icon(IconName::SkipBack)
                         .accessibility_label(t("ui.trailer.previous"))
                         .tooltip(t("ui.trailer.previous"))
-                        .on_click(cx.listener(|this, _, _, cx| this.step(-1, cx))),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.step(-1, Some(window), cx)),
+                        ),
                 )
                 .child(
                     Button::new("trailer-next")
@@ -819,7 +826,9 @@ impl TrailerPlayer {
                         .icon(IconName::SkipForward)
                         .accessibility_label(t("ui.trailer.next"))
                         .tooltip(t("ui.trailer.next"))
-                        .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.step(1, Some(window), cx)),
+                        ),
                 )
             })
             .into_any_element()
@@ -842,33 +851,4 @@ impl Render for TrailerPlayer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui_kit::{point, px, size};
-
-    #[test]
-    fn plays_only_while_drawn_on_screen() {
-        let view = Bounds::new(point(px(0.), px(0.)), size(px(800.), px(600.)));
-        let stage = |y: f32| Bounds::new(point(px(100.), px(y)), size(px(400.), px(225.)));
-        assert!(on_screen(stage(100.), view));
-        // Scrolled partly out: still seen.
-        assert!(on_screen(stage(-200.), view));
-        assert!(!on_screen(stage(-300.), view));
-        assert!(!on_screen(stage(700.), view));
-
-        let now = Instant::now();
-        assert!(!unseen(Some(now), now));
-        assert!(!unseen(Some(now), now + Duration::from_millis(900)));
-        assert!(unseen(Some(now), now + Duration::from_secs(2)));
-        assert!(unseen(None, now));
-    }
-
-    #[test]
-    fn steps_through_trailers_around() {
-        assert_eq!(step(0, 3, 1), 1);
-        assert_eq!(step(2, 3, 1), 0);
-        assert_eq!(step(0, 3, -1), 2);
-        assert_eq!(step(0, 0, 1), 0);
-        assert_eq!(step(0, 1, -1), 0);
-    }
-}
+mod tests;

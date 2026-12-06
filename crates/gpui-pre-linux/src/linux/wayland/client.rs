@@ -814,6 +814,8 @@ impl WaylandClientStatePtr {
             state.cursor_hidden_window = Some(window);
         }
         let gpu_context = if state.windows.is_empty() {
+            state.cursor.clear_theme();
+            state.clipboard.clear_cached_reads();
             Some(state.gpu_context.clone())
         } else {
             None
@@ -1965,11 +1967,11 @@ impl Dispatch<xdg_activation_token_v1::XdgActivationTokenV1, ()> for WaylandClie
                     reveal_path_internal(executor, path, Some(token), environment)
                 }
                 Some(PendingActivation::Window(window)) => {
-                    let Some(window) = get_window(&mut state, &window) else {
-                        return;
-                    };
-                    let activation = state.globals.activation.as_ref().unwrap();
-                    activation.activate(token, &window.surface());
+                    if let Some(window) = get_window(&mut state, &window)
+                        && let Some(activation) = state.globals.activation.as_ref()
+                    {
+                        activation.activate(token, &window.surface());
+                    }
                 }
                 None => log::error!("activation token received with no pending activation"),
             }

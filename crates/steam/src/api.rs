@@ -66,17 +66,28 @@ impl Client {
 
     /// A client for other servers (a test server).
     pub fn with_endpoints(endpoints: Endpoints) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .user_agent(concat!("Irori/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(60))
-            .build()
-            .context("Could not set up the connection to Steam")?;
-        let no_redirect_http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(30))
-            .build()
+        static SHARED: std::sync::OnceLock<
+            std::result::Result<(reqwest::Client, reqwest::Client), String>,
+        > = std::sync::OnceLock::new();
+        let (http, no_redirect_http) = SHARED
+            .get_or_init(|| {
+                let http = reqwest::Client::builder()
+                    .user_agent(concat!("Irori/", env!("CARGO_PKG_VERSION")))
+                    .connect_timeout(Duration::from_secs(10))
+                    .timeout(Duration::from_secs(60))
+                    .build()
+                    .map_err(|e| e.to_string())?;
+                let no_redirect_http = reqwest::Client::builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .connect_timeout(Duration::from_secs(10))
+                    .timeout(Duration::from_secs(30))
+                    .build()
+                    .map_err(|e| e.to_string())?;
+                Ok((http, no_redirect_http))
+            })
+            .as_ref()
+            .map(|(h, n)| (h.clone(), n.clone()))
+            .map_err(|e| anyhow::anyhow!("{e}"))
             .context("Could not set up the connection to Steam")?;
         Ok(Self {
             http,

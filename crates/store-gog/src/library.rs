@@ -296,6 +296,11 @@ pub fn link_dlcs(entries: &mut [MappedRelease]) {
             dlcs.push(dlc);
         }
     }
+    for e in entries.iter_mut() {
+        if e.info.dlcs.len() > 1 {
+            e.info.dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+        }
+    }
 }
 
 /// Keep the previous entries of owned releases whose metadata couldn't be
@@ -315,7 +320,14 @@ fn keep_failed(
             continue;
         }
         tracing::warn!("keeping the last known GOG metadata of {id}");
-        catalogue.insert(id.clone(), old.clone());
+        let kept = if old.dlcs.len() > 1 && !old.dlcs.is_sorted_by_key(|d| d.app_name.as_str()) {
+            let mut canonical = (**old).clone();
+            canonical.dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+            Arc::new(canonical)
+        } else {
+            old.clone()
+        };
+        catalogue.insert(id.clone(), kept);
         if !old.is_dlc {
             continue;
         }
@@ -329,7 +341,9 @@ fn keep_failed(
             && !new_base.dlcs.iter().any(|d| &d.app_name == id)
             && let Some(dlc) = base.dlcs.iter().find(|d| &d.app_name == id)
         {
-            Arc::make_mut(new_base).dlcs.push(dlc.clone());
+            let dlcs = &mut Arc::make_mut(new_base).dlcs;
+            dlcs.push(dlc.clone());
+            dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
         }
     }
 }
@@ -589,10 +603,30 @@ impl GogStore {
         self.update_cloud_save_locations(&mut catalogue).await;
         self.reconcile_installs().await;
 
-        self.save_catalogue(&catalogue).await?;
-        self.state.write().catalogue = catalogue;
-        self.rebuild_view();
-        self.bus.emit(Event::LibraryChanged(Runner::Gog));
+        let new_hash = catalogue_digest(&catalogue);
+        let prev_hash = self
+            .state
+            .read()
+            .catalogue_hash
+            .or_else(|| catalogue_digest(&previous));
+        let changed = prev_hash != new_hash || new_hash.is_none();
+        let cache_exists = tokio::fs::try_exists(self.paths.library_cache())
+            .await
+            .unwrap_or(false);
+        if changed || !cache_exists {
+            self.save_catalogue(&catalogue).await?;
+        }
+        if changed {
+            {
+                let mut st = self.state.write();
+                st.catalogue = catalogue;
+                st.catalogue_hash = new_hash;
+            }
+            self.rebuild_view();
+            self.bus.emit(Event::LibraryChanged(Runner::Gog));
+        } else {
+            self.state.write().catalogue_hash = new_hash;
+        }
         Ok(())
     }
 
@@ -662,6 +696,7 @@ impl GogStore {
             let mut info = (**entry).clone();
             f(&mut info);
             st.catalogue.insert(app_name.to_string(), Arc::new(info));
+            st.catalogue_hash = catalogue_digest(&st.catalogue);
             st.catalogue.clone()
         };
         self.rebuild_view();
@@ -671,192 +706,30 @@ impl GogStore {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Streaming SHA-256 digest of a sorted catalogue without allocating a full
+/// serialized JSON buffer.
+pub(crate) fn catalogue_digest(catalogue: &HashMap<String, Arc<GameInfo>>) -> Option<[u8; 32]> {
+    use sha2::{Digest as _, Sha256};
 
-    fn cyberpunk() -> Value {
-        serde_json::json!({
-          "id": "51811581085313589", "external_id": "1423049311", "parent_id": null, "type": "game",
-          "supported_operating_systems": [{"slug": "windows"}, {"slug": "osx"}],
-          "title": {"*": "Cyberpunk 2077 "}, "summary": {"*": "RPG"},
-          "first_release_date": "2020-12-10T00:00:00+0000",
-          "game": {
-            "type": "game", "visible_in_library": true, "title": {"*": "x"},
-            "aggregated_rating": 75.2381,
-            "developers": [{"name": "CD Projekt RED"}], "publishers": [{"name": "CD PROJEKT"}],
-            "genres": [{"name": {"*": "Role-playing (RPG)"}}],
-            "background": {"url_format": "https://i/bg{formatter}.{ext}?namespace=gamesdb"},
-            "vertical_cover": {"url_format": "https://i/vc{formatter}.{ext}"},
-            "logo": {"url_format": "https://i/logo{formatter}.{ext}"},
-            "square_icon": {"url_format": "https://i/sq{formatter}.{ext}"}
-          }
-        })
+    struct HashWriter(Sha256);
+
+    impl std::io::Write for HashWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.update(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
 
-    #[test]
-    fn maps_gamesdb_game() {
-        let m = gamesdb_to_game_info(&cyberpunk()).unwrap();
-        let g = m.info;
-        assert_eq!(g.app_name, "1423049311");
-        assert_eq!(g.title, "Cyberpunk 2077");
-        assert_eq!(g.developer.as_deref(), Some("CD Projekt RED"));
-        assert_eq!(
-            g.art_background.as_deref(),
-            Some("https://i/bg.webp?namespace=gamesdb")
-        );
-        assert_eq!(g.art_cover.as_deref(), Some("https://i/vc.jpg"));
-        assert_eq!(g.art_square.as_deref(), Some("https://i/logo.jpg"));
-        assert_eq!(g.art_icon.as_deref(), Some("https://i/sq.jpg"));
-        assert!(g.is_mac_native && !g.is_linux_native);
-        assert_eq!(
-            g.platforms,
-            vec![InstallPlatform::Windows, InstallPlatform::Mac]
-        );
-        assert_eq!(g.genres, vec!["Role-playing (RPG)"]);
-        assert_eq!(g.release_date.as_deref(), Some("2020-12-10"));
-        assert_eq!(g.rating, Some(75));
-        assert!(!g.is_dlc && g.can_run_offline);
-        assert_eq!(m.release_id, "51811581085313589");
-    }
-
-    #[test]
-    fn hidden_games_are_skipped_and_dlcs_linked() {
-        let mut hidden = cyberpunk();
-        hidden["game"]["visible_in_library"] = Value::Bool(false);
-        assert!(gamesdb_to_game_info(&hidden).is_none());
-
-        let dlc = serde_json::json!({
-            "id": "55889890102136005", "external_id": 1256837418, "parent_id": "51811581085313589",
-            "supported_operating_systems": [{"slug": "windows"}, {"slug": "linux"}],
-            "title": {"*": "Phantom Liberty"},
-            "game": {"type": "dlc", "visible_in_library": false}
-        });
-        let mut entries = vec![
-            gamesdb_to_game_info(&cyberpunk()).unwrap(),
-            gamesdb_to_game_info(&dlc).unwrap(),
-        ];
-        assert!(entries[1].info.is_dlc && entries[1].info.is_linux_native);
-        link_dlcs(&mut entries);
-        assert_eq!(entries[0].info.dlcs.len(), 1);
-        assert_eq!(entries[0].info.dlcs[0].app_name, "1256837418");
-        assert!(entries[0].info.dlcs[0].owned);
-    }
-
-    #[test]
-    fn games_whose_metadata_failed_stay_in_the_library() {
-        let mut base = gamesdb_to_game_info(&cyberpunk()).unwrap().info;
-        let dlc = GameInfo {
-            app_name: "1256837418".into(),
-            title: "Phantom Liberty".into(),
-            is_dlc: true,
-            ..Default::default()
-        };
-        let other = GameInfo {
-            app_name: "2".into(),
-            title: "Gone".into(),
-            ..Default::default()
-        };
-        base.dlcs.push(DlcInfo {
-            app_name: dlc.app_name.clone(),
-            title: dlc.title.clone(),
-            is_installed: false,
-            owned: true,
-        });
-        let previous: HashMap<String, Arc<GameInfo>> = [base.clone(), dlc.clone(), other]
-            .into_iter()
-            .map(|g| (g.app_name.clone(), Arc::new(g)))
-            .collect();
-
-        // This refresh read the base game, but not its DLC; "2" is no longer
-        // owned, and "3" failed without an earlier entry.
-        let mut fresh = base.clone();
-        fresh.dlcs.clear();
-        let mut catalogue: HashMap<String, Arc<GameInfo>> =
-            [(fresh.app_name.clone(), Arc::new(fresh))].into();
-        keep_failed(
-            &mut catalogue,
-            &previous,
-            &["1256837418".to_string(), "3".to_string()],
-        );
-        assert_eq!(catalogue.len(), 2);
-        assert_eq!(catalogue["1256837418"].title, "Phantom Liberty");
-        assert_eq!(catalogue["1423049311"].dlcs.len(), 1);
-
-        // A failed base game is kept too.
-        let mut catalogue = HashMap::new();
-        keep_failed(&mut catalogue, &previous, &["1423049311".to_string()]);
-        assert_eq!(catalogue["1423049311"].title, base.title);
-    }
-
-    #[test]
-    fn an_unreachable_gamesdb_falls_back_to_its_last_answer() {
-        let cached = CachedGamesDb {
-            etag: Some("\"e\"".into()),
-            fetched_at: 0,
-            data: cyberpunk(),
-        };
-        let stale = cached_release(Some(&cached)).unwrap();
-        assert_eq!(stale.info.app_name, "1423049311");
-        assert!(!stale.release_id.is_empty());
-        assert!(cached_release(None).is_none());
-        let empty = CachedGamesDb::default();
-        assert!(cached_release(Some(&empty)).is_none());
-
-        // Without one, an unreachable product API keeps the game as owned
-        // (`Lookup::Failed`); one that doesn't know it lets it go.
-        let (found, failed) = product_release("1", Err(anyhow::anyhow!("offline")));
-        assert!(found.is_none() && failed);
-        let (found, failed) = product_release("1", Ok(None));
-        assert!(found.is_none() && !failed);
-        let (found, failed) = product_release("1", Ok(Some(serde_json::json!({"title": "X"}))));
-        assert_eq!(found.unwrap().info.title, "X");
-        assert!(!failed);
-    }
-
-    #[test]
-    fn maps_product_api() {
-        let p = serde_json::json!({
-            "id": 1207658924, "title": " Unreal Gold ", "game_type": "game", "is_installable": true,
-            "content_system_compatibility": {"windows": true, "osx": false, "linux": true},
-            "images": {"logo": "//images/logo.jpg", "icon": "", "background": "//images/bg.jpg"},
-            "description": {"lead": "Lead", "full": ""},
-            "links": {"product_card": "https://www.gog.com/game/unreal_gold"}
-        });
-        let g = product_to_game_info(&p, "1207658924");
-        assert_eq!(g.title, "Unreal Gold");
-        assert_eq!(g.art_cover.as_deref(), Some("https://images/logo.jpg"));
-        assert_eq!(g.art_square.as_deref(), Some("https://images/logo.jpg"));
-        assert_eq!(g.description.as_deref(), Some("Lead"));
-        assert!(g.is_linux_native && !g.is_dlc && g.installable);
-        assert_eq!(
-            g.platforms,
-            vec![InstallPlatform::Windows, InstallPlatform::Linux]
-        );
-    }
-
-    #[test]
-    fn redist_entry_is_hidden() {
-        let g = redist_game_info(Path::new("/r"));
-        assert!(g.is_dlc && g.is_installed);
-        assert_eq!(g.app_name, REDIST_APP);
-    }
-
-    #[test]
-    fn galaxy_items_carry_the_date_they_joined_the_account() {
-        let item: api::GalaxyItem = serde_json::from_value(serde_json::json!({
-            "platform_id": "gog", "external_id": 1423049311, "date_created": "1590589063"
-        }))
-        .unwrap();
-        assert_eq!(item.date_added().as_deref(), Some("2020-05-27T14:17:43Z"));
-        let owned: api::GalaxyItem = serde_json::from_value(serde_json::json!({
-            "platform_id": "gog", "external_id": "1", "owned_since": 1600000000, "date_created": 1
-        }))
-        .unwrap();
-        assert_eq!(owned.date_added().as_deref(), Some("2020-09-13T12:26:40Z"));
-        let none: api::GalaxyItem =
-            serde_json::from_value(serde_json::json!({"platform_id": "gog", "external_id": "1"}))
-                .unwrap();
-        assert_eq!(none.date_added(), None);
-    }
+    let mut list: Vec<&GameInfo> = catalogue.values().map(Arc::as_ref).collect();
+    list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+    let mut writer = HashWriter(Sha256::new());
+    serde_json::to_writer(&mut writer, &list).ok()?;
+    Some(writer.0.finalize().into())
 }
+
+#[cfg(test)]
+mod tests;

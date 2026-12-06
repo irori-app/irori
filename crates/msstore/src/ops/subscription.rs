@@ -111,12 +111,7 @@ pub(super) async fn store_session(
     {
         return Err("account-changed");
     }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(super::session::REQUEST_TIMEOUT)
-        .user_agent("Xodus-Nexus-membership/0.2.3")
-        .build()
-        .map_err(|_| "http-client")?;
+    let client = super::session::no_redirect_client()?;
     let (selected, device, user, snapshot) = super::session::prepare_license(tokens, &client)
         .await
         .inspect_err(|&stage| super::session::diagnostic(stage))?;
@@ -184,6 +179,7 @@ async fn query(tokens: &TokenManager, account: &str) -> Result<(Value, i64), &'s
     );
     let mut response = client
         .post(URL)
+        .header(reqwest::header::USER_AGENT, "Xodus-Nexus-membership/0.2.3")
         .header("Authorization", ticket)
         .header("X-MS-API-Version", "1.1")
         .header("MS-CV", cv)

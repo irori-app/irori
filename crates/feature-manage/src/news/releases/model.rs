@@ -164,6 +164,7 @@ impl ReleasesState {
 /// Yield release cover URLs in row-major order across columns (row 0 of every
 /// day first, then row 1, and so on) so above-the-fold cards in all 7 columns
 /// claim the first download slots before off-screen cards at the bottom.
+#[cfg(test)]
 pub(crate) fn row_major_art_urls<'a>(
     days: &'a [CachedCalendarDay],
     items: &'a [StoreReleaseItem],

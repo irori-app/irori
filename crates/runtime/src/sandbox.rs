@@ -414,7 +414,10 @@ impl HostLayout {
             runtime_dir,
             sockets,
             x11_socket,
-            env: host_env(std::env::vars()),
+            env: host_env_with_saved_mangohud(
+                std::env::vars(),
+                irori_core::process::host_mangohud(),
+            ),
             env_program,
             xauthority,
             devices: devices(Path::new("/dev")),
@@ -549,7 +552,6 @@ const HOST_ENV_PREFIXES: &[&str] = &[
     "UMU_",
     "PRESSURE_VESSEL_",
     "MANGOHUD",
-    "SDL_",
     "ENABLE_",
     "GAMESCOPE",
     "PULSE_",
@@ -563,6 +565,13 @@ const HOST_ENV_PREFIXES: &[&str] = &[
 /// looks like a secret (`…_TOKEN`, `…_KEY`). Sorted, so the arguments stay
 /// the same from launch to launch.
 pub fn host_env(vars: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
+    host_env_with_saved_mangohud(vars, None)
+}
+
+fn host_env_with_saved_mangohud(
+    vars: impl IntoIterator<Item = (String, String)>,
+    saved_mangohud: Option<&std::ffi::OsStr>,
+) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = vars
         .into_iter()
         .filter(|(k, _)| {
@@ -571,6 +580,11 @@ pub fn host_env(vars: impl IntoIterator<Item = (String, String)>) -> Vec<(String
                     && !irori_core::process::is_secret_var(k))
         })
         .collect();
+    if let Some(value) = saved_mangohud.and_then(|v| v.to_str())
+        && !out.iter().any(|(k, _)| k == "MANGOHUD")
+    {
+        out.push(("MANGOHUD".to_string(), value.to_string()));
+    }
     out.sort();
     out
 }
@@ -818,6 +832,92 @@ mod env_tests {
         assert_eq!(x11_socket(":"), None);
         assert_eq!(x11_socket(""), None);
         assert_eq!(x11_socket(":0/../../etc"), None);
+    }
+
+    #[test]
+    fn host_env_reinjects_saved_mangohud_and_respects_explicit_value() {
+        let vars = [("DISPLAY", ":0"), ("LANG", "en_US.UTF-8")]
+            .map(|(k, v)| (k.to_string(), v.to_string()));
+        let kept = host_env_with_saved_mangohud(vars.clone(), Some(std::ffi::OsStr::new("1")));
+        assert!(kept.contains(&("MANGOHUD".to_string(), "1".to_string())));
+
+        // If the environment already carries MANGOHUD, do not duplicate or overwrite it.
+        let with_existing =
+            [("DISPLAY", ":0"), ("MANGOHUD", "0")].map(|(k, v)| (k.to_string(), v.to_string()));
+        let kept_existing =
+            host_env_with_saved_mangohud(with_existing, Some(std::ffi::OsStr::new("1")));
+        assert_eq!(
+            kept_existing
+                .iter()
+                .filter(|(k, _)| k == "MANGOHUD")
+                .collect::<Vec<_>>(),
+            vec![&("MANGOHUD".to_string(), "0".to_string())]
+        );
+
+        // No duplicate entries in HOST_ENV_PREFIXES.
+        let mut prefixes: Vec<&str> = HOST_ENV_PREFIXES.to_vec();
+        prefixes.sort_unstable();
+        let before = prefixes.len();
+        prefixes.dedup();
+        assert_eq!(before, prefixes.len());
+    }
+
+    #[test]
+    fn bwrap_launch_env_overrides_saved_host_mangohud() {
+        let host = HostLayout {
+            root: Vec::new(),
+            home: PathBuf::from("/home/u"),
+            runtime_dir: None,
+            sockets: Vec::new(),
+            x11_socket: None,
+            env: host_env_with_saved_mangohud(
+                [("DISPLAY".to_string(), ":0".to_string())],
+                Some(std::ffi::OsStr::new("1")),
+            ),
+            env_program: None,
+            xauthority: None,
+            devices: Vec::new(),
+            resolver_dirs: Vec::new(),
+            overlay: false,
+            disable_userns: false,
+        };
+        let plan = SandboxPlan {
+            settings: irori_core::SandboxSettings::default(),
+            kind: SandboxKind::Native,
+            home: PathBuf::from("/home/u/.sandbox"),
+            game_dirs: Vec::new(),
+            tool_dirs: Vec::new(),
+            overlay_dirs: Vec::new(),
+            gamescope: false,
+        };
+        let wrapper = bwrap_args("/usr/bin/bwrap", &host, &plan);
+        let spec_override = CommandSpec::new("/game")
+            .env("MANGOHUD", "0")
+            .wrapped(std::slice::from_ref(&wrapper));
+        let expanded = spec_override.expanded_args();
+        let host_pos = expanded
+            .windows(3)
+            .position(|w| w == ["--setenv", "MANGOHUD", "1"])
+            .expect("host MANGOHUD forwarded");
+        let override_pos = expanded
+            .windows(3)
+            .position(|w| w == ["--setenv", "MANGOHUD", "0"])
+            .expect("spec MANGOHUD override expanded");
+        assert!(override_pos > host_pos);
+
+        let spec_remove = CommandSpec::new("/game")
+            .env_remove("MANGOHUD")
+            .wrapped(&[wrapper]);
+        let expanded_remove = spec_remove.expanded_args();
+        let host_pos = expanded_remove
+            .windows(3)
+            .position(|w| w == ["--setenv", "MANGOHUD", "1"])
+            .expect("host MANGOHUD forwarded");
+        let unset_pos = expanded_remove
+            .windows(2)
+            .position(|w| w == ["--unsetenv", "MANGOHUD"])
+            .expect("spec MANGOHUD unset expanded");
+        assert!(unset_pos > host_pos);
     }
 }
 

@@ -83,19 +83,38 @@ impl Client {
         login: SunshineLogin,
         session: Option<String>,
     ) -> Result<Self> {
-        let builder = reqwest::Client::builder()
-            .user_agent(irori_core::http::USER_AGENT)
-            // A browser without a login is sent to the welcome page.
-            .redirect(redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(3))
-            .timeout(Duration::from_secs(20));
-        let builder = match &tls {
-            Tls::Local => builder.danger_accept_invalid_certs(true),
-            Tls::Pinned(verifier) => builder.use_preconfigured_tls(verifier.tls_config()?),
+        let http = match &tls {
+            Tls::Local => {
+                static LOCAL_HTTP: std::sync::OnceLock<
+                    std::result::Result<reqwest::Client, String>,
+                > = std::sync::OnceLock::new();
+                LOCAL_HTTP
+                    .get_or_init(|| {
+                        reqwest::Client::builder()
+                            .user_agent(irori_core::http::USER_AGENT)
+                            // A browser without a login is sent to the welcome page.
+                            .redirect(redirect::Policy::none())
+                            .connect_timeout(Duration::from_secs(3))
+                            .timeout(Duration::from_secs(20))
+                            .danger_accept_invalid_certs(true)
+                            .build()
+                            .map_err(|e| e.to_string())
+                    })
+                    .as_ref()
+                    .cloned()
+                    .map_err(|e| anyhow!("{e}"))
+                    .context("Could not prepare a connection to Sunshine")?
+            }
+            Tls::Pinned(verifier) => reqwest::Client::builder()
+                .user_agent(irori_core::http::USER_AGENT)
+                // A browser without a login is sent to the welcome page.
+                .redirect(redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(3))
+                .timeout(Duration::from_secs(20))
+                .use_preconfigured_tls(verifier.tls_config()?)
+                .build()
+                .context("Could not prepare a connection to Sunshine")?,
         };
-        let http = builder
-            .build()
-            .context("Could not prepare a connection to Sunshine")?;
         let mut client = Self {
             http,
             base,
