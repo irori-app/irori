@@ -102,6 +102,10 @@ pub struct GameInfo {
     pub controller_support: Option<crate::ControllerSupport>,
     /// When the account got the game, as RFC 3339, when the store says.
     pub date_added: Option<String>,
+    /// The store's own time of the latest activity with the game (played,
+    /// installed, bought), as RFC 3339, when the store keeps one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity: Option<String>,
     /// The user hid the game on the store's own website.
     pub store_hidden: bool,
     pub extra: Option<ExtraInfo>,

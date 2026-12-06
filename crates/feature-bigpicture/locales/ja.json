@@ -165,6 +165,7 @@
   "bigpicture.search.placeholder": "ライブラリを検索",
   "bigpicture.sort.title": "名前順",
   "bigpicture.sort.most_played": "プレイ時間順",
+  "bigpicture.sort.recent_activity": "最近のアクティビティ",
   "bigpicture.status_filter.any": "すべての状態",
   "bigpicture.tab.home": "ホーム",
   "bigpicture.toggle.on": "オン",

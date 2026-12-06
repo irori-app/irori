@@ -333,6 +333,19 @@ fn library_filters_sort_and_search() {
         titles(&library_games(&lib, &user, &filter)),
         vec!["ALPHA", "CHARLIE", "BRAVO TWO"]
     );
+    let mut alpha = (*lib.games[1]).clone();
+    alpha.last_activity = Some("2026-11-01T10:00:00Z".into());
+    let mut bravo = (*lib.games[2]).clone();
+    bravo.date_added = Some("2026-08-01T10:00:00Z".into());
+    lib.games[1] = Arc::new(alpha);
+    lib.games[2] = Arc::new(bravo);
+    user.first_seen
+        .insert("gog:bravo two".into(), "2026-12-01T10:00:00Z".into());
+    filter.sort = Sort::RecentActivity;
+    assert_eq!(
+        titles(&library_games(&lib, &user, &filter)),
+        vec!["ALPHA", "CHARLIE", "BRAVO TWO"]
+    );
     filter.status = StatusFilter::Installed;
     assert_eq!(
         titles(&library_games(&lib, &user, &filter)),
@@ -376,7 +389,8 @@ fn library_filters_sort_and_search() {
         show_options(&lib, &UserData::default()).last(),
         Some(&Show::Store(Runner::Gog))
     );
-    assert_eq!(cycle(&Sort::ALL, Sort::RecentlyAdded), Sort::Title);
+    assert_eq!(cycle(&Sort::ALL, Sort::RecentlyAdded), Sort::RecentActivity);
+    assert_eq!(cycle(&Sort::ALL, Sort::RecentActivity), Sort::Title);
     assert_eq!(cycle(&Sort::ALL, Sort::Title), Sort::RecentlyPlayed);
     assert_eq!(cycle(&[Show::All], Show::Hidden), Show::All);
 }

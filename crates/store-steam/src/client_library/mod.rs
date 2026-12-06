@@ -5,10 +5,10 @@
 //! computer when `.cef-enable-remote-debugging` exists at its start
 //! ([`marker`]). While it does, one read-only expression evaluated in the
 //! client's shared page lists the games of its library with their names,
-//! ownership and install state, and the games the user hid in Steam
-//! ([`devtools`], [`EXPRESSION`]). The games are
-//! kept in `client-games.json` in Steam's cache folder and listed like the
-//! games a signed-in account adds; a signed-in account wins over them.
+//! ownership, install state, purchase and activity times, and the games the user hid
+//! in Steam ([`devtools`], [`EXPRESSION`]). The games are kept in
+//! `client-games.json` in Steam's cache folder and listed like the games a
+//! signed-in account adds; a signed-in account wins over them.
 //!
 //! While the port is open any program on this computer can control the
 //! Steam client, so the default ([`ClientLibraryMode::Once`]) reads once and
@@ -245,6 +245,8 @@ pub(crate) const EXPRESSION: &str = r#"(() => {
       installed: local.installed === true,
       minutes: Number(a.minutes_playtime_forever) || 0,
       lastPlayed: Number(a.rt_last_time_played) || 0,
+      lastActive: Number(a.rt_last_time_played_or_installed) || 0,
+      purchased: Number(a.rt_purchased_time) || 0,
       hidden: hidden.has(a.appid),
     });
   }
@@ -268,6 +270,10 @@ struct ClientApp {
     minutes: f64,
     #[serde(default)]
     last_played: f64,
+    #[serde(default)]
+    last_active: f64,
+    #[serde(default)]
+    purchased: f64,
     #[serde(default)]
     hidden: bool,
 }
@@ -310,6 +316,7 @@ pub(crate) fn parse_answer(value: serde_json::Value) -> Result<ClientRead, Clien
         .filter(|a| seen.insert(a.id))
         .map(|a| {
             let borrowed = a.borrowed == Some(true);
+            let owned = a.owned == Some(true) && !borrowed;
             LibraryGame {
                 app_id: a.id.to_string(),
                 name: a.name.trim().to_string(),
@@ -319,6 +326,14 @@ pub(crate) fn parse_answer(value: serde_json::Value) -> Result<ClientRead, Clien
                     a.minutes.max(0.) as u64
                 },
                 last_played: a.last_played.max(0.) as u64,
+                acquired: if owned { a.purchased.max(0.) as u64 } else { 0 },
+                // For an owned game this is `rt_recent_activity_time`. A
+                // borrowed game's purchase time may be the owner's, and
+                // without the ownership getters a borrowed game looks owned.
+                last_activity: a
+                    .last_active
+                    .max(if owned { a.purchased } else { 0. })
+                    .max(0.) as u64,
                 shared_by: if borrowed {
                     a.owner
                         .filter(|o| *o > 0 && *o < 1 << 32)

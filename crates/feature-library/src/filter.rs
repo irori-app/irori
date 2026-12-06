@@ -593,16 +593,7 @@ fn deserialize_sort<'de, D>(d: D) -> Result<LibrarySort, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Repr {
-        Known(LibrarySort),
-        Other(serde::de::IgnoredAny),
-    }
-    Ok(match Repr::deserialize(d)? {
-        Repr::Known(s) => s,
-        Repr::Other(_) => LibrarySort::Title,
-    })
+    Ok(crate::views::lenient_sort(d)?.unwrap_or(LibrarySort::Title))
 }
 
 /// A grouping; one this version doesn't know shows one list.

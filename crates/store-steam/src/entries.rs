@@ -206,6 +206,8 @@ pub(crate) fn same(a: &GameInfo, b: &GameInfo) -> bool {
         && a.is_mac_native == b.is_mac_native
         && a.platforms == b.platforms
         && a.store_hidden == b.store_hidden
+        && a.date_added == b.date_added
+        && a.last_activity == b.last_activity
         && (
             &a.art_cover,
             &a.art_background,

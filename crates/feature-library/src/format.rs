@@ -121,12 +121,16 @@ pub fn sort_value(
             .filter(|y| y.bytes().all(|b| b.is_ascii_digit()))
             .map(|y| (IconName::CalendarDays, y.to_string())),
         LibrarySort::DateAdded => {
-            let added = added?;
-            let when = parse_rfc3339(added)
-                .or_else(|| parse_rfc3339(&format!("{}T00:00:00Z", added.get(..10)?)))?;
+            let when = irori_services::parse_date_time(added?)?;
             Some((IconName::CalendarDays, relative_time(when, now)))
         }
         LibrarySort::Score => format_score(game, score_provider).map(|s| (IconName::Star, s)),
+        LibrarySort::RecentActivity => irori_services::recent_activity(
+            game.last_activity.as_deref(),
+            last_played,
+            game.date_added.as_deref(),
+        )
+        .map(|when| (IconName::CalendarClock, relative_time(when, now))),
         // Orders added later show nothing until they say what to show.
         #[allow(unreachable_patterns)]
         _ => None,
@@ -270,6 +274,41 @@ mod tests {
         // A bare date added reads too; nonsense doesn't.
         assert!(text(LibrarySort::DateAdded, 0, None, Some("2001-09-01")).is_some());
         assert_eq!(text(LibrarySort::DateAdded, 0, None, Some("soon")), None);
+        let recent = |activity: Option<&str>, last_played, store_added: Option<&str>| {
+            let game = GameInfo {
+                last_activity: activity.map(Into::into),
+                date_added: store_added.map(Into::into),
+                ..game.clone()
+            };
+            // The first-seen time passed as `added` isn't activity.
+            sort_value(
+                LibrarySort::RecentActivity,
+                irori_services::ScoreProvider::Default,
+                &game,
+                0,
+                last_played,
+                Some("2001-09-08"),
+                now,
+            )
+            .map(|(_, text)| text)
+        };
+        assert_eq!(
+            recent(None, Some("2001-09-08T00:00:00Z"), Some("2001-09-01")).as_deref(),
+            Some("Yesterday")
+        );
+        assert_eq!(
+            recent(None, Some("2001-09-01T00:00:00Z"), Some("2001-09-08")).as_deref(),
+            Some("Yesterday")
+        );
+        assert_eq!(
+            recent(None, None, Some("2001-09-01")).as_deref(),
+            Some("1 week ago")
+        );
+        assert_eq!(recent(None, None, None), None);
+        assert_eq!(
+            recent(Some("2001-09-07T00:00:00Z"), None, Some("2001-09-08")).as_deref(),
+            Some("2 days ago")
+        );
     }
 
     #[test]

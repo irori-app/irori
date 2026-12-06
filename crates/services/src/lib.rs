@@ -152,6 +152,7 @@ pub use irori_steam_api::{
 };
 pub use journal::{Journal, JournalEntry, LeftOff};
 pub use library::{LibraryFilter, LibrarySnapshot, LibrarySort, ScoreProvider, StoreFilter};
+pub use library::{parse_date_time, recent_activity};
 pub use ludusavi::{BackupItem, GameBackups, LudusaviInfo, RestorePlan, SavesDone, SavesKeeper};
 pub use mod_store::{
     GameModSummaryItem, GameModsSummary, ModConfigDocument, ModConfigEntry, ModConfigFileSummary,
