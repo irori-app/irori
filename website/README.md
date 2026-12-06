@@ -32,8 +32,8 @@ rate limit when building often (60 requests an hour without one).
 | `src/pages/og/[...key].png.ts` | One 1200 × 630 Open Graph image per page, drawn with satori and resvg |
 | `src/pages/covers/[slug].svg.ts` | The demo covers on the home page, drawn as SVG |
 
-Facts on the site come from the repository's `README.md`, `AGENTS.md` and
-`docs/PLATFORMS.md`. Keep them in step when Irori changes, and don't state anything the
+Facts on the site come from the repository's `README.md`, `AGENTS.md`, and
+`docs/ARCHITECTURE.md`. Keep them in step when Irori changes, and don't state anything the
 app doesn't do. Comparisons with other launchers rely on those projects' own documentation;
 update the date in `compare.checked` when you check them again.
 

@@ -24,7 +24,7 @@
   <a href="#highlights"><b>Highlights</b></a> ·
   <a href="SECURITY.md"><b>Security & Privacy</b></a> ·
   <a href="THIRD-PARTY-NOTICES.md"><b>Third-Party Notices</b></a> ·
-  <a href="docs/FEATURES.md"><b>Full Features</b></a>
+  <a href="https://irori.app/features/"><b>Full Features</b></a>
 </p>
 
 <p align="center">
@@ -75,7 +75,7 @@ All release files and `SHA256SUMS` are also listed on the [latest release](https
 | Windows 10 and 11, portable | `Irori-*-windows-portable.zip` | Extract anywhere and run `irori.exe`; config, data, and cache stay in that folder |
 | macOS 12+ (Apple silicon / Intel) | `Irori-*-macos-*.dmg` | Open the `.dmg` and drag Irori to `Applications` |
 
-Windows builds are not Authenticode-signed yet, so SmartScreen may warn on first launch: choose **More info**, then **Run anyway**.
+Unsigned builds or builds downloaded before SignPath Authenticode signing is configured may trigger a SmartScreen warning on first launch: choose **More info**, then **Run anyway**. See [SECURITY.md](SECURITY.md#verifying-release-artifacts) for checksum and SLSA provenance verification.
 
 </details>
 
@@ -315,7 +315,7 @@ Pick up a controller on your desktop, living-room TV, Steam Deck, or Bazzite han
 
 </details>
 
-For the full feature reference across all screens and platforms, see [docs/FEATURES.md](docs/FEATURES.md).
+For the full feature reference across all screens and platforms, visit [irori.app/features](https://irori.app/features/).
 
 ## Feature Maturity
 
@@ -326,11 +326,11 @@ For the full feature reference across all screens and platforms, see [docs/FEATU
 | Amazon Games, itch.io, ZOOM Platform, Emulators, Local eXo collections, PC Mod Store | Beta | Functional store installs and updates, itch.io enabled by default with playtime sync, 31 emulated platforms with BIOS/ROM management, local eXo support, and Thunderstore/GameBanana/Nexus mod management |
 | PC Recompilations (`Recomp`), News & RSS Reader, Direct link / BitTorrent downloads | Beta | RecompLauncher catalog with SHA-256 web-route GitHub installs and BYOD linking; Steam patch notes, Reader Mode, and Steam Releases; opt-in `aria2c` BitTorrent with zero seeding |
 | Xbox / PC Game Pass on Linux (`msixvc`/`msstore` + Nexus Runtime), Lutris scripts, OptiScaler, RenoDX | Experimental | Opt-in integrations; per-game OptiScaler bento UI with upscaler swapping, frame generation, Steam Proton support, and SHA-256 clean removal |
-| Non-English translations (18 languages besides English) | Complete | Full UI coverage across all 18 non-English locales; English is maintained directly and community reviews are welcome |
+| Non-English translations (18 languages besides English) | Active | Shipped across all 19 locales with automatic OS language detection and English fallback for untranslated keys |
 
 ## Performance
 
-Irori runs as a single native Rust process with virtualized library grids, event-driven OS wakeups (`pidfd_open` and `poll` on Linux), and bounded disk caches. Shipped release builds use `mimalloc` as the default global allocator and fat LTO (`codegen-units = 1`) in the release workflow, and on Linux Irori releases its Vulkan GPU context when all windows close to tray.
+Irori runs as a single native Rust process with virtualized library grids, event-driven OS wakeups (`pidfd_open` and `poll` on Linux), and bounded disk caches. Shipped release builds use `mimalloc` as the default global allocator and thin LTO (`codegen-units = 16`), and on Linux Irori releases its Vulkan GPU context when all windows close to tray.
 
 Measured on Linux (`Irori 1.1.0`, CachyOS, KDE Wayland, AMD Radeon RX 9070 XT, Mesa `26.3.1`, `108.1 MB` binary, `--settle 45 --idle 30`, host overlays disabled):
 
@@ -341,7 +341,7 @@ Measured on Linux (`Irori 1.1.0`, CachyOS, KDE Wayland, AMD Radeon RX 9070 XT, M
 | 1,000 games (rich synthetic + art) | 147.7 MiB | 1 | 0.02 % |
 | 1,440 games (real multi-store library) | 385.1 MiB | 1 | 0.03 % |
 
-In the historical `0.2.0` empty-profile comparison (`--settle 45`, `--idle 30`), Irori used 87.5 MiB across 1 process while Heroic 2.22.4 used 478.2 MiB across 7 processes. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for methodology, screenshots, hardware details, and limits, and [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for runtime budgets and profiling commands.
+In the historical `0.2.0` empty-profile comparison (`--settle 45`, `--idle 30`), Irori used 87.5 MiB across 1 process while Heroic 2.22.4 used 478.2 MiB across 7 processes. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for methodology, screenshots, hardware details, and limits, and [AGENTS.md](AGENTS.md) for runtime footprint rules and profiling commands.
 
 ## Building
 
@@ -353,7 +353,7 @@ cargo run --release -p irori
 packaging/install.sh
 ```
 
-See [docs/PLATFORMS.md](docs/PLATFORMS.md) for macOS and Windows build details and data paths, [docs/RELEASING.md](docs/RELEASING.md) for release packaging, and [docs/RELEASE_QA.md](docs/RELEASE_QA.md) for the release verification checklist.
+See [docs/RELEASING.md](docs/RELEASING.md) for release packaging, channel publishing, and pre-release hardware verification.
 
 ## Layout
 
@@ -373,7 +373,7 @@ See [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for 
 - Opt-in integrations (IGDB, VNDB, SteamGridDB, GG.deals, Discord Rich Presence, Sunshine/Apollo sync, and LaunchBox artwork) stay disabled or idle until you turn them on or look up a game.
 - `IRORI_HOME` relocates all config, data, and cache directories under one root (on Windows, a `portable` file next to `irori.exe` does the same).
 - Compare trade-offs with Heroic, Lutris, and Playnite on [irori.app/compare](https://irori.app/compare/): mature launchers still hold advantages in battle-tested Flathub distribution (Heroic), legacy community install scripts (Lutris), or Windows plugin ecosystems (Playnite).
-- For hardware requirements, translation guidelines, and platform-specific data paths, check [docs/PLATFORMS.md](docs/PLATFORMS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+- For contribution scope, localization parity across all 19 languages, and engineering guardrails, check [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 ## License
 
