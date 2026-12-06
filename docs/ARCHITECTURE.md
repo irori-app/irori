@@ -2,7 +2,7 @@
 
 Structural map of Irori's Cargo workspace, active and vendored crates, dependency DAG, and asynchronous UI/backend event loop. All normative engineering rules, runtime invariants, responsive UI constraints, localization requirements, and verification commands live in [AGENTS.md](../AGENTS.md).
 
-## 1. Active Workspace Crates (49 crates)
+## 1. Active Workspace Crates
 
 Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; pass the **Package** column to `cargo -p <package>`.
 

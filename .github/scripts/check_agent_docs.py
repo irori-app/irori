@@ -171,6 +171,7 @@ GRAPH_SOLID_ARROW_RE = re.compile(
 GRAPH_DOTTED_ARROW_RE = re.compile(
     r'^([A-Za-z0-9_]+)\s+-\.(?:\s*"[^"]*"\s*\.)?->\s+([A-Za-z0-9_]+)$'
 )
+SECURITY_FORBID_CRATE_RE = re.compile(r"^\s*[-*+]\s+`(crates/[a-zA-Z0-9_-]+)`(?:\s|$)")
 
 
 def _collect_manifest_dep_names(table: object, out: set[str]) -> None:
@@ -194,6 +195,7 @@ class WorkspaceInfo:
         rs_suffixes: set[str],
         excluded_dirs: set[str] | None = None,
         cargo_edges: set[tuple[str, str]] | None = None,
+        forbid_unsafe_dirs: set[str] | None = None,
     ) -> None:
         self.active_members = active_members
         self.alias_to_dir = alias_to_dir
@@ -201,6 +203,7 @@ class WorkspaceInfo:
         self.rs_suffixes = rs_suffixes
         self.excluded_dirs = excluded_dirs or set()
         self.cargo_edges = cargo_edges or set()
+        self.forbid_unsafe_dirs = forbid_unsafe_dirs or set()
 
 
 def _index_crate_rs_suffixes(crate_dir: Path, suffixes: set[str]) -> None:
@@ -226,6 +229,11 @@ def load_workspace_info(root: Path, problems: list[str]) -> WorkspaceInfo:
         return WorkspaceInfo([], {}, {}, set())
 
     workspace = manifest.get("workspace", {})
+    ws_forbids_unsafe = (
+        isinstance(workspace.get("lints"), dict)
+        and isinstance(workspace["lints"].get("rust"), dict)
+        and workspace["lints"]["rust"].get("unsafe_code") == "forbid"
+    )
     member_patterns = workspace.get("members", [])
     excluded = {Path(p).as_posix().rstrip("/") for p in workspace.get("exclude", [])}
 
@@ -241,6 +249,7 @@ def load_workspace_info(root: Path, problems: list[str]) -> WorkspaceInfo:
     all_crate_pkgs: dict[str, str] = {}
     rs_suffixes: set[str] = set()
     raw_compile_deps: dict[str, set[str]] = {}
+    forbid_unsafe_dirs: set[str] = set()
 
     # Map both active and excluded crates under crates/ so `<pkg>/src/...` aliases resolve cleanly.
     crates_dir = root / "crates"
@@ -281,6 +290,15 @@ def load_workspace_info(root: Path, problems: list[str]) -> WorkspaceInfo:
                         _collect_manifest_dep_names(target_cfg.get("dependencies"), deps)
                         _collect_manifest_dep_names(target_cfg.get("build-dependencies"), deps)
             raw_compile_deps[pkg_name] = deps
+            crate_lints = crate_toml.get("lints")
+            if isinstance(crate_lints, dict):
+                inherits_ws = crate_lints.get("workspace") is True and ws_forbids_unsafe
+                explicit_forbid = (
+                    isinstance(crate_lints.get("rust"), dict)
+                    and crate_lints["rust"].get("unsafe_code") == "forbid"
+                )
+                if inherits_ws or explicit_forbid:
+                    forbid_unsafe_dirs.add(rel)
 
     if not active_members:
         problems.append("Cargo.toml: no active workspace crates discovered")
@@ -299,6 +317,7 @@ def load_workspace_info(root: Path, problems: list[str]) -> WorkspaceInfo:
         rs_suffixes,
         excluded,
         cargo_edges,
+        forbid_unsafe_dirs,
     )
 
 
@@ -1240,6 +1259,54 @@ def is_production_rs_file(rel: str, excluded_dirs: set[str]) -> bool:
     return True
 
 
+def check_security_forbid_unsafe_coverage(
+    root: Path,
+    workspace: WorkspaceInfo,
+    problems: list[str],
+) -> None:
+    """Ensure SECURITY.md lists every active workspace crate enforcing unsafe_code = 'forbid'."""
+    if not workspace.forbid_unsafe_dirs:
+        return
+    sec_path = root / "SECURITY.md"
+    if not sec_path.is_file() or sec_path.is_symlink():
+        return
+
+    non_fenced, _ = iter_markdown_structure(sec_path.read_text(encoding="utf-8"))
+    in_section = False
+    found_section = False
+    listed: dict[str, int] = {}
+    for line_no, line in non_fenced:
+        heading_match = ATX_HEADING_RE.match(line)
+        if heading_match:
+            level = len(line.lstrip()) - len(line.lstrip().lstrip("#"))
+            title = heading_match.group(1).strip().lower()
+            if level == 2 and title == "memory safety guarantees":
+                in_section = True
+                found_section = True
+                continue
+            if in_section and level <= 2:
+                break
+        if in_section:
+            item_match = SECURITY_FORBID_CRATE_RE.match(line)
+            if item_match:
+                listed.setdefault(item_match.group(1), line_no)
+
+    if not found_section:
+        problems.append(
+            "SECURITY.md: missing `## Memory Safety Guarantees` section listing `unsafe_code = \"forbid\"` crates"
+        )
+        return
+
+    for rel in sorted(workspace.forbid_unsafe_dirs - set(listed)):
+        problems.append(
+            f"SECURITY.md: active crate `{rel}` enforces `unsafe_code = \"forbid\"` in Cargo.toml but is missing from `## Memory Safety Guarantees`"
+        )
+    for rel in sorted(set(listed) - workspace.forbid_unsafe_dirs):
+        problems.append(
+            f"SECURITY.md:{listed[rel]}: `{rel}` in `## Memory Safety Guarantees` does not enforce `unsafe_code = \"forbid\"` in Cargo.toml"
+        )
+
+
 def check_large_rs_ratchet(
     root: Path,
     workspace: WorkspaceInfo,
@@ -1441,6 +1508,7 @@ def check_repo(root: Path) -> list[str]:
     workspace = load_workspace_info(root, problems)
     check_issue_template_prose(root, workspace, slug_cache, problems)
     check_workspace_crate_coverage(root, workspace, problems)
+    check_security_forbid_unsafe_coverage(root, workspace, problems)
     check_large_rs_ratchet(root, workspace, problems)
 
     skills_dir = root / ".agents" / "skills"

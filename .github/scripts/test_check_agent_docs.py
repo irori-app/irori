@@ -648,6 +648,89 @@ class CheckAgentDocsTests(unittest.TestCase):
             self.assertIn("tests/postman/README.md:3: em/en dashes", joined)
             self.assertIn("website/README.md:3: `- **Label:**`", joined)
 
+    def test_enforces_security_memory_safety_crate_parity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+            _write(
+                root / "Cargo.toml",
+                '\n'.join(
+                    [
+                        '[workspace]',
+                        'resolver = "2"',
+                        'members = ["crates/*"]',
+                        'exclude = ["crates/vendored"]',
+                        '',
+                        '[workspace.lints.rust]',
+                        'unsafe_code = "forbid"',
+                    ]
+                )
+                + '\n',
+            )
+            _write(
+                root / "crates/alpha/Cargo.toml",
+                '[package]\nname = "irori-alpha"\nversion = "0.1.0"\nedition = "2024"\n\n[lints]\nworkspace = true\n',
+            )
+            _write(
+                root / "crates/ffi/Cargo.toml",
+                '[package]\nname = "irori-ffi"\nversion = "0.1.0"\nedition = "2024"\n\n[lints.rust]\nunsafe_code = "allow"\n',
+            )
+            _write(root / "crates/ffi/src/lib.rs", "//! FFI crate.\n")
+            _write(
+                root / "docs/ARCHITECTURE.md",
+                '\n'.join(
+                    [
+                        "# Architecture",
+                        "",
+                        "| Directory | Package | Role |",
+                        "| --- | --- | --- |",
+                        "| `crates/alpha` | `irori-alpha` | Alpha crate |",
+                        "| `crates/ffi` | `irori-ffi` | FFI crate |",
+                        "",
+                        "### Excluded `[patch.crates-io]` Crates",
+                        "",
+                        "| Path | Package | Purpose |",
+                        "| --- | --- | --- |",
+                        "| `crates/vendored` | `vendored-patch` | Excluded patch |",
+                        "",
+                        "```mermaid",
+                        "flowchart TD",
+                        '    subgraph Layer["Core"]',
+                        '        A["irori-alpha (crates/alpha)"]',
+                        '        F["irori-ffi (crates/ffi)"]',
+                        "    end",
+                        "```",
+                        "",
+                        "```mermaid",
+                        "sequenceDiagram",
+                        "    UI->>B: run",
+                        "```",
+                    ]
+                )
+                + "\n",
+            )
+
+            # Missing section fails
+            problems = check_repo(root)
+            self.assertTrue(any("missing `## Memory Safety Guarantees`" in p for p in problems), problems)
+
+            # Exact match passes
+            _write(
+                root / "SECURITY.md",
+                "# Security\n\n## Memory Safety Guarantees\n\n- `crates/alpha` (`crates/alpha/src/lib.rs`)\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # Missing forbid crate or listing FFI crate both fail
+            _write(
+                root / "SECURITY.md",
+                "# Security\n\n## Memory Safety Guarantees\n\n- `crates/ffi` (`crates/ffi/src/lib.rs`)\n",
+            )
+            problems = check_repo(root)
+            joined = "\n".join(problems)
+            self.assertIn("active crate `crates/alpha` enforces `unsafe_code = \"forbid\"`", joined)
+            self.assertIn("`crates/ffi` in `## Memory Safety Guarantees` does not enforce `unsafe_code = \"forbid\"`", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,13 +23,13 @@ Canonical rulebook for humans and AI coding agents working on Irori (`Rust 1.95+
 
 | Reference | Read before changing |
 | --- | --- |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crate map (49 active + 4 `[patch.crates-io]`), dependency DAG, or UI/EventBus flow |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crate map (active and `[patch.crates-io]` crates), dependency DAG, or UI/EventBus flow |
 | [SECURITY.md](SECURITY.md) | External hosts, local sockets, `unsafe_code`, `irori-secrets`, or `fs_guard` |
 | [fuzz/README.md](fuzz/README.md) | Fuzz targets (`pe_parse`, `torrent_meta`, `scripts_parse`, `rich_text_html`, `archive_guard`, `playnite_litedb`) |
 
 ## Architecture and Module Boundaries
 
-### Five-layer workspace DAG (49 active crates)
+### Five-layer workspace DAG
 
 Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
 
@@ -67,7 +67,7 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
   `{wrapper_env,generic_env_for,wine_env_for}` in `crates/runtime/src/env.rs`, gated by `HostPlatform`.
 - Build bubblewrap args via `bwrap_args` (`crates/runtime/src/sandbox.rs`); return `SandboxUnavailable`
   when `iroriSandbox` is on and bubblewrap cannot run.
-- Keep `[lints] workspace = true` on all 42 non-FFI first-party crates (`unsafe_code = "forbid"`,
+- Keep `[lints] workspace = true` on every non-FFI first-party crate (`unsafe_code = "forbid"`,
   `unwrap_used = "deny"`, `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`).
 - Restrict `unsafe` (with `// SAFETY:`) to the 6 OS FFI crates
   (`crates/{core,feature-bigpicture,irori,services,sign-in,ui}`), which mirror `[lints.clippy]`.
