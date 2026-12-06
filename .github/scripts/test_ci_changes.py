@@ -30,7 +30,11 @@ class CiChangesTests(unittest.TestCase):
                 "docs/PROMPTING_PLAYBOOK.md",
                 ".agents/skills/irori-gpui-ui/SKILL.md",
                 ".github/copilot-instructions.md",
+                ".github/PULL_REQUEST_TEMPLATE.md",
                 ".github/pull_request_template.md",
+                "fuzz/README.md",
+                "tests/postman/README.md",
+                "tests/postman/simulations/runtime-releases.context.md",
                 ".github/ISSUE_TEMPLATE/bug_report.yml",
                 ".github/scripts/pr_rules.py",
                 ".github/workflows/pr-rules.yml",
@@ -55,6 +59,8 @@ class CiChangesTests(unittest.TestCase):
             ".github/workflows/ci.yml",
             ".github/workflows/release.yml",
             ".github/actions/windows-arm64-tools/action.yml",
+            "tests/postman/simulations/runtime-releases.sim.yaml",
+            "fuzz/fuzz_targets/pe_parse.rs",
             "flake.nix",
         ]
         for path in code_paths:

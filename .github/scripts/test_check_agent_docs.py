@@ -71,6 +71,10 @@ def _build_minimal_valid_repo(root: Path) -> None:
         "Read and obey [AGENTS.md](../AGENTS.md) before modifying code.\n",
     )
     _write(
+        root / ".github/PULL_REQUEST_TEMPLATE.md",
+        "## Plain-language summary\n\n## Technical details\n\nCheck `crates/alpha/locales/*.json`.\n",
+    )
+    _write(
         root / "CONTRIBUTING.md",
         "# Contributing\n\nFollow [AGENTS.md](AGENTS.md) and `crates/alpha/locales/*.json`.\n",
     )

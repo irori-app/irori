@@ -13,7 +13,7 @@ The rules are documented in AGENTS.md ("Branches, commits and pull requests"):
 - Pull requests adding more than 1500 lines across ``*.rs`` files emit a
   non-blocking advisory warning and are tagged ``large-pr`` automatically.
 - Added or modified ``*.rs`` files over 800 lines emit a non-blocking warning
-  pointing to ``.agents/skills/irori-submodule-refactor/SKILL.md``.
+  pointing to ``AGENTS.md``.
 - Non-draft pull requests touching UI source paths without a screenshot or
   recording in the PR body emit a non-blocking warning unless labeled
   ``no-visual-change``.
@@ -320,8 +320,7 @@ def check_large_rs_files(
         if count > limit:
             warnings.append(
                 f"'{path}' has {count} lines (recommended module ceiling is {limit}). "
-                "Consider splitting it into a thin facade plus submodules using "
-                ".agents/skills/irori-submodule-refactor/SKILL.md."
+                "Consider splitting it into a thin facade plus submodules per AGENTS.md."
             )
     return warnings
 
@@ -440,7 +439,7 @@ def check_ui_screenshots(
         f"This PR touches UI files ({sample}) without a screenshot or recording in the PR body. "
         "Attach dark and light screenshots across affected aspect ratios (16:9, 21:9, 16:10, "
         "32:9, and narrow viewports; for example via "
-        "website/scripts/screenshots/pr_shot.sh --preset matrix; see .agents/skills/irori-pr-checks/SKILL.md) "
+        "website/scripts/screenshots/pr_shot.sh --preset matrix; see AGENTS.md) "
         f"or add the '{NO_VISUAL_CHANGE_LABEL}' label if there is no visual change."
     ]
 

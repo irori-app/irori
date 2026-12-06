@@ -323,7 +323,7 @@ class PullRequestRules(unittest.TestCase):
         })
         self.assertEqual(len(warnings), 1, warnings)
         self.assertIn("crates/core/src/big.rs", warnings[0])
-        self.assertIn("irori-submodule-refactor", warnings[0])
+        self.assertIn("AGENTS.md", warnings[0])
 
     def test_is_ui_path_classification(self):
         self.assertTrue(is_ui_path("crates/ui/src/theme.rs"))
@@ -332,7 +332,7 @@ class PullRequestRules(unittest.TestCase):
         self.assertTrue(is_ui_path("website/src/views/Home.astro"))
         self.assertFalse(is_ui_path("crates/core/src/settings.rs"))
         self.assertFalse(is_ui_path("crates/feature-library/locales/en.json"))
-        self.assertFalse(is_ui_path("docs/FEATURES.md"))
+        self.assertFalse(is_ui_path("docs/ARCHITECTURE.md"))
 
     def test_body_has_visual_attachment_ignores_comments_and_code_fences(self):
         self.assertFalse(body_has_visual_attachment(VALID_BODY))

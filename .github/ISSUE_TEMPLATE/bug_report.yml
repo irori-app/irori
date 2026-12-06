@@ -6,15 +6,15 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please search existing open and closed issues before opening a new report.
+        Search open and closed issues before filing a new report.
         Start by explaining what went wrong in plain language before pasting logs or technical details.
-        Never paste login tokens, cookies, API keys, passwords, or account identifiers anywhere in an issue or log excerpt.
+        Never paste login tokens, cookies, API keys, passwords, or account identifiers in an issue or log excerpt.
   - type: input
     id: irori_version
     attributes:
       label: Irori version
-      description: Run `irori --version` in a terminal or check Settings -> System info.
-      placeholder: "irori 1.2.0"
+      description: Run `irori --version` in a terminal or check Settings -> About & system.
+      placeholder: "irori 1.5.0"
     validations:
       required: true
   - type: dropdown
@@ -22,6 +22,8 @@ body:
     attributes:
       label: Operating system
       options:
+        - SteamOS / Steam Deck (Game Mode)
+        - SteamOS / Steam Deck (Desktop Mode)
         - Linux (Wayland)
         - Linux (X11)
         - macOS (Apple Silicon)
@@ -35,13 +37,18 @@ body:
     attributes:
       label: Install method
       options:
-        - Linux package repository (apt / dnf / pacman)
-        - Linux Flatpak bundle
+        - Linux AppImage
+        - Linux Flatpak / Flathub
+        - Linux package repository (apt / dnf / zypper / pacman)
+        - Linux AUR / COPR
+        - NixOS flake
         - Linux tarball / install.sh
         - macOS DMG
         - macOS Homebrew cask
         - Windows installer (windows-setup.exe)
+        - Windows winget
         - Windows Scoop bucket
+        - Windows portable zip
         - Built from source
     validations:
       required: true
@@ -57,28 +64,39 @@ body:
         - itch.io
         - Xbox / Microsoft Store
         - ZOOM Platform
+        - PC Recompilations (Recomp)
         - Emulators / ROM library
         - Third-party launchers (Battle.net / EA / Ubisoft / Rockstar)
-        - Lutris scripts / Lutris import
+        - Lutris scripts / Launcher imports
         - Sideloaded apps
-        - Library / UI / Big Picture / Settings
+        - Mods / PC Mod Store / OptiScaler / ReShade
+        - Downloads / Direct links / BitTorrent
+        - News / Deals
+        - Library / UI / Big Picture / Controller / Settings
+        - Performance / Memory / CPU
         - Other
     validations:
       required: true
+  - type: input
+    id: display_and_language
+    attributes:
+      label: Display resolution, UI scale, and interface language
+      description: Include resolution and aspect ratio (`1280x800 16:10`, `1920x1080 16:9`, `3440x1440 21:9`), interface scale %, and active language among Irori's 19 supported locales.
+      placeholder: "1280x800 (16:10), 100% scale, pt_BR"
   - type: input
     id: game_and_runtime
     attributes:
       label: Game and runtime (if applicable)
       description: Name the game and runtime involved (Native, Proton, Wine, umu, CrossOver, GPTK, or emulator core).
-      placeholder: "Control (Proton Experimental)"
+      placeholder: "Control (GE-Proton)"
   - type: textarea
     id: reproduction
     attributes:
-      label: Steps to reproduce, expected behaviour, and actual behaviour
+      label: Steps to reproduce, expected behavior, and actual behavior
       description: Explain what you did, what you expected to happen, and what happened instead.
       placeholder: |
         1. Open...
-        2. Click...
+        2. Select...
         3. Expected: ...
         4. Actual: ...
     validations:
@@ -88,15 +106,15 @@ body:
     attributes:
       label: Relevant log excerpt
       description: |
-        Attach relevant lines from `data/logs/irori.log` (or `crash-*.txt`) inside Irori's data directory.
-        Review logs before pasting, redact personal paths or usernames if desired, and remove any tokens, cookies, or secrets.
+        Paste relevant lines from `data/logs/irori.log` (or `crash-*.txt`) inside Irori's data directory.
+        Review logs before posting, redact personal paths or usernames if desired, and strip any tokens, cookies, or secrets.
       render: text
   - type: checkboxes
     id: safety_checks
     attributes:
       label: Before submitting
       options:
-        - label: I searched open issues and did not find an existing report for this bug.
+        - label: I searched existing issues and did not find a duplicate report.
           required: true
-        - label: I verified that my description and logs contain no login tokens, cookies, passwords, or API keys.
+        - label: I verified that my report and logs contain no login tokens, cookies, passwords, or API keys.
           required: true
