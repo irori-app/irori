@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration "installer" (project "irori").
+  release.yml uploads dist/*-setup.exe, the Inno Setup installer of one
+  architecture (Irori-X.Y.Z-windows-setup.exe or
+  Irori-X.Y.Z-windows-arm64-setup.exe), as a zip holding only that file.
+  Paste this file into SignPath when it changes; packaging/test_signpath.py
+  keeps it in step with the workflow.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="Irori-*-windows*-setup.exe" product-name="Irori">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
