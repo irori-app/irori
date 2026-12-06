@@ -37,6 +37,8 @@ pub mod locale;
 pub mod packages;
 pub mod records;
 #[cfg(unix)]
+pub mod registration;
+#[cfg(unix)]
 pub mod service;
 
 use std::collections::{BTreeMap, HashMap};
@@ -1407,6 +1409,25 @@ impl XboxStore {
             .collect();
         if !content_roots.is_empty() {
             vars.insert("XODUS_CONTENT_ROOTS".into(), content_roots.join(";"));
+        }
+
+        // GDK games read their package identity from the prefix's Appx
+        // registry; without it the anti-tamper check locks the game.
+        if let Err(e) = registration::register_package(
+            &runtime,
+            &view,
+            &wine.prefix,
+            &root,
+            &root.join(install::PACKAGE_FILE),
+            &ctx.cancel,
+            ctx.step.as_ref(),
+        )
+        .await
+        {
+            if ctx.cancel.is_cancelled() {
+                return Err(e);
+            }
+            tracing::warn!("Xbox package registration failed: {e:#}");
         }
 
         let mut prefix = wine.exec_prefix();
