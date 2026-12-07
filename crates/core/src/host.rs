@@ -116,9 +116,9 @@ fn looks_like_windows_path(raw: &str) -> bool {
 /// Sunshine, compositor bindings, and JSON export) should invoke Irori.
 ///
 /// Precedence:
-/// 1. Flatpak (`FLATPAK_ID`) -> `flatpak run <id>`
-/// 2. AppImage (`APPIMAGE`) -> `<appimage>`
-/// 3. Explicit override (`IRORI_LAUNCHER`) -> parsed launcher command
+/// 1. Explicit override (`IRORI_LAUNCHER`) -> parsed launcher command
+/// 2. Flatpak (`FLATPAK_ID`) -> `flatpak run <id>`
+/// 3. AppImage (`APPIMAGE`) -> `<appimage>`
 /// 4. Linux Nix store executable (`/nix/store/...`) -> `irori`
 /// 5. Linux executable matching `irori` on `PATH` -> `irori`
 /// 6. Current executable path directly
@@ -132,6 +132,22 @@ pub fn resolve_external_command(
     is_linux: bool,
 ) -> Option<ExternalCommand> {
     let home_dir = home.map(Path::to_path_buf);
+
+    if let Some(raw) = launcher_override.map(str::trim).filter(|s| !s.is_empty()) {
+        let mut parts = if !is_linux && looks_like_windows_path(raw) {
+            process::split_windows_args(raw)
+        } else {
+            process::split_unix_args(raw)
+        };
+        if let Some(program) = parts.first().cloned().filter(|p| !p.is_empty()) {
+            parts.remove(0);
+            return Some(ExternalCommand {
+                program,
+                args: parts,
+                working_dir: home_dir,
+            });
+        }
+    }
 
     if let Some(id) = flatpak_id.map(str::trim).filter(|s| !s.is_empty()) {
         return Some(ExternalCommand {
@@ -148,22 +164,6 @@ pub fn resolve_external_command(
             args: Vec::new(),
             working_dir,
         });
-    }
-
-    if let Some(raw) = launcher_override.map(str::trim).filter(|s| !s.is_empty()) {
-        let mut parts = if !is_linux && looks_like_windows_path(raw) {
-            process::split_windows_args(raw)
-        } else {
-            process::split_unix_args(raw)
-        };
-        if let Some(program) = parts.first().cloned().filter(|p| !p.is_empty()) {
-            parts.remove(0);
-            return Some(ExternalCommand {
-                program,
-                args: parts,
-                working_dir: home_dir,
-            });
-        }
     }
 
     if is_linux && current_exe.is_some_and(is_nix_store_path) {
@@ -522,50 +522,15 @@ mod tests {
         let nix_unwrapped = Path::new("/nix/store/0123456789abcdef-irori-1.5.0/bin/irori");
         let nix_profile = Path::new("/run/current-system/sw/bin/irori");
 
-        // 1. Flatpak takes top precedence.
+        // 1. Explicit IRORI_LAUNCHER override takes top precedence, even if a
+        // parent process exported APPIMAGE or FLATPAK_ID.
         assert_eq!(
             resolve_external_command(
                 Some("app.irori.Irori"),
-                Some("/home/alex/Irori.AppImage"),
-                Some("custom-irori"),
-                Some(nix_wrapped),
-                Some(nix_profile),
-                Some(home),
-                true,
-            ),
-            Some(ExternalCommand {
-                program: "flatpak".into(),
-                args: vec!["run".into(), "app.irori.Irori".into()],
-                working_dir: Some(home.to_path_buf()),
-            })
-        );
-
-        // 2. AppImage comes next and keeps its parent folder as working_dir.
-        assert_eq!(
-            resolve_external_command(
-                Some("  "),
-                Some("/home/alex/Apps/Irori.AppImage"),
-                Some("custom-irori"),
-                Some(nix_wrapped),
-                None,
-                Some(home),
-                true,
-            ),
-            Some(ExternalCommand {
-                program: "/home/alex/Apps/Irori.AppImage".into(),
-                args: vec![],
-                working_dir: Some(PathBuf::from("/home/alex/Apps")),
-            })
-        );
-
-        // 3. IRORI_LAUNCHER overrides NixOS store detection and supports arguments.
-        assert_eq!(
-            resolve_external_command(
-                None,
-                None,
+                Some("/opt/other/Parent.AppImage"),
                 Some("/run/current-system/sw/bin/irori"),
                 Some(nix_wrapped),
-                None,
+                Some(nix_profile),
                 Some(home),
                 true,
             ),
@@ -578,7 +543,7 @@ mod tests {
         assert_eq!(
             resolve_external_command(
                 None,
-                None,
+                Some("/opt/other/Parent.AppImage"),
                 Some("steam-run irori"),
                 Some(nix_wrapped),
                 None,
@@ -589,6 +554,42 @@ mod tests {
                 program: "steam-run".into(),
                 args: vec!["irori".into()],
                 working_dir: Some(home.to_path_buf()),
+            })
+        );
+
+        // 2. Flatpak comes next when IRORI_LAUNCHER is unset or blank.
+        assert_eq!(
+            resolve_external_command(
+                Some("app.irori.Irori"),
+                Some("/home/alex/Irori.AppImage"),
+                Some("  "),
+                Some(nix_wrapped),
+                Some(nix_profile),
+                Some(home),
+                true,
+            ),
+            Some(ExternalCommand {
+                program: "flatpak".into(),
+                args: vec!["run".into(), "app.irori.Irori".into()],
+                working_dir: Some(home.to_path_buf()),
+            })
+        );
+
+        // 3. AppImage comes next and keeps its parent folder as working_dir.
+        assert_eq!(
+            resolve_external_command(
+                Some("  "),
+                Some("/home/alex/Apps/Irori.AppImage"),
+                None,
+                Some(nix_wrapped),
+                None,
+                Some(home),
+                true,
+            ),
+            Some(ExternalCommand {
+                program: "/home/alex/Apps/Irori.AppImage".into(),
+                args: vec![],
+                working_dir: Some(PathBuf::from("/home/alex/Apps")),
             })
         );
 
