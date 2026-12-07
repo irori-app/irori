@@ -732,6 +732,44 @@ impl Render for BiosDialog {
             })
             .collect();
 
+        let systems = v_flex()
+            .id("bios-systems-scroll")
+            .size_full()
+            .overflow_y_scrollbar()
+            .pr_3()
+            .gap_3()
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.emulators.bios.section_installed")),
+                    )
+                    .when(installed_rows.is_empty(), |col| {
+                        col.child(muted_xs(t("manage.emulators.bios.none_installed"), cx))
+                    })
+                    .children(installed_rows),
+            )
+            .when(!other_rows.is_empty(), |col| {
+                col.child(
+                    v_flex()
+                        .debug_selector(|| "bios-systems-other".into())
+                        .gap_2()
+                        .pt_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(muted)
+                                .child(t("manage.emulators.bios.section_other")),
+                        )
+                        .children(other_rows),
+                )
+            });
+
         v_flex()
             .id("bios-dialog")
             .debug_selector(|| "bios-dialog".into())
@@ -741,41 +779,20 @@ impl Render for BiosDialog {
             .children(detected_cards)
             .child(shared_card)
             .child(
+                // Keep `max_h` outside `overflow_y_scrollbar()`: `Scrollable`
+                // retains `max_size` on its inner content element, which caps
+                // content height to the viewport and disables vertical scroll.
                 v_flex()
-                    .id("bios-systems-scroll")
+                    .debug_selector(|| "bios-systems-viewport".into())
+                    .w_full()
                     .max_h(rems(25.))
-                    .overflow_y_scrollbar()
-                    .gap_3()
                     .child(
                         v_flex()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(muted)
-                                    .child(t("manage.emulators.bios.section_installed")),
-                            )
-                            .when(installed_rows.is_empty(), |col| {
-                                col.child(muted_xs(t("manage.emulators.bios.none_installed"), cx))
-                            })
-                            .children(installed_rows),
-                    )
-                    .when(!other_rows.is_empty(), |col| {
-                        col.child(
-                            v_flex()
-                                .gap_2()
-                                .pt_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(muted)
-                                        .child(t("manage.emulators.bios.section_other")),
-                                )
-                                .children(other_rows),
-                        )
-                    }),
+                            .flex_1()
+                            .w_full()
+                            .overflow_hidden()
+                            .child(div().flex_1().w_full().overflow_hidden().child(systems)),
+                    ),
             )
             .into_any_element()
     }

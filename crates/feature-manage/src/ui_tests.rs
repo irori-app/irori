@@ -2766,6 +2766,54 @@ fn emulators_page_opens_bios_folders_dialog_and_offers_one_click_card_install(
 }
 
 #[gpui_kit::test]
+fn bios_folders_dialog_scrolls_to_the_last_console(cx: &mut TestAppContext) {
+    setup(cx);
+    let mut vcx = open_emulators_window(cx, 1400., 900.);
+    for _ in 0..200 {
+        vcx.run_until_parked();
+        if vcx.debug_bounds("emulators-bios-btn").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    click(&mut vcx, "emulators-bios-btn");
+    for _ in 0..200 {
+        vcx.run_until_parked();
+        if vcx.debug_bounds("bios-systems-other").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    let viewport = vcx
+        .debug_bounds("bios-systems-viewport")
+        .expect("console list viewport must render");
+    let other_before = vcx
+        .debug_bounds("bios-systems-other")
+        .expect("consoles without an installed emulator must render");
+    assert!(
+        other_before.bottom() > viewport.bottom(),
+        "console list should overflow its viewport before scrolling: list={other_before:?}, viewport={viewport:?}"
+    );
+
+    for _ in 0..30 {
+        scroll_wheel(&mut vcx, viewport.center(), -240.);
+    }
+
+    let other_after = vcx
+        .debug_bounds("bios-systems-other")
+        .expect("console list must stay rendered after scrolling");
+    assert!(
+        other_after.top() < other_before.top(),
+        "console list must scroll: before={other_before:?}, after={other_after:?}"
+    );
+    assert!(
+        other_after.bottom() <= viewport.bottom() + px(1.),
+        "the last console must scroll fully into view: list={other_after:?}, viewport={viewport:?}"
+    );
+}
+
+#[gpui_kit::test]
 fn downloads_view_draws_irori_banner_states_and_clears_restarting_on_failure(
     cx: &mut TestAppContext,
 ) {
