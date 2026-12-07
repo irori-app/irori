@@ -83,7 +83,7 @@
   "shell.notice.downloads_paused": "Stahování pozastaveno",
   "shell.notice.downloads_paused_message": "Jste offline. Stahování bude pokračovat po obnovení připojení.",
   "shell.notice.logins_locked": "Uložená přihlášení se nepodařilo otevřít",
-  "shell.notice.logins_locked_message": "Odemkněte systémovou klíčenku a restartujte Irori, nebo se znovu přihlaste do obchodů.",
+  "shell.notice.logins_locked_message": "Odemkněte systémovou klíčenku a zkuste to znovu, nebo se znovu přihlaste ke svým obchodům.",
   "shell.notice.gpu_still_hidden": "Grafická karta je stále vypnutá",
   "shell.notice.gpu_still_hidden_message": "Irori skrylo {cards} před hrou a nepodařilo se ji znovu zapnout. Zapněte ji ve Správci zařízení nebo restartujte Windows.",
   "shell.link_launch.title": "Spustit {title}?",
@@ -347,5 +347,8 @@
   "shell.crash_toast.unknown_code": "Ukončeno s kódem {code}. Kliknutím zobrazíte protokol.",
   "shell.crash_toast.wineserver": "Pro tento prefix stále běží wineserver z jiné verze Wine.",
   "shell.crash_toast.action_gaming_profile": "Použít herní profil",
-  "shell.notice.add_github_token": "Přidat token GitHub…"
+  "shell.notice.add_github_token": "Přidat token GitHub…",
+  "shell.notice.retry_unlock": "Zkusit odemknout znovu",
+  "shell.notice.logins_unlocked": "Uložená přihlášení odemčena",
+  "shell.notice.logins_unlocked_message": "Vaše účty obchodů byly znovu načteny."
 }

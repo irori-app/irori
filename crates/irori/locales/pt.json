@@ -83,7 +83,7 @@
   "shell.notice.downloads_paused": "Transferências em pausa",
   "shell.notice.downloads_paused_message": "Está offline. As transferências retomam quando a ligação voltar.",
   "shell.notice.logins_locked": "Não foi possível abrir os inícios de sessão guardados",
-  "shell.notice.logins_locked_message": "Desbloqueie o porta-chaves do sistema e reinicie o Irori, ou volte a iniciar sessão nas suas lojas.",
+  "shell.notice.logins_locked_message": "Desbloqueie o porta-chaves do sistema e tente novamente, ou inicie sessão nas suas lojas outra vez.",
   "shell.notice.gpu_still_hidden": "Uma placa gráfica continua desligada",
   "shell.notice.gpu_still_hidden_message": "O Irori ocultou {cards} a um jogo e não conseguiu voltar a ligá-la. Ligue-a no Gestor de dispositivos ou reinicie o Windows.",
   "shell.link_launch.title": "Iniciar {title}?",
@@ -347,5 +347,8 @@
   "shell.crash_toast.unknown_code": "Terminou com o código {code}. Clique para ver o registo.",
   "shell.crash_toast.wineserver": "O wineserver de outra versão do Wine ainda está em execução neste prefixo.",
   "shell.crash_toast.action_gaming_profile": "Aplicar perfil Gaming",
-  "shell.notice.add_github_token": "Adicionar token do GitHub…"
+  "shell.notice.add_github_token": "Adicionar token do GitHub…",
+  "shell.notice.retry_unlock": "Tentar desbloquear novamente",
+  "shell.notice.logins_unlocked": "Sessões guardadas desbloqueadas",
+  "shell.notice.logins_unlocked_message": "As suas contas de lojas foram recarregadas."
 }

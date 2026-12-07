@@ -83,7 +83,7 @@
   "shell.notice.downloads_paused": "ダウンロードを一時停止しました",
   "shell.notice.downloads_paused_message": "オフラインです。接続が戻るとダウンロードを再開します。",
   "shell.notice.logins_locked": "保存されたログイン情報を開けませんでした",
-  "shell.notice.logins_locked_message": "システムのキーリングのロックを解除して Irori を再起動するか、ストアに再度ログインしてください。",
+  "shell.notice.logins_locked_message": "システムのキーリングのロックを解除して再試行するか、各ストアに再ログインしてください。",
   "shell.notice.gpu_still_hidden": "グラフィックカードが無効のままです",
   "shell.notice.gpu_still_hidden_message": "Irori は {cards} をゲームから隠しましたが、再び有効にできませんでした。デバイス マネージャーで有効にするか、Windows を再起動してください。",
   "shell.link_launch.title": "{title} を起動しますか？",
@@ -347,5 +347,8 @@
   "shell.crash_toast.unknown_code": "終了コード {code} で終了しました。クリックしてログを確認してください。",
   "shell.crash_toast.wineserver": "このプレフィックスでは別バージョンの Wine の wineserver がまだ実行中です。",
   "shell.crash_toast.action_gaming_profile": "Gaming プロファイルを適用",
-  "shell.notice.add_github_token": "GitHub トークンを追加…"
+  "shell.notice.add_github_token": "GitHub トークンを追加…",
+  "shell.notice.retry_unlock": "ロック解除を再試行",
+  "shell.notice.logins_unlocked": "保存されたログインのロックを解除しました",
+  "shell.notice.logins_unlocked_message": "ストアアカウントを再読み込みしました。"
 }

@@ -83,7 +83,7 @@
   "shell.notice.downloads_paused": "Téléchargements en pause",
   "shell.notice.downloads_paused_message": "Vous êtes hors ligne. Les téléchargements reprendront dès le retour de la connexion.",
   "shell.notice.logins_locked": "Impossible d’ouvrir vos connexions enregistrées",
-  "shell.notice.logins_locked_message": "Déverrouillez le trousseau du système et redémarrez Irori, ou reconnectez-vous à vos boutiques.",
+  "shell.notice.logins_locked_message": "Déverrouillez votre trousseau système et réessayez, ou reconnectez-vous à vos boutiques.",
   "shell.notice.gpu_still_hidden": "Une carte graphique est toujours désactivée",
   "shell.notice.gpu_still_hidden_message": "Irori a masqué {cards} à un jeu et n’a pas pu la réactiver. Réactivez-la dans le Gestionnaire de périphériques ou redémarrez Windows.",
   "shell.link_launch.title": "Lancer {title} ?",
@@ -347,5 +347,8 @@
   "shell.crash_toast.unknown_code": "Arrêt avec le code {code}. Cliquez pour voir le journal.",
   "shell.crash_toast.wineserver": "Le wineserver d'une autre version de Wine tourne encore pour ce préfixe.",
   "shell.crash_toast.action_gaming_profile": "Appliquer le profil Gaming",
-  "shell.notice.add_github_token": "Ajouter un jeton GitHub…"
+  "shell.notice.add_github_token": "Ajouter un jeton GitHub…",
+  "shell.notice.retry_unlock": "Réessayer le déverrouillage",
+  "shell.notice.logins_unlocked": "Connexions enregistrées déverrouillées",
+  "shell.notice.logins_unlocked_message": "Vos comptes de boutiques ont été rechargés."
 }

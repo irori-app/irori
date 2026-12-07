@@ -83,7 +83,7 @@
   "shell.notice.downloads_paused": "下载已暂停",
   "shell.notice.downloads_paused_message": "你当前处于离线状态。恢复连接后将继续下载。",
   "shell.notice.logins_locked": "无法打开已保存的登录信息",
-  "shell.notice.logins_locked_message": "请解锁系统密钥环并重启 Irori，或重新登录你的商店。",
+  "shell.notice.logins_locked_message": "请解锁系统密钥环后重试，或重新登录您的商店账号。",
   "shell.notice.gpu_still_hidden": "有显卡仍处于停用状态",
   "shell.notice.gpu_still_hidden_message": "Irori 为游戏隐藏了 {cards}，但未能重新启用。请在设备管理器中启用它，或重启 Windows。",
   "shell.link_launch.title": "启动 {title}？",
@@ -347,5 +347,8 @@
   "shell.crash_toast.unknown_code": "以退出代码 {code} 退出。点击查看日志。",
   "shell.crash_toast.wineserver": "此前缀中仍有另一版本 Wine 的 wineserver 正在运行。",
   "shell.crash_toast.action_gaming_profile": "应用 Gaming 配置文件",
-  "shell.notice.add_github_token": "添加 GitHub 令牌…"
+  "shell.notice.add_github_token": "添加 GitHub 令牌…",
+  "shell.notice.retry_unlock": "重试解锁",
+  "shell.notice.logins_unlocked": "已解锁保存的登录信息",
+  "shell.notice.logins_unlocked_message": "已重新加载您的商店账号。"
 }

@@ -83,7 +83,7 @@
   "shell.notice.downloads_paused": "İndirmeler duraklatıldı",
   "shell.notice.downloads_paused_message": "Çevrimdışısın. Bağlantı geri geldiğinde indirmeler devam eder.",
   "shell.notice.logins_locked": "Kayıtlı oturum açma bilgileriniz açılamadı",
-  "shell.notice.logins_locked_message": "Sistem anahtarlığının kilidini açıp Irori’yi yeniden başlatın veya mağazalarınızda yeniden oturum açın.",
+  "shell.notice.logins_locked_message": "Sistem anahtarlığınızın kilidini açıp yeniden deneyin veya mağazalarınıza tekrar giriş yapın.",
   "shell.notice.gpu_still_hidden": "Bir ekran kartı hâlâ kapalı",
   "shell.notice.gpu_still_hidden_message": "Irori, {cards} kartını bir oyundan gizledi ve yeniden açamadı. Aygıt Yöneticisi’nden açın veya Windows’u yeniden başlatın.",
   "shell.link_launch.title": "{title} başlatılsın mı?",
@@ -347,5 +347,8 @@
   "shell.crash_toast.unknown_code": "{code} koduyla çıktı. Günlüğü incelemek için tıklayın.",
   "shell.crash_toast.wineserver": "Bu önek için başka bir Wine sürümünün wineserver işlemi hâlâ çalışıyor.",
   "shell.crash_toast.action_gaming_profile": "Gaming profilini uygula",
-  "shell.notice.add_github_token": "GitHub belirteci ekle…"
+  "shell.notice.add_github_token": "GitHub belirteci ekle…",
+  "shell.notice.retry_unlock": "Kilidi açmayı yeniden dene",
+  "shell.notice.logins_unlocked": "Kayıtlı oturumların kilidi açıldı",
+  "shell.notice.logins_unlocked_message": "Mağaza hesaplarınız yeniden yüklendi."
 }

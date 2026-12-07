@@ -83,7 +83,7 @@
   "shell.notice.downloads_paused": "Nedladdningar pausade",
   "shell.notice.downloads_paused_message": "Du är offline. Nedladdningarna fortsätter när anslutningen är tillbaka.",
   "shell.notice.logins_locked": "Dina sparade inloggningar kunde inte öppnas",
-  "shell.notice.logins_locked_message": "Lås upp systemets nyckelring och starta om Irori, eller logga in i dina butiker igen.",
+  "shell.notice.logins_locked_message": "Lås upp systemets nyckelring och försök igen, eller logga in i dina butiker igen.",
   "shell.notice.gpu_still_hidden": "Ett grafikkort är fortfarande avstängt",
   "shell.notice.gpu_still_hidden_message": "Irori dolde {cards} för ett spel och kunde inte slå på det igen. Slå på det i Enhetshanteraren eller starta om Windows.",
   "shell.link_launch.title": "Starta {title}?",
@@ -347,5 +347,8 @@
   "shell.crash_toast.unknown_code": "Avslutades med kod {code}. Klicka för att granska loggen.",
   "shell.crash_toast.wineserver": "En annan Wine-versions wineserver körs fortfarande för det här prefixet.",
   "shell.crash_toast.action_gaming_profile": "Tillämpa Gaming-profil",
-  "shell.notice.add_github_token": "Lägg till GitHub-token…"
+  "shell.notice.add_github_token": "Lägg till GitHub-token…",
+  "shell.notice.retry_unlock": "Försök låsa upp igen",
+  "shell.notice.logins_unlocked": "Sparade inloggningar upplåsta",
+  "shell.notice.logins_unlocked_message": "Dina butikskonton har lästs in igen."
 }

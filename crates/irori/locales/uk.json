@@ -83,7 +83,7 @@
   "shell.notice.downloads_paused": "Завантаження призупинено",
   "shell.notice.downloads_paused_message": "Ви не в мережі. Завантаження продовжаться, коли з'єднання відновиться.",
   "shell.notice.logins_locked": "Не вдалося відкрити збережені входи",
-  "shell.notice.logins_locked_message": "Розблокуйте системну в’язку ключів і перезапустіть Irori або увійдіть у крамниці знову.",
+  "shell.notice.logins_locked_message": "Розблокуйте системну в’язку ключів і спробуйте ще раз або увійдіть у свої магазини знову.",
   "shell.notice.gpu_still_hidden": "Відеокарта досі вимкнена",
   "shell.notice.gpu_still_hidden_message": "Irori приховав {cards} від гри й не зміг увімкнути її знову. Увімкніть її в диспетчері пристроїв або перезапустіть Windows.",
   "shell.link_launch.title": "Запустити {title}?",
@@ -347,5 +347,8 @@
   "shell.crash_toast.unknown_code": "Завершено з кодом {code}. Натисніть, щоб переглянути журнал.",
   "shell.crash_toast.wineserver": "Для цього префікса досі працює wineserver іншої версії Wine.",
   "shell.crash_toast.action_gaming_profile": "Застосувати профіль Gaming",
-  "shell.notice.add_github_token": "Додати токен GitHub…"
+  "shell.notice.add_github_token": "Додати токен GitHub…",
+  "shell.notice.retry_unlock": "Повторити розблокування",
+  "shell.notice.logins_unlocked": "Збережені входи розблоковано",
+  "shell.notice.logins_unlocked_message": "Ваші облікові записи магазинів перезавантажено."
 }
