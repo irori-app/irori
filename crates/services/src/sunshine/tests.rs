@@ -372,3 +372,53 @@ fn games_on_another_computer_start_its_own_irori() {
     prefs.address = "http://192.168.1.20".into();
     assert!(!is_remote(&prefs));
 }
+
+#[test]
+fn sunshine_command_line_formats_nixos_flatpak_and_appimage_launchers() {
+    let nix = irori_core::host::resolve_external_command(
+        None,
+        None,
+        None,
+        Some(Path::new(
+            "/nix/store/abc-irori-unwrapped/bin/.irori-wrapped",
+        )),
+        None,
+        Some(Path::new("/home/u")),
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        command_line(&nix, &["--launch", "gog/1", "--wait"]).as_deref(),
+        Some(r#""irori" --launch gog/1 --wait"#)
+    );
+
+    let flatpak = irori_core::host::resolve_external_command(
+        Some("app.irori.Irori"),
+        None,
+        None,
+        None,
+        None,
+        Some(Path::new("/home/u")),
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        command_line(&flatpak, &["--big-picture", "--wait"]).as_deref(),
+        Some(r#""flatpak" run app.irori.Irori --big-picture --wait"#)
+    );
+
+    let appimage = irori_core::host::resolve_external_command(
+        None,
+        Some("/home/u/Apps/Irori 1.5.AppImage"),
+        None,
+        None,
+        None,
+        Some(Path::new("/home/u")),
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        command_line(&appimage, &["--launch", "gog/1", "--wait"]).as_deref(),
+        Some(r#""/home/u/Apps/Irori 1.5.AppImage" --launch gog/1 --wait"#)
+    );
+}

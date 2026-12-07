@@ -85,6 +85,21 @@ impl Backend {
             // Migrate or warm any saved SteamGridDB key off the UI thread.
             let sgdb = b.clone();
             b.spawn(async move { sgdb.preload_steamgrid_key().await });
+            // Repair stale Linux `.desktop` handler entries (for example old
+            // `/nix/store/` paths) without creating entries the user never enabled.
+            #[cfg(target_os = "linux")]
+            if !irori_core::paths::is_portable()
+                && std::env::var_os("IRORI_HOME").is_none_or(|v| v.is_empty())
+            {
+                b.spawn(async move {
+                    let launcher = irori_extras::shortcuts::LauncherCommand::detect();
+                    let updated =
+                        irori_extras::shortcuts::desktop::refresh_handler_entries(&launcher).await;
+                    if updated > 0 {
+                        tracing::info!("refreshed {updated} desktop handler entries");
+                    }
+                });
+            }
             b.web_downloads_wake.notify_one();
             // The clip shortcut works from the first game on.
             if cfg!(target_os = "linux") && b.settings.app().game.replay.enabled {

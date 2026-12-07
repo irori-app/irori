@@ -188,19 +188,33 @@ fn login_file() -> PathBuf {
     Paths::get().config.join("sunshine.json")
 }
 
-/// The program Sunshine should start: the AppImage itself rather than its
-/// mount, which is gone after Irori exits. Sunshine on another computer
-/// starts that computer's `irori`, found on its `PATH`.
-fn program(remote: bool) -> Option<String> {
+/// How Sunshine should invoke Irori: on another computer it starts that
+/// computer's `irori` from `PATH`; locally it uses the shared external command
+/// (Flatpak, AppImage, `IRORI_LAUNCHER`, `irori` on NixOS/`PATH`, else the
+/// current executable).
+fn launcher(remote: bool) -> Option<irori_core::host::ExternalCommand> {
     if remote {
-        return Some("irori".to_string());
+        return Some(irori_core::host::ExternalCommand {
+            program: "irori".to_string(),
+            args: Vec::new(),
+            working_dir: None,
+        });
     }
-    if let Some(appimage) = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()) {
-        return Some(PathBuf::from(appimage).to_string_lossy().into_owned());
-    }
-    std::env::current_exe()
-        .ok()
-        .map(|p| p.to_string_lossy().into_owned())
+    irori_core::host::external_command()
+}
+
+fn program(remote: bool) -> Option<String> {
+    launcher(remote).map(|cmd| cmd.program)
+}
+
+fn command_line(launcher: &irori_core::host::ExternalCommand, args: &[&str]) -> Option<String> {
+    let full_args: Vec<&str> = launcher
+        .args
+        .iter()
+        .map(String::as_str)
+        .chain(args.iter().copied())
+        .collect();
+    plan::command_line(&launcher.program, &full_args)
 }
 
 /// The Sunshine side of the backend.
@@ -322,14 +336,14 @@ impl Backend {
     fn sunshine_wanted(&self) -> Vec<Wanted> {
         let prefs = self.settings.app().sunshine.clone();
         let remote = is_remote(&prefs);
-        let Some(program) = program(remote) else {
+        let Some(launcher) = launcher(remote) else {
             return Vec::new();
         };
         let library = self.library();
         let user = self.userdata.snapshot();
         let big_picture = prefs
             .big_picture
-            .then(|| plan::command_line(&program, &["--big-picture", "--wait"]))
+            .then(|| command_line(&launcher, &["--big-picture", "--wait"]))
             .flatten();
         plan::wanted(
             &library.games,
@@ -343,7 +357,7 @@ impl Backend {
                     return None;
                 }
                 let target = format!("{}/{}", id.runner.id(), id.app_name);
-                plan::command_line(&program, &["--launch", &target, "--wait"])
+                command_line(&launcher, &["--launch", &target, "--wait"])
             },
         )
     }

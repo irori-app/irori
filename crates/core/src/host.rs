@@ -9,10 +9,190 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::Result;
 
 use crate::process::{self, CommandSpec, RunOptions};
+
+/// How external tools, desktop entries, shortcuts, and autostart invoke Irori.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalCommand {
+    /// Executable name or path (for example `irori`, `flatpak`, or an AppImage path).
+    pub program: String,
+    /// Fixed leading arguments before Irori's own (for example `["run", "app.irori.Irori"]`).
+    pub args: Vec<String>,
+    /// Working directory to pair with the command (used for Steam's `StartDir`).
+    pub working_dir: Option<PathBuf>,
+}
+
+impl ExternalCommand {
+    /// Detect how external launchers should invoke this Irori process.
+    ///
+    /// Cached for the lifetime of the process so callers (including UI panels)
+    /// do not repeat filesystem or `PATH` probes.
+    pub fn detect() -> Option<Self> {
+        static DETECTED: OnceLock<Option<ExternalCommand>> = OnceLock::new();
+        DETECTED.get_or_init(detect_external_command).clone()
+    }
+
+    /// Detect the external launcher command, falling back to bare `irori`.
+    pub fn detect_or_default() -> Self {
+        Self::detect().unwrap_or_else(|| Self {
+            program: "irori".into(),
+            args: Vec::new(),
+            working_dir: dirs::home_dir(),
+        })
+    }
+
+    /// Full leading argument vector (`[program, args...]`).
+    pub fn to_argv(&self) -> Vec<String> {
+        let mut argv = Vec::with_capacity(self.args.len() + 1);
+        argv.push(self.program.clone());
+        argv.extend(self.args.iter().cloned());
+        argv
+    }
+}
+
+/// Detect how external launchers should invoke this Irori process.
+pub fn external_command() -> Option<ExternalCommand> {
+    ExternalCommand::detect()
+}
+
+fn env_nonempty(key: &str) -> Option<String> {
+    std::env::var(key).ok().filter(|v| !v.trim().is_empty())
+}
+
+fn detect_external_command() -> Option<ExternalCommand> {
+    let flatpak_id =
+        env_nonempty("FLATPAK_ID").or_else(|| is_flatpak().then(|| "app.irori.Irori".to_string()));
+    let appimage = env_nonempty("APPIMAGE");
+    let launcher_override = env_nonempty("IRORI_LAUNCHER");
+    let current_exe = std::env::current_exe().ok();
+    let on_path = if cfg!(target_os = "linux") {
+        which::which("irori").ok()
+    } else {
+        None
+    };
+    let home = dirs::home_dir();
+    resolve_external_command(
+        flatpak_id.as_deref(),
+        appimage.as_deref(),
+        launcher_override.as_deref(),
+        current_exe.as_deref(),
+        on_path.as_deref(),
+        home.as_deref(),
+        cfg!(target_os = "linux"),
+    )
+}
+
+fn nonempty_parent(path: &Path) -> Option<PathBuf> {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+}
+
+fn is_nix_store_path(path: &Path) -> bool {
+    path.starts_with("/nix/store")
+}
+
+fn paths_refer_to_same_file(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn looks_like_windows_path(raw: &str) -> bool {
+    let trimmed = raw.trim_start_matches('"');
+    trimmed.contains('\\')
+        && (trimmed.starts_with(r"\\") || trimmed.as_bytes().get(1).is_some_and(|b| *b == b':'))
+}
+
+/// Resolve how external entries (desktop files, autostart, Steam shortcuts,
+/// Sunshine, compositor bindings, and JSON export) should invoke Irori.
+///
+/// Precedence:
+/// 1. Explicit override (`IRORI_LAUNCHER`) -> parsed launcher command
+/// 2. Flatpak (`FLATPAK_ID`) -> `flatpak run <id>`
+/// 3. AppImage (`APPIMAGE`) -> `<appimage>`
+/// 4. Linux Nix store executable (`/nix/store/...`) -> `irori`
+/// 5. Linux executable matching `irori` on `PATH` -> `irori`
+/// 6. Current executable path directly
+pub fn resolve_external_command(
+    flatpak_id: Option<&str>,
+    appimage: Option<&str>,
+    launcher_override: Option<&str>,
+    current_exe: Option<&Path>,
+    on_path: Option<&Path>,
+    home: Option<&Path>,
+    is_linux: bool,
+) -> Option<ExternalCommand> {
+    let home_dir = home.map(Path::to_path_buf);
+
+    if let Some(raw) = launcher_override.map(str::trim).filter(|s| !s.is_empty()) {
+        let mut parts = if !is_linux && looks_like_windows_path(raw) {
+            process::split_windows_args(raw)
+        } else {
+            process::split_unix_args(raw)
+        };
+        if let Some(program) = parts.first().cloned().filter(|p| !p.is_empty()) {
+            parts.remove(0);
+            return Some(ExternalCommand {
+                program,
+                args: parts,
+                working_dir: home_dir,
+            });
+        }
+    }
+
+    if let Some(id) = flatpak_id.map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(ExternalCommand {
+            program: "flatpak".into(),
+            args: vec!["run".into(), id.to_string()],
+            working_dir: home_dir,
+        });
+    }
+
+    if let Some(appimage) = appimage.map(str::trim).filter(|s| !s.is_empty()) {
+        let working_dir = nonempty_parent(Path::new(appimage)).or(home_dir);
+        return Some(ExternalCommand {
+            program: appimage.to_string(),
+            args: Vec::new(),
+            working_dir,
+        });
+    }
+
+    if is_linux && current_exe.is_some_and(is_nix_store_path) {
+        return Some(ExternalCommand {
+            program: "irori".into(),
+            args: Vec::new(),
+            working_dir: home_dir,
+        });
+    }
+
+    if is_linux
+        && let (Some(exe), Some(found)) = (current_exe, on_path)
+        && paths_refer_to_same_file(exe, found)
+    {
+        return Some(ExternalCommand {
+            program: "irori".into(),
+            args: Vec::new(),
+            working_dir: home_dir,
+        });
+    }
+
+    let exe = current_exe?;
+    let working_dir = nonempty_parent(exe).or(home_dir);
+    Some(ExternalCommand {
+        program: exe.to_string_lossy().into_owned(),
+        args: Vec::new(),
+        working_dir,
+    })
+}
 
 /// Whether Irori runs inside a Flatpak sandbox.
 pub fn is_flatpak() -> bool {
@@ -332,5 +512,222 @@ mod tests {
             resolve_host_autostart_dir(true, Some(sandbox_cfg), None),
             None
         );
+    }
+
+    #[test]
+    fn resolves_flatpak_appimage_override_and_nixos_external_commands() {
+        let home = Path::new("/home/alex");
+        let nix_wrapped =
+            Path::new("/nix/store/0123456789abcdef-irori-unwrapped-1.5.0/bin/.irori-wrapped");
+        let nix_unwrapped = Path::new("/nix/store/0123456789abcdef-irori-1.5.0/bin/irori");
+        let nix_profile = Path::new("/run/current-system/sw/bin/irori");
+
+        // 1. Explicit IRORI_LAUNCHER override takes top precedence, even if a
+        // parent process exported APPIMAGE or FLATPAK_ID.
+        assert_eq!(
+            resolve_external_command(
+                Some("app.irori.Irori"),
+                Some("/opt/other/Parent.AppImage"),
+                Some("/run/current-system/sw/bin/irori"),
+                Some(nix_wrapped),
+                Some(nix_profile),
+                Some(home),
+                true,
+            ),
+            Some(ExternalCommand {
+                program: "/run/current-system/sw/bin/irori".into(),
+                args: vec![],
+                working_dir: Some(home.to_path_buf()),
+            })
+        );
+        assert_eq!(
+            resolve_external_command(
+                None,
+                Some("/opt/other/Parent.AppImage"),
+                Some("steam-run irori"),
+                Some(nix_wrapped),
+                None,
+                Some(home),
+                true,
+            ),
+            Some(ExternalCommand {
+                program: "steam-run".into(),
+                args: vec!["irori".into()],
+                working_dir: Some(home.to_path_buf()),
+            })
+        );
+
+        // 2. Flatpak comes next when IRORI_LAUNCHER is unset or blank.
+        assert_eq!(
+            resolve_external_command(
+                Some("app.irori.Irori"),
+                Some("/home/alex/Irori.AppImage"),
+                Some("  "),
+                Some(nix_wrapped),
+                Some(nix_profile),
+                Some(home),
+                true,
+            ),
+            Some(ExternalCommand {
+                program: "flatpak".into(),
+                args: vec!["run".into(), "app.irori.Irori".into()],
+                working_dir: Some(home.to_path_buf()),
+            })
+        );
+
+        // 3. AppImage comes next and keeps its parent folder as working_dir.
+        assert_eq!(
+            resolve_external_command(
+                Some("  "),
+                Some("/home/alex/Apps/Irori.AppImage"),
+                None,
+                Some(nix_wrapped),
+                None,
+                Some(home),
+                true,
+            ),
+            Some(ExternalCommand {
+                program: "/home/alex/Apps/Irori.AppImage".into(),
+                args: vec![],
+                working_dir: Some(PathBuf::from("/home/alex/Apps")),
+            })
+        );
+
+        // 4. NixOS store paths (wrapped or unwrapped, with or without PATH hit) resolve to `irori`.
+        for nix_exe in [nix_wrapped, nix_unwrapped] {
+            for on_path in [None, Some(nix_profile)] {
+                let cmd = resolve_external_command(
+                    None,
+                    None,
+                    None,
+                    Some(nix_exe),
+                    on_path,
+                    Some(home),
+                    true,
+                )
+                .unwrap();
+                assert_eq!(cmd.program, "irori");
+                assert!(cmd.args.is_empty());
+                assert_eq!(cmd.working_dir.as_deref(), Some(home));
+                assert_eq!(cmd.to_argv(), ["irori"]);
+            }
+        }
+
+        // 5. Regular Linux binary matching `irori` on PATH resolves to `irori`.
+        let usr_bin = Path::new("/usr/bin/irori");
+        assert_eq!(
+            resolve_external_command(
+                None,
+                None,
+                None,
+                Some(usr_bin),
+                Some(usr_bin),
+                Some(home),
+                true,
+            ),
+            Some(ExternalCommand {
+                program: "irori".into(),
+                args: vec![],
+                working_dir: Some(home.to_path_buf()),
+            })
+        );
+
+        // 6. Regular Linux binary NOT on PATH keeps its full path and parent dir.
+        let local = Path::new("/opt/irori/irori");
+        assert_eq!(
+            resolve_external_command(
+                None,
+                None,
+                None,
+                Some(local),
+                Some(usr_bin),
+                Some(home),
+                true,
+            ),
+            Some(ExternalCommand {
+                program: "/opt/irori/irori".into(),
+                args: vec![],
+                working_dir: Some(PathBuf::from("/opt/irori")),
+            })
+        );
+
+        // 7. macOS and Windows keep their current executable path directly.
+        let mac_exe = Path::new("/Applications/Irori.app/Contents/MacOS/irori");
+        assert_eq!(
+            resolve_external_command(
+                None,
+                None,
+                None,
+                Some(mac_exe),
+                Some(mac_exe),
+                Some(home),
+                false,
+            ),
+            Some(ExternalCommand {
+                program: "/Applications/Irori.app/Contents/MacOS/irori".into(),
+                args: vec![],
+                working_dir: Some(PathBuf::from("/Applications/Irori.app/Contents/MacOS")),
+            })
+        );
+        let win_exe = Path::new(r"C:\Program Files\Irori\irori.exe");
+        let expected_win_dir = if cfg!(windows) {
+            PathBuf::from(r"C:\Program Files\Irori")
+        } else {
+            home.to_path_buf()
+        };
+        assert_eq!(
+            resolve_external_command(None, None, None, Some(win_exe), None, Some(home), false),
+            Some(ExternalCommand {
+                program: r"C:\Program Files\Irori\irori.exe".into(),
+                args: vec![],
+                working_dir: Some(expected_win_dir),
+            })
+        );
+        assert_eq!(
+            resolve_external_command(
+                None,
+                None,
+                Some(r#""C:\Program Files\Irori\irori.exe""#),
+                Some(win_exe),
+                None,
+                Some(home),
+                false,
+            ),
+            Some(ExternalCommand {
+                program: r"C:\Program Files\Irori\irori.exe".into(),
+                args: vec![],
+                working_dir: Some(home.to_path_buf()),
+            })
+        );
+
+        // Missing executable with no overrides returns None.
+        assert_eq!(
+            resolve_external_command(None, None, None, None, None, Some(home), true),
+            None
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolves_symlinked_linux_path_match_to_irori() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("opt-irori");
+        let link = dir.path().join("irori");
+        std::fs::write(&target, b"").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let cmd = resolve_external_command(
+            None,
+            None,
+            None,
+            Some(&target),
+            Some(&link),
+            Some(dir.path()),
+            true,
+        )
+        .unwrap();
+        assert_eq!(cmd.program, "irori");
+        assert!(cmd.args.is_empty());
+        assert_eq!(cmd.working_dir.as_deref(), Some(dir.path()));
     }
 }

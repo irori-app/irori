@@ -429,7 +429,7 @@ pub fn split_program_args(windows_program: bool, input: &str) -> Vec<String> {
     }
 }
 
-fn split_unix_args(input: &str) -> Vec<String> {
+pub(crate) fn split_unix_args(input: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut in_token = false;

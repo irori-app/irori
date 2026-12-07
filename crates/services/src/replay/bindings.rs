@@ -4,7 +4,7 @@
 //! and `irori --quick-launch` in the user's compositor or window manager. Pure: everything it needs is passed
 //! in, so every desktop's choice and every line is tested here.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The keys Irori asks for, or grabs itself.
 pub const CLIP_KEYS: &str = "Alt+F10";
@@ -145,39 +145,32 @@ pub struct Program(pub Vec<String>);
 
 impl Program {
     /// Inside Irori's Flatpak, `flatpak run`; from an AppImage, the AppImage
-    /// (the program inside is in a folder that goes away); `irori` when that
-    /// is what `PATH` finds; else the program's full path.
+    /// (the program inside is in a folder that goes away); `irori` on NixOS
+    /// or when that is what `PATH` finds; else the program's full path.
     pub fn find(
         flatpak_id: Option<&str>,
         appimage: Option<&Path>,
         exe: &Path,
         on_path: Option<&Path>,
     ) -> Self {
-        if let Some(id) = flatpak_id.filter(|id| !id.is_empty()) {
-            return Self(vec!["flatpak".into(), "run".into(), id.into()]);
+        let appimage = appimage.map(|p| p.to_string_lossy());
+        match irori_core::host::resolve_external_command(
+            flatpak_id,
+            appimage.as_deref(),
+            None,
+            Some(exe),
+            on_path,
+            None,
+            true,
+        ) {
+            Some(cmd) => Self(cmd.to_argv()),
+            None => Self(vec!["irori".into()]),
         }
-        if let Some(appimage) = appimage {
-            return Self(vec![appimage.to_string_lossy().into_owned()]);
-        }
-        if on_path.is_some_and(|found| found == exe) {
-            return Self(vec!["irori".into()]);
-        }
-        Self(vec![exe.to_string_lossy().into_owned()])
     }
 
     /// This process.
     pub fn current() -> Self {
-        let exe = std::env::current_exe()
-            .ok()
-            .map(|p| std::fs::canonicalize(&p).unwrap_or(p))
-            .unwrap_or_else(|| PathBuf::from("irori"));
-        let on_path = which("irori").map(|p| std::fs::canonicalize(&p).unwrap_or(p));
-        Self::find(
-            std::env::var("FLATPAK_ID").ok().as_deref(),
-            std::env::var_os("APPIMAGE").map(PathBuf::from).as_deref(),
-            &exe,
-            on_path.as_deref(),
-        )
+        Self(irori_core::host::ExternalCommand::detect_or_default().to_argv())
     }
 
     /// The full command for `flag`, as a shell reads it.
@@ -194,12 +187,6 @@ impl Program {
     fn argv<'a>(&'a self, flag: &'a str) -> impl Iterator<Item = &'a str> {
         self.0.iter().map(String::as_str).chain([flag])
     }
-}
-
-fn which(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(name))
-        .find(|p| p.is_file())
 }
 
 /// Single quotes around anything a shell would split or expand.
@@ -439,6 +426,12 @@ mod tests {
         assert_eq!(
             Program::find(None, None, local, Some(exe)).shell(CLIP_FLAG),
             "/home/a/irori/irori --save-clip"
+        );
+        let nix_wrapped =
+            Path::new("/nix/store/0123456789abcdef-irori-unwrapped-1.5.0/bin/.irori-wrapped");
+        assert_eq!(
+            Program::find(None, None, nix_wrapped, None).shell(CLIP_FLAG),
+            "irori --save-clip"
         );
         assert_eq!(shell_quote("it's"), r"'it'\''s'");
     }
