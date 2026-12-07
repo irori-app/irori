@@ -346,6 +346,9 @@ impl GameSettingsView {
                 },
             ),
         ];
+        if let Some(fg) = &frame_gen {
+            mods_changed.push(cx.observe(fg, |_, _, cx| cx.notify()));
+        }
         if let Some(opti) = optiscaler {
             mods_changed.push(cx.subscribe_in(
                 &opti,

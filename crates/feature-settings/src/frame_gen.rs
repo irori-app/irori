@@ -70,6 +70,8 @@ impl FrameGenPanel {
 
     pub(crate) fn render_method_selector(&self, entity: Entity<Self>, cx: &App) -> AnyElement {
         let method = self.current_method_app(cx);
+        let show_afmf = method == Method::Afmf || self.has_amd_gpu();
+        let show_smooth = method == Method::SmoothMotion || self.has_nvidia_gpu();
         let (border, secondary_bg) = {
             let th = cx.theme();
             (th.border, th.secondary)
@@ -90,7 +92,7 @@ impl FrameGenPanel {
                         entity.update(cx, |this, cx| this.set_method(target, cx));
                     })
             };
-        h_flex()
+        let mut rail = h_flex()
             .flex_wrap()
             .items_center()
             .gap_1()
@@ -116,20 +118,36 @@ impl FrameGenPanel {
                 logo_img(mako_logo()).into_any_element(),
                 SharedString::new_static("MAKO"),
                 Method::Mako,
-            ))
-            .child(method_item(
+            ));
+        if show_afmf {
+            rail = rail.child(method_item(
                 "fg-method-afmf",
                 logo_img(afmf_logo()).into_any_element(),
                 SharedString::new_static("AFMF"),
                 Method::Afmf,
-            ))
-            .child(method_item(
+            ));
+        }
+        if show_smooth {
+            rail = rail.child(method_item(
                 "fg-method-smooth",
                 logo_img(nvidia_logo()).into_any_element(),
                 SharedString::new_static("NVIDIA Smooth Motion"),
                 Method::SmoothMotion,
-            ))
-            .into_any_element()
+            ));
+        }
+        rail.into_any_element()
+    }
+
+    fn has_amd_gpu(&self) -> bool {
+        self.graphics
+            .as_deref()
+            .is_some_and(|g| g.adapters.iter().any(|a| a.vendor_name() == "AMD"))
+    }
+
+    fn has_nvidia_gpu(&self) -> bool {
+        self.graphics
+            .as_deref()
+            .is_some_and(|g| g.adapters.iter().any(|a| a.vendor_name() == "NVIDIA"))
     }
 
     pub(crate) fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -425,7 +443,10 @@ impl Render for FrameGenPanel {
                         .into_any_element(),
                 );
             }
-            if !has_afmf && cfg!(target_arch = "x86_64") {
+            if (self.has_amd_gpu() || method == Method::Afmf)
+                && !has_afmf
+                && cfg!(target_arch = "x86_64")
+            {
                 items.push(
                     Button::new("fg-install-afmf")
                         .outline()
