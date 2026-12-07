@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Hoesbestand kiezen",
   "library.sideload.preview.url_action": "Afbeeldings-URL of pad plakken",
   "library.sideload.quick_import": "Snel importeren",
-  "library.sideload.scan_folder_chip": "Map scannen"
+  "library.sideload.scan_folder_chip": "Map scannen",
+  "library.list.score": "Score",
+  "library.sort.score_provider.label": "Scorebron",
+  "library.sort.score_provider.any": "Alle",
+  "library.sort.score_with_provider": "Score ({provider})",
+  "library.scores.load_banner_one": "Ontbrekende {provider}-scores laden (1 game)",
+  "library.scores.load_banner_other": "Ontbrekende {provider}-scores laden ({count} games)",
+  "library.scores.load_banner_other_estimated": "Ontbrekende {provider}-scores laden ({count} games, ~{minutes} min)",
+  "library.scores.load_button": "Scores laden",
+  "library.scores.loading_progress": "{provider}-scores laden ({fetched} / {total})"
 }

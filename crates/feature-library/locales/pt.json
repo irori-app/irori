@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Escolher ficheiro de capa",
   "library.sideload.preview.url_action": "Colar URL ou caminho da imagem",
   "library.sideload.quick_import": "Importação rápida",
-  "library.sideload.scan_folder_chip": "Analisar pasta"
+  "library.sideload.scan_folder_chip": "Analisar pasta",
+  "library.list.score": "Pontuação",
+  "library.sort.score_provider.label": "Fonte de pontuação",
+  "library.sort.score_provider.any": "Qualquer",
+  "library.sort.score_with_provider": "Pontuação ({provider})",
+  "library.scores.load_banner_one": "Carregar pontuações {provider} em falta (1 jogo)",
+  "library.scores.load_banner_other": "Carregar pontuações {provider} em falta ({count} jogos)",
+  "library.scores.load_banner_other_estimated": "Carregar pontuações {provider} em falta ({count} jogos, ~{minutes} min)",
+  "library.scores.load_button": "Carregar pontuações",
+  "library.scores.loading_progress": "A carregar pontuações {provider} ({fetched} / {total})"
 }

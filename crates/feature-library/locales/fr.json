@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Choisir un fichier de jaquette",
   "library.sideload.preview.url_action": "Coller l’URL ou le chemin d’une image",
   "library.sideload.quick_import": "Importation rapide",
-  "library.sideload.scan_folder_chip": "Analyser un dossier"
+  "library.sideload.scan_folder_chip": "Analyser un dossier",
+  "library.list.score": "Note",
+  "library.sort.score_provider.label": "Source des notes",
+  "library.sort.score_provider.any": "Toutes",
+  "library.sort.score_with_provider": "Note ({provider})",
+  "library.scores.load_banner_one": "Charger les notes {provider} manquantes (1 jeu)",
+  "library.scores.load_banner_other": "Charger les notes {provider} manquantes ({count} jeux)",
+  "library.scores.load_banner_other_estimated": "Charger les notes {provider} manquantes ({count} jeux, ~{minutes} min)",
+  "library.scores.load_button": "Charger les notes",
+  "library.scores.loading_progress": "Chargement des notes {provider} ({fetched} / {total})"
 }

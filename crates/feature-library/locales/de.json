@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Coverdatei wählen",
   "library.sideload.preview.url_action": "Bild-URL oder Pfad einfügen",
   "library.sideload.quick_import": "Schnellimport",
-  "library.sideload.scan_folder_chip": "Ordner scannen"
+  "library.sideload.scan_folder_chip": "Ordner scannen",
+  "library.list.score": "Bewertung",
+  "library.sort.score_provider.label": "Bewertungsquelle",
+  "library.sort.score_provider.any": "Beliebig",
+  "library.sort.score_with_provider": "Bewertung ({provider})",
+  "library.scores.load_banner_one": "Fehlende {provider}-Bewertungen laden (1 Spiel)",
+  "library.scores.load_banner_other": "Fehlende {provider}-Bewertungen laden ({count} Spiele)",
+  "library.scores.load_banner_other_estimated": "Fehlende {provider}-Bewertungen laden ({count} Spiele, ~{minutes} Min.)",
+  "library.scores.load_button": "Bewertungen laden",
+  "library.scores.loading_progress": "{provider}-Bewertungen werden geladen ({fetched} / {total})"
 }

@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "选择封面文件",
   "library.sideload.preview.url_action": "粘贴图片 URL 或路径",
   "library.sideload.quick_import": "快速导入",
-  "library.sideload.scan_folder_chip": "扫描文件夹"
+  "library.sideload.scan_folder_chip": "扫描文件夹",
+  "library.list.score": "评分",
+  "library.sort.score_provider.label": "评分来源",
+  "library.sort.score_provider.any": "任意",
+  "library.sort.score_with_provider": "评分 ({provider})",
+  "library.scores.load_banner_one": "加载缺失的 {provider} 评分 (1 款游戏)",
+  "library.scores.load_banner_other": "加载缺失的 {provider} 评分 ({count} 款游戏)",
+  "library.scores.load_banner_other_estimated": "加载缺失的 {provider} 评分 ({count} 款游戏，约 {minutes} 分钟)",
+  "library.scores.load_button": "加载评分",
+  "library.scores.loading_progress": "正在加载 {provider} 评分 ({fetched} / {total})"
 }
