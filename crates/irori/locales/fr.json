@@ -229,8 +229,6 @@
   "shell.palette.add_folder_keywords": "dossier analyser importer ajouter programmes",
   "shell.palette.manage_fields": "Gérer les genres et les sociétés",
   "shell.palette.manage_fields_keywords": "genres sociétés développeurs éditeurs renommer fusionner retirer doublons champs",
-  "shell.palette.steam_play": "Outil Steam Play pour {title}",
-  "shell.palette.steam_play_keywords": "proton outil compatibilité steam play ge-proton",
   "shell.palette.add_to_steam": "Ajouter {title} à Steam",
   "shell.palette.remove_from_steam": "Retirer {title} de Steam",
   "shell.palette.steam_shortcut_keywords": "steam raccourci jeu non steam",

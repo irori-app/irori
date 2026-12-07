@@ -307,6 +307,7 @@ impl SettingsForm {
                         id: ElementId::Name(seg_id.clone().into()),
                         debug_id: seg_id,
                         label,
+                        tooltip: None,
                         selected: current == mode,
                         on_click: Box::new(cx.listener(move |this, _, window, cx| {
                             this.write_tray_icon_mode(mode, window, cx);

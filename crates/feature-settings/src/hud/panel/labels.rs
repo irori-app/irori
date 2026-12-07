@@ -16,6 +16,7 @@ pub(super) struct HudLabels {
     pub(super) mode_disabled: SharedString,
     pub(super) mode_off_note: SharedString,
     pub(super) mode_disabled_note: SharedString,
+    pub(super) mode_inherit_edit_hint: SharedString,
     pub(super) restore_from_global: SharedString,
     pub(super) restore_from_global_help: SharedString,
 
@@ -262,6 +263,7 @@ impl HudLabels {
             mode_disabled: t("settings.hud.mode.disabled"),
             mode_off_note: t("settings.hud.mode.off_note"),
             mode_disabled_note: t("settings.hud.mode.disabled_note"),
+            mode_inherit_edit_hint: t("settings.hud.mode.inherit_edit_hint"),
             restore_from_global: t("settings.hud.restore_from_global"),
             restore_from_global_help: t("settings.hud.restore_from_global_help"),
 

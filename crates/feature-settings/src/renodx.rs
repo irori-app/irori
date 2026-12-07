@@ -4,30 +4,27 @@
 //! the game has anticheat; ReShade's build with add-on support comes with
 //! it), turn it on or off, update it when RenoDX rebuilt it, and remove it.
 
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+mod render;
+
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
-    Subscription, Window, div,
+    AppContext as _, Context, Entity, EventEmitter, PathPromptOptions, SharedString, Subscription,
+    Window,
 };
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
-use irori_reshade::renodx::MODS_PAGE;
-use irori_reshade::{GraphicsMod, Manifest, Step};
+use irori_reshade::{GraphicsMod, Step};
 use irori_services::{RenodxChoice, RenodxStatus, supports_reshade};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
 use crate::form::ChoiceItem;
 use crate::graphics_mods::{
-    self, GraphicsModsChanged, Report, progress_channel, removed_notification, step_text,
+    self, GraphicsModsChanged, Report, progress_channel, removed_notification,
 };
-use crate::widgets::{RowState, field_row, group_panel, muted};
 
 enum Load {
     Idle,
@@ -90,6 +87,8 @@ pub(crate) struct RenodxPanel {
     select: Entity<SelectState<Vec<ChoiceItem>>>,
     /// The mod picked in the list.
     picked: Option<String>,
+    /// Whether the manual mod picker drawer is expanded under a 1-click hero card.
+    show_picker: bool,
     #[cfg(test)]
     force_applies: bool,
     _subscriptions: Vec<Subscription>,
@@ -120,6 +119,7 @@ impl RenodxPanel {
             cancel: None,
             select,
             picked: None,
+            show_picker: false,
             #[cfg(test)]
             force_applies: false,
             _subscriptions: vec![subscription],
@@ -428,235 +428,6 @@ impl RenodxPanel {
         .detach();
         cx.notify();
     }
-
-    fn render_installing(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut text = self
-            .step
-            .map(step_text)
-            .unwrap_or_else(|| t("settings.reshade.step.checking"))
-            .to_string();
-        if let Some(p) = self.percent {
-            text = format!("{text} {}%", p.round() as u32);
-        }
-        let row = RowState {
-            label: t("settings.renodx.label"),
-            help: text.into(),
-            ..Default::default()
-        };
-        let cancel = Button::new("renodx-cancel")
-            .outline()
-            .label(t("settings.common.cancel"))
-            .disabled(self.cancel.as_ref().is_none_or(|c| c.is_cancelled()))
-            .on_click(cx.listener(|this, _, _, cx| {
-                if let Some(c) = &this.cancel {
-                    c.cancel();
-                }
-                cx.notify();
-            }));
-        let control = h_flex()
-            .gap_2()
-            .child(Button::new("renodx-installing").ghost().loading(true))
-            .child(cancel)
-            .into_any_element();
-        field_row(row, control, cx).into_any_element()
-    }
-
-    fn render_installed(
-        &self,
-        status: &RenodxStatus,
-        manifest: &Manifest,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let busy = self.busy.is_some();
-        let incomplete = !manifest.complete;
-        let name = manifest
-            .source
-            .as_ref()
-            .map(|s| s.title.clone())
-            .unwrap_or_else(|| manifest.dll.clone());
-        let mut help = match &manifest.source {
-            Some(_) => t_args(
-                "settings.renodx.installed_help",
-                &[("file", &manifest.dll), ("date", &manifest.version)],
-            ),
-            None => t_args(
-                "settings.renodx.installed_help_file",
-                &[("file", &manifest.dll)],
-            ),
-        }
-        .to_string();
-        if status.reshade.as_ref().is_some_and(|r| !r.enabled) {
-            help.push('\n');
-            help.push_str(&t("settings.renodx.reshade_off"));
-        }
-        if !cfg!(target_os = "windows") {
-            help.push('\n');
-            help.push_str(&t("settings.renodx.wine_note"));
-        }
-        let row = RowState {
-            label: t_args("settings.renodx.installed_label", &[("mod", &name)]),
-            help: help.into(),
-            error: incomplete.then(|| t("settings.renodx.incomplete")),
-            ..Default::default()
-        };
-        let toggle = Switch::new("renodx-enabled")
-            .checked(manifest.enabled)
-            .disabled(busy || incomplete)
-            .accessibility_label(t("settings.renodx.enabled"))
-            .on_change(
-                cx.listener(|this, on: &bool, window, cx| this.set_enabled(*on, window, cx)),
-            );
-        let update = status
-            .update()
-            .is_some()
-            .then(|| manifest.source.as_ref().map(|s| s.id.clone()))
-            .flatten();
-        let control = h_flex()
-            .gap_2()
-            .items_center()
-            .when_some(update, |row, mod_id| {
-                row.child(
-                    Button::new("renodx-update")
-                        .outline()
-                        .small()
-                        .label(t("settings.renodx.update"))
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.install(RenodxChoice::Mod(mod_id.clone()), window, cx)
-                        })),
-                )
-            })
-            .child(
-                Button::new("renodx-remove")
-                    .ghost()
-                    .small()
-                    .label(t("settings.common.remove"))
-                    .loading(self.busy == Some(Busy::Removing))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.confirm_remove(window, cx))),
-            )
-            .when(!incomplete, |row| row.child(toggle))
-            .into_any_element();
-        field_row(row, control, cx).into_any_element()
-    }
-
-    fn render_not_installed(&self, status: &RenodxStatus, cx: &mut Context<Self>) -> AnyElement {
-        let busy = self.busy.is_some();
-        let has_list = status.catalog.is_some();
-        let row = RowState {
-            label: t("settings.renodx.label"),
-            help: not_installed_help(status).into(),
-            stacked: true,
-            ..Default::default()
-        };
-        let actions = h_flex()
-            .w_full()
-            .gap_2()
-            .flex_wrap()
-            .items_center()
-            .debug_selector(|| "renodx-actions".into())
-            .when(has_list, |row| {
-                row.child(
-                    Button::new("renodx-install")
-                        .debug_selector(|| "renodx-install".into())
-                        .outline()
-                        .small()
-                        .label(t("settings.renodx.install"))
-                        .disabled(busy || self.picked.is_none())
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.install_picked(window, cx)),
-                        ),
-                )
-            })
-            .child(
-                Button::new("renodx-choose")
-                    .debug_selector(|| "renodx-choose".into())
-                    .ghost()
-                    .small()
-                    .label(t("settings.renodx.choose_file"))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.choose_file(window, cx))),
-            )
-            .child(
-                Button::new("renodx-list")
-                    .debug_selector(|| "renodx-list".into())
-                    .ghost()
-                    .small()
-                    .label(t("settings.renodx.mod_list"))
-                    .on_click(|_, _, cx| cx.open_url(MODS_PAGE)),
-            );
-        let control = v_flex()
-            .w_full()
-            .gap_2()
-            .when(has_list, |col| {
-                col.child(
-                    div()
-                        .w_full()
-                        .max_w_80()
-                        .debug_selector(|| "renodx-select-wrap".into())
-                        .child(
-                            Select::new(&self.select)
-                                .id("renodx-mod")
-                                .accessibility_label(t("settings.renodx.mod_label"))
-                                .placeholder(t("settings.renodx.select_placeholder"))
-                                .search_placeholder(t("settings.renodx.search_placeholder"))
-                                .disabled(busy)
-                                .w_full(),
-                        ),
-                )
-            })
-            .child(actions)
-            .into_any_element();
-        field_row(row, control, cx).into_any_element()
-    }
-}
-
-impl Render for RenodxPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.applies(cx) {
-            return div()
-                .py_3()
-                .child(muted(t("settings.renodx.unsupported"), cx))
-                .into_any_element();
-        }
-        let body: AnyElement = if self.busy == Some(Busy::Installing) {
-            self.render_installing(cx)
-        } else {
-            match &self.load {
-                Load::Idle | Load::Loading => div()
-                    .px_4()
-                    .py_3()
-                    .child(muted(t("settings.renodx.checking"), cx))
-                    .into_any_element(),
-                Load::Failed(e) => {
-                    let row = RowState {
-                        label: t("settings.renodx.label"),
-                        error: Some(e.clone()),
-                        ..Default::default()
-                    };
-                    let retry = Button::new("renodx-retry")
-                        .outline()
-                        .small()
-                        .label(t("settings.common.try_again"))
-                        .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx)))
-                        .into_any_element();
-                    field_row(row, retry, cx).into_any_element()
-                }
-                Load::Ready(status) => match &status.manifest {
-                    Some(m) => self.render_installed(status, m, cx),
-                    None => self.render_not_installed(status, cx),
-                },
-            }
-        };
-        v_flex()
-            .pt_2()
-            .child(
-                group_panel(cx)
-                    .debug_selector(|| "renodx-panel-card".into())
-                    .child(body),
-            )
-            .into_any_element()
-    }
 }
 
 #[cfg(test)]
@@ -665,7 +436,7 @@ mod tests {
     use std::sync::Arc;
 
     use irori_reshade::renodx::{Catalog, DOWNLOADS_URL};
-    use irori_reshade::{Api, Machine};
+    use irori_reshade::{Api, Machine, Manifest};
 
     use super::*;
 

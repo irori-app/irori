@@ -17,12 +17,17 @@ use irori_core::GameId;
 use irori_core::install::ProgressSink;
 use irori_core::process::CancellationToken;
 use irori_reshade::renodx::{
-    self, AddonChoice, AddonRequest, Build, Catalog, Endpoints, RenodxMod,
+    self, AddonChoice, AddonRequest, Build, Catalog, DetectedEngine, Endpoints, MatchKind,
+    RenodxMod,
 };
 use irori_reshade::{CompatList, GraphicsMod, Manifest, ReshadeError, Step};
 
 use crate::Backend;
 use crate::reshade::{anticheat_of, load};
+
+pub use irori_reshade::renodx::{
+    DetectedEngine as RenodxDetectedEngine, MatchKind as RenodxMatchKind,
+};
 
 /// What the RenoDX panel shows.
 #[derive(Debug, Clone, Default)]
@@ -38,6 +43,8 @@ pub struct RenodxStatus {
     pub catalog_error: Option<String>,
     /// Ids of the catalog's mods for this game, best first.
     pub suggested: Vec<String>,
+    /// Whether `suggested` came from an exact title/exe match or generic engine detection.
+    pub match_kind: Option<MatchKind>,
     /// Anticheat AreWeAntiCheatYet lists for the game (ask before
     /// installing).
     pub anticheat: Vec<String>,
@@ -105,18 +112,32 @@ impl Backend {
                 (None, Some(format!("{e:#}")))
             }
         };
-        let exe = reshade
+        let exe_path = reshade
             .as_ref()
             .map(|m| m.exe.clone())
-            .or_else(|| self.configured_exe(id, &game))
-            .and_then(|p| file_name(&p));
-        let suggested = catalog
+            .or_else(|| self.configured_exe(id, &game));
+        let exe = exe_path.as_deref().and_then(file_name);
+        let detected_engine: Option<DetectedEngine> = if catalog.is_some() {
+            if let Some(root) = game.install_path() {
+                let exe_for_probe = exe_path.clone();
+                tokio::task::spawn_blocking(move || {
+                    renodx::detect_engine(&root, exe_for_probe.as_deref())
+                })
+                .await
+                .ok()
+                .flatten()
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let (suggested, match_kind) = catalog
             .as_ref()
             .map(|c| {
-                c.suggest(&game.title, exe.as_deref())
-                    .into_iter()
-                    .map(|m| m.id.clone())
-                    .collect()
+                let (mods, kind) =
+                    c.suggest_with_engine(&game.title, exe.as_deref(), detected_engine);
+                (mods.into_iter().map(|m| m.id.clone()).collect(), kind)
             })
             .unwrap_or_default();
         let anticheat = anticheat_of(&game).await;
@@ -126,6 +147,7 @@ impl Backend {
             catalog,
             catalog_error,
             suggested,
+            match_kind,
             anticheat,
         })
     }

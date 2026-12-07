@@ -118,21 +118,6 @@ pub(super) fn rows(
             PaletteTarget::Troubleshoot(game.id()),
         );
     }
-    if irori_game::ops::offers_steam_play(&game.id()) {
-        push(
-            Entry::new()
-                .label(t_args(
-                    "shell.palette.steam_play",
-                    &[("title", &game.title)],
-                ))
-                .keywords([
-                    t("shell.palette.steam_play_keywords"),
-                    english("shell.palette.steam_play_keywords").into(),
-                ])
-                .icon(IconName::Wine),
-            PaletteTarget::SteamPlay(game.id()),
-        );
-    }
     if game.runner() == Runner::Emulation {
         push(
             Entry::new()

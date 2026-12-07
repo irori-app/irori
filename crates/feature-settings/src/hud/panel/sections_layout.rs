@@ -1,21 +1,22 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable, Sizable as _, StyledExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, IntoElement, ParentElement as _, SharedString, Styled as _,
-    Window, div, px, rems,
+    AnyElement, App, Context, ElementId, Entity, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Window, div, px, rems,
 };
 use irori_core::hud::{DEFAULT_TOGGLE_HUD, DEFAULT_TOGGLE_LOGGING, DEFAULT_TOGGLE_PRESET};
 use irori_core::{HudOrientation, HudPreset};
 
-use crate::widgets::{RowState, field_row, group_heading, group_panel};
+use crate::widgets::{
+    RowState, SegmentedOption, capsule_choice, field_row, group_heading, group_panel,
+};
 
 use super::HudPanel;
 use super::helpers::{compact_slider_cell, metric_switch_row};
@@ -96,31 +97,36 @@ impl HudPanel {
         );
 
         let is_vertical = p.orientation == HudOrientation::Vertical;
-        let orient_group = ButtonGroup::new("hud-orientation-group")
-            .outline()
-            .small()
-            .child(
-                Button::new("hud-orientation-vertical")
-                    .icon(IconName::PanelLeft)
-                    .label(self.labels.orientation_vertical.clone())
-                    .selected(is_vertical),
-            )
-            .child(
-                Button::new("hud-orientation-horizontal")
-                    .icon(IconName::PanelTop)
-                    .label(self.labels.orientation_horizontal.clone())
-                    .selected(!is_vertical),
-            )
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
-                match clicked.first().copied() {
-                    Some(0) => this
-                        .edit_mangohud(window, cx, |p| p.set_orientation(HudOrientation::Vertical)),
-                    Some(1) => this.edit_mangohud(window, cx, |p| {
-                        p.set_orientation(HudOrientation::Horizontal)
-                    }),
-                    _ => {}
-                }
-            }));
+        let orient_group = capsule_choice(
+            [
+                SegmentedOption {
+                    id: ElementId::Name("hud-orientation-vertical".into()),
+                    debug_id: "hud-orientation-vertical".into(),
+                    label: self.labels.orientation_vertical.clone(),
+                    tooltip: None,
+                    selected: is_vertical,
+                    on_click: Box::new(cx.listener(|this, _, window, cx| {
+                        this.edit_mangohud(window, cx, |p| {
+                            p.set_orientation(HudOrientation::Vertical)
+                        });
+                    })),
+                },
+                SegmentedOption {
+                    id: ElementId::Name("hud-orientation-horizontal".into()),
+                    debug_id: "hud-orientation-horizontal".into(),
+                    label: self.labels.orientation_horizontal.clone(),
+                    tooltip: None,
+                    selected: !is_vertical,
+                    on_click: Box::new(cx.listener(|this, _, window, cx| {
+                        this.edit_mangohud(window, cx, |p| {
+                            p.set_orientation(HudOrientation::Horizontal)
+                        });
+                    })),
+                },
+            ],
+            false,
+            cx,
+        );
 
         let switch_card = |id: &'static str,
                            label: SharedString,

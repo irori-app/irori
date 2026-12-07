@@ -27,11 +27,11 @@ use crate::widgets::{
 use super::SettingsForm;
 
 #[derive(Clone, Copy)]
-struct GroupLayout {
-    compact_rows: bool,
-    narrow_rail: bool,
-    side_by_side: bool,
-    first_tight: bool,
+pub(super) struct GroupLayout {
+    pub(super) compact_rows: bool,
+    pub(super) narrow_rail: bool,
+    pub(super) side_by_side: bool,
+    pub(super) first_tight: bool,
 }
 
 impl SettingsForm {
@@ -393,6 +393,7 @@ impl SettingsForm {
                         id: ElementId::Name(seg_id.clone().into()),
                         debug_id: seg_id,
                         label: opt.label.text(),
+                        tooltip: None,
                         selected: opt.value.matches(&current),
                         on_click: Box::new(cx.listener(move |this, _, window, cx| {
                             this.write(path, json.clone(), window, cx)
@@ -658,7 +659,7 @@ impl SettingsForm {
             )
     }
 
-    fn render_group_panel(
+    pub(super) fn render_group_panel(
         &self,
         fields: &[&'static FieldSpec],
         layout: GroupLayout,
@@ -666,15 +667,53 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::Div> {
         let first_spec = *fields.first()?;
-        let border = cx.theme().border;
         let desc = crate::layout::group_description_key(first_spec.group).map(t);
         let header = group_header(first_spec.group_text(), desc, layout.first_tight, cx);
+        let card = self.render_group_card(fields, layout, window, cx)?;
+        Some(v_flex().w_full().min_w_0().child(header).child(card))
+    }
 
+    pub(super) fn render_group_panel_headless(
+        &self,
+        fields: &[&'static FieldSpec],
+        layout: GroupLayout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Div> {
+        let card = self.render_group_card(fields, layout, window, cx)?;
+        Some(v_flex().w_full().min_w_0().child(card))
+    }
+
+    fn render_group_card(
+        &self,
+        fields: &[&'static FieldSpec],
+        layout: GroupLayout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Div> {
+        if fields.is_empty() {
+            return None;
+        }
+        let border = cx.theme().border;
         let mut rendered_rows: Vec<AnyElement> = Vec::with_capacity(fields.len());
         let mut i = 0;
         while i < fields.len() {
             let spec = fields[i];
-            let row_content = if layout.compact_rows
+            let row_content = if matches!(
+                spec.kind,
+                FieldKind::Panel(PanelKind::LibraryLookShortcut | PanelKind::Replay)
+            ) {
+                let path = spec.path;
+                i += 1;
+                div()
+                    .id(ElementId::Name(format!("row-{path}").into()))
+                    .debug_selector(move || format!("row-{path}"))
+                    .w_full()
+                    .px_4()
+                    .py_3()
+                    .children(self.panels.get(path).cloned())
+                    .into_any_element()
+            } else if layout.compact_rows
                 && i + 1 < fields.len()
                 && fields[i + 1].section == spec.section
                 && fields[i + 1].group == spec.group
@@ -721,7 +760,7 @@ impl SettingsForm {
                 })
         };
 
-        Some(v_flex().w_full().min_w_0().child(header).child(card))
+        Some(card)
     }
 
     fn render_controller_responsive(
@@ -732,7 +771,8 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::Div> {
-        let content_rem = (f32::from(window.viewport_size().width) / f32::from(window.rem_size())
+        let content_rem = (f32::from(irori_ui::style::visible_size(window).width)
+            / f32::from(window.rem_size())
             - 18.0)
             .max(0.0);
         if content_rem < 54.0 {
@@ -830,6 +870,12 @@ impl SettingsForm {
                 self.render_controller_responsive(fields, compact_rows, first_tight, window, cx)
         {
             return layout;
+        }
+        if !multi_section
+            && let Some(bento) =
+                self.render_game_bento(fields, compact_rows, first_tight, window, cx)
+        {
+            return bento;
         }
         let border = cx.theme().border;
         let mut body = v_flex().w_full();

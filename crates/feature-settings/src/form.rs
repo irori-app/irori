@@ -2,6 +2,7 @@
 //! and persists edits through the settings service.
 
 mod actions;
+mod bento;
 mod control_helpers;
 mod controls;
 mod loaders;

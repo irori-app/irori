@@ -135,6 +135,98 @@ impl RenodxMod {
     }
 }
 
+/// Engine detected from a game's install folder for official generic RenoDX add-ons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetectedEngine {
+    Unreal,
+    Unity,
+}
+
+impl DetectedEngine {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Unreal => "Unreal Engine",
+            Self::Unity => "Unity",
+        }
+    }
+}
+
+/// How a suggested RenoDX mod matched a game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatchKind {
+    /// Matched the game's title, alias, or executable in RenoDX's catalog.
+    Exact,
+    /// Matched an official generic engine mod after detecting the game's engine.
+    Engine(DetectedEngine),
+}
+
+/// Fast, bounded check of a game's install directory (and optional executable path)
+/// to recognize Unreal Engine or Unity games for generic RenoDX HDR add-ons.
+pub fn detect_engine(root: &Path, exe: Option<&Path>) -> Option<DetectedEngine> {
+    if let Some(exe_path) = exe {
+        if let Some(name) = exe_path.file_name().and_then(|n| n.to_str()) {
+            let lower = name.to_ascii_lowercase();
+            if lower.ends_with("-win64-shipping.exe") || lower.ends_with("-wingdk-shipping.exe") {
+                return Some(DetectedEngine::Unreal);
+            }
+        }
+        if let Some(dir) = exe_path.parent()
+            && dir.join("UnityPlayer.dll").is_file()
+        {
+            return Some(DetectedEngine::Unity);
+        }
+    }
+
+    if root.join("Engine").join("Binaries").is_dir() {
+        return Some(DetectedEngine::Unreal);
+    }
+    if root.join("UnityPlayer.dll").is_file() {
+        return Some(DetectedEngine::Unity);
+    }
+
+    let entries = std::fs::read_dir(root).ok()?;
+    for entry in entries.take(64).flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.ends_with("_Data")
+            && (path.join("globalgamemanagers").is_file()
+                || path.join("data.unity3d").is_file()
+                || path.join("Managed").is_dir()
+                || path.join("il2cpp_data").is_dir())
+        {
+            return Some(DetectedEngine::Unity);
+        }
+        if path.join("Binaries").join("Win64").is_dir()
+            || path.join("Binaries").join("WinGDK").is_dir()
+        {
+            return Some(DetectedEngine::Unreal);
+        }
+    }
+    None
+}
+
+fn mod_matches_engine(m: &RenodxMod, engine: DetectedEngine) -> bool {
+    if !m.generic {
+        return false;
+    }
+    let id = m.id.to_ascii_lowercase();
+    let title = m.title.to_ascii_lowercase();
+    match engine {
+        DetectedEngine::Unreal => {
+            id.contains("unreal")
+                || title.contains("unreal")
+                || id.starts_with("ue4")
+                || id.starts_with("ue5")
+                || id.contains("-ue")
+        }
+        DetectedEngine::Unity => id.contains("unity") || title.contains("unity"),
+    }
+}
+
 /// The mods RenoDX's release offers, sorted by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Catalog {
@@ -346,6 +438,34 @@ impl Catalog {
             .collect();
         found.sort_by_key(|m| m.status.as_deref() != Some("stable"));
         found
+    }
+
+    /// Suggest RenoDX mods for a game, falling back to an official generic
+    /// engine mod when no title/executable match exists and `engine` is known.
+    pub fn suggest_with_engine(
+        &self,
+        title: &str,
+        exe_name: Option<&str>,
+        engine: Option<DetectedEngine>,
+    ) -> (Vec<&RenodxMod>, Option<MatchKind>) {
+        let exact = self.suggest(title, exe_name);
+        if !exact.is_empty() {
+            return (exact, Some(MatchKind::Exact));
+        }
+        let Some(engine) = engine else {
+            return (Vec::new(), None);
+        };
+        let mut generic: Vec<&RenodxMod> = self
+            .mods
+            .iter()
+            .filter(|m| mod_matches_engine(m, engine))
+            .collect();
+        generic.sort_by_key(|m| m.status.as_deref() != Some("stable"));
+        if generic.is_empty() {
+            (Vec::new(), None)
+        } else {
+            (generic, Some(MatchKind::Engine(engine)))
+        }
     }
 }
 

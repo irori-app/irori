@@ -367,63 +367,6 @@ fn the_wallpapers_colours_follow_the_switch_and_the_file(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn steam_compat_panel_shows_the_tools_and_the_games_choice(cx: &mut TestAppContext) {
-    let steam = tempfile::tempdir().expect("temp dir").keep();
-    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
-    std::fs::write(
-        steam.join("steamapps/appmanifest_2805730.acf"),
-        "\"AppState\" { \"appid\" \"2805730\" \"name\" \"Proton 9.0\" \"StateFlags\" \"4\" \"installdir\" \"Proton 9.0\" }",
-    )
-    .unwrap();
-    let ge = steam.join("compatibilitytools.d/GE-Proton10-4");
-    std::fs::create_dir_all(&ge).unwrap();
-    std::fs::write(
-        ge.join("compatibilitytool.vdf"),
-        "\"compatibilitytools\" { \"compat_tools\" { \"GE-Proton10-4\" { \"display_name\" \"GE-Proton10-4\" } } }",
-    )
-    .unwrap();
-    std::fs::create_dir_all(steam.join("config")).unwrap();
-    let config = "\"InstallConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"CompatToolMapping\" { \"620\" { \"name\" \"GE-Proton10-4\" \"config\" \"\" \"priority\" \"250\" } } } } } }";
-    std::fs::write(steam.join("config/config.vdf"), config).unwrap();
-
-    let id = GameId::new(Runner::Steam, "620");
-    let data = steam.join("irori");
-    let (handle, panel) = open(cx, move |window, cx| {
-        let backend = irori_ui::backend(cx);
-        let settings = backend.settings.clone();
-        let store = irori_steam::SteamStore::with_layout(
-            backend.bus.clone(),
-            std::sync::Arc::new(move || settings.app()),
-            steam,
-            &data,
-            irori_steam_api::Endpoints::default(),
-        );
-        crate::steam_compat::SteamCompatPanel::new(id, store, window, cx)
-    });
-    // The tools are read on the backend's runtime, outside the test executor.
-    for _ in 0..200 {
-        cx.run_until_parked();
-        if cx.update(|cx| panel.read(cx).state_for_test().is_some()) {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
-    cx.update(|cx| {
-        let p = panel.read(cx);
-        let state = p.state_for_test().expect("tools read");
-        let names: Vec<&str> = state.tools.iter().map(|t| t.name.as_str()).collect();
-        assert!(names.contains(&"proton_9") && names.contains(&"GE-Proton10-4"));
-        assert_eq!(state.current.as_deref(), Some("GE-Proton10-4"));
-        assert_eq!(p.selected_for_test(cx).as_deref(), Some("GE-Proton10-4"));
-    });
-    cx.update_window(handle, |_, window, cx| {
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
 fn steam_launch_panel_shows_the_games_line(cx: &mut TestAppContext) {
     let steam = tempfile::tempdir().expect("temp dir").keep();
     let user = steam.join("userdata/1234/config");
@@ -472,13 +415,8 @@ fn steam_game_settings_show_only_what_applies(cx: &mut TestAppContext) {
     let (handle, view) = open(cx, move |window, cx| {
         GameSettingsView::new(id, "".into(), window, cx)
     });
-    // Steam Play needs the Steam store (Linux); here no handle is installed,
-    // so the first section shown is In-game stats (Linux and macOS) or Launch elsewhere.
-    let first = if cfg!(any(target_os = "linux", target_os = "macos")) {
-        GameSection::PerformanceHud
-    } else {
-        GameSection::Launch
-    };
+    // Steam games open on Launch (Steam Play was removed).
+    let first = GameSection::Launch;
     cx.update(|cx| assert_eq!(view.read(cx).section(), first));
     for hidden in ["gpu", "tools", "log", "wine"] {
         cx.update_window(handle, |_, window, cx| {
@@ -678,17 +616,18 @@ fn system_info_lists_the_displays(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn renodx_links_open_the_tools_section_with_both_graphics_mod_panels(cx: &mut TestAppContext) {
+fn renodx_links_map_to_the_dedicated_reshade_section(cx: &mut TestAppContext) {
     use crate::game_view::{GameSection, GameSettingsView};
-    assert_eq!(GameSection::from_id("renodx"), Some(GameSection::Tools));
-    assert_eq!(GameSection::from_id("hdr"), Some(GameSection::Tools));
-    // A game the backend doesn't know: the panels explain that the mods are
-    // for Windows games Irori installed, and ask nothing of the network.
+    assert_eq!(GameSection::from_id("reshade"), Some(GameSection::Reshade));
+    assert_eq!(GameSection::from_id("renodx"), Some(GameSection::Reshade));
+    assert_eq!(GameSection::from_id("hdr"), Some(GameSection::Reshade));
+    // A game the backend doesn't know cannot host ReShade, so opening "renodx"
+    // falls back cleanly without touching the network.
     let id = GameId::new(Runner::Sideload, "renodx-ui-test");
     let (handle, view) = open(cx, move |window, cx| {
         GameSettingsView::new(id, "renodx".into(), window, cx)
     });
-    cx.update(|cx| assert_eq!(view.read(cx).section(), GameSection::Tools));
+    cx.update(|cx| assert_eq!(view.read(cx).section(), GameSection::Wine));
     cx.update_window(handle, |_, window, cx| {
         let _ = window.draw(cx);
     })
@@ -2607,10 +2546,21 @@ fn renodx_not_installed_controls_stay_within_card_bounds(cx: &mut TestAppContext
         }
     }
 
-    for width in [48.0_f32, 32.0_f32, 26.0_f32] {
+    // 1. Matched 1-click hero card (Exact + Engine) keeps CTA and footer inside card bounds.
+    for (width, match_kind) in [
+        (48.0_f32, Some(irori_services::RenodxMatchKind::Exact)),
+        (
+            32.0_f32,
+            Some(irori_services::RenodxMatchKind::Engine(
+                irori_services::RenodxDetectedEngine::Unreal,
+            )),
+        ),
+        (26.0_f32, Some(irori_services::RenodxMatchKind::Exact)),
+    ] {
         let status = RenodxStatus {
             catalog: Some(catalog.clone()),
             suggested: vec!["hades2".into()],
+            match_kind,
             ..Default::default()
         };
         let (handle, _) = open(cx, move |window, cx| {
@@ -2628,27 +2578,7 @@ fn renodx_not_installed_controls_stay_within_card_bounds(cx: &mut TestAppContext
             let _ = w.draw(cx);
         });
         let card = vcx.debug_bounds("renodx-panel-card").expect("card bounds");
-        let select = vcx
-            .debug_bounds("renodx-select-wrap")
-            .expect("select bounds");
         let actions = vcx.debug_bounds("renodx-actions").expect("actions bounds");
-
-        assert!(
-            select.left() >= card.left() && select.right() <= card.right(),
-            "width={width}rem: select {select:?} escaped card {card:?} horizontally"
-        );
-        assert!(
-            select.top() >= card.top() && select.bottom() <= card.bottom(),
-            "width={width}rem: select {select:?} escaped card {card:?} vertically"
-        );
-        assert!(
-            actions.top() >= select.bottom(),
-            "width={width}rem: actions {actions:?} overlapped select {select:?}"
-        );
-        assert!(
-            actions.bottom() <= card.bottom(),
-            "width={width}rem: actions {actions:?} escaped below card {card:?}"
-        );
         let install = vcx.debug_bounds("renodx-install").expect("renodx-install");
         let choose = vcx.debug_bounds("renodx-choose").expect("renodx-choose");
         let list = vcx.debug_bounds("renodx-list").expect("renodx-list");
@@ -2656,22 +2586,71 @@ fn renodx_not_installed_controls_stay_within_card_bounds(cx: &mut TestAppContext
             ("renodx-install", install),
             ("renodx-choose", choose),
             ("renodx-list", list),
+            ("renodx-actions", actions),
         ] {
             assert!(
                 btn.left() >= card.left()
                     && btn.right() <= card.right()
-                    && btn.top() >= select.bottom()
+                    && btn.top() >= card.top()
                     && btn.bottom() <= card.bottom(),
-                "width={width}rem: {btn_id} {btn:?} escaped card {card:?} (select={select:?})"
+                "width={width}rem: {btn_id} {btn:?} escaped card {card:?}"
             );
         }
-        if width >= 32.0 {
-            assert_eq!(
-                install.top(),
-                list.top(),
-                "width={width}rem: actions should fit on a single second row below select"
+        assert!(
+            actions.top() >= install.bottom(),
+            "width={width}rem: footer actions {actions:?} overlapped hero install CTA {install:?}"
+        );
+    }
+
+    // 2. Manual no-match state shows the searchable select + install button + footer inside card bounds.
+    for width in [48.0_f32, 32.0_f32, 26.0_f32] {
+        let status = RenodxStatus {
+            catalog: Some(catalog.clone()),
+            suggested: Vec::new(),
+            match_kind: None,
+            ..Default::default()
+        };
+        let (handle, _) = open(cx, move |window, cx| {
+            let id = GameId::new(Runner::Sideload, "renodx-nomatch-layout-test");
+            let panel = cx.new(|cx| {
+                let mut p = crate::renodx::RenodxPanel::new(id, window, cx);
+                p.set_status_for_test(status, window, cx);
+                p
+            });
+            Host { width, panel }
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        let card = vcx.debug_bounds("renodx-panel-card").expect("card bounds");
+        let select = vcx
+            .debug_bounds("renodx-select-wrap")
+            .expect("select bounds");
+        let actions = vcx.debug_bounds("renodx-actions").expect("actions bounds");
+        let install = vcx.debug_bounds("renodx-install").expect("renodx-install");
+        let choose = vcx.debug_bounds("renodx-choose").expect("renodx-choose");
+        let list = vcx.debug_bounds("renodx-list").expect("renodx-list");
+        for (btn_id, btn) in [
+            ("renodx-select-wrap", select),
+            ("renodx-install", install),
+            ("renodx-choose", choose),
+            ("renodx-list", list),
+            ("renodx-actions", actions),
+        ] {
+            assert!(
+                btn.left() >= card.left()
+                    && btn.right() <= card.right()
+                    && btn.top() >= card.top()
+                    && btn.bottom() <= card.bottom(),
+                "no-match width={width}rem: {btn_id} {btn:?} escaped card {card:?}"
             );
         }
+        assert!(
+            actions.top() >= select.bottom(),
+            "no-match width={width}rem: actions {actions:?} overlapped select {select:?}"
+        );
     }
 }
 
@@ -3014,7 +2993,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         });
         nvcx.read(|cx| {
             let v = native_view.read(cx);
-            assert_eq!(v.section(), GameSection::PerformanceHud);
+            assert_eq!(v.section(), GameSection::Launch);
             assert!(
                 !v.form()
                     .read(cx)
@@ -3023,4 +3002,47 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
             );
         });
     }
+}
+
+#[gpui_kit::test]
+fn reshade_panel_renders_config_controls_when_installed(cx: &mut TestAppContext) {
+    let id = GameId::new(Runner::Sideload, "reshade-config-ui-test");
+    let (handle, panel) = open(cx, move |window, cx| {
+        crate::reshade::ReshadePanel::new(id, window, cx)
+    });
+    let manifest: irori_reshade::Manifest = serde_json::from_value(serde_json::json!({
+        "version": "6.8.0",
+        "exe": "/tmp/game/Game.exe",
+        "machine": "x64",
+        "api": "dxgi",
+        "dll": "dxgi.dll",
+        "dir": "/tmp/game",
+        "enabled": true,
+        "complete": true,
+        "overrides": ["dxgi", "d3dcompiler_47"],
+        "files": []
+    }))
+    .expect("manifest");
+    let status = irori_services::ReshadeStatus {
+        manifest: Some(manifest),
+        latest: Some("6.8.0".to_string()),
+        anticheat: Vec::new(),
+        renodx: None,
+        config: Some(irori_reshade::ReshadeConfig {
+            overlay_key: irori_reshade::ReshadeKey::from_gpui_key("insert", false, false, false),
+            effects_key: irori_reshade::ReshadeKey::from_gpui_key("f2", false, true, false),
+            preset_path: Some("ReShadePreset.ini".to_string()),
+            performance_mode: true,
+            skip_tutorial: true,
+            show_fps: false,
+            show_clock: true,
+        }),
+        presets: vec!["ReShadePreset.ini".to_string(), "Vivid.ini".to_string()],
+    };
+    cx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| p.set_status_for_test(status, window, cx));
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
 }
