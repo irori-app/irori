@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "Пользовательская папка данных",
   "manage.importers.folder_saved": "Пользовательская папка для {launcher} сохранена.",
   "manage.importers.folder_invalid": "Эта папка не похожа на папку данных {launcher}.",
-  "manage.importers.folder_reset": "Для {launcher} возвращено автоматическое обнаружение."
+  "manage.importers.folder_reset": "Для {launcher} возвращено автоматическое обнаружение.",
+  "manage.github.add_token": "Добавить токен GitHub…"
 }

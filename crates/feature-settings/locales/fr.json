@@ -3420,5 +3420,17 @@
   "settings.winetricks.profile_applied_chip": "Appliqué ({profile})",
   "settings.winetricks.profile_applied_notice": "Profil {profile} appliqué",
   "settings.winetricks.profile_failed": "Impossible d'appliquer le profil {profile}",
-  "settings.winetricks.profile_partial_notice": "Le profil {profile} s'est terminé, mais a échoué pour : {failed}"
+  "settings.winetricks.profile_partial_notice": "Le profil {profile} s'est terminé, mais a échoué pour : {failed}",
+  "settings.group.github": "GitHub",
+  "settings.field.github_api_token.label": "Jeton d'API GitHub",
+  "settings.field.github_api_token.help": "Jeton d'accès personnel facultatif qui porte la limite de vérification des versions GitHub de 60 à 5 000 requêtes par heure pour Wine, Proton, les émulateurs et les mises à jour. Stocké chiffré dans le trousseau du système.",
+  "settings.field.github_api_token.tip": "Un jeton d'accès personnel granulaire en lecture seule avec accès aux dépôts publics suffit. Irori ne l'envoie qu'à api.github.com et utilise aussi GITHUB_TOKEN si aucun jeton n'est enregistré ici.",
+  "settings.field.github_api_token.placeholder": "Collez un jeton d'accès personnel GitHub",
+  "settings.github.configured": "Configuré",
+  "settings.github.from_env": "Depuis GITHUB_TOKEN",
+  "settings.github.not_set": "Non défini",
+  "settings.github.generate_token": "Générer un jeton sur GitHub",
+  "settings.github.test_token": "Tester le jeton",
+  "settings.github.clear": "Effacer",
+  "settings.github.test_ok": "{remaining} / {limit} restantes"
 }

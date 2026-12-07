@@ -346,5 +346,6 @@
   "shell.crash_toast.unknown": "遊戲非預期結束。點選以檢視日誌。",
   "shell.crash_toast.unknown_code": "以結束代碼 {code} 結束。點選以檢視日誌。",
   "shell.crash_toast.wineserver": "此前綴仍有另一版本 Wine 的 wineserver 正在執行。",
-  "shell.crash_toast.action_gaming_profile": "套用 Gaming 設定檔"
+  "shell.crash_toast.action_gaming_profile": "套用 Gaming 設定檔",
+  "shell.notice.add_github_token": "新增 GitHub 權杖…"
 }

@@ -348,5 +348,6 @@
   "shell.crash_toast.unknown": "O jogo foi encerrado inesperadamente. Clique para ver o log.",
   "shell.crash_toast.unknown_code": "Encerrado com código {code}. Clique para ver o log.",
   "shell.crash_toast.wineserver": "O wineserver de outra versão do Wine ainda está em execução para este prefixo.",
-  "shell.crash_toast.action_gaming_profile": "Aplicar perfil Gaming"
+  "shell.crash_toast.action_gaming_profile": "Aplicar perfil Gaming",
+  "shell.notice.add_github_token": "Adicionar token do GitHub…"
 }

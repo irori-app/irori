@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "自訂資料資料夾",
   "manage.importers.folder_saved": "已儲存 {launcher} 的自訂資料夾。",
   "manage.importers.folder_invalid": "該資料夾看起來不是 {launcher} 的資料資料夾。",
-  "manage.importers.folder_reset": "已將 {launcher} 重設為自動偵測。"
+  "manage.importers.folder_reset": "已將 {launcher} 重設為自動偵測。",
+  "manage.github.add_token": "新增 GitHub 權杖…"
 }

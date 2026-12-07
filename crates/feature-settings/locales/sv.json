@@ -3420,5 +3420,17 @@
   "settings.winetricks.profile_applied_chip": "Tillämpad ({profile})",
   "settings.winetricks.profile_applied_notice": "Profilen {profile} tillämpades",
   "settings.winetricks.profile_failed": "Kunde inte tillämpa profilen {profile}",
-  "settings.winetricks.profile_partial_notice": "Profilen {profile} slutfördes, men misslyckades för: {failed}"
+  "settings.winetricks.profile_partial_notice": "Profilen {profile} slutfördes, men misslyckades för: {failed}",
+  "settings.group.github": "GitHub",
+  "settings.field.github_api_token.label": "GitHub API-token",
+  "settings.field.github_api_token.help": "Valfri personlig åtkomsttoken som höjer GitHubs gräns för versionskontroller från 60 till 5 000 förfrågningar per timme för Wine, Proton, emulatorer och uppdateringar. Lagras krypterad i systemets nyckelring.",
+  "settings.field.github_api_token.tip": "En skrivskyddad finkornig personlig åtkomsttoken med åtkomst till publika arkiv räcker. Irori skickar den bara till api.github.com och faller även tillbaka på GITHUB_TOKEN när ingen token har sparats här.",
+  "settings.field.github_api_token.placeholder": "Klistra in en personlig GitHub-åtkomsttoken",
+  "settings.github.configured": "Konfigurerad",
+  "settings.github.from_env": "Från GITHUB_TOKEN",
+  "settings.github.not_set": "Inte angiven",
+  "settings.github.generate_token": "Skapa token på GitHub",
+  "settings.github.test_token": "Testa token",
+  "settings.github.clear": "Rensa",
+  "settings.github.test_ok": "{remaining} / {limit} kvar"
 }

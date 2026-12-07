@@ -346,5 +346,6 @@
   "shell.crash_toast.unknown": "ゲームが予期せず終了しました。クリックしてログを確認してください。",
   "shell.crash_toast.unknown_code": "終了コード {code} で終了しました。クリックしてログを確認してください。",
   "shell.crash_toast.wineserver": "このプレフィックスでは別バージョンの Wine の wineserver がまだ実行中です。",
-  "shell.crash_toast.action_gaming_profile": "Gaming プロファイルを適用"
+  "shell.crash_toast.action_gaming_profile": "Gaming プロファイルを適用",
+  "shell.notice.add_github_token": "GitHub トークンを追加…"
 }

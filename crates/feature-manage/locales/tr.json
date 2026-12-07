@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "Özel veri klasörü",
   "manage.importers.folder_saved": "{launcher} için özel klasör kaydedildi.",
   "manage.importers.folder_invalid": "Bu klasör bir {launcher} veri klasörü gibi görünmüyor.",
-  "manage.importers.folder_reset": "{launcher} otomatik algılamaya sıfırlandı."
+  "manage.importers.folder_reset": "{launcher} otomatik algılamaya sıfırlandı.",
+  "manage.github.add_token": "GitHub belirteci ekle…"
 }

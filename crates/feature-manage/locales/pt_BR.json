@@ -1522,5 +1522,6 @@
   "manage.importers.folder_custom_source": "Pasta de dados personalizada",
   "manage.importers.folder_saved": "Pasta personalizada salva para {launcher}.",
   "manage.importers.folder_invalid": "Essa pasta não parece ser uma pasta de dados do {launcher}.",
-  "manage.importers.folder_reset": "{launcher} voltou para a detecção automática."
+  "manage.importers.folder_reset": "{launcher} voltou para a detecção automática.",
+  "manage.github.add_token": "Adicionar token do GitHub…"
 }

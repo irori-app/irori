@@ -3420,5 +3420,17 @@
   "settings.winetricks.profile_applied_chip": "Aplicado ({profile})",
   "settings.winetricks.profile_applied_notice": "Perfil {profile} aplicado",
   "settings.winetricks.profile_failed": "No se pudo aplicar el perfil {profile}",
-  "settings.winetricks.profile_partial_notice": "El perfil {profile} terminó, pero falló en: {failed}"
+  "settings.winetricks.profile_partial_notice": "El perfil {profile} terminó, pero falló en: {failed}",
+  "settings.group.github": "GitHub",
+  "settings.field.github_api_token.label": "Token de API de GitHub",
+  "settings.field.github_api_token.help": "Token de acceso personal opcional que aumenta el límite de comprobación de lanzamientos en GitHub de 60 a 5.000 solicitudes por hora para Wine, Proton, emuladores y actualizaciones. Se guarda cifrado en el llavero del sistema.",
+  "settings.field.github_api_token.tip": "Basta con un token de acceso personal detallado de solo lectura con acceso a repositorios públicos. Irori solo lo envía a api.github.com y también recurre a GITHUB_TOKEN si no hay ningún token guardado aquí.",
+  "settings.field.github_api_token.placeholder": "Pega un token de acceso personal de GitHub",
+  "settings.github.configured": "Configurado",
+  "settings.github.from_env": "Desde GITHUB_TOKEN",
+  "settings.github.not_set": "Sin configurar",
+  "settings.github.generate_token": "Generar token en GitHub",
+  "settings.github.test_token": "Probar token",
+  "settings.github.clear": "Borrar",
+  "settings.github.test_ok": "{remaining} / {limit} restantes"
 }

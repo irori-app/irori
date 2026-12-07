@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "Власна тека даних",
   "manage.importers.folder_saved": "Власну теку для {launcher} збережено.",
   "manage.importers.folder_invalid": "Ця тека не схожа на теку даних {launcher}.",
-  "manage.importers.folder_reset": "Для {launcher} відновлено автоматичне виявлення."
+  "manage.importers.folder_reset": "Для {launcher} відновлено автоматичне виявлення.",
+  "manage.github.add_token": "Додати токен GitHub…"
 }

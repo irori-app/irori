@@ -346,5 +346,6 @@
   "shell.crash_toast.unknown": "De game is onverwacht afgesloten. Klik om het logboek te bekijken.",
   "shell.crash_toast.unknown_code": "Afgesloten met code {code}. Klik om het logboek te bekijken.",
   "shell.crash_toast.wineserver": "Er draait nog een wineserver van een andere Wine-versie voor deze prefix.",
-  "shell.crash_toast.action_gaming_profile": "Gaming-profiel toepassen"
+  "shell.crash_toast.action_gaming_profile": "Gaming-profiel toepassen",
+  "shell.notice.add_github_token": "GitHub-token toevoegen…"
 }

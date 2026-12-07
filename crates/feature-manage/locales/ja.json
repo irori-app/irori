@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "カスタムデータフォルダー",
   "manage.importers.folder_saved": "{launcher} のカスタムフォルダーを保存しました。",
   "manage.importers.folder_invalid": "そのフォルダーは {launcher} のデータフォルダーではないようです。",
-  "manage.importers.folder_reset": "{launcher} を自動検出に戻しました。"
+  "manage.importers.folder_reset": "{launcher} を自動検出に戻しました。",
+  "manage.github.add_token": "GitHub トークンを追加…"
 }

@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "Własny folder danych",
   "manage.importers.folder_saved": "Zapisano własny folder dla {launcher}.",
   "manage.importers.folder_invalid": "Ten folder nie wygląda na folder danych aplikacji {launcher}.",
-  "manage.importers.folder_reset": "Przywrócono automatyczne wykrywanie dla {launcher}."
+  "manage.importers.folder_reset": "Przywrócono automatyczne wykrywanie dla {launcher}.",
+  "manage.github.add_token": "Dodaj token GitHub…"
 }
