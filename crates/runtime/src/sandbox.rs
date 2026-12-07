@@ -407,7 +407,8 @@ impl HostLayout {
         let env_program = ["/usr/bin/env", "/bin/env"]
             .into_iter()
             .map(PathBuf::from)
-            .find(|p| p.is_file());
+            .find(|p| p.is_file())
+            .or_else(|| which::which("env").ok());
         Self {
             root: read_root(Path::new("/")),
             home,
@@ -736,6 +737,27 @@ pub async fn wrapper(id: &GameId, mut plan: SandboxPlan) -> Result<Vec<String>> 
     Ok(bwrap_args(&bwrap.to_string_lossy(), &host, &plan))
 }
 
+/// Probe command used by [`check`] to verify `bwrap` can create a sandbox.
+///
+/// Uses `/bin/sh -c ""` instead of `/bin/true` because NixOS provides `/bin/sh`
+/// (and `/usr/bin/env`) at standard paths, not `/bin/true`.
+pub(crate) fn probe_args(bwrap: &Path) -> CommandSpec {
+    CommandSpec::new(bwrap).args([
+        "--unshare-pid",
+        "--unshare-net",
+        "--die-with-parent",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--",
+        "/bin/sh",
+        "-c",
+        "",
+    ])
+}
+
 /// Find bubblewrap and check that it can make a sandbox here. Refuses with a
 /// typed [`SandboxUnavailable`] instead of letting the game run without it.
 pub async fn check() -> Result<(PathBuf, Option<(u32, u32)>)> {
@@ -757,18 +779,7 @@ pub async fn check() -> Result<(PathBuf, Option<(u32, u32)>)> {
     )
     .await
     .and_then(|r| parse_version(&r.stdout));
-    let probe = CommandSpec::new(&bwrap).args([
-        "--unshare-pid",
-        "--unshare-net",
-        "--die-with-parent",
-        "--ro-bind",
-        "/",
-        "/",
-        "--proc",
-        "/proc",
-        "--",
-        "/bin/true",
-    ]);
+    let probe = probe_args(&bwrap);
     match crate::discovery::run_with_timeout(&probe, std::time::Duration::from_secs(10)).await {
         Some(r) if r.success() => Ok((bwrap, version)),
         _ if flatpak => Err(unavailable(SandboxProblem::Flatpak)),

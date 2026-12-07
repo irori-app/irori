@@ -1193,6 +1193,181 @@ fn overlay_settles_game_writes_into_the_game_folder() {
     assert!(game.join("saves/old.sav").exists());
 }
 
+#[test]
+fn overlay_mount_probe_cache_latches_and_caches() {
+    use std::cell::Cell;
+
+    let cache = overlay::MountProbeCache::new();
+    let calls = Cell::new(0);
+    assert!(cache.get_or_probe(|| {
+        calls.set(calls.get() + 1);
+        true
+    }));
+    // Cached result does not re-run the probe.
+    assert!(cache.get_or_probe(|| {
+        calls.set(calls.get() + 1);
+        false
+    }));
+    assert_eq!(calls.get(), 1);
+
+    // Runtime failure latches Unavailable even after an earlier Available probe.
+    cache.mark_unavailable();
+    assert!(!cache.get_or_probe(|| {
+        calls.set(calls.get() + 1);
+        true
+    }));
+    assert_eq!(calls.get(), 1);
+
+    // An initial failure caches Unavailable without re-probing.
+    let failed = overlay::MountProbeCache::new();
+    let fail_calls = Cell::new(0);
+    assert!(!failed.get_or_probe(|| {
+        fail_calls.set(fail_calls.get() + 1);
+        false
+    }));
+    assert!(!failed.get_or_probe(|| {
+        fail_calls.set(fail_calls.get() + 1);
+        true
+    }));
+    assert_eq!(fail_calls.get(), 1);
+
+    // Marking unavailable before any probe avoids probing altogether.
+    let pre_marked = overlay::MountProbeCache::new();
+    pre_marked.mark_unavailable();
+    assert!(!pre_marked.get_or_probe(|| panic!("probe must not run after mark_unavailable")));
+}
+
+#[test]
+fn overlay_environment_mount_errors_are_classified() {
+    for env_err in [
+        "fuse-overlayfs failed: fusermount3: mount failed: Operation not permitted",
+        "fuse-overlayfs failed: fuse-overlayfs: cannot mount: Operation not permitted",
+        "fuse-overlayfs failed: fuse: failed to open /dev/fuse: Permission denied",
+        "fuse-overlayfs failed: fuse: device not found, try 'modprobe fuse' first",
+    ] {
+        assert!(overlay::is_environment_mount_error(env_err), "{env_err}");
+    }
+    for other_err in [
+        "mods are already mounted over /games/Skyrim",
+        "a folder name holds a character fuse-overlayfs can't take",
+        "fuse-overlayfs failed: No such file or directory",
+        "fuse-overlayfs failed: Device or resource busy",
+    ] {
+        assert!(
+            !overlay::is_environment_mount_error(other_err),
+            "{other_err}"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn overlay_probe_cleans_up_temp_dirs_on_success_and_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mount_tool = Path::new("/fake/fuse-overlayfs");
+    let unmount_tool = Path::new("/fake/fusermount3");
+
+    // Failed mount returns false, skips unmount, and leaves no temp dirs behind.
+    let mut calls: Vec<(PathBuf, Vec<String>)> = Vec::new();
+    let ok = overlay::probe_mount_in(
+        mount_tool,
+        unmount_tool,
+        tmp.path(),
+        |prog, args| {
+            calls.push((
+                prog.to_path_buf(),
+                args.iter()
+                    .map(|a| a.to_string_lossy().into_owned())
+                    .collect(),
+            ));
+            false
+        },
+        |_| false,
+    );
+    assert!(!ok);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, mount_tool);
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+
+    // Successful mount verifies mount state, unmounts cleanly, and removes temp dirs.
+    let mut calls: Vec<(PathBuf, Vec<String>)> = Vec::new();
+    let mounted = std::cell::Cell::new(false);
+    let ok = overlay::probe_mount_in(
+        mount_tool,
+        unmount_tool,
+        tmp.path(),
+        |prog, args| {
+            let argv: Vec<String> = args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            if prog == mount_tool {
+                assert_eq!(argv.len(), 3);
+                assert_eq!(argv[0], "-o");
+                assert!(argv[1].contains("lowerdir="));
+                assert!(argv[1].contains(",upperdir="));
+                assert!(argv[1].contains(",workdir="));
+                mounted.set(true);
+            } else if prog == unmount_tool {
+                assert_eq!(argv[0], "-u");
+                mounted.set(false);
+            }
+            calls.push((prog.to_path_buf(), argv));
+            true
+        },
+        |_| mounted.get(),
+    );
+    assert!(ok);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].0, mount_tool);
+    assert_eq!(calls[1].0, unmount_tool);
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+
+    // If `-u` leaves the probe mounted, falls back to `-uz` and cleans up.
+    let mut calls: Vec<(PathBuf, Vec<String>)> = Vec::new();
+    let mounted = std::cell::Cell::new(false);
+    let ok = overlay::probe_mount_in(
+        mount_tool,
+        unmount_tool,
+        tmp.path(),
+        |prog, args| {
+            let argv: Vec<String> = args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            if prog == mount_tool {
+                mounted.set(true);
+            } else if prog == unmount_tool && argv[0] == "-uz" {
+                mounted.set(false);
+            }
+            calls.push((prog.to_path_buf(), argv));
+            true
+        },
+        |_| mounted.get(),
+    );
+    assert!(ok);
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[1].1[0], "-u");
+    assert_eq!(calls[2].1[0], "-uz");
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+
+    // Nonexistent binary returns false and leaves no temp dirs behind.
+    let ok = overlay::probe_mount_in(
+        Path::new("/nonexistent/irori-missing-fuse-overlayfs"),
+        unmount_tool,
+        tmp.path(),
+        |prog, args| {
+            std::process::Command::new(prog)
+                .args(args)
+                .output()
+                .is_ok_and(|o| o.status.success())
+        },
+        |_| false,
+    );
+    assert!(!ok);
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+}
+
 /// Mounts a real overlay; needs `fuse-overlayfs` and `/dev/fuse`.
 #[tokio::test]
 #[ignore]

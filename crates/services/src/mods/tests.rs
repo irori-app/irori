@@ -1,0 +1,67 @@
+use super::*;
+
+#[test]
+fn proxy_dlls_join_the_users_overrides() {
+    let mut env = std::collections::BTreeMap::new();
+    env.insert(
+        "WINEDLLOVERRIDES".to_string(),
+        "winhttp=b;d3d11=n".to_string(),
+    );
+    add_proxy_overrides(&["dinput8".into(), "winhttp".into()], &mut env);
+    assert_eq!(env["WINEDLLOVERRIDES"], "d3d11=n;dinput8=n,b;winhttp=n,b");
+    let mut empty = std::collections::BTreeMap::new();
+    add_proxy_overrides(&[], &mut empty);
+    assert!(empty.is_empty());
+}
+
+#[test]
+fn script_extender_loaders_are_found_in_the_game_or_a_mod() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mods = vec![("skse".to_string(), vec!["SKSE64_Loader.exe".to_string()])];
+    assert_eq!(
+        find_loader(tmp.path(), &mods, "skse64_loader.exe").as_deref(),
+        Some("SKSE64_Loader.exe")
+    );
+    std::fs::write(tmp.path().join("skse64_loader.EXE"), b"MZ").unwrap();
+    assert_eq!(
+        find_loader(tmp.path(), &mods, "skse64_loader.exe").as_deref(),
+        Some("skse64_loader.EXE")
+    );
+    assert_eq!(find_loader(tmp.path(), &[], "f4se_loader.exe"), None);
+}
+
+#[test]
+fn nexus_domains_come_from_choice_mods_or_title() {
+    let mut list = ModList::default();
+    assert_eq!(nexus_domain_of(&list, "Stardew Valley"), "stardewvalley");
+    list.mods.push(ModEntry {
+        source: ModSource::Nexus {
+            domain: "skyrimspecialedition".into(),
+            mod_id: 1,
+            file_id: 2,
+        },
+        ..new_entry(
+            "SkyUI".into(),
+            None,
+            ModSource::Archive {
+                file_name: String::new(),
+            },
+        )
+    });
+    assert_eq!(
+        nexus_domain_of(&list, "The Elder Scrolls V: Skyrim Special Edition"),
+        "skyrimspecialedition"
+    );
+    list.nexus_domain = Some("skyrim".into());
+    assert_eq!(nexus_domain_of(&list, "x"), "skyrim");
+}
+
+#[test]
+fn archive_names_drop_nexus_suffixes() {
+    assert_eq!(
+        name_from_archive("SkyUI_5_2_SE-12604-5-2SE-1572000000.7z"),
+        "SkyUI 5 2 SE"
+    );
+    assert_eq!(name_from_archive("Better-Bags-1.2.zip"), "Better-Bags-1.2");
+    assert_eq!(name_from_archive(".zip"), "Mod");
+}

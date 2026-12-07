@@ -411,6 +411,25 @@ fn reads_bubblewrap_versions() {
 }
 
 #[test]
+fn probe_command_uses_posix_shell_instead_of_bin_true() {
+    let spec = probe_args(Path::new("/run/current-system/sw/bin/bwrap"));
+    assert_eq!(spec.program, Path::new("/run/current-system/sw/bin/bwrap"));
+    let argv: Vec<String> = spec
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert!(has(
+        &argv,
+        &["--unshare-pid", "--unshare-net", "--die-with-parent"]
+    ));
+    assert!(has(&argv, &["--ro-bind", "/", "/", "--proc", "/proc"]));
+    assert!(!argv.iter().any(|a| a.ends_with("/true")));
+    let dashes = pos(&argv, &["--"]);
+    assert_eq!(&argv[dashes + 1..], ["/bin/sh", "-c", ""]);
+}
+
+#[test]
 fn detects_root_entries_and_devices() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("usr")).unwrap();
