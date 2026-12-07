@@ -584,6 +584,12 @@ impl SettingsForm {
                 let view = cx.new(|cx| FontPicker::new(window, cx));
                 self.panels.insert(spec.path, view.into());
             }
+            CustomKind::PrefixProfile => {
+                let target = self.target.clone();
+                let view = cx
+                    .new(|cx| crate::prefix_profiles::PrefixProfilePicker::new(target, window, cx));
+                self.panels.insert(spec.path, view.into());
+            }
             CustomKind::FontSize | CustomKind::Percent => {
                 let (min, max, step) = match kind {
                     CustomKind::FontSize => (12., 24., 1.),

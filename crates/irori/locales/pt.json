@@ -345,5 +345,6 @@
   "shell.crash_toast.title": "{title} fechou inesperadamente",
   "shell.crash_toast.unknown": "O jogo terminou inesperadamente. Clique para ver o registo.",
   "shell.crash_toast.unknown_code": "Terminou com o código {code}. Clique para ver o registo.",
-  "shell.crash_toast.wineserver": "O wineserver de outra versão do Wine ainda está em execução neste prefixo."
+  "shell.crash_toast.wineserver": "O wineserver de outra versão do Wine ainda está em execução neste prefixo.",
+  "shell.crash_toast.action_gaming_profile": "Aplicar perfil Gaming"
 }

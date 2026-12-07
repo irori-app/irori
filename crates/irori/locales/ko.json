@@ -345,5 +345,6 @@
   "shell.crash_toast.title": "{title}이(가) 예기치 않게 종료되었습니다",
   "shell.crash_toast.unknown": "게임이 예기치 않게 종료되었습니다. 클릭하여 로그를 확인하세요.",
   "shell.crash_toast.unknown_code": "종료 코드 {code}(으)로 종료되었습니다. 클릭하여 로그를 확인하세요.",
-  "shell.crash_toast.wineserver": "이 프리픽스에서 다른 Wine 버전의 wineserver가 아직 실행 중입니다."
+  "shell.crash_toast.wineserver": "이 프리픽스에서 다른 Wine 버전의 wineserver가 아직 실행 중입니다.",
+  "shell.crash_toast.action_gaming_profile": "Gaming 프로필 적용"
 }

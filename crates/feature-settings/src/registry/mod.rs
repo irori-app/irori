@@ -22,6 +22,7 @@ mod fields_general;
 mod fields_gpu;
 mod fields_launch;
 mod fields_runtime;
+mod fields_wine;
 mod options;
 mod primitives;
 mod types;
@@ -42,6 +43,7 @@ const SECTIONS: &[&[FieldSpec]] = &[
     fields_controller::FIELDS,
     fields_app::APPEARANCE,
     fields_app::ADVANCED,
+    fields_wine::FIELDS,
     fields_runtime::FIELDS,
     fields_gpu::FIELDS,
     fields_launch::FIELDS,

@@ -345,5 +345,6 @@
   "shell.crash_toast.title": "{title} beklenmedik şekilde kapandı",
   "shell.crash_toast.unknown": "Oyun beklenmedik şekilde kapandı. Günlüğü incelemek için tıklayın.",
   "shell.crash_toast.unknown_code": "{code} koduyla çıktı. Günlüğü incelemek için tıklayın.",
-  "shell.crash_toast.wineserver": "Bu önek için başka bir Wine sürümünün wineserver işlemi hâlâ çalışıyor."
+  "shell.crash_toast.wineserver": "Bu önek için başka bir Wine sürümünün wineserver işlemi hâlâ çalışıyor.",
+  "shell.crash_toast.action_gaming_profile": "Gaming profilini uygula"
 }

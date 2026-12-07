@@ -9,6 +9,8 @@ use super::deps::{
     self, MissingDep, VCRUN_140, missing_native_libs, native_lib_command, protontricks_command,
     verb_display_name, windows_redist_for_dll,
 };
+use super::distro::family;
+pub use super::distro::{GpuVendor, distro_ids, vulkan_driver_command};
 pub use super::hints::*;
 use super::pe::PeInfo;
 
@@ -54,6 +56,9 @@ pub enum Detail {
 pub enum Fix {
     /// Install these winetricks verbs in the game's prefix, then try again.
     Winetricks(Vec<&'static str>),
+    /// Apply the built-in Gaming Winetricks profile to the game's prefix when
+    /// multiple common Windows runtimes/DLLs are missing.
+    ApplyGamingProfile,
     /// Copy the command that installs `protontricks` on this distro when a
     /// Steam game needs prefix verbs and `protontricks` is missing.
     InstallProtontricks(String),
@@ -98,6 +103,7 @@ impl Fix {
     pub fn key(&self) -> String {
         match self {
             Fix::Winetricks(verbs) => format!("winetricks:{}", verbs.join(",")),
+            Fix::ApplyGamingProfile => "apply-gaming-profile".into(),
             Fix::InstallProtontricks(_) => "install-protontricks".into(),
             Fix::OpenRedistUrl { url, .. } => format!("redist:{url}"),
             Fix::NativeLibraryCommand(_) => "native-lib-cmd".into(),
@@ -122,6 +128,7 @@ impl Fix {
         matches!(
             self,
             Fix::Winetricks(_)
+                | Fix::ApplyGamingProfile
                 | Fix::AntiCheatRuntimes
                 | Fix::VerifyFiles
                 | Fix::ClearTargetExe
@@ -695,6 +702,21 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
             });
         }
     }
+    let missing_gaming_verbs = missing_deps
+        .iter()
+        .filter(|d| {
+            !d.already_installed && irori_core::prefix_profiles::is_gaming_profile_verb(d.verb)
+        })
+        .count();
+    if ctx.needs_wine && !ctx.steam_protontricks_missing && missing_gaming_verbs >= 2 {
+        let fix = Fix::ApplyGamingProfile;
+        if !fixes.iter().any(|o| o.fix == fix) {
+            fixes.push(OfferedFix {
+                tried: tried.contains(&fix.key()),
+                fix,
+            });
+        }
+    }
     fixes.sort_by_key(|o| o.tried);
     Diagnosis {
         exit_code: facts.exit_code,
@@ -703,131 +725,4 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
         fixes,
         missing_deps,
     }
-}
-
-/// Graphics vendors a Vulkan driver is chosen for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GpuVendor {
-    Amd,
-    Intel,
-    Nvidia,
-}
-
-impl GpuVendor {
-    /// The vendor of a PCI vendor id (`1002`, `8086`, `10de`).
-    pub fn from_pci(id: &str) -> Option<Self> {
-        match id
-            .trim()
-            .trim_start_matches("0x")
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "1002" => Some(Self::Amd),
-            "8086" => Some(Self::Intel),
-            "10de" => Some(Self::Nvidia),
-            _ => None,
-        }
-    }
-}
-
-/// The distribution families whose package names are known.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Family {
-    Arch,
-    Debian,
-    Ubuntu,
-    Fedora,
-    Suse,
-}
-
-/// An os-release document's `ID` and `ID_LIKE`, lower case, `ID` first.
-pub fn distro_ids(os_release: &str) -> Vec<String> {
-    let value = |key: &str| {
-        os_release.lines().find_map(|l| {
-            let v = l.trim().strip_prefix(key)?.strip_prefix('=')?;
-            Some(v.trim().trim_matches(['"', '\'']).to_ascii_lowercase())
-        })
-    };
-    let mut ids: Vec<String> = Vec::new();
-    for v in [value("ID"), value("ID_LIKE")].into_iter().flatten() {
-        for id in v.split_whitespace() {
-            if !ids.iter().any(|i| i == id) {
-                ids.push(id.to_string());
-            }
-        }
-    }
-    ids
-}
-
-fn family(ids: &[String]) -> Option<Family> {
-    // Image-based systems (SteamOS, Bazzite, Silverblue) ship their drivers
-    // and install packages differently, so no command is offered there.
-    const IMAGE_BASED: &[&str] = &["steamos", "bazzite", "silverblue", "kinoite", "nixos"];
-    if ids.iter().any(|i| IMAGE_BASED.contains(&i.as_str())) {
-        return None;
-    }
-    ids.iter().find_map(|id| match id.as_str() {
-        "arch" | "manjaro" | "endeavouros" | "cachyos" | "garuda" => Some(Family::Arch),
-        "ubuntu" | "pop" | "linuxmint" | "elementary" | "zorin" => Some(Family::Ubuntu),
-        "debian" => Some(Family::Debian),
-        "fedora" | "nobara" | "ultramarine" => Some(Family::Fedora),
-        "suse" | "opensuse" | "opensuse-tumbleweed" | "opensuse-leap" => Some(Family::Suse),
-        _ => None,
-    })
-}
-
-/// The command that installs the 64- and 32-bit Vulkan drivers for `vendors`
-/// on the distribution `ids` names ([`distro_ids`]); `None` when the
-/// distribution or a GPU isn't one whose packages are known. Irori shows it
-/// to copy and never runs it.
-pub fn vulkan_driver_command(ids: &[String], vendors: &[GpuVendor]) -> Option<String> {
-    let family = family(ids)?;
-    if vendors.is_empty() {
-        return None;
-    }
-    let mut packages: Vec<&str> = Vec::new();
-    let mut add = |names: &[&'static str]| {
-        for n in names {
-            if !packages.contains(n) {
-                packages.push(n);
-            }
-        }
-    };
-    for vendor in vendors {
-        match (family, vendor) {
-            (Family::Arch, GpuVendor::Amd) => add(&["vulkan-radeon", "lib32-vulkan-radeon"]),
-            (Family::Arch, GpuVendor::Intel) => add(&["vulkan-intel", "lib32-vulkan-intel"]),
-            (Family::Arch, GpuVendor::Nvidia) => add(&["nvidia-utils", "lib32-nvidia-utils"]),
-            (Family::Debian | Family::Ubuntu, GpuVendor::Amd | GpuVendor::Intel) => {
-                add(&["mesa-vulkan-drivers", "mesa-vulkan-drivers:i386"])
-            }
-            // Ubuntu picks the NVIDIA driver itself; Debian's carries its
-            // Vulkan driver in a package of its own.
-            (Family::Ubuntu, GpuVendor::Nvidia) => {
-                return Some("sudo ubuntu-drivers install".into());
-            }
-            (Family::Debian, GpuVendor::Nvidia) => add(&["nvidia-driver", "nvidia-vulkan-icd"]),
-            (Family::Fedora, GpuVendor::Amd | GpuVendor::Intel) => {
-                add(&["mesa-vulkan-drivers", "mesa-vulkan-drivers.i686"])
-            }
-            // From RPM Fusion, which Fedora's NVIDIA driver comes from.
-            (Family::Fedora, GpuVendor::Nvidia) => {
-                add(&["akmod-nvidia", "xorg-x11-drv-nvidia-libs.i686"])
-            }
-            (Family::Suse, GpuVendor::Amd) => add(&["libvulkan_radeon", "libvulkan_radeon-32bit"]),
-            (Family::Suse, GpuVendor::Intel) => add(&["libvulkan_intel", "libvulkan_intel-32bit"]),
-            (Family::Suse, GpuVendor::Nvidia) => return None,
-        }
-    }
-    let list = packages.join(" ");
-    Some(match family {
-        Family::Arch => format!("sudo pacman -S --needed {list}"),
-        Family::Debian | Family::Ubuntu => {
-            format!(
-                "sudo dpkg --add-architecture i386 && sudo apt update && sudo apt install {list}"
-            )
-        }
-        Family::Fedora => format!("sudo dnf install {list}"),
-        Family::Suse => format!("sudo zypper install {list}"),
-    })
 }

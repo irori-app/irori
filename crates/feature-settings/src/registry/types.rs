@@ -45,6 +45,8 @@ pub enum CustomKind {
     TrayIcon,
     /// Per-game controller remap profile selector (follow global / off / named profile).
     ControllerProfile,
+    /// Winetricks prefix profile selector (`None | Gaming | Custom…`).
+    PrefixProfile,
 }
 
 /// Rows rendered by a self-contained panel (status plus actions) instead of

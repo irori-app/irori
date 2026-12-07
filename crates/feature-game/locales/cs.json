@@ -1119,5 +1119,6 @@
   "game.launch_problem.fix.protontricks": "Zkopírovat příkaz pro instalaci protontricks",
   "game.launch_problem.fix.redist_url": "Stáhnout {name}",
   "game.launch_problem.hint.missing_native_libs": "Chybějící systémové knihovny: {libs}",
-  "game.mods.browse_store": "Procházet obchod s módy"
+  "game.mods.browse_store": "Procházet obchod s módy",
+  "game.launch_problem.fix.apply_gaming_profile": "Použít herní profil"
 }

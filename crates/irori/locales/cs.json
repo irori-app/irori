@@ -345,5 +345,6 @@
   "shell.crash_toast.title": "Aplikace {title} se neočekávaně ukončila",
   "shell.crash_toast.unknown": "Hra se neočekávaně ukončila. Kliknutím zobrazíte protokol.",
   "shell.crash_toast.unknown_code": "Ukončeno s kódem {code}. Kliknutím zobrazíte protokol.",
-  "shell.crash_toast.wineserver": "Pro tento prefix stále běží wineserver z jiné verze Wine."
+  "shell.crash_toast.wineserver": "Pro tento prefix stále běží wineserver z jiné verze Wine.",
+  "shell.crash_toast.action_gaming_profile": "Použít herní profil"
 }

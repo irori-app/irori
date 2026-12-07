@@ -224,7 +224,8 @@ fn the_program_s_imports_are_worth_checking_when_the_log_says_nothing() {
         offered(&d),
         [
             Fix::Winetricks(vec!["vcrun2022", "d3dcompiler_47"]),
-            Fix::Winetricks(vec!["dotnet48"])
+            Fix::Winetricks(vec!["dotnet48"]),
+            Fix::ApplyGamingProfile,
         ]
     );
 
@@ -241,6 +242,36 @@ fn the_program_s_imports_are_worth_checking_when_the_log_says_nothing() {
     f.installed_verbs.clear();
     f.lines = vec!["err:vulkan:wine_vk_init Failed to load Vulkan".into()];
     assert_eq!(hints(&diagnose(&f, &HashSet::new())), [LaunchHint::Vulkan]);
+}
+
+#[test]
+fn multiple_missing_gaming_runtimes_offer_apply_gaming_profile() {
+    let log = [
+        "0024:err:module:import_dll Library d3dx9_43.dll not found",
+        "0024:err:module:import_dll Library XAudio2_7.dll not found",
+    ];
+    let mut f = facts(&log);
+    f.context = wine();
+    let d = diagnose(&f, &HashSet::new());
+    assert!(
+        offered(&d).contains(&Fix::ApplyGamingProfile),
+        "expected ApplyGamingProfile when >= 2 gaming runtimes are missing: {:?}",
+        offered(&d)
+    );
+
+    // If one is already installed, only one remains missing, so Gaming profile is not offered.
+    f.installed_verbs = vec!["d3dx9".into()];
+    let d = diagnose(&f, &HashSet::new());
+    assert!(
+        !offered(&d).contains(&Fix::ApplyGamingProfile),
+        "single remaining missing verb should not offer full Gaming profile: {:?}",
+        offered(&d)
+    );
+
+    // Native games never get Gaming profile.
+    f.installed_verbs.clear();
+    f.context.needs_wine = false;
+    assert!(!offered(&diagnose(&f, &HashSet::new())).contains(&Fix::ApplyGamingProfile));
 }
 
 #[test]

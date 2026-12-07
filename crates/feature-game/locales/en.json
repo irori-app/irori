@@ -395,6 +395,7 @@
   "game.launch_problem.hint.crash": "The game crashed. The line below is the error it wrote; the full log has the details to share when asking for help.",
   "game.launch_problem.fixes": "Fix it",
   "game.launch_problem.fix.winetricks": "Install {verbs} and try again",
+  "game.launch_problem.fix.apply_gaming_profile": "Apply Gaming profile",
   "game.launch_problem.fix.anticheat": "Turn on the anti-cheat runtimes and try again",
   "game.launch_problem.fix.verify": "Verify files",
   "game.launch_problem.fix.target_exe": "Start the game’s own executable",

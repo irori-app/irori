@@ -345,5 +345,6 @@
   "shell.crash_toast.title": "{title} wurde unerwartet beendet",
   "shell.crash_toast.unknown": "Das Spiel wurde unerwartet beendet. Klicke, um das Protokoll zu prüfen.",
   "shell.crash_toast.unknown_code": "Mit Code {code} beendet. Klicke, um das Protokoll zu prüfen.",
-  "shell.crash_toast.wineserver": "Ein wineserver einer anderen Wine-Version läuft noch für dieses Präfix."
+  "shell.crash_toast.wineserver": "Ein wineserver einer anderen Wine-Version läuft noch für dieses Präfix.",
+  "shell.crash_toast.action_gaming_profile": "Gaming-Profil anwenden"
 }

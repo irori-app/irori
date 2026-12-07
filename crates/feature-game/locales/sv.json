@@ -1119,5 +1119,6 @@
   "game.launch_problem.fix.protontricks": "Kopiera installationskommando för protontricks",
   "game.launch_problem.fix.redist_url": "Ladda ner {name}",
   "game.launch_problem.hint.missing_native_libs": "Saknade systembibliotek: {libs}",
-  "game.mods.browse_store": "Bläddra i Mod-butiken"
+  "game.mods.browse_store": "Bläddra i Mod-butiken",
+  "game.launch_problem.fix.apply_gaming_profile": "Tillämpa Gaming-profil"
 }

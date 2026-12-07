@@ -1119,5 +1119,6 @@
   "game.launch_problem.fix.protontricks": "Копіювати команду встановлення protontricks",
   "game.launch_problem.fix.redist_url": "Завантажити {name}",
   "game.launch_problem.hint.missing_native_libs": "Відсутні системні бібліотеки: {libs}",
-  "game.mods.browse_store": "Відкрити каталог модів"
+  "game.mods.browse_store": "Відкрити каталог модів",
+  "game.launch_problem.fix.apply_gaming_profile": "Застосувати профіль Gaming"
 }

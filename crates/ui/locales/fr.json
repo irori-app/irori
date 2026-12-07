@@ -533,5 +533,6 @@
   "ui.steam_switch.open_steam": "Ouvrir Steam",
   "ui.steam_switch.remember_body": "Connectez-vous une fois à ce compte dans Steam avec « Mémoriser mon mot de passe » coché pour changer de compte automatiquement.",
   "ui.steam_switch.remember_body_named": "« {name} » n’a pas « Mémoriser mon mot de passe » coché dans Steam. Ouvrez Steam et connectez-vous avec « Mémoriser mon mot de passe » coché pour changer de compte automatiquement.",
-  "ui.steam_switch.title": "Impossible de changer de compte Steam"
+  "ui.steam_switch.title": "Impossible de changer de compte Steam",
+  "ui.logs.fix_apply_gaming_profile": "Appliquer le profil Gaming"
 }

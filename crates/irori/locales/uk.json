@@ -345,5 +345,6 @@
   "shell.crash_toast.title": "{title} несподівано закрилася",
   "shell.crash_toast.unknown": "Гра несподівано завершила роботу. Натисніть, щоб переглянути журнал.",
   "shell.crash_toast.unknown_code": "Завершено з кодом {code}. Натисніть, щоб переглянути журнал.",
-  "shell.crash_toast.wineserver": "Для цього префікса досі працює wineserver іншої версії Wine."
+  "shell.crash_toast.wineserver": "Для цього префікса досі працює wineserver іншої версії Wine.",
+  "shell.crash_toast.action_gaming_profile": "Застосувати профіль Gaming"
 }

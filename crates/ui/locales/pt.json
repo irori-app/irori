@@ -533,5 +533,6 @@
   "ui.steam_switch.open_steam": "Abrir Steam",
   "ui.steam_switch.remember_body": "Inicie sessão uma vez nesta conta no Steam com «Memorizar palavra-passe» marcado para alternar de conta automaticamente.",
   "ui.steam_switch.remember_body_named": "«{name}» não tem «Memorizar palavra-passe» marcado no Steam. Abra o Steam e inicie sessão com «Memorizar palavra-passe» marcado para alternar de conta automaticamente.",
-  "ui.steam_switch.title": "Não foi possível alternar contas Steam"
+  "ui.steam_switch.title": "Não foi possível alternar contas Steam",
+  "ui.logs.fix_apply_gaming_profile": "Aplicar perfil Gaming"
 }

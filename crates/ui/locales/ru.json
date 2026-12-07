@@ -533,5 +533,6 @@
   "ui.steam_switch.open_steam": "Открыть Steam",
   "ui.steam_switch.remember_body": "Войдите в этот аккаунт один раз в Steam с включённым «Запомнить пароль», чтобы переключать аккаунты автоматически.",
   "ui.steam_switch.remember_body_named": "Для «{name}» в Steam не включён параметр «Запомнить пароль». Откройте Steam и войдите с включённым «Запомнить пароль», чтобы переключать аккаунты автоматически.",
-  "ui.steam_switch.title": "Не удалось переключить аккаунты Steam"
+  "ui.steam_switch.title": "Не удалось переключить аккаунты Steam",
+  "ui.logs.fix_apply_gaming_profile": "Применить профиль Gaming"
 }

@@ -533,5 +533,6 @@
   "ui.steam_switch.open_steam": "Otwórz Steam",
   "ui.steam_switch.remember_body": "Zaloguj się raz na to konto w Steam z zaznaczoną opcją „Zapamiętaj hasło”, aby przełączać konta automatycznie.",
   "ui.steam_switch.remember_body_named": "Konto „{name}” nie ma zaznaczonej opcji „Zapamiętaj hasło” w Steam. Otwórz Steam i zaloguj się z zaznaczoną opcją „Zapamiętaj hasło”, aby przełączać konta automatycznie.",
-  "ui.steam_switch.title": "Nie udało się przełączyć kont Steam"
+  "ui.steam_switch.title": "Nie udało się przełączyć kont Steam",
+  "ui.logs.fix_apply_gaming_profile": "Zastosuj profil Gaming"
 }

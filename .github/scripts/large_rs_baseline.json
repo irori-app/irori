@@ -130,7 +130,6 @@
   "crates/store-xbox/src/lib.rs": 1536,
   "crates/store-zoom/src/extract.rs": 1062,
   "crates/store-zoom/src/install.rs": 1039,
-  "crates/troubleshoot/src/analysis.rs": 833,
   "crates/ui/src/art.rs": 1019,
   "crates/ui/src/categories.rs": 847,
   "crates/ui/src/components/color_wheel.rs": 1115,
