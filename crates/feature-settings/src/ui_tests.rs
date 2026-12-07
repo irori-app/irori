@@ -1829,6 +1829,8 @@ fn game_settings_search_surfaces_non_form_pages(cx: &mut TestAppContext) {
             view.update(cx, |v, cx| v.set_section("wine", window, cx));
             let search = view.read(cx).search_input();
             search.read(cx).focus_handle(cx).focus(window, cx);
+            window.refresh();
+            let _ = window.draw(cx);
         })
         .unwrap();
         vcx.simulate_input(query);
@@ -1838,9 +1840,10 @@ fn game_settings_search_surfaces_non_form_pages(cx: &mut TestAppContext) {
             let _ = window.draw(cx);
         })
         .unwrap();
+        let actual = vcx.read(|cx| view.read(cx).search_input().read(cx).value().to_string());
         assert!(
             vcx.debug_bounds(selector).is_some(),
-            "expected {selector} in GameSettingsView search for {query:?}"
+            "expected {selector} in GameSettingsView search for {query:?} (search input={actual:?})"
         );
     }
 }
