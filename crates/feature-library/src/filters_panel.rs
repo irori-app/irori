@@ -903,20 +903,7 @@ impl FiltersPanel {
                         (locked && v != HiddenMode::Hide).then_some(IconName::Lock),
                         label,
                         shown == v,
-                        move |window, cx| {
-                            if v == HiddenMode::Hide || !hidden_lock::locked(cx) {
-                                model.update(cx, |m, cx| m.update(move |f| f.hidden = v, cx));
-                                return;
-                            }
-                            let model = model.clone();
-                            hidden_lock::open_unlock_dialog(
-                                std::rc::Rc::new(move |_, cx| {
-                                    model.update(cx, |m, cx| m.update(|f| f.hidden = v, cx))
-                                }),
-                                window,
-                                cx,
-                            );
-                        },
+                        move |window, cx| crate::apply_hidden_mode(model.clone(), v, window, cx),
                     )
                 }),
                 cx,

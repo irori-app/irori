@@ -25,27 +25,34 @@ use super::view::Host;
 use super::view::{Row, state_label};
 use crate::actions;
 
-/// The window command a palette row also has a key for.
-fn shortcut(target: &PaletteTarget) -> Option<Box<dyn Action>> {
+/// The command a palette row also has a key for, with the key context it is
+/// bound in (`None` for window-level commands in the active focus stack).
+pub(super) fn shortcut(target: &PaletteTarget) -> Option<(Box<dyn Action>, Option<&'static str>)> {
+    use irori_library::{HiddenMode, LIBRARY_CONTEXT};
     use irori_ui::Route;
+    let shell = |action: Box<dyn Action>| (action, None);
     Some(match target {
-        PaletteTarget::Route(Route::Library) => Box::new(actions::GoLibrary),
-        PaletteTarget::Route(Route::Downloads) => Box::new(actions::GoDownloads),
-        PaletteTarget::Route(Route::Stores) => Box::new(actions::GoStores),
-        PaletteTarget::Route(Route::Stats) => Box::new(actions::GoStats),
-        PaletteTarget::Route(Route::WineManager) => Box::new(actions::GoWine),
-        PaletteTarget::Route(Route::Emulators) => Box::new(actions::GoEmulators),
+        PaletteTarget::Route(Route::Library) => shell(Box::new(actions::GoLibrary)),
+        PaletteTarget::Route(Route::Downloads) => shell(Box::new(actions::GoDownloads)),
+        PaletteTarget::Route(Route::Stores) => shell(Box::new(actions::GoStores)),
+        PaletteTarget::Route(Route::Stats) => shell(Box::new(actions::GoStats)),
+        PaletteTarget::Route(Route::WineManager) => shell(Box::new(actions::GoWine)),
+        PaletteTarget::Route(Route::Emulators) => shell(Box::new(actions::GoEmulators)),
         PaletteTarget::Route(Route::Settings(sec)) if sec.as_ref() == "general" => {
-            Box::new(actions::GoSettings)
+            shell(Box::new(actions::GoSettings))
         }
-        PaletteTarget::Route(Route::BigPicture) => Box::new(actions::EnterBigPicture),
-        PaletteTarget::ToggleSidebar => Box::new(actions::ToggleSidebar),
-        PaletteTarget::ToggleFullscreen => Box::new(actions::ToggleFullscreen),
-        PaletteTarget::Refresh => Box::new(actions::RefreshLibrary),
-        PaletteTarget::Random => Box::new(actions::PickRandomGame),
-        PaletteTarget::InterfaceSize(SizeStep::Larger) => Box::new(actions::ZoomIn),
-        PaletteTarget::InterfaceSize(SizeStep::Smaller) => Box::new(actions::ZoomOut),
-        PaletteTarget::InterfaceSize(SizeStep::Reset) => Box::new(actions::ResetZoom),
+        PaletteTarget::Route(Route::BigPicture) => shell(Box::new(actions::EnterBigPicture)),
+        PaletteTarget::ToggleSidebar => shell(Box::new(actions::ToggleSidebar)),
+        PaletteTarget::ToggleFullscreen => shell(Box::new(actions::ToggleFullscreen)),
+        PaletteTarget::Refresh => shell(Box::new(actions::RefreshLibrary)),
+        PaletteTarget::Random => shell(Box::new(actions::PickRandomGame)),
+        PaletteTarget::InterfaceSize(SizeStep::Larger) => shell(Box::new(actions::ZoomIn)),
+        PaletteTarget::InterfaceSize(SizeStep::Smaller) => shell(Box::new(actions::ZoomOut)),
+        PaletteTarget::InterfaceSize(SizeStep::Reset) => shell(Box::new(actions::ResetZoom)),
+        PaletteTarget::Hidden(HiddenMode::Show | HiddenMode::Hide) => (
+            Box::new(irori_library::ToggleHiddenGames),
+            Some(LIBRARY_CONTEXT),
+        ),
         _ => return None,
     })
 }
@@ -179,8 +186,8 @@ impl PreviewPane {
 
     fn command(&self, row: &Row, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
-        let key =
-            shortcut(&row.target).and_then(|a| Kbd::binding_for_action(a.as_ref(), None, window));
+        let key = shortcut(&row.target)
+            .and_then(|(a, ctx)| Kbd::binding_for_action(a.as_ref(), ctx, window));
         let current_value = row
             .setting_path
             .and_then(|path| irori_settings::search_catalog::current_value_preview(path, cx));

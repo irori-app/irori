@@ -5048,3 +5048,128 @@ fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut Tes
         "expected header actions in top tabs row when top section is off: {disabled_actions:?}"
     );
 }
+
+#[gpui_kit::test]
+fn ctrl_h_toggles_hidden_games_and_respects_pin_lock(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+
+    let backend = start(cx);
+    let hidden_game = GameId::new(Runner::Gog, "3");
+    backend.userdata.set_hidden(&hidden_game, true);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !cx.read(|cx| {
+        models(cx)
+            .library
+            .read(cx)
+            .user
+            .hidden
+            .contains(&hidden_game.key())
+    }) {
+        assert!(
+            Instant::now() < deadline,
+            "hidden game update never arrived"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let titles = |cx: &mut TestAppContext| -> Vec<String> {
+        cx.read(|cx| {
+            view.read(cx)
+                .visible_games()
+                .iter()
+                .map(|g| g.title.clone())
+                .collect()
+        })
+    };
+
+    draw(cx);
+    cx.update_window(window, |_, window, cx| {
+        view.read(cx).grid_focus_handle().focus(window, cx);
+    })
+    .unwrap();
+    draw(cx);
+
+    // Hidden games are excluded by default.
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Hide));
+    assert!(!titles(cx).contains(&"Hades".to_string()));
+
+    // Ctrl+H reveals hidden games alongside the rest of the library.
+    cx.simulate_keystrokes(window, "ctrl-h");
+    draw(cx);
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Show));
+    assert!(titles(cx).contains(&"Hades".to_string()));
+    assert!(titles(cx).contains(&"Alan Wake".to_string()));
+
+    // Ctrl+H again hides them immediately.
+    cx.simulate_keystrokes(window, "ctrl-h");
+    draw(cx);
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Hide));
+    assert!(!titles(cx).contains(&"Hades".to_string()));
+
+    // From Only hidden, Ctrl+H also returns directly to Hide.
+    cx.update_window(window, |_, window, cx| {
+        crate::set_hidden_mode(crate::HiddenMode::Only, window, cx);
+    })
+    .unwrap();
+    draw(cx);
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Only));
+    assert_eq!(titles(cx), ["Hades"]);
+
+    cx.simulate_keystrokes(window, "ctrl-h");
+    draw(cx);
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Hide));
+    assert!(!titles(cx).contains(&"Hades".to_string()));
+
+    // When a PIN locks hidden games, Ctrl+H opens the unlock dialog instead
+    // of revealing them.
+    backend
+        .set_hidden_pin(None, Some("1234"))
+        .expect("PIN saved");
+    backend.lock_hidden();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !cx.read(irori_ui::hidden_lock::locked) {
+        assert!(Instant::now() < deadline, "hidden lock never arrived");
+        std::thread::sleep(Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+    draw(cx);
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Hide));
+    assert!(
+        !cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
+            .unwrap()
+    );
+
+    cx.simulate_keystrokes(window, "ctrl-h");
+    draw(cx);
+    assert!(
+        cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
+            .unwrap(),
+        "Ctrl+H must prompt for the PIN when hidden games are locked"
+    );
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Hide));
+    assert!(!titles(cx).contains(&"Hades".to_string()));
+}
