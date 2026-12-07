@@ -546,6 +546,17 @@ impl Store for ItchStore {
         let dir = self
             .base_dir(request)
             .join(irori_core::paths::sanitize(game.title.trim()));
+        if let Some(installer) = request.installer.as_deref() {
+            return Box::pin(self.run_offline_install(
+                app_name,
+                &game.title,
+                installer,
+                dir,
+                request.platform,
+                &ctx,
+            ))
+            .await;
+        }
         Box::pin(self.run_pipeline(
             app_name,
             dir,

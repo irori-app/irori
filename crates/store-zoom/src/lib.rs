@@ -20,6 +20,7 @@ mod install;
 mod launch;
 mod mac;
 mod mapping;
+mod offline;
 mod records;
 #[cfg(test)]
 mod test_server;
@@ -156,7 +157,7 @@ impl ZoomStore {
     }
 
     /// ZOOM support can be switched off in the settings.
-    fn enabled(&self) -> bool {
+    pub(crate) fn enabled(&self) -> bool {
         (self.settings)().zoom_platform
     }
 
@@ -228,12 +229,12 @@ impl ZoomStore {
         records::save_pending(self.layout(), &st.pending)
     }
 
-    fn installed_record(&self, app: &str) -> Option<InstalledRecord> {
+    pub(crate) fn installed_record(&self, app: &str) -> Option<InstalledRecord> {
         self.state.read().installed.get(app).cloned()
     }
 
     /// Persist a record and publish the updated entry.
-    fn put_record(&self, record: InstalledRecord) -> Result<()> {
+    pub(crate) fn put_record(&self, record: InstalledRecord) -> Result<()> {
         let app = record.app_name.clone();
         {
             let mut st = self.state.write();
@@ -288,7 +289,7 @@ impl ZoomStore {
         }
     }
 
-    fn notice_missing_executable(&self, app: &str, title: &str) {
+    pub(crate) fn notice_missing_executable(&self, app: &str, title: &str) {
         self.bus.notice(
             Notice::new(NoticeLevel::Warning, format!("Executable of {title} not found"))
                 .message(
@@ -358,7 +359,6 @@ pub(crate) fn is_safe_to_delete(path: &Path, protected: &[PathBuf]) -> bool {
         && !protected.iter().any(|p| p == path)
 }
 
-#[async_trait]
 #[async_trait]
 impl Store for ZoomStore {
     fn runner(&self) -> Runner {
@@ -615,32 +615,7 @@ impl Store for ZoomStore {
         request: &InstallRequest,
         ctx: OpContext,
     ) -> Result<Outcome> {
-        if !self.enabled() {
-            bail!("ZOOM Platform support is turned off in the settings");
-        }
-        let game = self
-            .game(app_name)
-            .with_context(|| format!("{app_name} is not in your ZOOM Platform library"))?;
-        let base = if request.path.as_os_str().is_empty() {
-            irori_core::paths::expand_home(&(self.settings)().install_folder(Runner::Zoom))
-        } else {
-            irori_core::paths::expand_home(&request.path.to_string_lossy())
-        };
-        let folder = game
-            .folder_name
-            .clone()
-            .filter(|f| !f.trim().is_empty())
-            .unwrap_or_else(|| game.title.clone());
-        let install_path = base.join(irori_core::paths::sanitize(folder.trim()));
-        Box::pin(self.run_pipeline(
-            app_name,
-            install_path,
-            request.platform,
-            request.language.clone(),
-            Mode::Install,
-            &ctx,
-        ))
-        .await
+        Box::pin(self.install_from_request(app_name, request, ctx)).await
     }
 
     async fn update(

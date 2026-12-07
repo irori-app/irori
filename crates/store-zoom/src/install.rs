@@ -36,7 +36,7 @@ pub(crate) enum Mode {
 }
 
 /// Result of a cancellable phase.
-enum Phase<T> {
+pub(crate) enum Phase<T> {
     Done(T),
     Aborted,
 }
@@ -188,7 +188,7 @@ fn game_settings(id: &GameId, app: &AppSettings, ctx: &OpContext) -> GameSetting
     overrides.apply(&app.game)
 }
 
-fn log_line(ctx: &OpContext, line: &str) {
+pub(crate) fn log_line(ctx: &OpContext, line: &str) {
     use std::io::Write as _;
     let Some(path) = &ctx.log_file else { return };
     if let Some(dir) = path.parent() {
@@ -625,7 +625,7 @@ impl ZoomStore {
         Ok(Phase::Done(()))
     }
 
-    async fn install_linux(
+    pub(crate) async fn install_linux(
         &self,
         game: &GameInfo,
         local: &[PathBuf],
@@ -692,7 +692,7 @@ impl ZoomStore {
 
     /// A Mac build: disk images mounted and their apps copied out, archives
     /// extracted, then the game's app found.
-    async fn install_mac(
+    pub(crate) async fn install_mac(
         &self,
         game: &GameInfo,
         local: &[PathBuf],
@@ -836,7 +836,7 @@ impl ZoomStore {
         Ok(Phase::Done(()))
     }
 
-    async fn install_windows(
+    pub(crate) async fn install_windows(
         &self,
         game: &GameInfo,
         local: &[PathBuf],

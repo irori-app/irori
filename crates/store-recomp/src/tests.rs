@@ -560,3 +560,55 @@ async fn direct_catalog_download_bypasses_rate_limited_github_api_and_falls_back
         .unwrap();
     assert_eq!(stale_info.version.as_deref(), Some("v2.0.0"));
 }
+
+#[tokio::test]
+async fn installs_native_linux_archive_offline_without_network_and_keeps_source() {
+    let zip = make_zip(&[
+        ("SoH-9.3.1/soh.elf", b"\x7fELFbinary"),
+        ("SoH-9.3.1/readme.txt", b"hello"),
+    ]);
+    let f = start_fixture(zip.clone(), true);
+    f.store.init().await.unwrap();
+    f.store.refresh_catalog(true).await.unwrap();
+
+    let archive_path = f._tmp.path().join("downloads/SoH-9.3.1-Linux.zip");
+    std::fs::create_dir_all(archive_path.parent().unwrap()).unwrap();
+    std::fs::write(&archive_path, &zip).unwrap();
+
+    // Point a restarted store at an unreachable API base so any accidental
+    // network fetch fails immediately.
+    let offline_layout = Layout {
+        catalog_url: Some("http://127.0.0.1:1/pc-catalog.json".into()),
+        github_api_base: Some("http://127.0.0.1:1".into()),
+        ..f.store.layout.clone()
+    };
+    let offline_store =
+        RecompStore::with_layout(EventBus::new(), f.store.settings.clone(), offline_layout);
+    offline_store.init().await.unwrap();
+
+    let req = InstallRequest {
+        path: f.games_dir.clone(),
+        platform: InstallPlatform::Linux,
+        installer: Some(archive_path.clone()),
+        ..Default::default()
+    };
+    let outcome = offline_store
+        .install("shipwright", &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert!(outcome.is_done());
+
+    let game = offline_store.game("shipwright").unwrap();
+    assert!(game.is_installed);
+    let inst = game.install.as_ref().unwrap();
+    assert_eq!(inst.platform, InstallPlatform::Linux);
+    assert_eq!(inst.executable, "soh.elf");
+    let install_dir = PathBuf::from(&inst.install_path);
+    assert!(install_dir.join("soh.elf").is_file());
+    assert!(install_dir.join("readme.txt").is_file());
+    assert!(
+        archive_path.is_file(),
+        "original offline archive must remain untouched on disk"
+    );
+    assert!(offline_store.updatable_games().await.unwrap().is_empty());
+}

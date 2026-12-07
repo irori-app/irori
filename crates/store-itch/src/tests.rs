@@ -545,3 +545,70 @@ async fn syncs_playtime_uploads_offline_queue_and_reads_summaries() {
     assert!(store.is_logged_in());
     assert!(store.sessions_unsupported.load(Ordering::Acquire));
 }
+
+#[tokio::test]
+async fn installs_native_linux_archive_offline_skips_updates_and_keeps_source() {
+    isolate_paths();
+    let f = fixture();
+    let s = &f.store;
+    s.init().await.unwrap();
+    s.login(KEY).await.unwrap();
+    s.refresh(false).await.unwrap();
+
+    let archive_path = f._dir.path().join("downloads/tiny-dungeon-linux.zip");
+    std::fs::create_dir_all(archive_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &archive_path,
+        zip_bytes(&[
+            ("Game/tiny-dungeon.x86_64", b"\x7fELFlinux"),
+            ("Game/data/world.dat", b"assets"),
+        ]),
+    )
+    .unwrap();
+
+    // Point a restarted store at an unreachable API base to prove zero network
+    // traffic occurs during offline installation.
+    let offline_store = ItchStore::with_layout(
+        EventBus::new(),
+        s.settings.clone(),
+        s.layout.clone(),
+        "http://127.0.0.1:1",
+    );
+    offline_store.init().await.unwrap();
+
+    let outcome = offline_store
+        .install(
+            "7",
+            &InstallRequest {
+                path: f.games.clone(),
+                platform: InstallPlatform::Linux,
+                installer: Some(archive_path.clone()),
+                ..Default::default()
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome, Outcome::Done);
+
+    let game = offline_store.game("7").unwrap();
+    assert!(game.is_installed);
+    let inst = game.install.as_ref().unwrap();
+    let install_dir = f.games.join("Tiny Dungeon");
+    assert_eq!(inst.platform, InstallPlatform::Linux);
+    assert_eq!(inst.install_path, install_dir.to_string_lossy());
+    assert_eq!(
+        Path::new(&inst.executable),
+        Path::new("Game").join("tiny-dungeon.x86_64")
+    );
+    assert!(install_dir.join("Game/data/world.dat").is_file());
+    assert!(
+        archive_path.is_file(),
+        "original offline archive must remain untouched on disk"
+    );
+
+    // Offline install records upload_id = 0, so update checks skip it cleanly
+    // without falsely prompting an update or touching the unreachable API.
+    assert_eq!(offline_store.record("7").unwrap().upload_id, 0);
+    assert!(offline_store.updatable_games().await.unwrap().is_empty());
+}
