@@ -66,6 +66,31 @@ pub struct StoreLicenseTokenResponse {
     pub collection_metadata: Option<StoreCollectionMetadata>,
 }
 
+/// Which Microsoft Store User Store ID service the runtime is asking for.
+/// Both keys are minted by Microsoft from the publisher's service ticket;
+/// Irori never generates one locally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum StoreUserStoreIdKind {
+    Collections,
+    Purchase,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct StoreUserStoreIdRequest {
+    pub key_type: StoreUserStoreIdKind,
+    pub service_ticket: String,
+    #[serde(default)]
+    pub publisher_user_id: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct StoreUserStoreIdResponse {
+    pub hresult: u32,
+    pub key: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,5 +238,48 @@ mod tests {
             parsed.collection_metadata,
             Some(StoreCollectionMetadata { items: Vec::new() })
         );
+    }
+
+    #[test]
+    fn user_store_id_request_requires_a_known_key_type() {
+        let parsed: StoreUserStoreIdRequest = quick_xml::de::from_str(
+            "<StoreUserStoreIdRequest><KeyType>Collections</KeyType>\
+             <ServiceTicket>synthetic</ServiceTicket>\
+             <PublisherUserId>publisher</PublisherUserId></StoreUserStoreIdRequest>",
+        )
+        .unwrap();
+        assert_eq!(parsed.key_type, StoreUserStoreIdKind::Collections);
+        assert_eq!(parsed.service_ticket, "synthetic");
+        assert_eq!(parsed.publisher_user_id, "publisher");
+        let purchase: StoreUserStoreIdRequest = quick_xml::de::from_str(
+            "<StoreUserStoreIdRequest><KeyType>Purchase</KeyType>\
+             <ServiceTicket>synthetic</ServiceTicket></StoreUserStoreIdRequest>",
+        )
+        .unwrap();
+        assert_eq!(purchase.key_type, StoreUserStoreIdKind::Purchase);
+        assert!(purchase.publisher_user_id.is_empty());
+        assert!(
+            quick_xml::de::from_str::<StoreUserStoreIdRequest>(
+                "<StoreUserStoreIdRequest><KeyType>Other</KeyType>\
+                 <ServiceTicket>synthetic</ServiceTicket></StoreUserStoreIdRequest>"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn user_store_id_response_roundtrips_the_key() {
+        let response = StoreUserStoreIdResponse {
+            hresult: 0,
+            key: "a.b.c".into(),
+        };
+        let xml = quick_xml::se::to_string(&response).unwrap();
+        assert_eq!(
+            xml,
+            "<StoreUserStoreIdResponse><Hresult>0</Hresult><Key>a.b.c</Key></StoreUserStoreIdResponse>"
+        );
+        let parsed: StoreUserStoreIdResponse = quick_xml::de::from_str(&xml).unwrap();
+        assert_eq!(parsed.hresult, 0);
+        assert_eq!(parsed.key, "a.b.c");
     }
 }

@@ -48,6 +48,10 @@ pub async fn parse_message(
             // Dedicated request, never silently reinterpret it as Xbox sign-in.
             Ok(crate::service::store_license::handle_xml(context, &buffer).await?)
         }
+        XodusMessageType::StoreUserStoreIdRequest => {
+            // Collections/purchase ID keys are minted by Microsoft, never here.
+            Ok(crate::service::user_store_id::handle_xml(context, &buffer).await?)
+        }
         XodusMessageType::MsaTokenRequest => {
             tracing::debug!("Raw buffer: {buffer:?}");
             let string_buf = std::str::from_utf8(&buffer)?;
