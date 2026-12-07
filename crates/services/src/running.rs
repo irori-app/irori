@@ -223,8 +223,9 @@ impl Backend {
             crate::follow::wait_while_with(probe, wait).await;
             // The session's end needs the stores: what the game is, its
             // after-exit hook.
-            while !b.stores_ready() {
-                tokio::time::sleep(Duration::from_millis(200)).await;
+            if !b.stores_ready() {
+                let mut ready = b.stores_ready_tx.subscribe();
+                let _ = ready.wait_for(|&r| r).await;
             }
             b.finish_session(SessionEnd {
                 game: b.game(&id),

@@ -189,15 +189,36 @@ fn displays_json(report: &irori_services::displays::DisplayReport) -> Result<Str
     Ok(serde_json::to_string_pretty(&value)?)
 }
 
-/// Stores initialise in the background at startup; wait until the first
-/// library build happened.
+/// How long headless commands wait for every store to finish loading from
+/// disk. Exceeds `KEYRING_WAIT` (30 s in `irori-secrets`) so a cold Secret
+/// Service unlock prompt can finish before CLI commands inspect the library.
+const STORE_INIT_TIMEOUT: Duration = Duration::from_secs(35);
+
+/// Stores initialise in the background at startup; wait until every store
+/// has finished loading and the initial library snapshot is built.
 async fn wait_for_stores(backend: &Backend) {
-    for _ in 0..200 {
-        if backend.library().revision > 0 {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+    let timed_out = !backend.wait_until_stores_ready(STORE_INIT_TIMEOUT).await;
+    let errors = backend.store_init_errors();
+    for warning in store_init_warnings(timed_out, &errors) {
+        eprintln!("{warning}");
     }
+}
+
+fn store_init_warnings(timed_out: bool, errors: &[(Runner, String)]) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if timed_out {
+        warnings.push(
+            "Warning: timed out waiting for every store to finish loading; the library may be incomplete"
+                .to_string(),
+        );
+    }
+    for (runner, error) in errors {
+        warnings.push(format!(
+            "Warning: {} failed to load ({error}); its games may be missing",
+            runner.store_name()
+        ));
+    }
+    warnings
 }
 
 fn parse_id(s: Option<&String>) -> Result<GameId> {
@@ -737,5 +758,17 @@ mod tests {
         assert_eq!(code, 2);
         let code = run(&["list".into(), "--json".into(), "--nope".into()]).unwrap();
         assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn store_init_warnings_report_timeout_and_store_errors() {
+        assert!(store_init_warnings(false, &[]).is_empty());
+
+        let warnings =
+            store_init_warnings(true, &[(Runner::Legendary, "keyring locked".to_string())]);
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings[0].contains("timed out waiting for every store"));
+        assert!(warnings[1].contains(Runner::Legendary.store_name()));
+        assert!(warnings[1].contains("keyring locked"));
     }
 }
