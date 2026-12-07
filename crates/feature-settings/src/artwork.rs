@@ -65,9 +65,30 @@ fn override_of(o: &GameOverrides, slot: ArtSlot) -> Option<&str> {
     }
 }
 
+/// Canonical form for comparing two art references so a local path and its
+/// `file://` URL (as `SideloadStore` exposes it) compare equal.
+fn canonical_art(value: &str) -> String {
+    let trimmed = value.trim();
+    if let Ok(parsed) = url::Url::parse(trimmed)
+        && parsed.scheme() == "file"
+        && let Ok(path) = parsed.to_file_path()
+    {
+        return path.to_string_lossy().into_owned();
+    }
+    trimmed.to_string()
+}
+
 /// The store's own art for `slot`.
+///
+/// For sideloaded apps, `SideloadStore` mirrors `background_art` into
+/// `art_square` when `cover_art` is empty so grid tiles still have a fallback.
+/// Read `art_cover` directly here so clearing Cover in "Edit app" does not
+/// bleed the background image into the Cover slot.
 fn store_art(game: &GameInfo, slot: ArtSlot) -> Option<&str> {
     match slot {
+        ArtSlot::Cover if game.runner() == irori_core::Runner::Sideload => {
+            game.art_cover.as_deref()
+        }
         ArtSlot::Cover => game.cover_art(),
         ArtSlot::Wide => game.art_wide.as_deref(),
         ArtSlot::Background => game.art_background.as_deref(),
@@ -84,10 +105,10 @@ pub(crate) fn with_art(
     slot: ArtSlot,
     value: Option<String>,
 ) -> GameOverrides {
-    let original = store.and_then(|g| store_art(g, slot));
+    let original = store.and_then(|g| store_art(g, slot)).map(canonical_art);
     let value = value
         .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty() && Some(v.as_str()) != original);
+        .filter(|v| !v.is_empty() && Some(canonical_art(v)) != original);
     let mut next = overrides.clone();
     match slot {
         ArtSlot::Cover => next.art_cover = value,
@@ -125,12 +146,21 @@ fn slot_id(slot: ArtSlot) -> &'static str {
 }
 
 fn slot_label(slot: ArtSlot) -> SharedString {
-    t(match slot {
-        ArtSlot::Cover => "settings.art.cover",
-        ArtSlot::Wide => "settings.art.wide",
-        ArtSlot::Background => "settings.art.background",
-        ArtSlot::Logo => "settings.art.logo",
-    })
+    match slot {
+        ArtSlot::Cover => t("settings.art.cover"),
+        ArtSlot::Wide => t("settings.art.wide"),
+        ArtSlot::Background => t("settings.art.background"),
+        ArtSlot::Logo => t("settings.art.logo"),
+    }
+}
+
+fn slot_hint(slot: ArtSlot) -> SharedString {
+    match slot {
+        ArtSlot::Cover => t("settings.art.cover_hint"),
+        ArtSlot::Wide => t("settings.art.wide_hint"),
+        ArtSlot::Background => t("settings.art.background_hint"),
+        ArtSlot::Logo => t("settings.art.logo_hint"),
+    }
 }
 
 /// Preview size in rem: a 2:3 cover, a wide cover, a wide background, a logo strip.
@@ -487,6 +517,7 @@ impl ArtworkPanel {
                         Tag::secondary().xsmall().outline().child(source_text)
                     }),
             )
+            .child(muted(slot_hint(slot), cx).text_xs())
             .when_some(
                 override_of(overrides, slot).filter(|_| source == Source::File),
                 |v, path| v.child(muted(path.to_string(), cx).text_xs().truncate()),
@@ -635,67 +666,4 @@ impl Render for ArtworkPanel {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn store() -> GameInfo {
-        GameInfo {
-            title: "Hades".into(),
-            art_cover: Some("https://cdn/cover.jpg".into()),
-            art_logo: Some("https://cdn/logo.png".into()),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn choosing_art_keeps_the_other_overrides() {
-        let before = GameOverrides {
-            title: Some("Hades (2018)".into()),
-            art_square: Some("/sq.png".into()),
-            ..Default::default()
-        };
-        let g = store();
-        let next = with_art(
-            &before,
-            Some(&g),
-            ArtSlot::Background,
-            Some(" /bg.png ".into()),
-        );
-        assert_eq!(next.art_background.as_deref(), Some("/bg.png"));
-        assert_eq!(next.title.as_deref(), Some("Hades (2018)"));
-        assert_eq!(next.art_square.as_deref(), Some("/sq.png"));
-        assert_eq!(source(&next, Some(&g), ArtSlot::Background), Source::File);
-        assert_eq!(source(&next, Some(&g), ArtSlot::Cover), Source::Store);
-        assert_eq!(source(&next, None, ArtSlot::Cover), Source::None);
-    }
-
-    #[test]
-    fn the_stores_own_art_is_no_override() {
-        let g = store();
-        let o = with_art(
-            &GameOverrides::default(),
-            Some(&g),
-            ArtSlot::Logo,
-            Some("https://cdn/logo.png".into()),
-        );
-        assert!(o.is_empty());
-        let o = with_art(
-            &GameOverrides::default(),
-            Some(&g),
-            ArtSlot::Cover,
-            Some("https://cdn2.steamgriddb.com/grid/x.png".into()),
-        );
-        assert_eq!(source(&o, Some(&g), ArtSlot::Cover), Source::Web);
-        // Resetting removes it again.
-        assert!(with_art(&o, Some(&g), ArtSlot::Cover, None).is_empty());
-    }
-
-    #[test]
-    fn only_images_are_accepted() {
-        use std::path::Path;
-        assert!(is_image(Path::new("/a/b/Cover.PNG")));
-        assert!(is_image(Path::new("shot.webp")));
-        assert!(!is_image(Path::new("game.exe")));
-        assert!(!is_image(Path::new("noext")));
-    }
-}
+mod tests;

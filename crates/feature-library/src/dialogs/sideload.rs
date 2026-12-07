@@ -83,7 +83,8 @@ mod tests;
 #[cfg(test)]
 pub(crate) use helpers::InstallerRun;
 use helpers::{
-    ArtUrlTarget, InstallerState, active_accent, env_placeholder, platform_icon, platform_label,
+    ArtUrlTarget, InstallerState, active_accent, effective_sideload_art, env_placeholder,
+    platform_icon, platform_label, sync_saved_sideload_overrides,
 };
 pub use helpers::{SaveMode, save_mode};
 pub(crate) use helpers::{format_env_vars, parse_env_vars};
@@ -213,6 +214,20 @@ impl SideloadDialog {
             }
             None => (String::new(), false),
         };
+        let user_overrides = editing.as_deref().and_then(|name| {
+            let id = GameId::new(Runner::Sideload, name);
+            backend(cx)
+                .userdata
+                .snapshot()
+                .overrides
+                .get(&id.key())
+                .cloned()
+        });
+        let (initial_cover, initial_background) = if editing.is_some() {
+            effective_sideload_art(&existing, user_overrides.as_ref())
+        } else {
+            (existing.cover_art.clone(), existing.background_art.clone())
+        };
         let mut input = |placeholder: SharedString, value: String| {
             cx.new(|cx| {
                 InputState::new(window, cx)
@@ -248,11 +263,11 @@ impl SideloadDialog {
         );
         let cover = input(
             t("library.sideload.placeholder.image"),
-            existing.cover_art.clone().unwrap_or_default(),
+            initial_cover.unwrap_or_default(),
         );
         let background = input(
             t("library.sideload.placeholder.image"),
-            existing.background_art.clone().unwrap_or_default(),
+            initial_background.unwrap_or_default(),
         );
         let developer = input(
             t("library.sideload.placeholder.optional"),
@@ -277,13 +292,7 @@ impl SideloadDialog {
             Some(name) => {
                 let id = GameId::new(Runner::Sideload, name.as_str());
                 let known = backend(cx).known_game_modes(&id);
-                let own = irori_ui::models(cx)
-                    .library
-                    .read(cx)
-                    .user
-                    .overrides
-                    .get(&id.key())
-                    .and_then(|o| o.game_modes.clone());
+                let own = user_overrides.as_ref().and_then(|o| o.game_modes.clone());
                 let ticked = own.unwrap_or_else(|| known.clone()).into_iter().collect();
                 (known, ticked)
             }
@@ -582,8 +591,7 @@ impl SideloadDialog {
                 .get(&id.key())
                 .cloned()
                 .unwrap_or_default();
-            if own.game_modes != modes {
-                own.game_modes = modes;
+            if sync_saved_sideload_overrides(&mut own, modes) {
                 b.userdata.set_overrides(&id, own);
             }
             if !added {
@@ -667,5 +675,31 @@ impl SideloadDialog {
     #[cfg(test)]
     pub(crate) fn picker_for_test(&self) -> Option<Entity<ArtPicker>> {
         self.picker.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_art_for_test(
+        &mut self,
+        cover: Option<&str>,
+        background: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(cover) = cover {
+            let cover = cover.to_string();
+            self.cover
+                .update(cx, |s, cx| s.set_value(cover, window, cx));
+        }
+        if let Some(background) = background {
+            let background = background.to_string();
+            self.background
+                .update(cx, |s, cx| s.set_value(background, window, cx));
+        }
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn save_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save(window, cx);
     }
 }

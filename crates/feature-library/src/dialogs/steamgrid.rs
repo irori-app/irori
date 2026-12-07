@@ -28,6 +28,7 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::input::{Input, InputEvent, InputState, MoveDown};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::list::ListItem;
@@ -798,6 +799,12 @@ impl ArtPicker {
     #[cfg(test)]
     pub(crate) fn query_focus(&self, cx: &App) -> FocusHandle {
         self.query.focus_handle(cx)
+    }
+
+    /// The picker grid's focus (tests).
+    #[cfg(test)]
+    pub(crate) fn grid_focus(&self) -> FocusHandle {
+        self.focus.clone()
     }
 
     /// Where it searches, and whether it asks for a SteamGridDB key (tests).
@@ -1603,7 +1610,15 @@ impl ArtPicker {
 
     /// Use the picture the cursor is on, while the cursor holds the keyboard
     /// (Enter on a focused button stays that button's).
+    ///
+    /// When focus is in the search box (`InputEvent::PressEnter` already
+    /// triggered the search) or on the picker grid without a selected picture,
+    /// consume Enter instead of letting it bubble to the enclosing dialog's
+    /// `Confirm` action.
     fn use_cursor(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.query.focus_handle(cx).is_focused(window) {
+            return;
+        }
         let url = match (&self.phase, self.cursor) {
             (Phase::Images(_, found), Some(ix)) if self.focus.is_focused(window) => {
                 shown(found, self.filter)
@@ -1614,6 +1629,7 @@ impl ArtPicker {
         };
         match url {
             Some(url) => cx.emit(ArtPickerEvent::Picked(url)),
+            None if self.focus.is_focused(window) => {}
             None => cx.propagate(),
         }
     }
@@ -2078,6 +2094,10 @@ impl Render for ArtPicker {
             .on_action(
                 cx.listener(|this, _: &crate::UseArt, window, cx| this.use_cursor(window, cx)),
             )
+            // Keep Dialog's default `Confirm` (`enter`) from closing any host
+            // dialog while the picker is open (standalone, Edit details,
+            // Add/Edit app, or Add folder).
+            .on_action(cx.listener(|_, _: &Confirm, _, _| {}))
             .on_action(
                 cx.listener(|this, _: &crate::SearchArt, window, cx| this.focus_search(window, cx)),
             )
@@ -2242,7 +2262,11 @@ pub fn open_art_picker_dialog(
         if focus.replace(false) {
             picker.update(cx, |p, cx| p.focus(window, cx));
         }
-        dialog.title(kind.title()).w(width).child(picker.clone())
+        dialog
+            .title(kind.title())
+            .w(width)
+            .on_ok(|_, _, _| false)
+            .child(picker.clone())
     });
 }
 
