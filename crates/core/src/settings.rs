@@ -10,6 +10,7 @@
 use serde::{Deserialize, Deserializer, Serializer};
 use serde_json::Value;
 
+mod afmf;
 mod app;
 mod game;
 mod overrides;
@@ -20,6 +21,7 @@ mod vkbasalt;
 #[cfg(test)]
 mod tests;
 
+pub use afmf::*;
 pub use app::*;
 pub use game::*;
 pub use overrides::*;

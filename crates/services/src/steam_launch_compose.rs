@@ -1,6 +1,6 @@
 //! Canonical GOverlay-style Steam Launch Options composer combining every
 //! active Irori feature (in-game Controller remap, MangoHud / Metal HUD,
-//! Frame Interpolation via MAKO / lsfg-vk / Smooth Motion, Linux vkBasalt,
+//! Frame Interpolation via MAKO / lsfg-vk / AFMF / Smooth Motion, Linux vkBasalt,
 //! and extra mod/game CLI flags) into one identical copy-ready command across
 //! every screen in Irori.
 
@@ -177,12 +177,20 @@ pub fn compose_steam_launch_for_settings_with_backend(
         controller_file = Some((profile_id.to_string(), path));
     }
 
-    // 2. Linux Frame Interpolation (`MAKO`, `lsfg-vk`, or `NVIDIA Smooth Motion`)
+    // 2. Linux Frame Interpolation (`MAKO`, `lsfg-vk`, `AFMF`, or `NVIDIA Smooth Motion`)
     let mut mako_active = false;
     if cfg!(target_os = "linux") {
         if game.smooth_motion {
             env_pairs.push(("NVPRESENT_ENABLE_SMOOTH_MOTION".into(), "1".into()));
             features.push(SteamLaunchFeature::FrameGen("Smooth Motion".into()));
+        }
+        if game.afmf.enabled {
+            let mut afmf_vars = EnvMap::new();
+            irori_runtime::afmf_env::apply_afmf_env(&game.afmf, &mut afmf_vars);
+            for (k, v) in afmf_vars {
+                env_pairs.push((k, v));
+            }
+            features.push(SteamLaunchFeature::FrameGen("AFMF".into()));
         }
         if let Some(layer) = game.lsfg.active_layer() {
             match layer {
@@ -455,6 +463,33 @@ mod tests {
             assert!(cmd.contains("MANGOHUD=1"), "{cmd}");
             assert!(cmd.contains("mako-launch %command%"), "{cmd}");
             assert!(!cmd.contains("mangohud --dlsym"), "{cmd}");
+        }
+    }
+
+    #[test]
+    fn unified_composer_includes_afmf_vars_with_hud() {
+        let mut app = AppSettings::default();
+        app.hud.mode = irori_core::GlobalHudMode::IroriProfile;
+        let game = GameSettings {
+            afmf: irori_core::AfmfSettings {
+                enabled: true,
+                performance_mode: "quality".into(),
+                gamescope_compat: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let scope = SteamLaunchScope::PerGame(GameId::new(Runner::Steam, "1091500"));
+        let res = compose_steam_launch_for_settings(&app, &game, &scope, true, None, &[]);
+        let cmd = res.command.expect("command");
+        if cfg!(target_os = "linux") {
+            assert!(cmd.contains("AFMF_ENABLE=1"), "{cmd}");
+            assert!(cmd.contains("AFMF_PERFORMANCE_MODE=quality"), "{cmd}");
+            assert!(cmd.contains("AFMF_GAMESCOPE=1"), "{cmd}");
+            assert!(
+                res.features
+                    .contains(&SteamLaunchFeature::FrameGen("AFMF".into()))
+            );
         }
     }
 }

@@ -340,6 +340,10 @@ pub struct GameSettings {
     /// Linux only; Irori-only.
     #[serde(rename = "iroriLsfg")]
     pub lsfg: LsfgSettings,
+    /// AMD Fluid Motion Frames via the `afmf-linux` (`VK_LAYER_AFMF`) Vulkan
+    /// implicit layer. Linux only; Irori-only.
+    #[serde(rename = "iroriAfmf", default)]
+    pub afmf: super::AfmfSettings,
     /// The Lutris install script that installed this game, so it can be
     /// reinstalled or updated later. Per game only. Irori-only.
     #[serde(
@@ -690,6 +694,7 @@ impl Default for GameSettings {
             smooth_motion: false,
             nvidia_reflex: false,
             lsfg: LsfgSettings::default(),
+            afmf: super::AfmfSettings::default(),
             enable_quick_saves_menu: false,
             retina_mode: false,
             rosetta: false,

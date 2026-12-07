@@ -22,6 +22,8 @@ const INTEL: u16 = 0x8086;
 
 /// Smooth Motion's Vulkan layer, shipped with NVIDIA's driver from 575.
 const SMOOTH_MOTION_LAYER: &str = "VK_LAYER_NV_present";
+/// `afmf-linux` implicit Vulkan layer name.
+const AFMF_LAYER: &str = "VK_LAYER_AFMF";
 /// The first NVIDIA driver with Smooth Motion on Linux.
 pub const SMOOTH_MOTION_DRIVER: u32 = 575;
 /// lsfg-vk 2's layer manifest. Version 1 used [`LSFG_V1_MANIFEST`] and
@@ -137,6 +139,8 @@ pub struct HostGraphics {
     pub lsfg: Option<LsfgVk>,
     /// MAKO Renderer's launcher (`mako-launch` or `mako-run`).
     pub mako: Option<PathBuf>,
+    /// `afmf-linux` implicit Vulkan layer (`VK_LAYER_AFMF`) is installed.
+    pub afmf: bool,
 }
 
 impl HostGraphics {
@@ -151,7 +155,7 @@ impl HostGraphics {
             app,
             host,
             !settings.gpu.trim().is_empty(),
-            settings.lsfg.enabled,
+            settings.lsfg.enabled || settings.afmf.enabled,
         )
     }
 
@@ -175,6 +179,7 @@ impl HostGraphics {
             let libraries = crate::vdf::steam_libraries(&crate::locations::steam_path(app));
             found.lsfg = find_lsfg(&dirs, &libraries, host);
             found.mako = find_mako(host, &crate::locations::home());
+            found.afmf = has_layer(&dirs, AFMF_LAYER);
         }
         found
     }
@@ -488,6 +493,9 @@ pub fn graphics_env(settings: &GameSettings, graphics: &HostGraphics) -> EnvMap 
     }
     if settings.smooth_motion {
         env.insert("NVPRESENT_ENABLE_SMOOTH_MOTION".into(), "1".into());
+    }
+    if settings.afmf.enabled {
+        crate::afmf_env::apply_afmf_env(&settings.afmf, &mut env);
     }
     let lsfg = &settings.lsfg;
     let flow_scale = (f64::from(lsfg.flow_scale.clamp(25, 100)) / 100.0).to_string();

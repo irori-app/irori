@@ -114,7 +114,7 @@ impl GameSection {
             "performance" | "other" => GameSection::Performance,
             "gpu" | "graphics" | "frame-generation" => GameSection::Gpu,
             "hud" | "in-game-stats" | "fps-overlay" | "mangohud" => GameSection::PerformanceHud,
-            "optiscaler" | "upscaling" | "frame-interpolation" | "mako" | "lsfg" => {
+            "optiscaler" | "upscaling" | "frame-interpolation" | "mako" | "lsfg" | "afmf" => {
                 GameSection::Optiscaler
             }
             "reshade" | "renodx" | "hdr" | "vkbasalt" | "post-processing" => GameSection::Reshade,
@@ -161,7 +161,7 @@ impl GameSection {
                 "hud mangohud metal overlay fps frametime stats vsync in-game stats"
             }
             GameSection::Optiscaler => {
-                "optiscaler upscaling dlss xess fsr upscaler frame generation interpolation lsfg mako smooth motion fakenvapi optipatcher reflex latencyflex"
+                "optiscaler upscaling dlss xess fsr upscaler frame generation interpolation lsfg mako afmf smooth motion fakenvapi optipatcher reflex latencyflex"
             }
             GameSection::Reshade => {
                 "reshade renodx hdr shaders presets post-processing hotkey effects vkbasalt cas fxaa smaa dls sweetfx quint"

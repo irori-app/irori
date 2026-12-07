@@ -50,6 +50,34 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
                 target: Some((GameSection::Optiscaler, Some(1))),
             }
         }
+        "iroriAfmf" => {
+            let a = &settings.afmf;
+            let summary: SharedString = if !a.enabled {
+                t("settings.framegen.method.none")
+            } else {
+                let mut parts: Vec<String> = Vec::new();
+                match a.performance_mode.trim().to_ascii_lowercase().as_str() {
+                    "quality" => parts.push(t("settings.framegen.afmf.mode_quality").to_string()),
+                    "performance" => {
+                        parts.push(t("settings.framegen.afmf.mode_performance").to_string())
+                    }
+                    _ => {}
+                }
+                if a.gamescope_compat {
+                    parts.push("Gamescope".into());
+                }
+                if parts.is_empty() {
+                    t("settings.common.on")
+                } else {
+                    parts.join(", ").into()
+                }
+            };
+            PanelOverrideInfo {
+                label: SharedString::new_static("AFMF (afmf-linux)"),
+                summary,
+                target: Some((GameSection::Optiscaler, Some(1))),
+            }
+        }
         "iroriSmoothMotion" => PanelOverrideInfo {
             label: SharedString::new_static("NVIDIA Smooth Motion"),
             summary: if settings.smooth_motion {
@@ -273,5 +301,11 @@ mod tests {
         let vk = describe_override("iroriVkBasalt", &s);
         assert!(vk.summary.contains("CAS 40%"), "{}", vk.summary);
         assert_eq!(vk.target, Some((GameSection::Reshade, Some(1))));
+
+        s.afmf.enabled = true;
+        s.afmf.gamescope_compat = true;
+        let afmf = describe_override("iroriAfmf", &s);
+        assert!(afmf.summary.contains("Gamescope"), "{}", afmf.summary);
+        assert_eq!(afmf.target, Some((GameSection::Optiscaler, Some(1))));
     }
 }
