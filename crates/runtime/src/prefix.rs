@@ -430,6 +430,14 @@ pub async fn verify_prefix(
     if prefix_complete(wc) {
         return Ok(false);
     }
+    if cfg!(target_os = "macos")
+        && let Err(e) = crate::sikarugir::ensure_for_wine(&wc.wine, ctx).await
+    {
+        if e.downcast_ref::<crate::download::Cancelled>().is_some() {
+            return Err(e);
+        }
+        tracing::warn!("Could not fetch Sikarugir support libraries before wineboot: {e:#}");
+    }
     let marker = wc.prefix.join(BOOTSTRAP_MARKER);
     tokio::fs::create_dir_all(&wc.prefix).await?;
     tokio::fs::write(&marker, b"initializing").await?;
@@ -596,19 +604,27 @@ pub(crate) fn server_for(wine: &WineInstallation, prefix: &Path) -> (Option<Path
 
 fn server_command(server: PathBuf, wine: &WineInstallation, prefix: &Path) -> CommandSpec {
     let mut spec = if wine.kind == WineKind::Crossover {
-        CommandSpec::new(server).env(
+        let mut s = CommandSpec::new(server).env(
             "CX_BOTTLE",
             prefix.file_name().unwrap_or_default().to_string_lossy(),
-        )
+        );
+        if let Some(bottles) = prefix.parent()
+            && !bottles.as_os_str().is_empty()
+        {
+            s = s.env("CX_BOTTLE_PATH", bottles.to_string_lossy());
+        }
+        s
     } else {
         CommandSpec::new(server).env("WINEPREFIX", prefix.to_string_lossy())
     };
-    let fw = crate::sikarugir::cached_frameworks();
-    let host = std::env::var("DYLD_FALLBACK_LIBRARY_PATH").ok();
-    if let Some(v) =
-        crate::sikarugir::dyld_fallback_library_path(wine, fw.as_deref(), host.as_deref())
-    {
-        spec = spec.env("DYLD_FALLBACK_LIBRARY_PATH", v);
+    if cfg!(target_os = "macos") {
+        let fw = crate::sikarugir::cached_frameworks();
+        let host = std::env::var("DYLD_FALLBACK_LIBRARY_PATH").ok();
+        if let Some(v) =
+            crate::sikarugir::dyld_fallback_library_path(wine, fw.as_deref(), host.as_deref())
+        {
+            spec = spec.env("DYLD_FALLBACK_LIBRARY_PATH", v);
+        }
     }
     spec
 }

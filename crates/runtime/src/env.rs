@@ -429,6 +429,8 @@ pub fn wine_env_for(platform: irori_core::HostPlatform, input: &WineEnvInput<'_>
         if gs.advertise_avx_for_rosetta {
             env.insert("ROSETTA_ADVERTISE_AVX".into(), "1".into());
         }
+        let fw = crate::sikarugir::cached_frameworks();
+        crate::sikarugir::apply_wine_env(&mut env, input.wine, fw.as_deref(), input.host, gs);
         apply_fps_limit(&mut env, gs, input.host, false);
         return env;
     }
@@ -673,8 +675,6 @@ pub fn wine_env_for(platform: irori_core::HostPlatform, input: &WineEnvInput<'_>
         );
         set("SteamVirtualGamepadInfo", "");
     }
-    let fw = crate::sikarugir::cached_frameworks();
-    crate::sikarugir::apply_wine_env(&mut env, input.wine, fw.as_deref(), input.host, gs);
     apply_fps_limit(&mut env, gs, input.host, true);
     env
 }

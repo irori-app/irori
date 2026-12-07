@@ -447,6 +447,7 @@
   "manage.wine.source.wine_crossover": "Открытый Wine из проекта CrossOver от CodeWeavers, хорошо подходящий для игр и программ Windows на macOS.",
   "manage.wine.source.wine_staging_mac": "Обычный Wine с экспериментальными патчами для macOS.",
   "manage.wine.source.game_porting_toolkit": "Слой совместимости Apple для запуска игр Windows на DirectX 11 и 12 на Mac с Apple Silicon.",
+  "manage.wine.source.sikarugir": "Сообщество сборок Wine для macOS (WS12) с патчами поверхности Metal для DXMT и сборками на базе CrossOver.",
   "manage.wine.fetch_failed": "Не удалось получить список выпусков: {error}. Возможно, GitHub ограничивает число запросов; повторите попытку позже.",
   "manage.wine.refresh_failed": "Не удалось обновить {source}",
   "manage.wine.rate_limited": "Без аккаунта GitHub разрешает лишь несколько проверок выпусков в час, и они исчерпаны. Проверки возобновятся через {minutes} мин.",

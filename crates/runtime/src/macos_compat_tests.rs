@@ -224,6 +224,70 @@ fn sikarugir_engines_template_env_and_macho_candidates() {
     assert_eq!(collect_macho_candidates(&scan), want);
 }
 
+/// The macOS `wine_env_for` branch must wire Sikarugir's launch env
+/// (`DYLD_FALLBACK_LIBRARY_PATH` and `SikarugirAppWine11=1`) while the Linux
+/// branch leaves Sikarugir macOS env untouched.
+#[test]
+fn mac_wine_env_wires_sikarugir_template_frameworks() {
+    use crate::env::{WineEnvInput, wine_env_for};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let eng = tmp.path().join("WS12WineSikarugir11.0_1");
+    touch(&eng.join("bin/wine"), b"");
+    touch(
+        &eng.join("lib/wine/x86_64-unix/ntdll.so"),
+        b"\0WINEDLLPATH_DXMT\0SikarugirAppWine11\0",
+    );
+    let inst = wine_build(&eng, "WS12WineSikarugir11.0_1");
+    let gs = GameSettings::default();
+    let host = HostEnv::default();
+    let prefix = tmp.path().join("pfx");
+    let empty = PathBuf::new();
+    let input = WineEnvInput {
+        settings: &gs,
+        wine: &inst,
+        prefix: &prefix,
+        game_id: "0",
+        steam_client_path: &empty,
+        proton_log_dir: &empty,
+        eac_runtime: &empty,
+        battleye_runtime: &empty,
+        host: &host,
+    };
+
+    let mac_env = wine_env_for(HostPlatform::Mac, &input);
+    let fw = sikarugir::cached_frameworks();
+    let expected = sikarugir::dyld_fallback_library_path(&inst, fw.as_deref(), None)
+        .expect("sikarugir engine must yield a DYLD path");
+    assert_eq!(
+        mac_env
+            .get("DYLD_FALLBACK_LIBRARY_PATH")
+            .map(String::as_str),
+        Some(expected.as_str())
+    );
+    assert_eq!(
+        mac_env.get("SikarugirAppWine11").map(String::as_str),
+        Some("1")
+    );
+
+    let linux_env = wine_env_for(HostPlatform::Linux, &input);
+    assert!(!linux_env.contains_key("DYLD_FALLBACK_LIBRARY_PATH"));
+    assert!(!linux_env.contains_key("SikarugirAppWine11"));
+
+    // Non-Sikarugir macOS builds must not receive Sikarugir env vars.
+    let plain = wine(
+        tmp.path().join("plain/bin/wine").to_string_lossy(),
+        WineKind::Wine,
+    );
+    let plain_input = WineEnvInput {
+        wine: &plain,
+        ..input
+    };
+    let plain_mac_env = wine_env_for(HostPlatform::Mac, &plain_input);
+    assert!(!plain_mac_env.contains_key("DYLD_FALLBACK_LIBRARY_PATH"));
+    assert!(!plain_mac_env.contains_key("SikarugirAppWine11"));
+}
+
 #[test]
 fn dxmt_layout_conflicts_prefix_and_metalfx() {
     use dxmt::*;
