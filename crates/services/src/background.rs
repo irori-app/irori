@@ -115,6 +115,7 @@ impl Backend {
         self.spawn(async move {
             let mut rx = b.subscribe();
             let mut steam_local = b.settings.app().steam_local;
+            let mut steam_path = b.settings.app().default_steam_path.clone();
             // Opt-in stores show their account and games only while on.
             let switches = |a: &irori_core::AppSettings| [a.zoom_platform, a.itch_io, a.xbox];
             let mut on = switches(&b.settings.app());
@@ -202,8 +203,9 @@ impl Backend {
                                 b.bus.emit(Event::AccountChanged(runner));
                             }
                         }
-                        if app.steam_local != steam_local {
+                        if app.steam_local != steam_local || app.default_steam_path != steam_path {
                             steam_local = app.steam_local;
+                            steam_path = app.default_steam_path.clone();
                             if let Some(steam) = b.store(Runner::Steam) {
                                 let b = b.clone();
                                 b.clone().spawn(async move {

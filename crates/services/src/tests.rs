@@ -2459,6 +2459,22 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     assert!(connected);
     assert!(b.settings.app().steam_local);
     assert!(steam_active.load(Ordering::Relaxed) >= 1);
+
+    let before_path_change = steam_active.load(Ordering::Relaxed);
+    b.settings
+        .update_app(|s| s.default_steam_path = "/custom/steam/path".into());
+    rt.block_on(async {
+        for _ in 0..40 {
+            if steam_active.load(Ordering::Relaxed) > before_path_change {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    });
+    assert!(
+        steam_active.load(Ordering::Relaxed) > before_path_change,
+        "changing default_steam_path should immediately re-scan Steam"
+    );
 }
 
 #[cfg(unix)]

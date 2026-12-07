@@ -140,7 +140,7 @@ pub fn steam_path(app: &AppSettings) -> PathBuf {
     let configured = app.default_steam_path.replace('\'', "");
     if !configured.trim().is_empty() {
         let p = irori_core::paths::expand_home(configured.trim());
-        if p.join("steamapps").is_dir() {
+        if p.join("steamapps").is_dir() || p.join("config").join("libraryfolders.vdf").is_file() {
             return p;
         }
     }
