@@ -3374,5 +3374,10 @@
   "settings.framegen.afmf.card.diagnostics": "진단",
   "settings.framegen.afmf.log_level": "로그 수준",
   "settings.framegen.afmf.profiling": "프로파일링 타이머",
-  "settings.framegen.afmf.profiling_help": "성능 문제 분석을 위해 내부 프레임 생성 시간을 기록합니다."
+  "settings.framegen.afmf.profiling_help": "성능 문제 분석을 위해 내부 프레임 생성 시간을 기록합니다.",
+  "settings.framegen.install_lsfg": "LSFG-VK 설치",
+  "settings.framegen.install_afmf": "AFMF 설치",
+  "settings.framegen.installed_ok": "{name} {version} 설치 완료.",
+  "settings.framegen.install_failed": "{name}을(를) 설치하지 못했습니다",
+  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK에는 Lossless Scaling (Steam)이 필요합니다"
 }

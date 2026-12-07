@@ -3374,5 +3374,10 @@
   "settings.framegen.afmf.card.diagnostics": "Tanılama",
   "settings.framegen.afmf.log_level": "Günlük düzeyi",
   "settings.framegen.afmf.profiling": "Profil süreölçerleri",
-  "settings.framegen.afmf.profiling_help": "Performans sorunlarını incelemek için dahili kare sürelerini kaydeder."
+  "settings.framegen.afmf.profiling_help": "Performans sorunlarını incelemek için dahili kare sürelerini kaydeder.",
+  "settings.framegen.install_lsfg": "LSFG-VK kur",
+  "settings.framegen.install_afmf": "AFMF kur",
+  "settings.framegen.installed_ok": "{name} {version} kuruldu.",
+  "settings.framegen.install_failed": "{name} kurulamadı",
+  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK için Lossless Scaling (Steam) gerekir"
 }

@@ -3374,5 +3374,10 @@
   "settings.framegen.afmf.card.diagnostics": "Diagnostica",
   "settings.framegen.afmf.log_level": "Livello log",
   "settings.framegen.afmf.profiling": "Timer di profilazione",
-  "settings.framegen.afmf.profiling_help": "Registra i tempi interni per diagnosticare le prestazioni."
+  "settings.framegen.afmf.profiling_help": "Registra i tempi interni per diagnosticare le prestazioni.",
+  "settings.framegen.install_lsfg": "Installa LSFG-VK",
+  "settings.framegen.install_afmf": "Installa AFMF",
+  "settings.framegen.installed_ok": "{name} {version} installato.",
+  "settings.framegen.install_failed": "Impossibile installare {name}",
+  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK richiede Lossless Scaling (Steam)"
 }

@@ -3374,5 +3374,10 @@
   "settings.framegen.afmf.card.diagnostics": "診斷",
   "settings.framegen.afmf.log_level": "記錄層級",
   "settings.framegen.afmf.profiling": "效能計時器",
-  "settings.framegen.afmf.profiling_help": "記錄內部幀生成耗時以協助排查效能問題。"
+  "settings.framegen.afmf.profiling_help": "記錄內部幀生成耗時以協助排查效能問題。",
+  "settings.framegen.install_lsfg": "安裝 LSFG-VK",
+  "settings.framegen.install_afmf": "安裝 AFMF",
+  "settings.framegen.installed_ok": "已安裝 {name} {version}。",
+  "settings.framegen.install_failed": "無法安裝 {name}",
+  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK 需要 Lossless Scaling (Steam)"
 }

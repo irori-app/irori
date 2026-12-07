@@ -3374,5 +3374,10 @@
   "settings.framegen.afmf.card.diagnostics": "Diagnostik",
   "settings.framegen.afmf.log_level": "Loggnivå",
   "settings.framegen.afmf.profiling": "Profileringstimers",
-  "settings.framegen.afmf.profiling_help": "Loggar interna tider för bildgenerering vid felsökning."
+  "settings.framegen.afmf.profiling_help": "Loggar interna tider för bildgenerering vid felsökning.",
+  "settings.framegen.install_lsfg": "Installera LSFG-VK",
+  "settings.framegen.install_afmf": "Installera AFMF",
+  "settings.framegen.installed_ok": "{name} {version} installerades.",
+  "settings.framegen.install_failed": "Kunde inte installera {name}",
+  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK kräver Lossless Scaling (Steam)"
 }

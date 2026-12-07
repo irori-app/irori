@@ -727,6 +727,7 @@ impl ModStoreSection {
         let scrim = theme.secondary;
         div()
             .relative()
+            .flex_shrink_0()
             .w_full()
             .rounded(theme.radius_lg)
             .overflow_hidden()

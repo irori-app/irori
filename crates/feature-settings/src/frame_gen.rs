@@ -11,9 +11,13 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
+};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, Styled as _, Window, div, rems,
@@ -21,10 +25,11 @@ use gpui_kit::{
 use irori_core::{
     AfmfSettings, FrameGenLayer, GameId, LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings, Runner,
 };
-use irori_runtime::graphics::HostGraphics;
+use irori_runtime::frame_gen_install::{FrameGenTool, install_frame_gen_layer};
+use irori_runtime::graphics::{HostGraphics, LsfgBlocker};
 use irori_services::steam_launch_compose::SteamLaunchScope;
 use irori_ui::backend;
-use irori_ui::i18n::t;
+use irori_ui::i18n::{t, t_args};
 
 use self::logos::{afmf_logo, logo_img, lsfg_logo, mako_logo, nvidia_logo};
 use crate::steam_launch_bar::render_steam_launch_bar;
@@ -43,6 +48,7 @@ pub struct FrameGenPanel {
     id: GameId,
     graphics: Option<Arc<HostGraphics>>,
     probed: bool,
+    installing: Option<FrameGenTool>,
 }
 
 impl FrameGenPanel {
@@ -51,6 +57,7 @@ impl FrameGenPanel {
             id,
             graphics: None,
             probed: false,
+            installing: None,
         }
     }
 
@@ -59,6 +66,10 @@ impl FrameGenPanel {
             return;
         }
         self.probed = true;
+        self.probe_graphics(window, cx);
+    }
+
+    fn probe_graphics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
         let app = b.settings.app();
         let job = b.spawn_blocking(move || HostGraphics::probe(&app));
@@ -70,6 +81,44 @@ impl FrameGenPanel {
                 cx.notify();
             })
             .ok();
+        })
+        .detach();
+    }
+
+    fn install_tool(&mut self, tool: FrameGenTool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.installing.is_some() {
+            return;
+        }
+        self.installing = Some(tool);
+        cx.notify();
+        let task = irori_ui::run(cx, async move { install_frame_gen_layer(tool).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.installing = None;
+                match res {
+                    Ok(tag) => {
+                        window.push_notification(
+                            Notification::success(t_args(
+                                "settings.framegen.installed_ok",
+                                &[("name", tool.label()), ("version", tag.as_str())],
+                            )),
+                            cx,
+                        );
+                        this.probe_graphics(window, cx);
+                    }
+                    Err(e) => {
+                        window.push_notification(
+                            Notification::error(format!("{e:#}")).title(t_args(
+                                "settings.framegen.install_failed",
+                                &[("name", tool.label())],
+                            )),
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -242,15 +291,17 @@ impl Render for FrameGenPanel {
         let muted_fg = cx.theme().muted_foreground;
 
         let has_mako = self.graphics.as_deref().is_some_and(|g| g.mako.is_some());
-        let has_lsfg = self
-            .graphics
-            .as_deref()
-            .is_some_and(|g| g.lsfg_blocker().is_none());
+        let lsfg_blocker = self.graphics.as_deref().and_then(|g| g.lsfg_blocker());
+        let lsfg_can_install = matches!(
+            lsfg_blocker,
+            Some(LsfgBlocker::NotInstalled | LsfgBlocker::Outdated)
+        );
         let has_afmf = self.graphics.as_deref().is_some_and(|g| g.afmf);
         let has_smooth = self
             .graphics
             .as_deref()
             .is_some_and(|g| g.smooth_motion_blocker().is_none());
+        let busy = self.installing.is_some();
 
         let (border, secondary_bg) = {
             let th = cx.theme();
@@ -320,8 +371,11 @@ impl Render for FrameGenPanel {
             ));
 
         let availability_tags = self.graphics.as_ref().map(|_| {
-            h_flex()
+            let mut row = h_flex()
+                .w_full()
+                .min_w_0()
                 .flex_wrap()
+                .items_center()
                 .gap_1p5()
                 .child(if has_mako {
                     Tag::primary()
@@ -333,15 +387,18 @@ impl Render for FrameGenPanel {
                         .outline()
                         .child(t("settings.framegen.status.mako_missing"))
                 })
-                .child(if has_lsfg {
-                    Tag::primary()
+                .child(match lsfg_blocker {
+                    None => Tag::primary()
                         .xsmall()
-                        .child(t("settings.framegen.status.lsfg_ready"))
-                } else {
-                    Tag::secondary()
+                        .child(t("settings.framegen.status.lsfg_ready")),
+                    Some(LsfgBlocker::NoLosslessScaling) => Tag::secondary()
                         .xsmall()
                         .outline()
-                        .child(t("settings.framegen.status.lsfg_missing"))
+                        .child(t("settings.framegen.status.lsfg_needs_dll")),
+                    Some(LsfgBlocker::NotInstalled | LsfgBlocker::Outdated) => Tag::secondary()
+                        .xsmall()
+                        .outline()
+                        .child(t("settings.framegen.status.lsfg_missing")),
                 })
                 .child(if has_afmf {
                     Tag::primary()
@@ -362,10 +419,41 @@ impl Render for FrameGenPanel {
                         .xsmall()
                         .outline()
                         .child(t("settings.framegen.status.smooth_missing"))
-                })
+                });
+            if lsfg_can_install && cfg!(target_arch = "x86_64") {
+                row = row.child(
+                    Button::new("fg-install-lsfg")
+                        .outline()
+                        .xsmall()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::Download)
+                        .loading(self.installing == Some(FrameGenTool::LsfgVk))
+                        .disabled(busy)
+                        .label(t("settings.framegen.install_lsfg"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.install_tool(FrameGenTool::LsfgVk, window, cx);
+                        })),
+                );
+            }
+            if !has_afmf && cfg!(target_arch = "x86_64") {
+                row = row.child(
+                    Button::new("fg-install-afmf")
+                        .outline()
+                        .xsmall()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::Download)
+                        .loading(self.installing == Some(FrameGenTool::Afmf))
+                        .disabled(busy)
+                        .label(t("settings.framegen.install_afmf"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.install_tool(FrameGenTool::Afmf, window, cx);
+                        })),
+                );
+            }
+            row
         });
 
-        let top_card = group_panel(cx).p_4().child(
+        let top_card = group_panel(cx).min_w_0().p_4().child(
             v_flex()
                 .w_full()
                 .gap_2p5()
@@ -436,6 +524,7 @@ impl Render for FrameGenPanel {
         v_flex()
             .id("frame-gen-panel")
             .w_full()
+            .min_w_0()
             .gap_3()
             .child(top_card)
             .children(body)

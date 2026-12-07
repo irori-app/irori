@@ -3374,5 +3374,10 @@
   "settings.framegen.afmf.card.diagnostics": "Diagnostic",
   "settings.framegen.afmf.log_level": "Nivel jurnal",
   "settings.framegen.afmf.profiling": "Cronometre de profilare",
-  "settings.framegen.afmf.profiling_help": "Înregistrează timpii interni ai generării de cadre pentru depanare."
+  "settings.framegen.afmf.profiling_help": "Înregistrează timpii interni ai generării de cadre pentru depanare.",
+  "settings.framegen.install_lsfg": "Instalează LSFG-VK",
+  "settings.framegen.install_afmf": "Instalează AFMF",
+  "settings.framegen.installed_ok": "{name} {version} instalat.",
+  "settings.framegen.install_failed": "Nu s-a putut instala {name}",
+  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK necesită Lossless Scaling (Steam)"
 }

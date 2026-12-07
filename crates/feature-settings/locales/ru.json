@@ -3374,5 +3374,10 @@
   "settings.framegen.afmf.card.diagnostics": "Диагностика",
   "settings.framegen.afmf.log_level": "Уровень журнала",
   "settings.framegen.afmf.profiling": "Таймеры профилирования",
-  "settings.framegen.afmf.profiling_help": "Записывает внутренние тайминги генерации кадров для отладки."
+  "settings.framegen.afmf.profiling_help": "Записывает внутренние тайминги генерации кадров для отладки.",
+  "settings.framegen.install_lsfg": "Установить LSFG-VK",
+  "settings.framegen.install_afmf": "Установить AFMF",
+  "settings.framegen.installed_ok": "{name} {version} установлен.",
+  "settings.framegen.install_failed": "Не удалось установить {name}",
+  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK требует Lossless Scaling (Steam)"
 }

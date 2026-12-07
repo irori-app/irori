@@ -3374,5 +3374,10 @@
   "settings.framegen.afmf.card.diagnostics": "Diagnostika",
   "settings.framegen.afmf.log_level": "Úroveň záznamu",
   "settings.framegen.afmf.profiling": "Profilovací časovače",
-  "settings.framegen.afmf.profiling_help": "Zaznamenává interní časy generování snímků pro ladění výkonu."
+  "settings.framegen.afmf.profiling_help": "Zaznamenává interní časy generování snímků pro ladění výkonu.",
+  "settings.framegen.install_lsfg": "Nainstalovat LSFG-VK",
+  "settings.framegen.install_afmf": "Nainstalovat AFMF",
+  "settings.framegen.installed_ok": "{name} {version} nainstalováno.",
+  "settings.framegen.install_failed": "Nepodařilo se nainstalovat {name}",
+  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK vyžaduje Lossless Scaling (Steam)"
 }

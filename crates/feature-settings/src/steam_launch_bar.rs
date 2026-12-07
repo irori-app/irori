@@ -304,10 +304,12 @@ pub(crate) fn render_steam_launch_bar(
 
     Some(
         group_panel(cx)
+            .min_w_0()
             .p_3p5()
             .child(
                 v_flex()
                     .w_full()
+                    .min_w_0()
                     .gap_2p5()
                     .child(
                         h_flex()
@@ -352,6 +354,7 @@ pub(crate) fn render_steam_launch_bar(
                             .border_1()
                             .border_color(border)
                             .overflow_hidden()
+                            .truncate()
                             .text_xs()
                             .font_family(mono_font)
                             .tooltip({

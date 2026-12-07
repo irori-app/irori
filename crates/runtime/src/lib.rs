@@ -10,6 +10,7 @@ pub mod afmf_env;
 pub mod discovery;
 pub mod download;
 pub mod env;
+pub mod frame_gen_install;
 pub mod frame_limit;
 pub mod graphics;
 pub mod hooks;

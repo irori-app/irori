@@ -3374,5 +3374,10 @@
   "settings.framegen.afmf.card.diagnostics": "診断",
   "settings.framegen.afmf.log_level": "ログ詳細度",
   "settings.framegen.afmf.profiling": "プロファイリング計測",
-  "settings.framegen.afmf.profiling_help": "性能調査のためにフレーム生成の内部処理時間を記録します。"
+  "settings.framegen.afmf.profiling_help": "性能調査のためにフレーム生成の内部処理時間を記録します。",
+  "settings.framegen.install_lsfg": "LSFG-VK をインストール",
+  "settings.framegen.install_afmf": "AFMF をインストール",
+  "settings.framegen.installed_ok": "{name} {version} をインストールしました。",
+  "settings.framegen.install_failed": "{name} をインストールできませんでした",
+  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK には Lossless Scaling (Steam) が必要です"
 }
