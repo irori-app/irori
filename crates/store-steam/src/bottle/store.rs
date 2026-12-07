@@ -294,7 +294,6 @@ impl SteamStore {
     pub(crate) async fn scan_local_blocking(
         &self,
         dir: std::path::PathBuf,
-        local_enabled: bool,
         installs: Vec<std::path::PathBuf>,
         bottle_prefix: Option<std::path::PathBuf>,
         extra_ids: Vec<String>,
@@ -324,20 +323,12 @@ impl SteamStore {
                     local_users.entry(u.steamid.clone()).or_insert(u);
                 }
             }
-            if !local_enabled {
-                return (
-                    false,
-                    Vec::new(),
-                    std::collections::HashMap::new(),
-                    None,
-                    local_users,
-                    std::sync::Arc::default(),
-                );
-            }
             let local_config =
                 crate::scan::read_cached_for_accounts(&local_config_cache, &dir, &steamids);
-            let native_found = dir.join("steamapps").is_dir()
-                || dir.join("config").join("libraryfolders.vdf").is_file();
+            let native_found = installs.iter().any(|d| {
+                d.join("steamapps").is_dir()
+                    || d.join("config").join("libraryfolders.vdf").is_file()
+            });
             let bottle_found = bottle_steam_dir
                 .as_deref()
                 .is_some_and(|d| super::resolve_case_insensitive(d, &["steamapps"]).is_dir());

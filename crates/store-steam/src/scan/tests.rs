@@ -573,3 +573,39 @@ fn discovers_games_from_config_libraryfolders_and_case_insensitive_manifests() {
         drive_d.join("steamapps/AppManifest_620.ACF")
     );
 }
+
+#[test]
+fn detects_linux_steam_installs_with_steamapps_before_libraryfolders_vdf_and_reads_config_vdf() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let default_steam = home.join(".steam/steam");
+    let debian = home.join(".steam/debian-installation");
+    let extra_drive = home.join("games/SteamLibrary");
+
+    std::fs::create_dir_all(debian.join("steamapps")).unwrap();
+    std::fs::create_dir_all(debian.join("config")).unwrap();
+    std::fs::create_dir_all(extra_drive.join("steamapps")).unwrap();
+
+    // Even before libraryfolders.vdf exists, Linux steam_installs includes
+    // candidate dirs that already have a steamapps directory.
+    let installs = steam_installs(&default_steam, home);
+    if cfg!(target_os = "linux") {
+        assert_eq!(installs, [default_steam.clone(), debian.clone()]);
+    } else {
+        assert_eq!(installs, std::slice::from_ref(&default_steam));
+    }
+
+    // config/libraryfolders.vdf is read in addition to steamapps/libraryfolders.vdf.
+    let escaped = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+    std::fs::write(
+        debian.join("config/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}",
+            escaped(&debian),
+            escaped(&extra_drive)
+        ),
+    )
+    .unwrap();
+    let libs = libraries(std::slice::from_ref(&debian));
+    assert_eq!(libs, vec![debian, extra_drive]);
+}

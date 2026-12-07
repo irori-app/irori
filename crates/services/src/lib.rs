@@ -226,6 +226,14 @@ fn decided_online(mode: irori_core::net::NetworkMode) -> Option<bool> {
 /// How often connectivity is re-checked.
 const CONNECTIVITY_INTERVAL: Duration = Duration::from_secs(60);
 
+/// How long after an external client action (such as "Install in Steam")
+/// returning to the main window triggers a lightweight local manifest rescan.
+const CLIENT_ACTION_RESCAN_WINDOW_SECS: u64 = 30 * 60;
+
+/// Minimum spacing between window-activation local rescans so rapid Alt-Tab
+/// switching while a download runs does not repeat disk scans continuously.
+const CLIENT_ACTION_RESCAN_COOLDOWN_SECS: u64 = 2;
+
 /// Whether the third-party launchers' games are due a rescan
 /// (`iroriLaunchersRescan` minutes since the last, while they are listed).
 fn launchers_rescan_due(app: &irori_core::AppSettings, since: Duration) -> bool {
@@ -341,6 +349,14 @@ pub struct Inner {
     last_refresh_rev: std::sync::atomic::AtomicU64,
     github: github::GithubState,
     steamgrid: steamgrid::SteamGridState,
+    /// Unix timestamp (seconds) of the most recent external-client install,
+    /// uninstall, or verify action (`0` when none is pending). Enables a
+    /// lock-free fast path on window activation.
+    last_client_action_at: std::sync::atomic::AtomicU64,
+    /// Unix timestamp (seconds) of the last window-activation local rescan.
+    last_client_rescan_at: std::sync::atomic::AtomicU64,
+    /// Stores with a recent external client action and its unix timestamp.
+    recent_client_actions: Mutex<BTreeMap<Runner, u64>>,
 }
 
 impl Deref for Backend {
@@ -479,6 +495,9 @@ impl Backend {
             last_refresh_rev: std::sync::atomic::AtomicU64::new(0),
             github: Default::default(),
             steamgrid: Default::default(),
+            last_client_action_at: std::sync::atomic::AtomicU64::new(0),
+            last_client_rescan_at: std::sync::atomic::AtomicU64::new(0),
+            recent_client_actions: Mutex::new(BTreeMap::new()),
             bus,
         }));
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {
@@ -1157,6 +1176,66 @@ impl Backend {
         result?;
         self.rebuild_library();
         Ok(())
+    }
+
+    /// Record that `runner` handed an install, uninstall, or verify request to
+    /// its external client at unix timestamp `now`.
+    pub(crate) fn note_client_action(&self, runner: Runner, now: u64) {
+        self.recent_client_actions.lock().insert(runner, now);
+        self.last_client_action_at.store(now, Ordering::Release);
+        self.last_client_rescan_at.store(0, Ordering::Release);
+    }
+
+    /// Whether an external client install, uninstall, or verify action ran
+    /// within the fallback rescan window. Lock-free so window activation incurs
+    /// zero work on normal Alt-Tabs.
+    pub fn has_recent_client_action(&self) -> bool {
+        let last = self.last_client_action_at.load(Ordering::Acquire);
+        if last == 0 {
+            return false;
+        }
+        irori_core::util::unix_now().saturating_sub(last) <= CLIENT_ACTION_RESCAN_WINDOW_SECS
+    }
+
+    fn due_client_action_runners(&self, now: u64) -> Vec<Runner> {
+        let mut map = self.recent_client_actions.lock();
+        map.retain(|_, ts| now.saturating_sub(*ts) <= CLIENT_ACTION_RESCAN_WINDOW_SECS);
+        if map.is_empty() {
+            self.last_client_action_at.store(0, Ordering::Release);
+            return Vec::new();
+        }
+        let prev = self.last_client_rescan_at.load(Ordering::Acquire);
+        if prev != 0 && now.saturating_sub(prev) < CLIENT_ACTION_RESCAN_COOLDOWN_SECS {
+            return Vec::new();
+        }
+        self.last_client_rescan_at.store(now, Ordering::Release);
+        map.keys().copied().collect()
+    }
+
+    /// Re-read local installation manifests for stores that recently handed an
+    /// install, uninstall, or verify request to their external client (such as
+    /// Steam). Runs disk-only with zero network requests.
+    pub async fn rescan_after_client_action(&self) {
+        let runners = self.due_client_action_runners(irori_core::util::unix_now());
+        if runners.is_empty() {
+            return;
+        }
+        let mut any_changed = false;
+        for runner in runners {
+            let Some(store) = self.store(runner) else {
+                continue;
+            };
+            match store.rescan_local().await {
+                Ok(changed) => any_changed |= changed,
+                Err(e) => tracing::warn!(
+                    "rescanning {} after client action: {e:#}",
+                    runner.store_name()
+                ),
+            }
+        }
+        if any_changed {
+            self.rebuild_library();
+        }
     }
 
     /// Refresh one account of a store (`slot` from [`irori_core::Store::accounts`]).

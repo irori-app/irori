@@ -252,6 +252,29 @@ impl<S: Store> Store for MultiAccountStore<S> {
         first_error.map_or(Ok(()), Err)
     }
 
+    async fn rescan_local(&self) -> Result<bool> {
+        let slots = self.slots();
+        let results = futures::future::join_all(slots.iter().map(|s| s.store.rescan_local())).await;
+        let mut changed = false;
+        let mut first_error = None;
+        for result in results {
+            match result {
+                Ok(c) => changed |= c,
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        match first_error {
+            Some(e) if !changed => Err(e),
+            Some(e) => {
+                tracing::warn!("rescanning {}: {e:#}", self.runner);
+                Ok(true)
+            }
+            None => Ok(changed),
+        }
+    }
+
     fn games(&self) -> Vec<Arc<GameInfo>> {
         let slots = self.slots();
         if slots.len() == 1 {

@@ -2314,6 +2314,7 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
         runner: Runner,
         disconnects: Arc<AtomicUsize>,
         active_calls: Arc<AtomicUsize>,
+        rescan_calls: Arc<AtomicUsize>,
         logged_in: Arc<std::sync::atomic::AtomicBool>,
     }
 
@@ -2352,6 +2353,10 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
             self.active_calls.fetch_add(1, Ordering::Relaxed);
             self.logged_in.store(active, Ordering::Relaxed);
             Ok(())
+        }
+        async fn rescan_local(&self) -> anyhow::Result<bool> {
+            self.rescan_calls.fetch_add(1, Ordering::Relaxed);
+            Ok(true)
         }
         async fn refresh(&self, _: bool) -> anyhow::Result<()> {
             Ok(())
@@ -2427,16 +2432,19 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     let gog_disc = Arc::new(AtomicUsize::new(0));
     let steam_disc = Arc::new(AtomicUsize::new(0));
     let steam_active = Arc::new(AtomicUsize::new(0));
+    let steam_rescans = Arc::new(AtomicUsize::new(0));
     let gog_store: irori_core::DynStore = Arc::new(CountingStore {
         runner: Runner::Gog,
         disconnects: gog_disc.clone(),
         active_calls: Arc::new(AtomicUsize::new(0)),
+        rescan_calls: Arc::new(AtomicUsize::new(0)),
         logged_in: Arc::new(std::sync::atomic::AtomicBool::new(true)),
     });
     let steam_store: irori_core::DynStore = Arc::new(CountingStore {
         runner: Runner::Steam,
         disconnects: steam_disc.clone(),
         active_calls: steam_active.clone(),
+        rescan_calls: steam_rescans.clone(),
         logged_in: Arc::new(std::sync::atomic::AtomicBool::new(true)),
     });
     let b = Backend::start_headless(|_, _| vec![gog_store, steam_store]).unwrap();
@@ -2460,19 +2468,19 @@ fn disconnect_store_clears_store_window_cookies_and_disables_steam_local() {
     assert!(b.settings.app().steam_local);
     assert!(steam_active.load(Ordering::Relaxed) >= 1);
 
-    let before_path_change = steam_active.load(Ordering::Relaxed);
+    let before_path_change = steam_rescans.load(Ordering::Relaxed);
     b.settings
         .update_app(|s| s.default_steam_path = "/custom/steam/path".into());
     rt.block_on(async {
         for _ in 0..40 {
-            if steam_active.load(Ordering::Relaxed) > before_path_change {
+            if steam_rescans.load(Ordering::Relaxed) > before_path_change {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     });
     assert!(
-        steam_active.load(Ordering::Relaxed) > before_path_change,
+        steam_rescans.load(Ordering::Relaxed) > before_path_change,
         "changing default_steam_path should immediately re-scan Steam"
     );
 }
@@ -3065,4 +3073,164 @@ fn multi_account_store_reports_signed_in_after_wait_until_stores_ready() {
         assert_eq!(ready[0].installed, 1);
         assert!(b.library().get(&epic_game_id).is_some());
     });
+}
+
+#[test]
+fn window_activation_rescan_runs_local_only_after_install_client_action() {
+    use std::sync::atomic::AtomicUsize;
+
+    struct ExternalClientStore {
+        installed: std::sync::atomic::AtomicBool,
+        rescans: Arc<AtomicUsize>,
+        refreshes: Arc<AtomicUsize>,
+    }
+
+    #[irori_core::async_trait]
+    impl irori_core::Store for ExternalClientStore {
+        fn runner(&self) -> Runner {
+            Runner::Steam
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<irori_core::UserInfo> {
+            Some(irori_core::UserInfo {
+                account_id: "76561197960265729".into(),
+                display_name: "Player".into(),
+            })
+        }
+        fn login_flow(&self) -> irori_core::LoginFlow {
+            irori_core::LoginFlow::InApp
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<irori_core::UserInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            self.refreshes.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+        async fn rescan_local(&self) -> anyhow::Result<bool> {
+            self.rescans.fetch_add(1, Ordering::Relaxed);
+            let was = self.installed.swap(true, Ordering::Relaxed);
+            Ok(!was)
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            vec![Arc::new(
+                GameInfo {
+                    runner: Some(Runner::Steam),
+                    app_name: "400".into(),
+                    title: "Portal".into(),
+                    is_installed: self.installed.load(Ordering::Relaxed),
+                    installable: !self.installed.load(Ordering::Relaxed),
+                    ..Default::default()
+                }
+                .finalize(),
+            )]
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            (app_name == "400").then(|| self.games().remove(0))
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<irori_core::ExtraInfo> {
+            Ok(Default::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: InstallPlatform,
+            _: &irori_core::InstallInfoQuery,
+        ) -> anyhow::Result<irori_core::InstallInfo> {
+            anyhow::bail!("unused")
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &irori_core::InstallRequest,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &irori_core::UpdateRequest,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn repair(
+            &self,
+            _: &str,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::Outcome> {
+            anyhow::bail!("unused")
+        }
+        async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            anyhow::bail!("unused")
+        }
+        async fn client_action(&self, _: &str, _: irori_core::ClientAction) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &irori_core::LaunchRequest,
+            _: irori_core::OpContext,
+        ) -> anyhow::Result<irori_core::LaunchPlan> {
+            anyhow::bail!("unused")
+        }
+    }
+
+    isolate_paths();
+    let rescans = Arc::new(AtomicUsize::new(0));
+    let refreshes = Arc::new(AtomicUsize::new(0));
+    let store: irori_core::DynStore = Arc::new(ExternalClientStore {
+        installed: std::sync::atomic::AtomicBool::new(false),
+        rescans: rescans.clone(),
+        refreshes: refreshes.clone(),
+    });
+    let b = Backend::start_headless(move |_, _| vec![store]).unwrap();
+    let rt = b.runtime();
+    let id = irori_core::GameId::new(Runner::Steam, "400");
+
+    // No client action yet: lock-free fast path is false and rescan is a no-op.
+    assert!(!b.has_recent_client_action());
+    rt.block_on(b.rescan_after_client_action());
+    assert_eq!(rescans.load(Ordering::Relaxed), 0);
+
+    // Show does not arm the install/uninstall fallback rescan.
+    rt.block_on(b.client_action(&id, irori_core::ClientAction::Show))
+        .unwrap();
+    assert!(!b.has_recent_client_action());
+
+    // Install arms the fallback rescan; activation triggers rescan_local (zero full refresh).
+    rt.block_on(b.client_action(&id, irori_core::ClientAction::Install))
+        .unwrap();
+    assert!(b.has_recent_client_action());
+    rt.block_on(b.rescan_after_client_action());
+    assert_eq!(rescans.load(Ordering::Relaxed), 1);
+    assert_eq!(refreshes.load(Ordering::Relaxed), 0);
+    assert!(
+        b.game(&id).expect("Portal in library").is_installed,
+        "library snapshot updates to installed after local rescan"
+    );
+
+    // Entries older than the 30-minute window expire cleanly.
+    b.note_client_action(Runner::Steam, 100);
+    assert!(
+        b.due_client_action_runners(100 + crate::CLIENT_ACTION_RESCAN_WINDOW_SECS + 1)
+            .is_empty()
+    );
+    assert!(!b.has_recent_client_action());
 }
