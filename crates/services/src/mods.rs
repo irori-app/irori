@@ -283,7 +283,7 @@ impl Backend {
                 conflicts,
                 written_files: lib.written_files(),
                 applied: running && deploy::is_deployed(&lib.manifest_file()),
-                overlay_available: overlay::tool().is_some(),
+                overlay_available: overlay::can_mount(),
                 folder: lib.root().to_path_buf(),
                 icons,
                 list,
@@ -1056,7 +1056,12 @@ impl Backend {
         let layers = lib.layers(&list)?;
         let count = list.mods.iter().filter(|m| m.enabled).count();
         let has_exclusions = layers.iter().any(|l| !l.excluded.is_empty());
-        let tool = overlay::tool().filter(|_| list.method == DeployMethod::Auto && !has_exclusions);
+        let tool = if list.method == DeployMethod::Auto && !has_exclusions {
+            self.spawn_blocking(|| overlay::can_mount().then(overlay::tool).flatten())
+                .await?
+        } else {
+            None
+        };
         if let Some(tool) = tool {
             let lower = &layers[..layers.len() - 1];
             let manifest = irori_mods::Deployment {
@@ -1084,9 +1089,17 @@ impl Backend {
                     return Ok(true);
                 }
                 Err(e) => {
+                    let msg = format!("{e:#}");
+                    if overlay::is_environment_mount_error(&msg) {
+                        overlay::mark_unavailable();
+                    }
                     tracing::warn!(
-                        "mounting mods over {}: {e:#}; linking instead",
+                        "mounting mods over {}: {msg}; linking instead",
                         game_dir.display()
+                    );
+                    crate::games::append_log(
+                        log,
+                        &format!("Mods: fuse-overlayfs failed ({msg}); linking instead\n"),
                     );
                     let _ = std::fs::remove_file(lib.manifest_file());
                 }
@@ -1578,72 +1591,4 @@ fn present_files(config: &ModuleConfig, game_dir: &Path, lib: &ModLibrary) -> Ar
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn proxy_dlls_join_the_users_overrides() {
-        let mut env = std::collections::BTreeMap::new();
-        env.insert(
-            "WINEDLLOVERRIDES".to_string(),
-            "winhttp=b;d3d11=n".to_string(),
-        );
-        add_proxy_overrides(&["dinput8".into(), "winhttp".into()], &mut env);
-        assert_eq!(env["WINEDLLOVERRIDES"], "d3d11=n;dinput8=n,b;winhttp=n,b");
-        let mut empty = std::collections::BTreeMap::new();
-        add_proxy_overrides(&[], &mut empty);
-        assert!(empty.is_empty());
-    }
-
-    #[test]
-    fn script_extender_loaders_are_found_in_the_game_or_a_mod() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mods = vec![("skse".to_string(), vec!["SKSE64_Loader.exe".to_string()])];
-        assert_eq!(
-            find_loader(tmp.path(), &mods, "skse64_loader.exe").as_deref(),
-            Some("SKSE64_Loader.exe")
-        );
-        std::fs::write(tmp.path().join("skse64_loader.EXE"), b"MZ").unwrap();
-        assert_eq!(
-            find_loader(tmp.path(), &mods, "skse64_loader.exe").as_deref(),
-            Some("skse64_loader.EXE")
-        );
-        assert_eq!(find_loader(tmp.path(), &[], "f4se_loader.exe"), None);
-    }
-
-    #[test]
-    fn nexus_domains_come_from_choice_mods_or_title() {
-        let mut list = ModList::default();
-        assert_eq!(nexus_domain_of(&list, "Stardew Valley"), "stardewvalley");
-        list.mods.push(ModEntry {
-            source: ModSource::Nexus {
-                domain: "skyrimspecialedition".into(),
-                mod_id: 1,
-                file_id: 2,
-            },
-            ..new_entry(
-                "SkyUI".into(),
-                None,
-                ModSource::Archive {
-                    file_name: String::new(),
-                },
-            )
-        });
-        assert_eq!(
-            nexus_domain_of(&list, "The Elder Scrolls V: Skyrim Special Edition"),
-            "skyrimspecialedition"
-        );
-        list.nexus_domain = Some("skyrim".into());
-        assert_eq!(nexus_domain_of(&list, "x"), "skyrim");
-    }
-
-    #[test]
-    fn archive_names_drop_nexus_suffixes() {
-        assert_eq!(
-            name_from_archive("SkyUI_5_2_SE-12604-5-2SE-1572000000.7z"),
-            "SkyUI 5 2 SE"
-        );
-        assert_eq!(name_from_archive("Better-Bags-1.2.zip"), "Better-Bags-1.2");
-        assert_eq!(name_from_archive(".zip"), "Mod");
-    }
-}
+mod tests;
