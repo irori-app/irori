@@ -1446,16 +1446,19 @@ async fn register_nxm(cmd: &irori_core::host::ExternalCommand) -> Result<()> {
     let key = r"HKCU\Software\Classes\nxm";
     let open_key = format!(r"{key}\shell\open\command");
     let command = nxm_windows_command(cmd);
-    let steps: [[&str; 6]; 3] = [
-        ["add", key, "/ve", "/d", "URL:Nexus Mods", "/f"],
-        ["add", key, "/v", "URL Protocol", "/d", "", "/f"],
-        ["add", &open_key, "/ve", "/d", &command, "/f"],
+    let steps: [&[&str]; 3] = [
+        &["add", key, "/ve", "/d", "URL:Nexus Mods", "/f"],
+        &["add", key, "/v", "URL Protocol", "/d", "", "/f"],
+        &["add", &open_key, "/ve", "/d", &command, "/f"],
     ];
     for args in steps {
-        run(&CommandSpec::new("reg").args(args), RunOptions::default())
-            .await?
-            .check()
-            .context("Windows did not accept Irori as the Nexus Mods link handler")?;
+        run(
+            &CommandSpec::new("reg").args(args.iter().copied()),
+            RunOptions::default(),
+        )
+        .await?
+        .check()
+        .context("Windows did not accept Irori as the Nexus Mods link handler")?;
     }
     Ok(())
 }
