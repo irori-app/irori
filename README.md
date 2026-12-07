@@ -136,8 +136,6 @@ Irori is available in nixpkgs:
 
 Add it to your NixOS configuration, then run `sudo nixos-rebuild switch`:
 
-To try it without installing, run `nix run nixpkgs#irori` (needs flakes enabled) or `nix-shell -p irori --run irori`.
-
 ```nix
 { pkgs, ... }:
 {
@@ -151,6 +149,8 @@ To try it without installing, run `nix run nixpkgs#irori` (needs flakes enabled)
   programs.gamescope.enable = true;
 }
 ```
+
+To try it without installing, run `nix run nixpkgs#irori` (needs flakes enabled) or `nix-shell -p irori --run irori`.
 
 With Home Manager, use `home.packages = [ pkgs.irori ];` instead.
 

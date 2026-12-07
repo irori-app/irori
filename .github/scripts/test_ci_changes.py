@@ -12,10 +12,12 @@ import ci_changes
 from ci_changes import (
     ZERO_SHA,
     is_docs_only_path,
+    is_nix_lint_path,
     is_nix_path,
     is_packaging_path,
     needs_code_ci,
     needs_nix_ci,
+    needs_nix_lint,
     needs_packaging_ci,
 )
 
@@ -103,16 +105,22 @@ class CiChangesTests(unittest.TestCase):
                 self.assertTrue(is_nix_path(path))
                 self.assertTrue(needs_code_ci([path, "crates/core/src/lib.rs"]))
 
-    def test_nix_detection_covers_cargo_manifests(self):
+    def test_nix_detection_covers_flake_inputs(self):
         for path in [
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",
             "crates/irori/Cargo.toml",
             "crates/store-zoom/Cargo.toml",
+            "packaging/irori.desktop",
+            "packaging/irori.svg",
+            "packaging/irori-symbolic.svg",
+            "packaging/linux/app.irori.Irori.metainfo.xml",
+            ".github/workflows/release.yml",
         ]:
             with self.subTest(path=path):
                 self.assertTrue(is_nix_path(path))
+                self.assertFalse(is_nix_lint_path(path))
                 self.assertTrue(needs_code_ci([path]))
         self.assertFalse(
             needs_nix_ci([
@@ -123,11 +131,33 @@ class CiChangesTests(unittest.TestCase):
             ])
         )
 
+    def test_nix_lint_runs_only_for_nix_files_and_lock(self):
+        for path in [
+            "flake.nix",
+            "flake.lock",
+            "nix/irori.nix",
+            "nix/irori-unwrapped.nix",
+        ]:
+            with self.subTest(path=path):
+                self.assertTrue(is_nix_lint_path(path))
+                self.assertTrue(needs_nix_lint([path]))
+        self.assertFalse(
+            needs_nix_lint([
+                "Cargo.toml",
+                "Cargo.lock",
+                "rust-toolchain.toml",
+                ".github/workflows/update-flake-lock.yml",
+                "packaging/irori.desktop",
+            ])
+        )
+
     def test_empty_or_traversal_paths_fail_safe_to_code_ci(self):
         self.assertTrue(needs_code_ci([]))
         self.assertTrue(needs_packaging_ci([]))
         self.assertTrue(needs_nix_ci([]))
+        self.assertTrue(needs_nix_lint([]))
         self.assertTrue(is_nix_path("../outside"))
+        self.assertTrue(is_nix_lint_path("../outside"))
         self.assertFalse(is_docs_only_path("docs/../crates/core/src/lib.rs"))
         self.assertFalse(is_docs_only_path("/etc/passwd"))
         self.assertTrue(is_packaging_path("../outside"))
@@ -157,6 +187,7 @@ class CiChangesTests(unittest.TestCase):
                     "cargo_scope_args=--workspace",
                     "has_lib_targets=true",
                     "nix_changed=false",
+                    "nix_lint_changed=false",
                 ],
             )
 
@@ -179,6 +210,7 @@ class CiChangesTests(unittest.TestCase):
                     "cargo_scope_args=--workspace",
                     "has_lib_targets=true",
                     "nix_changed=true",
+                    "nix_lint_changed=true",
                 ],
             )
 
@@ -206,6 +238,7 @@ class CiChangesTests(unittest.TestCase):
             self.assertIn("-p irori", lines[2])
             self.assertEqual(lines[3], "has_lib_targets=true")
             self.assertEqual(lines[4], "nix_changed=false")
+            self.assertEqual(lines[5], "nix_lint_changed=false")
 
     def test_pr_event_binary_only_crate_marks_no_lib_targets(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -231,6 +264,7 @@ class CiChangesTests(unittest.TestCase):
                     "cargo_scope_args=-p irori",
                     "has_lib_targets=false",
                     "nix_changed=false",
+                    "nix_lint_changed=false",
                 ],
             )
 

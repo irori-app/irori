@@ -111,28 +111,30 @@ rustPlatform.buildRustPackage {
       --prefix PATH : ${
         lib.makeBinPath (
           [
-            aria2
-            bubblewrap
-            cabextract
-            curl
-            desktop-file-utils
-            ffmpeg
-            fuse-overlayfs
-            grim
-            innoextract
-            libarchive
-            ludusavi
-            p7zip
-            pciutils
-            pulseaudio
+            aria2 # BitTorrent downloads
+            bubblewrap # per-game sandbox
+            cabextract # winetricks
+            curl # winetricks
+            desktop-file-utils # shortcuts
+            ffmpeg # videos
+            fuse-overlayfs # mod overlays
+            grim # screenshots
+            innoextract # GOG Windows offline installers
+            libarchive # .rar mods
+            ludusavi # save backups
+            p7zip # winetricks
+            pciutils # system info
+            pulseaudio # volume controls (pactl)
           ]
-          ++ lib.optionals stdenv.hostPlatform.isx86_64 [ umu-launcher ]
+          ++ lib.optionals stdenv.hostPlatform.isx86_64 [
+            umu-launcher # Proton games
+          ]
           ++ [
-            unzip
-            vulkan-tools
-            xdg-utils
-            yt-dlp
-            zenity
+            unzip # GOG Linux offline installers, winetricks
+            vulkan-tools # system info
+            xdg-utils # opening links, irori:// and nxm:// handlers
+            yt-dlp # trailers
+            zenity # winetricks
           ]
         )
       }

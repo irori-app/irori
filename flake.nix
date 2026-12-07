@@ -38,6 +38,8 @@
         );
     in
     {
+      formatter = forAllSystems ({ pkgs, ... }: pkgs.nixfmt-tree);
+
       packages = forAllSystems (
         { pkgs, irori-unwrapped, ... }:
         let
@@ -57,19 +59,23 @@
           rust,
           irori-unwrapped,
         }:
+        let
+          devRust = rust.override (old: {
+            extensions = (old.extensions or [ ]) ++ [
+              "rust-analyzer"
+              "rust-src"
+            ];
+          });
+        in
         {
           default = pkgs.mkShell {
-            inputsFrom = [ irori-unwrapped ];
+            inherit (irori-unwrapped) buildInputs;
             packages = with pkgs; [
-              (rust.override {
-                extensions = [
-                  "rust-analyzer"
-                  "rust-src"
-                ];
-              })
+              devRust
               cargo-deny
               cargo-nextest
               perl
+              pkg-config
               procps
               python3
               xvfb-run

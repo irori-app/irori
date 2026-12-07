@@ -2,14 +2,22 @@
   lib,
   irori-unwrapped,
   steam,
+  extraEnv ? { },
+  extraLibraries ? _: [ ],
+  extraPkgs ? _: [ ],
+  extraProfile ? "",
 }:
 
 steam.buildRuntimeEnv {
   pname = "irori";
   inherit (irori-unwrapped) version;
+  inherit extraProfile;
 
   # FUSE can't mount inside bwrap
-  extraEnv.APPIMAGE_EXTRACT_AND_RUN = "1";
+  extraEnv = {
+    APPIMAGE_EXTRACT_AND_RUN = "1";
+  }
+  // extraEnv;
 
   extraInstallCommands = ''
     ln -s ${irori-unwrapped}/share $out/share
@@ -17,7 +25,9 @@ steam.buildRuntimeEnv {
 
   # Libraries for Wine and native games run outside the Steam runtime, as in nixpkgs' lutris
   extraLibraries =
-    pkgs: with pkgs; [
+    pkgs:
+    with pkgs;
+    [
       alsa-lib
       cups
       dbus
@@ -45,9 +55,10 @@ steam.buildRuntimeEnv {
       libxxf86vm
       ocl-icd
       sdl2-compat
-    ];
+    ]
+    ++ extraLibraries pkgs;
 
-  extraPkgs = _: [ irori-unwrapped ];
+  extraPkgs = pkgs: [ irori-unwrapped ] ++ extraPkgs pkgs;
   privateTmp = false;
   runScript = lib.getExe irori-unwrapped;
 
