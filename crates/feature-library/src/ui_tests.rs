@@ -5299,7 +5299,12 @@ fn art_picker_enter_in_search_keeps_dialog_open_and_searches(cx: &mut TestAppCon
     assert!(has_dialog(cx), "art picker dialog should open");
 
     // Type a new query in the focused search input and press Enter.
-    cx.simulate_keystrokes(window, "ctrl-a");
+    let select_all = if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    };
+    cx.simulate_keystrokes(window, select_all);
     cx.simulate_input(window, "Metroid");
     draw(cx);
     cx.simulate_keystrokes(window, "enter");
