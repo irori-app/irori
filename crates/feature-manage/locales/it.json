@@ -1392,5 +1392,11 @@
   "manage.mod_store.fomod.step": "Passaggio {step} di {total}",
   "manage.mod_store.fomod.back": "Indietro",
   "manage.mod_store.fomod.next": "Avanti",
-  "manage.mod_store.fomod.install": "Installa"
+  "manage.mod_store.fomod.install": "Installa",
+  "manage.accounts.priority.hint": "Trascina per impostare la priorità dei negozi",
+  "manage.accounts.priority.reset": "Ripristina",
+  "manage.accounts.priority.reset_tip": "Ripristina l’ordine predefinito dei negozi",
+  "manage.accounts.priority.move_up": "Sposta su",
+  "manage.accounts.priority.move_down": "Sposta giù",
+  "manage.accounts.priority.move_top": "Sposta in cima"
 }

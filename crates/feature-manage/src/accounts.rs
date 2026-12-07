@@ -55,7 +55,8 @@ mod xbox_rows;
 use importers::{ExternalLauncher, ImporterProbe};
 pub(crate) use model::{
     AccountSection, AccountsHeaderState, SourceSelection, StoreCard, classify_card,
-    connect_steam_one_click, connected_summary_text, set_store_enabled, store_cards, store_icon,
+    connect_steam_one_click, connected_summary_text, set_store_enabled, sort_connected_by_priority,
+    store_cards, store_icon,
 };
 
 /// Master-Detail Stores & Accounts hub view.
@@ -127,6 +128,7 @@ impl AccountsView {
             cx.observe_in(&m.settings, window, |this, _, window, cx| {
                 this.sync_xbox_market(window, cx);
                 this.rebuild(cx);
+                cx.notify();
             }),
             cx.observe(&steam_ops, |_, _, cx| cx.notify()),
             cx.subscribe_in(
@@ -194,7 +196,8 @@ impl Render for AccountsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = self.cards.clone();
         let app = models(cx).settings.read(cx).app.clone();
-        let primary_store = app.ui.primary_store;
+        let store_priority = app.ui.effective_store_priority();
+        let has_custom_priority = app.ui.has_custom_store_priority();
 
         #[cfg(target_os = "linux")]
         let xbox_live_expired = self.xbox_live.expired.is_some();
@@ -213,20 +216,19 @@ impl Render for AccountsView {
             .collect();
 
         let mut connected_cards = Vec::new();
-        let mut connected_runners = Vec::new();
         let mut available_cards = Vec::new();
         let mut inactive_cards = Vec::new();
 
         for card_data in &snapshot {
             match classify_card(card_data) {
-                AccountSection::Connected => {
-                    connected_runners.push(card_data.runner);
-                    connected_cards.push(card_data.clone());
-                }
+                AccountSection::Connected => connected_cards.push(card_data.clone()),
                 AccountSection::Available => available_cards.push(card_data.clone()),
                 AccountSection::Inactive => inactive_cards.push(card_data.clone()),
             }
         }
+        sort_connected_by_priority(&mut connected_cards, &store_priority);
+        let connected_runners: Vec<Runner> = connected_cards.iter().map(|c| c.runner).collect();
+        let can_reorder_connected = connected_cards.len() > 1;
 
         let mut detected_importers = Vec::new();
         let mut undetected_importers = Vec::new();
@@ -283,15 +285,21 @@ impl Render for AccountsView {
                     .p_2()
                     .gap_1()
                     .when(!connected_cards.is_empty(), |col| {
-                        col.child(Self::render_rail_heading(
-                            t("manage.accounts.section.connected"),
+                        let total = connected_cards.len();
+                        col.child(self.render_connected_rail_heading(
+                            has_custom_priority,
+                            can_reorder_connected,
                             cx,
                         ))
-                        .children(
-                            connected_cards
-                                .iter()
-                                .map(|c| self.render_store_rail_row(c, primary_store, cx)),
-                        )
+                        .children(connected_cards.iter().enumerate().map(|(index, c)| {
+                            let reorder =
+                                can_reorder_connected.then_some(rail::ConnectedReorderCtx {
+                                    index,
+                                    total,
+                                    has_custom: has_custom_priority,
+                                });
+                            self.render_store_rail_row(c, reorder, cx)
+                        }))
                     })
                     .when(!detected_importers.is_empty(), |col| {
                         col.child(Self::render_rail_heading(
@@ -311,7 +319,7 @@ impl Render for AccountsView {
                         .children(
                             available_cards
                                 .iter()
-                                .map(|c| self.render_store_rail_row(c, primary_store, cx)),
+                                .map(|c| self.render_store_rail_row(c, None, cx)),
                         )
                     })
                     .when(!wine_statuses.is_empty(), |col| {
@@ -335,7 +343,7 @@ impl Render for AccountsView {
                                 .children(
                                     inactive_cards
                                         .iter()
-                                        .map(|c| self.render_store_rail_row(c, primary_store, cx)),
+                                        .map(|c| self.render_store_rail_row(c, None, cx)),
                                 )
                             })
                             .when(!undetected_importers.is_empty(), |col| {

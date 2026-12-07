@@ -1392,5 +1392,11 @@
   "manage.mod_store.fomod.step": "Krok {step} z {total}",
   "manage.mod_store.fomod.back": "Zpět",
   "manage.mod_store.fomod.next": "Další",
-  "manage.mod_store.fomod.install": "Instalovat"
+  "manage.mod_store.fomod.install": "Instalovat",
+  "manage.accounts.priority.hint": "Přetažením nastavte prioritu obchodů",
+  "manage.accounts.priority.reset": "Obnovit",
+  "manage.accounts.priority.reset_tip": "Obnovit výchozí pořadí obchodů",
+  "manage.accounts.priority.move_up": "Posunout nahoru",
+  "manage.accounts.priority.move_down": "Posunout dolů",
+  "manage.accounts.priority.move_top": "Přesunout na začátek"
 }

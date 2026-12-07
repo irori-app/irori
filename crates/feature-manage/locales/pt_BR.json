@@ -1506,5 +1506,11 @@
   "manage.epic.egl.sync_again": "Sincronizar novamente",
   "manage.epic.egl.synced": "Sincronizado com o Epic Games Launcher",
   "manage.epic.egl.unlink": "Desvincular",
-  "manage.epic.egl.unlinked": "Desvinculado do Epic Games Launcher"
+  "manage.epic.egl.unlinked": "Desvinculado do Epic Games Launcher",
+  "manage.accounts.priority.hint": "Arraste para definir a prioridade das lojas",
+  "manage.accounts.priority.reset": "Redefinir",
+  "manage.accounts.priority.reset_tip": "Restaurar a ordem padrão das lojas",
+  "manage.accounts.priority.move_up": "Mover para cima",
+  "manage.accounts.priority.move_down": "Mover para baixo",
+  "manage.accounts.priority.move_top": "Mover para o topo"
 }

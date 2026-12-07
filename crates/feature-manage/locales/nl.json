@@ -1392,5 +1392,11 @@
   "manage.mod_store.fomod.step": "Stap {step} van {total}",
   "manage.mod_store.fomod.back": "Terug",
   "manage.mod_store.fomod.next": "Volgende",
-  "manage.mod_store.fomod.install": "Installeren"
+  "manage.mod_store.fomod.install": "Installeren",
+  "manage.accounts.priority.hint": "Sleep om de winkelprioriteit in te stellen",
+  "manage.accounts.priority.reset": "Herstellen",
+  "manage.accounts.priority.reset_tip": "Standaard winkelvolgorde herstellen",
+  "manage.accounts.priority.move_up": "Omhoog verplaatsen",
+  "manage.accounts.priority.move_down": "Omlaag verplaatsen",
+  "manage.accounts.priority.move_top": "Naar boven verplaatsen"
 }

@@ -260,10 +260,17 @@ pub struct UiPrefs {
     /// Copies of one game from several stores are one library entry
     /// (`groupCopies`, on unless turned off).
     pub group_copies: bool,
-    /// Optional store prioritised when an unplayed, uninstalled game is owned
-    /// on multiple stores (`primaryStore`, `None` by default).
+    /// Legacy single-store priority (`primaryStore`, `None` by default). Kept
+    /// for backward-compatible migration of existing config files and kept in
+    /// sync with index 0 of [`Self::store_priority`].
     #[serde(default)]
     pub primary_store: Option<crate::Runner>,
+    /// Ordered store preference for choosing the default copy of an
+    /// uninstalled, unplayed game owned on multiple stores (`storePriority`).
+    /// Empty uses [`crate::Runner::ALL`] (migrating legacy [`Self::primary_store`]
+    /// to index 0 when set).
+    #[serde(default)]
+    pub store_priority: Vec<crate::Runner>,
     /// A game without cover art shows the icon of its Windows program on its
     /// stand-in cover (`programIconArt`, on unless turned off).
     pub program_icon_art: bool,
@@ -496,6 +503,70 @@ impl UiPrefs {
         self.library_focus_cover_caption
             .unwrap_or(self.cover_caption)
     }
+
+    /// Full deduplicated store priority order covering every [`crate::Runner`].
+    ///
+    /// When `store_priority` is empty or omits [`Self::primary_store`],
+    /// `primary_store` is migrated to index 0 ahead of any configured entries
+    /// and the remaining runners from [`crate::Runner::ALL`].
+    pub fn effective_store_priority(&self) -> Vec<crate::Runner> {
+        let mut order = Vec::with_capacity(crate::Runner::ALL.len());
+        if let Some(primary) = self.primary_store
+            && !self.store_priority.contains(&primary)
+        {
+            order.push(primary);
+        }
+        for &runner in &self.store_priority {
+            if !order.contains(&runner) {
+                order.push(runner);
+            }
+        }
+        for runner in crate::Runner::ALL {
+            if !order.contains(&runner) {
+                order.push(runner);
+            }
+        }
+        order
+    }
+
+    /// Whether the user has customised store priority.
+    pub fn has_custom_store_priority(&self) -> bool {
+        !self.store_priority.is_empty() || self.primary_store.is_some()
+    }
+
+    /// Replace the store priority list, normalising duplicates and missing
+    /// runners while keeping legacy [`Self::primary_store`] synchronised with
+    /// index 0. Passing an empty list or Irori's default order resets back to
+    /// default.
+    pub fn set_store_priority(&mut self, order: Vec<crate::Runner>) {
+        let mut normalized = Vec::with_capacity(crate::Runner::ALL.len());
+        for runner in order {
+            if !normalized.contains(&runner) {
+                normalized.push(runner);
+            }
+        }
+        if normalized.is_empty() {
+            self.reset_store_priority();
+            return;
+        }
+        for runner in crate::Runner::ALL {
+            if !normalized.contains(&runner) {
+                normalized.push(runner);
+            }
+        }
+        if normalized.as_slice() == crate::Runner::ALL {
+            self.reset_store_priority();
+            return;
+        }
+        self.primary_store = normalized.first().copied();
+        self.store_priority = normalized;
+    }
+
+    /// Clear custom store priority back to Irori's default order.
+    pub fn reset_store_priority(&mut self) {
+        self.store_priority.clear();
+        self.primary_store = None;
+    }
 }
 
 impl Default for UiPrefs {
@@ -517,6 +588,7 @@ impl Default for UiPrefs {
             cover_categories: false,
             group_copies: true,
             primary_store: None,
+            store_priority: Vec::new(),
             program_icon_art: true,
             trailer_autoplay: false,
             library_quick_controls: true,

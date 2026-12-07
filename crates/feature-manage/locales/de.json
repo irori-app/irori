@@ -1392,5 +1392,11 @@
   "manage.mod_store.fomod.step": "Schritt {step} von {total}",
   "manage.mod_store.fomod.back": "Zurück",
   "manage.mod_store.fomod.next": "Weiter",
-  "manage.mod_store.fomod.install": "Installieren"
+  "manage.mod_store.fomod.install": "Installieren",
+  "manage.accounts.priority.hint": "Ziehen, um die Store-Priorität festzulegen",
+  "manage.accounts.priority.reset": "Zurücksetzen",
+  "manage.accounts.priority.reset_tip": "Auf Standard-Store-Reihenfolge zurücksetzen",
+  "manage.accounts.priority.move_up": "Nach oben",
+  "manage.accounts.priority.move_down": "Nach unten",
+  "manage.accounts.priority.move_top": "Ganz nach oben"
 }
