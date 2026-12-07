@@ -541,5 +541,9 @@
   "ui.engine.bios_then_install": "O Irori também vai instalar o {engine} automaticamente e iniciar o jogo.",
   "ui.engine.bios_found": "BIOS encontrada em {source}",
   "ui.engine.use_bios_and_play": "Usar e jogar",
-  "ui.engine.choose_bios_file": "Adicionar arquivo de BIOS…"
+  "ui.engine.choose_bios_file": "Adicionar arquivo de BIOS…",
+  "ui.steam_switch.open_steam": "Abrir Steam",
+  "ui.steam_switch.remember_body": "Entre uma vez nesta conta no Steam com “Lembrar minha senha” marcado para trocar de conta automaticamente.",
+  "ui.steam_switch.remember_body_named": "“{name}” não tem “Lembrar minha senha” marcado no Steam. Abra o Steam e entre com “Lembrar minha senha” marcado para trocar de conta automaticamente.",
+  "ui.steam_switch.title": "Não foi possível trocar de conta do Steam"
 }

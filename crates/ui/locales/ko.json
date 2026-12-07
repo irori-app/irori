@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "실행 헤더 표시",
   "ui.logs.summary_exit": "종료 코드 {code}",
   "ui.logs.summary_noise_hidden": "Wine fixme {count}줄 숨김",
-  "ui.logs.summary_runtime": "런타임: {runtime}"
+  "ui.logs.summary_runtime": "런타임: {runtime}",
+  "ui.steam_switch.open_steam": "Steam 열기",
+  "ui.steam_switch.remember_body": "계정을 자동으로 전환하려면 Steam에서 ‘비밀번호 기억하기’를 체크한 상태로 이 계정에 한 번 로그인하세요.",
+  "ui.steam_switch.remember_body_named": "‘{name}’ 계정은 Steam에서 ‘비밀번호 기억하기’가 체크되어 있지 않습니다. 계정을 자동으로 전환하려면 Steam을 열고 ‘비밀번호 기억하기’를 체크한 상태로 로그인하세요.",
+  "ui.steam_switch.title": "Steam 계정을 전환할 수 없습니다"
 }

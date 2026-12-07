@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Start-Header anzeigen",
   "ui.logs.summary_exit": "Exit-Code {code}",
   "ui.logs.summary_noise_hidden": "{count} Wine-fixme-Zeilen ausgeblendet",
-  "ui.logs.summary_runtime": "Runtime: {runtime}"
+  "ui.logs.summary_runtime": "Runtime: {runtime}",
+  "ui.steam_switch.open_steam": "Steam öffnen",
+  "ui.steam_switch.remember_body": "Melde dich einmal in Steam mit aktivierter Option „Passwort merken“ bei diesem Konto an, um Konten automatisch zu wechseln.",
+  "ui.steam_switch.remember_body_named": "Für „{name}“ ist in Steam „Passwort merken“ nicht aktiviert. Öffne Steam und melde dich mit „Passwort merken“ an, um Konten automatisch zu wechseln.",
+  "ui.steam_switch.title": "Steam-Konten konnten nicht gewechselt werden"
 }

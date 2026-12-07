@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "显示启动头信息",
   "ui.logs.summary_exit": "退出代码 {code}",
   "ui.logs.summary_noise_hidden": "已隐藏 {count} 行 Wine fixme 日志",
-  "ui.logs.summary_runtime": "运行时：{runtime}"
+  "ui.logs.summary_runtime": "运行时：{runtime}",
+  "ui.steam_switch.open_steam": "打开 Steam",
+  "ui.steam_switch.remember_body": "请在 Steam 中勾选“记住密码”并登录此账号一次，以便自动切换账号。",
+  "ui.steam_switch.remember_body_named": "“{name}”未在 Steam 中勾选“记住密码”。请打开 Steam 并勾选“记住密码”登录，以便自动切换账号。",
+  "ui.steam_switch.title": "无法切换 Steam 账号"
 }

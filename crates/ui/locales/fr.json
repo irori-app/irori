@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Afficher l'en-tête de lancement",
   "ui.logs.summary_exit": "Code de sortie {code}",
   "ui.logs.summary_noise_hidden": "{count} lignes fixme de Wine masquées",
-  "ui.logs.summary_runtime": "Runtime : {runtime}"
+  "ui.logs.summary_runtime": "Runtime : {runtime}",
+  "ui.steam_switch.open_steam": "Ouvrir Steam",
+  "ui.steam_switch.remember_body": "Connectez-vous une fois à ce compte dans Steam avec « Mémoriser mon mot de passe » coché pour changer de compte automatiquement.",
+  "ui.steam_switch.remember_body_named": "« {name} » n’a pas « Mémoriser mon mot de passe » coché dans Steam. Ouvrez Steam et connectez-vous avec « Mémoriser mon mot de passe » coché pour changer de compte automatiquement.",
+  "ui.steam_switch.title": "Impossible de changer de compte Steam"
 }
