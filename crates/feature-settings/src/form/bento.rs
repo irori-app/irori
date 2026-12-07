@@ -1,11 +1,14 @@
 //! Responsive multi-column Bento column packing for single-section per-game settings.
 
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::{Context, ParentElement as _, Styled as _, Window};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::{Context, ElementId, ParentElement as _, Styled as _, Window};
+use serde_json::Value;
 
 use super::render::GroupLayout;
 use super::{FormTarget, SettingsForm};
 use crate::registry::{FieldKind, FieldSpec, PanelKind};
+use crate::widgets::CAPSULE_RADIUS;
 
 /// Minimum viewport width (in `rem`) for 2-column Game Settings Bento layout.
 const TWO_COL_MIN_REM: f32 = 76.0;
@@ -179,6 +182,85 @@ impl SettingsForm {
             row = row.child(col_div);
         }
         Some(row)
+    }
+
+    /// 1-click resolution preset chips shown beneath paired Gamescope width/height
+    /// inputs so players do not have to type four separate pixel values.
+    pub(super) fn render_gamescope_resolution_presets(
+        &self,
+        width_path: &'static str,
+        height_path: &'static str,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Div> {
+        if !matches!(width_path, "gamescope.gameWidth" | "gamescope.upscaleWidth") {
+            return None;
+        }
+        let cur_w = self
+            .value(width_path)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let cur_h = self
+            .value(height_path)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let mut presets: Vec<(&'static str, String, String, String)> = vec![
+            ("720p", "720p".into(), "1280".into(), "720".into()),
+            ("800p", "800p".into(), "1280".into(), "800".into()),
+            ("1080p", "1080p".into(), "1920".into(), "1080".into()),
+            ("1440p", "1440p".into(), "2560".into(), "1440".into()),
+            ("4k", "4K".into(), "3840".into(), "2160".into()),
+        ];
+        if let Some(m) = self
+            .displays
+            .as_deref()
+            .and_then(|r| r.displays.iter().find(|d| d.primary).or(r.displays.first()))
+            .and_then(|d| d.current.or_else(|| d.modes.first().copied()))
+            && m.width >= 640
+            && m.height >= 480
+        {
+            presets.push((
+                "native",
+                format!("{}×{}", m.width, m.height),
+                m.width.to_string(),
+                m.height.to_string(),
+            ));
+        }
+        Some(
+            h_flex()
+                .w_full()
+                .px_4()
+                .pb_2()
+                .gap_1p5()
+                .flex_wrap()
+                .items_center()
+                .children(presets.into_iter().map(move |(slug, label, w, h)| {
+                    let active = cur_w == w && cur_h == h;
+                    let btn = if active {
+                        Button::new(ElementId::Name(
+                            format!("gs-res-{width_path}-{slug}").into(),
+                        ))
+                        .primary()
+                    } else {
+                        Button::new(ElementId::Name(
+                            format!("gs-res-{width_path}-{slug}").into(),
+                        ))
+                        .outline()
+                    };
+                    btn.xsmall()
+                        .rounded(CAPSULE_RADIUS)
+                        .label(label)
+                        .disabled(disabled)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.write(width_path, Value::String(w.clone()), window, cx);
+                            this.write(height_path, Value::String(h.clone()), window, cx);
+                        }))
+                })),
+        )
     }
 }
 

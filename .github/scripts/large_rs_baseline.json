@@ -65,7 +65,6 @@
   "crates/feature-settings/src/layout.rs": 861,
   "crates/feature-settings/src/logs.rs": 838,
   "crates/feature-settings/src/optiscaler.rs": 1671,
-  "crates/feature-settings/src/registry/fields_runtime.rs": 986,
   "crates/feature-settings/src/reshade.rs": 849,
   "crates/feature-settings/src/view.rs": 1379,
   "crates/gog/src/content.rs": 1165,

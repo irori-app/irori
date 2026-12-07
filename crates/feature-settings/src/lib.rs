@@ -36,6 +36,7 @@ mod game_defaults;
 mod game_view;
 mod general_widgets;
 mod graphics_mods;
+mod hex_patches;
 mod how_it_starts;
 pub mod hud;
 mod i18n;

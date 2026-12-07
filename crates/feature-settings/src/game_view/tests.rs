@@ -49,6 +49,15 @@ fn section_ids_round_trip() {
     assert_eq!(GameSection::from_id("reshade"), Some(GameSection::Reshade));
     assert_eq!(GameSection::from_id("renodx"), Some(GameSection::Reshade));
     assert_eq!(GameSection::from_id("hdr"), Some(GameSection::Reshade));
+    assert_eq!(
+        GameSection::from_id("hex-patches"),
+        Some(GameSection::HexPatches)
+    );
+    assert_eq!(GameSection::from_id("hex"), Some(GameSection::HexPatches));
+    assert_eq!(
+        GameSection::from_id("ultrawide"),
+        Some(GameSection::HexPatches)
+    );
     assert_eq!(GameSection::from_id("?"), None);
 }
 

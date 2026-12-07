@@ -161,30 +161,39 @@ impl SettingsForm {
             .then(|| (SharedString::new_static(pair_id), t(pair.tooltip_key)));
         let highlighted = self.highlighted_field == Some(first.path)
             || self.highlighted_field == Some(second.path);
-        let theme = cx.theme();
-        paired_field_row(
-            PairedRow {
-                label: t(pair.label_key),
-                help: help.into(),
-                tooltip,
-                first_sublabel: t(pair.first_sublabel_key),
-                first_ctrl: ctrl_a,
-                separator: pair.separator,
-                second_sublabel: t(pair.second_sublabel_key),
-                second_ctrl: ctrl_b,
-                error,
-            },
+        let resolution_presets = self.render_gamescope_resolution_presets(
+            first.path,
+            second.path,
+            disabled_a || disabled_b,
             cx,
-        )
-        .id(ElementId::Name(format!("pair-{pair_id}").into()))
-        .debug_selector(move || format!("pair-{pair_id}"))
-        .when(highlighted, |d| {
-            d.rounded(theme.radius)
-                .bg(theme.primary.opacity(0.14))
-                .border_1()
-                .border_color(theme.primary.opacity(0.45))
-        })
-        .into_any_element()
+        );
+        let theme = cx.theme();
+        v_flex()
+            .id(ElementId::Name(format!("pair-{pair_id}").into()))
+            .debug_selector(move || format!("pair-{pair_id}"))
+            .w_full()
+            .when(highlighted, |d| {
+                d.rounded(theme.radius)
+                    .bg(theme.primary.opacity(0.14))
+                    .border_1()
+                    .border_color(theme.primary.opacity(0.45))
+            })
+            .child(paired_field_row(
+                PairedRow {
+                    label: t(pair.label_key),
+                    help: help.into(),
+                    tooltip,
+                    first_sublabel: t(pair.first_sublabel_key),
+                    first_ctrl: ctrl_a,
+                    separator: pair.separator,
+                    second_sublabel: t(pair.second_sublabel_key),
+                    second_ctrl: ctrl_b,
+                    error,
+                },
+                cx,
+            ))
+            .children(resolution_presets)
+            .into_any_element()
     }
 
     fn render_control(

@@ -29,6 +29,7 @@ use irori_ui::{Route, backend, models};
 
 use crate::form::{FormTarget, SettingsForm, info_alert};
 use crate::graphics_mods::GraphicsModsChanged;
+use crate::hex_patches::HexPatchesPanel;
 use crate::i18n::{LanguageStamp, english};
 use crate::logs::{LogViewer, LogViewerOptions};
 use crate::mods_quick::ModsQuickPanel;
@@ -54,6 +55,7 @@ pub enum GameSection {
     Reshade,
     Replay,
     Mods,
+    HexPatches,
     CloudSaves,
     Artwork,
     Tools,
@@ -61,7 +63,7 @@ pub enum GameSection {
 }
 
 impl GameSection {
-    pub const ALL: [GameSection; 14] = [
+    pub const ALL: [GameSection; 15] = [
         GameSection::Changed,
         GameSection::Wine,
         GameSection::Launch,
@@ -72,6 +74,7 @@ impl GameSection {
         GameSection::Reshade,
         GameSection::Replay,
         GameSection::Mods,
+        GameSection::HexPatches,
         GameSection::CloudSaves,
         GameSection::Artwork,
         GameSection::Tools,
@@ -91,6 +94,7 @@ impl GameSection {
             GameSection::Reshade => "reshade",
             GameSection::Replay => "replay",
             GameSection::Mods => "mods",
+            GameSection::HexPatches => "hex-patches",
             GameSection::CloudSaves => "saves",
             GameSection::Artwork => "art",
             GameSection::Tools => "tools",
@@ -111,6 +115,7 @@ impl GameSection {
             "reshade" | "renodx" | "hdr" => GameSection::Reshade,
             "replay" | "clips" => GameSection::Replay,
             "mods" | "mod-store" | "profiles" => GameSection::Mods,
+            "hex-patches" | "hex" | "ultrawide" => GameSection::HexPatches,
             "saves" | "sync" | "cloud" => GameSection::CloudSaves,
             "art" | "artwork" | "metadata" => GameSection::Artwork,
             "tools" => GameSection::Tools,
@@ -131,6 +136,7 @@ impl GameSection {
             GameSection::Reshade => "settings.game.section.reshade",
             GameSection::Replay => "settings.game.section.clips",
             GameSection::Mods => "settings.game.section.mods",
+            GameSection::HexPatches => "settings.game.section.hex_patches",
             GameSection::CloudSaves => "settings.game.section.saves",
             GameSection::Artwork => "settings.game.section.artwork",
             GameSection::Tools => "settings.game.section.tools",
@@ -157,6 +163,9 @@ impl GameSection {
             }
             GameSection::Replay => "clips replay clip record video capture shadowplay buffer",
             GameSection::Mods => "mods thunderstore nexus gamebanana profiles vanilla",
+            GameSection::HexPatches => {
+                "hex patch editor binary exe ultrawide 21:9 32:9 aspect ratio fov black bars backup restore"
+            }
             GameSection::Tools => "tools prefix winecfg winetricks run exe kill dxvk vkd3d",
             GameSection::Log => "log logs output launcher debug crash",
             _ => "",
@@ -175,6 +184,7 @@ impl GameSection {
             GameSection::Reshade => IconName::Sparkles,
             GameSection::Replay => IconName::Video,
             GameSection::Mods => IconName::Puzzle,
+            GameSection::HexPatches => IconName::FileBraces,
             GameSection::CloudSaves => IconName::Cloud,
             GameSection::Artwork => IconName::Images,
             GameSection::Tools => IconName::Hammer,
@@ -220,6 +230,7 @@ pub struct GameSettingsView {
     pub(super) winetricks: Entity<WinetricksPanel>,
     pub(super) reshade: Entity<ReshadePanel>,
     pub(super) renodx: Entity<RenodxPanel>,
+    pub(super) hex_patches: Entity<HexPatchesPanel>,
     mods_quick: Entity<ModsQuickPanel>,
     running: HashSet<Tool>,
     language: LanguageStamp,
@@ -339,6 +350,10 @@ impl GameSettingsView {
             let id = id.clone();
             cx.new(|_| ModsQuickPanel::new(id, false))
         };
+        let hex_patches = {
+            let id = id.clone();
+            cx.new(|cx| HexPatchesPanel::new(id, window, cx))
+        };
         let mut this = Self {
             id,
             section: GameSection::Launch,
@@ -349,6 +364,7 @@ impl GameSettingsView {
             winetricks,
             reshade,
             renodx,
+            hex_patches,
             mods_quick,
             running: HashSet::new(),
             language: LanguageStamp::new(),
@@ -459,6 +475,9 @@ impl GameSettingsView {
         let graphics_mods = backend(cx)
             .game(&self.id)
             .is_some_and(|g| irori_services::supports_reshade(&g));
+        let supports_hex = backend(cx)
+            .game(&self.id)
+            .is_some_and(|g| irori_services::hex_patch::supports_hex_patches(&g));
         let has_hud = self.has_subtab_fields("hud");
         let has_replay = self.has_subtab_fields("replay");
         let has_perf = self.has_subtab_fields("performance");
@@ -472,6 +491,7 @@ impl GameSettingsView {
                     GameSection::Replay => has_replay,
                     GameSection::Performance => has_perf,
                     GameSection::Mods => supports_mods,
+                    GameSection::HexPatches => supports_hex,
                     _ => true,
                 })
                 .collect();
@@ -486,6 +506,7 @@ impl GameSettingsView {
                 GameSection::Replay => has_replay,
                 GameSection::Performance => has_perf,
                 GameSection::Mods => supports_mods,
+                GameSection::HexPatches => supports_hex,
                 GameSection::Wine | GameSection::Gpu | GameSection::Tools | GameSection::Log => {
                     false
                 }
@@ -580,6 +601,9 @@ impl GameSettingsView {
         }
         if section == GameSection::Mods {
             self.mods_quick.update(cx, |m, cx| m.activate(window, cx));
+        }
+        if section == GameSection::HexPatches {
+            self.hex_patches.update(cx, |h, cx| h.activate(window, cx));
         }
         if section == GameSection::Optiscaler {
             self.activate_optiscaler(window, cx);
@@ -808,6 +832,8 @@ impl Render for GameSettingsView {
             let body: AnyElement =
                 if !searching && self.section == GameSection::Mods {
                     self.mods_quick.clone().into_any_element()
+                } else if !searching && self.section == GameSection::HexPatches {
+                    self.hex_patches.clone().into_any_element()
                 } else if !searching && self.section == GameSection::Reshade {
                     self.render_reshade(window, cx)
                 } else if !searching && self.section == GameSection::Tools {

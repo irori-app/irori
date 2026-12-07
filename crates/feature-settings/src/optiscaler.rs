@@ -10,14 +10,14 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -43,7 +43,9 @@ use crate::graphics_mods::{
 };
 use crate::i18n::LanguageStamp;
 use crate::optiscaler_key::{KeyCaptured, OptiscalerKeyCapture};
-use crate::widgets::{RowState, field_row, group_panel, muted};
+use crate::widgets::{
+    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, field_row, group_panel, muted,
+};
 
 const CHANNEL_STABLE: &str = "stable";
 const CHANNEL_NIGHTLY: &str = "nightly";

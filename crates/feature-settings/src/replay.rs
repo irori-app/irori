@@ -456,6 +456,97 @@ impl ReplayPanel {
         }
     }
 
+    fn select_monitor(&self, monitor: String, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        match &self.game {
+            Some(id) => {
+                let mut replay = b.settings.game(id).replay;
+                replay.monitor = monitor;
+                if let Ok(val) = serde_json::to_value(&replay) {
+                    b.settings.set_game_value(id, "iroriReplay", Some(val));
+                }
+            }
+            None => {
+                b.settings.update_app(|a| {
+                    a.game.replay.monitor = monitor;
+                });
+            }
+        }
+    }
+
+    fn open_clips_folder(&self, folder: std::path::PathBuf, cx: &mut Context<Self>) {
+        let task = irori_ui::state::run_infallible(cx, async move {
+            let _ = tokio::fs::create_dir_all(&folder).await;
+            folder
+        });
+        cx.spawn(async move |_, cx| {
+            if let Some(dir) = task.await {
+                cx.update(|cx| cx.open_with_system(&dir));
+            }
+        })
+        .detach();
+    }
+
+    fn render_monitor_picker(
+        &self,
+        current_monitor: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let Some(Some((_, info))) = &self.recorder else {
+            return None;
+        };
+        if info.monitors.is_empty() {
+            return None;
+        }
+        let selected = current_monitor.trim();
+        let mut chips = h_flex().gap_1p5().flex_wrap().child({
+            let active = selected.is_empty();
+            let btn = if active {
+                Button::new("replay-mon-auto").primary()
+            } else {
+                Button::new("replay-mon-auto").outline()
+            };
+            btn.xsmall()
+                .rounded(CAPSULE_RADIUS)
+                .label(t("settings.field.replay_monitor.placeholder"))
+                .on_click(cx.listener(|this, _, _, cx| this.select_monitor(String::new(), cx)))
+        });
+        for (ix, (name, size)) in info.monitors.iter().enumerate() {
+            let active = selected == name;
+            let mon_name = name.clone();
+            let btn = if active {
+                Button::new(gpui_kit::ElementId::Name(format!("replay-mon-{ix}").into())).primary()
+            } else {
+                Button::new(gpui_kit::ElementId::Name(format!("replay-mon-{ix}").into())).outline()
+            };
+            chips = chips.child(
+                btn.xsmall()
+                    .rounded(CAPSULE_RADIUS)
+                    .label(format!("{name} ({size})"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_monitor(mon_name.clone(), cx);
+                    })),
+            );
+        }
+        Some(
+            v_flex()
+                .w_full()
+                .gap_1p5()
+                .pt_2()
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .child(
+                    div()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t("settings.replay.pick_monitor")),
+                )
+                .child(chips)
+                .into_any_element(),
+        )
+    }
+
     fn render_ways(&self, cx: &mut Context<Self>) -> AnyElement {
         let muted_fg = cx.theme().muted_foreground;
         let keyboard = self.render_keyboard(cx);
@@ -512,11 +603,15 @@ impl Render for ReplayPanel {
         let recorder_ready = matches!(self.recorder, Some(Some(_)));
         let show_details =
             settings.enabled || recorder_ready || !matches!(self.shortcut, ShortcutState::Off);
+        let monitor_picker = self.render_monitor_picker(&settings.monitor, cx);
         v_flex()
             .w_full()
             .gap_3()
             .child(self.render_recorder(cx))
+            .children(monitor_picker)
             .when(show_details, |d| {
+                let folder = irori_services::replay::clips_root(&settings);
+                let folder_for_btn = folder.clone();
                 d.child(self.render_ways(cx))
                     .children(recording.map(|text| muted(text, cx)))
                     .child(muted(
@@ -526,15 +621,33 @@ impl Render for ReplayPanel {
                         ),
                         cx,
                     ))
-                    .when(settings.enabled, |d| {
-                        let folder = irori_services::replay::clips_root(&settings);
-                        d.child(muted(
-                            t_args(
-                                "settings.replay.clips_in",
-                                &[("folder", &folder.display().to_string())],
-                            ),
-                            cx,
-                        ))
+                    .when(settings.enabled || recorder_ready, |d| {
+                        d.child(
+                            h_flex()
+                                .w_full()
+                                .flex_wrap()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(muted(
+                                    t_args(
+                                        "settings.replay.clips_in",
+                                        &[("folder", &folder.display().to_string())],
+                                    ),
+                                    cx,
+                                ))
+                                .child(
+                                    Button::new("replay-open-clips")
+                                        .outline()
+                                        .xsmall()
+                                        .rounded(CAPSULE_RADIUS)
+                                        .icon(IconName::FolderOpen)
+                                        .label(t("settings.replay.open_clips_folder"))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.open_clips_folder(folder_for_btn.clone(), cx);
+                                        })),
+                                ),
+                        )
                     })
             })
     }

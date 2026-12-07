@@ -3046,3 +3046,53 @@ fn reshade_panel_renders_config_controls_when_installed(cx: &mut TestAppContext)
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn hex_patches_panel_renders_presets_and_restore_button(cx: &mut TestAppContext) {
+    use irori_services::hex_patch::{
+        HexBackupState, HexCandidateBinary, HexFileEntry, HexFileStatus, HexGameStatus,
+        HexPatchMode, HexPatchRecord,
+    };
+    let id = GameId::new(Runner::Steam, "hex-ui-test");
+    let (handle, panel) = open(cx, move |window, cx| {
+        crate::hex_patches::HexPatchesPanel::new(id, window, cx)
+    });
+    let exe = std::path::PathBuf::from("/tmp/game/Binaries/Win64/Game-Win64-Shipping.exe");
+    let status = HexGameStatus {
+        game_root: std::path::PathBuf::from("/tmp/game"),
+        candidates: vec![HexCandidateBinary {
+            path: exe.clone(),
+            rel_path: "Binaries/Win64/Game-Win64-Shipping.exe".into(),
+            size_bytes: 64 * 1024 * 1024,
+            recommended: true,
+        }],
+        entries: vec![HexFileStatus {
+            entry: HexFileEntry {
+                rel_path: "Binaries/Win64/Game-Win64-Shipping.exe".into(),
+                abs_path: exe,
+                backup_file: "0123456789abcdef-Game-Win64-Shipping.exe".into(),
+                original_sha256: "0123456789abcdef0123456789abcdef".into(),
+                patched_sha256: "fedcba9876543210fedcba9876543210".into(),
+                patches: vec![HexPatchRecord {
+                    id: "p1".into(),
+                    label: "Aspect ratio 3440×1440".into(),
+                    mode: HexPatchMode::FindReplace {
+                        find: "39 8E E3 3F".into(),
+                        replace: "8E E3 18 40".into(),
+                    },
+                    offsets: vec![0x24B810],
+                    applied_at: "2026-12-07T00:00:00Z".into(),
+                }],
+            },
+            state: HexBackupState::BackedUp,
+            backup_exists: true,
+        }],
+        anticheat: Vec::new(),
+    };
+    cx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| p.set_status_for_test(status, window, cx));
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+}

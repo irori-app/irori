@@ -23,6 +23,7 @@ use crate::widgets::{CAPSULE_RADIUS, RowState, field_row, group_header, group_pa
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Tool {
     Winecfg,
+    Regedit,
     Winetricks,
     RunExe,
     KillPrefix,
@@ -59,9 +60,45 @@ impl GameSettingsView {
         }
         let argv = match tool {
             Tool::Winecfg => vec!["winecfg".to_string()],
+            Tool::Regedit => vec!["regedit".to_string()],
             _ => Vec::new(),
         };
         self.start_tool(tool, argv, window, cx);
+    }
+
+    fn open_prefix_folder(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        let Some(game) = b.game(&self.id) else {
+            return;
+        };
+        let prefix =
+            irori_runtime::prefix_path(&b.settings.app(), &b.settings.game(&self.id), &game);
+        let task = irori_ui::state::run_infallible(cx, async move {
+            tokio::task::spawn_blocking(move || {
+                let pfx = prefix.join("pfx");
+                if pfx.is_dir() {
+                    Some(pfx)
+                } else if prefix.is_dir() {
+                    Some(prefix)
+                } else {
+                    None
+                }
+            })
+            .await
+            .ok()
+            .flatten()
+        });
+        cx.spawn_in(window, async move |_, cx| {
+            let found = task.await.flatten();
+            let _ = cx.update(|window, cx| match found {
+                Some(dir) => cx.open_with_system(&dir),
+                None => window.push_notification(
+                    Notification::info(t("settings.tools.open_prefix.missing")),
+                    cx,
+                ),
+            });
+        })
+        .detach();
     }
 
     pub(super) fn start_tool(
@@ -197,6 +234,12 @@ impl GameSettingsView {
                 "settings.tools.winecfg.action",
             ),
             (
+                Tool::Regedit,
+                "settings.tools.regedit.label",
+                "settings.tools.regedit.help",
+                "settings.tools.regedit.action",
+            ),
+            (
                 Tool::Winetricks,
                 "settings.tools.winetricks.label",
                 "settings.tools.winetricks.help",
@@ -215,33 +258,59 @@ impl GameSettingsView {
                 "settings.tools.kill_prefix.action",
             ),
         ];
-        let prefix_card = tools.into_iter().enumerate().fold(
-            group_panel(cx),
-            |card, (ix, (tool, label, help, action))| {
-                let row = RowState {
-                    label: t(label),
-                    help: t(help),
-                    disabled_reason: reason.clone(),
-                    ..Default::default()
-                };
-                let button = Button::new(ElementId::Name(format!("tool-{tool:?}").into()))
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .label(t(action))
-                    .loading(self.running.contains(&tool))
-                    .disabled(!enabled || self.running.contains(&tool))
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.run_tool(tool, window, cx)),
+        let open_prefix_row = {
+            let row = RowState {
+                label: t("settings.tools.open_prefix.label"),
+                help: t("settings.tools.open_prefix.help"),
+                disabled_reason: reason.clone(),
+                ..Default::default()
+            };
+            let button = Button::new("tool-open-prefix")
+                .outline()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .label(t("settings.tools.open_prefix.action"))
+                .disabled(!enabled)
+                .on_click(cx.listener(|this, _, window, cx| this.open_prefix_folder(window, cx)))
+                .into_any_element();
+            field_row(row, button, cx)
+        };
+        let prefix_card = tools
+            .into_iter()
+            .enumerate()
+            .fold(
+                group_panel(cx),
+                |card, (ix, (tool, label, help, action))| {
+                    let row = RowState {
+                        label: t(label),
+                        help: t(help),
+                        disabled_reason: reason.clone(),
+                        ..Default::default()
+                    };
+                    let button = Button::new(ElementId::Name(format!("tool-{tool:?}").into()))
+                        .outline()
+                        .small()
+                        .rounded(CAPSULE_RADIUS)
+                        .label(t(action))
+                        .loading(self.running.contains(&tool))
+                        .disabled(!enabled || self.running.contains(&tool))
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| this.run_tool(tool, window, cx)),
+                        )
+                        .into_any_element();
+                    card.child(
+                        div()
+                            .when(ix > 0, |d| d.border_t_1().border_color(border))
+                            .child(field_row(row, button, cx)),
                     )
-                    .into_any_element();
-                card.child(
-                    div()
-                        .when(ix > 0, |d| d.border_t_1().border_color(border))
-                        .child(field_row(row, button, cx)),
-                )
-            },
-        );
+                },
+            )
+            .child(
+                div()
+                    .border_t_1()
+                    .border_color(border)
+                    .child(open_prefix_row),
+            );
         let dx_card =
             DxTool::ALL
                 .into_iter()

@@ -718,3 +718,27 @@ fn reinjects_saved_host_mangohud_unless_overridden_or_removed() {
         "{untouched_envs:?}"
     );
 }
+
+#[test]
+fn error_summary_preserves_multiline_7zip_context_and_skips_wine_noise() {
+    let res = ExecResult {
+        stdout: String::new(),
+        stderr: "0123:fixme:ntdll:NtQuerySystemInformation info_class\n\
+                 Command Line Error:\n\
+                 Multiple instances for switch:\n\
+                 -y\n\
+                 [MANGOHUD] ignored\n"
+            .into(),
+        code: Some(7),
+        aborted: false,
+    };
+    let summary = res.error_summary();
+    assert!(summary.contains("Command Line Error:"), "{summary}");
+    assert!(
+        summary.contains("Multiple instances for switch:"),
+        "{summary}"
+    );
+    assert!(summary.contains("-y"), "{summary}");
+    assert!(!summary.contains("fixme"), "{summary}");
+    assert!(!summary.contains("[MANGOHUD]"), "{summary}");
+}

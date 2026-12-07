@@ -44,6 +44,7 @@ pub(crate) const GAME_SIDEBAR_GROUPS: &[GameSidebarGroup] = &[
         sections: &[
             GameSection::Replay,
             GameSection::Mods,
+            GameSection::HexPatches,
             GameSection::CloudSaves,
             GameSection::Artwork,
         ],

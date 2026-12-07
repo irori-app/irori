@@ -40,6 +40,7 @@ mod games;
 mod ggdeals;
 pub mod gpu_hide;
 pub mod gpu_preference;
+pub mod hex_patch;
 pub mod hidden_lock;
 mod hooks;
 pub mod how_it_starts;

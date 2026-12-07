@@ -71,6 +71,7 @@ pub struct GamescopeSettings {
     pub enable_upscaling: bool,
     pub enable_limiter: bool,
     pub enable_force_grab_cursor: bool,
+    pub enable_hdr: bool,
     /// "fullscreen" | "borderless" | "windowed"
     pub window_type: String,
     pub game_width: String,
@@ -91,6 +92,7 @@ impl Default for GamescopeSettings {
             enable_upscaling: false,
             enable_limiter: false,
             enable_force_grab_cursor: false,
+            enable_hdr: false,
             window_type: "fullscreen".into(),
             game_width: String::new(),
             game_height: String::new(),
@@ -111,6 +113,7 @@ impl GamescopeSettings {
             self.enable_limiter
                 || self.enable_upscaling
                 || self.enable_force_grab_cursor
+                || self.enable_hdr
                 || !self.additional_options.trim().is_empty(),
         )
     }
