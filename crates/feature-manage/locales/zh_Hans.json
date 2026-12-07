@@ -447,6 +447,7 @@
   "manage.wine.source.wine_crossover": "源自 CodeWeavers CrossOver 项目的开源 Wine，适合在 macOS 上运行 Windows 游戏和应用。",
   "manage.wine.source.wine_staging_mac": "包含针对 macOS 实验性补丁的上游 Wine。",
   "manage.wine.source.game_porting_toolkit": "Apple 提供的兼容层，用于在 Apple Silicon Mac 上运行 DirectX 11 和 12 Windows 游戏。",
+  "manage.wine.source.sikarugir": "带有 DXMT Metal 表面补丁及基于 CrossOver 构建的社区 macOS Wine 引擎（WS12）。",
   "manage.wine.fetch_failed": "无法获取版本列表：{error}。GitHub 可能正在限制请求，请稍后重试。",
   "manage.wine.refresh_failed": "无法刷新 {source}",
   "manage.wine.rate_limited": "GitHub 在无账号时每小时只允许少量版本检查，且已用完。{minutes} 分钟后恢复检查。",

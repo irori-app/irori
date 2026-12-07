@@ -447,6 +447,7 @@
   "manage.wine.source.wine_crossover": "Wine open source issu du projet CrossOver de CodeWeavers, bien adapté aux jeux et logiciels Windows sur macOS.",
   "manage.wine.source.wine_staging_mac": "Wine officiel avec des correctifs expérimentaux pour macOS.",
   "manage.wine.source.game_porting_toolkit": "Couche d’Apple permettant d’exécuter des jeux Windows DirectX 11 et 12 sur Mac Apple Silicon.",
+  "manage.wine.source.sikarugir": "Moteurs Wine communautaires pour macOS (WS12) avec correctifs de surface Metal pour DXMT et versions basées sur CrossOver.",
   "manage.wine.fetch_failed": "Impossible de récupérer les versions : {error}. GitHub limite peut-être les requêtes ; réessayez plus tard.",
   "manage.wine.refresh_failed": "Impossible d’actualiser {source}",
   "manage.wine.rate_limited": "Sans compte, GitHub n’autorise que quelques vérifications de versions par heure, et elles sont épuisées. Elles reprendront dans {minutes} min.",

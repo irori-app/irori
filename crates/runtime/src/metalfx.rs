@@ -64,7 +64,8 @@ impl Translation {
 /// Folders of a Wine build where its 64-bit Windows DLLs and add-ons live,
 /// from the build's `bin/wine`.
 pub fn build_dirs(wine: &WineInstallation) -> Vec<PathBuf> {
-    let Some(root) = Path::new(&wine.bin).parent().and_then(Path::parent) else {
+    let bin = crate::discovery::unquote(&wine.bin);
+    let Some(root) = Path::new(&bin).parent().and_then(Path::parent) else {
         return Vec::new();
     };
     [
@@ -89,9 +90,22 @@ pub fn find_translation(dirs: &[PathBuf]) -> Option<Translation> {
     (ngx.is_file() && nvapi.is_file()).then_some(Translation::Dxmt { ngx, nvapi })
 }
 
+/// The translation `wine` ships (or an active Irori-managed DXMT directory
+/// provides), if any (blocking: looks at files).
+pub fn translation_with_dxmt(
+    wine: &WineInstallation,
+    dxmt_dir: Option<&Path>,
+) -> Option<Translation> {
+    let mut dirs = build_dirs(wine);
+    if let Some(dir) = dxmt_dir {
+        dirs.insert(0, dir.join("x86_64-windows"));
+    }
+    find_translation(&dirs)
+}
+
 /// The translation `wine` ships, if any (blocking: looks at files).
 pub fn translation(wine: &WineInstallation) -> Option<Translation> {
-    find_translation(&build_dirs(wine))
+    translation_with_dxmt(wine, None)
 }
 
 /// What turning it on wrote into a prefix.
@@ -261,16 +275,23 @@ impl Applied {
             .find(|k| k.eq_ignore_ascii_case("WINEDLLOVERRIDES"))
             .cloned()
             .unwrap_or_else(|| "WINEDLLOVERRIDES".to_string());
+        // DXMT builds `nvngx.dll` and `nvapi64.dll` with `--builtin`, which
+        // Wine's `load_builtin()` rejects under pure `=n`.
+        let mode = if switch == "DXMT_ENABLE_NVEXT" {
+            "n,b"
+        } else {
+            "n"
+        };
         let value = crate::env::add_dll_overrides(
             vars.get(&key).map(String::as_str),
-            &[("nvngx", "n"), ("_nvngx", "n"), ("nvapi64", "n")],
+            &[("nvngx", mode), ("_nvngx", mode), ("nvapi64", mode)],
         );
         vars.insert(key, value);
     }
 }
 
 /// Why DLSS doesn't go through MetalFX with a build that lacks it.
-const UNAVAILABLE: &str = "This Wine build can't translate DLSS to MetalFX. Use Game Porting Toolkit 3, a recent CrossOver or a DXMT build for it.";
+const UNAVAILABLE: &str = "This Wine build can't translate DLSS to MetalFX. Use Game Porting Toolkit 3, a recent CrossOver, or enable DXMT for it.";
 
 /// What [`apply`] would leave the launch to do with `found`, the build's
 /// translation, when the game asks for it (`enabled`).
@@ -287,20 +308,25 @@ fn planned_with(found: Option<&Translation>, enabled: bool) -> Applied {
     }
 }
 
-/// What [`apply`] would leave the launch to do for `wine`, without touching
-/// the prefix (a launch's preview). Blocking: looks in the build's folders.
-pub fn planned(wine: &WineInstallation, enabled: bool) -> Applied {
-    let found = enabled.then(|| translation(wine)).flatten();
+/// What [`apply`] would leave the launch to do for `wine` and optional DXMT dir.
+pub fn planned_with_dxmt(wine: &WineInstallation, dxmt: Option<&Path>, enabled: bool) -> Applied {
+    let found = enabled.then(|| translation_with_dxmt(wine, dxmt)).flatten();
     planned_with(found.as_ref(), enabled)
 }
 
-/// Bring the prefix in line with the game's DLSS-through-MetalFX setting.
-/// A build without the translation takes it back out, and says why when the
-/// game asks for it. macOS only.
+/// What [`apply`] would leave the launch to do for `wine`, without touching
+/// the prefix (a launch's preview). Blocking: looks in the build's folders.
+pub fn planned(wine: &WineInstallation, enabled: bool) -> Applied {
+    planned_with_dxmt(wine, None, enabled)
+}
+
+/// Bring the prefix in line with the game's DLSS-through-MetalFX setting,
+/// also checking an optional active DXMT directory (`dxmt_dir/x86_64-windows`).
 pub async fn apply(
     app: &AppSettings,
     settings: &GameSettings,
     wc: &WineContext,
+    dxmt_dir: Option<&Path>,
     enabled: bool,
     ctx: &OpContext,
 ) -> Result<Applied> {
@@ -309,8 +335,9 @@ pub async fn apply(
     }
     let prefix = wc.prefix.clone();
     let wine = wc.wine.clone();
+    let dxmt_owned = dxmt_dir.map(Path::to_path_buf);
     let found = if enabled {
-        tokio::task::spawn_blocking(move || translation(&wine))
+        tokio::task::spawn_blocking(move || translation_with_dxmt(&wine, dxmt_owned.as_deref()))
             .await
             .ok()
             .flatten()
@@ -451,9 +478,17 @@ mod tests {
         assert_eq!(vars["DXMT_ENABLE_NVEXT"], "1");
         let overrides = &vars["WINEDLLOVERRIDES"];
         assert!(overrides.contains("dxgi=n,b"), "{overrides}");
-        assert!(overrides.contains("nvapi64=n"), "{overrides}");
+        assert!(overrides.contains("nvapi64=n,b"), "{overrides}");
         assert!(!overrides.contains("nvapi64=b"), "{overrides}");
-        assert!(overrides.contains("_nvngx=n"), "{overrides}");
+        assert!(overrides.contains("_nvngx=n,b"), "{overrides}");
+
+        let (mut d3dm, mut a) = (EnvMap::new(), Applied::default());
+        a.switch = Some("D3DM_ENABLE_METALFX");
+        a.add_to(&mut d3dm);
+        let o = &d3dm["WINEDLLOVERRIDES"];
+        assert!(
+            d3dm["D3DM_ENABLE_METALFX"] == "1" && o.contains("nvapi64=n") && !o.contains("n,b")
+        );
     }
 
     #[test]

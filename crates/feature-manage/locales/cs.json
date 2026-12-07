@@ -447,6 +447,7 @@
   "manage.wine.source.wine_crossover": "Open-source Wine z projektu CrossOver od CodeWeavers, vhodné pro hry a aplikace pro Windows na macOS.",
   "manage.wine.source.wine_staging_mac": "Hlavní Wine s experimentálními záplatami pro macOS.",
   "manage.wine.source.game_porting_toolkit": "Překladová vrstva od Applu pro spouštění her DirectX 11 a 12 na Macích s Apple Silicon.",
+  "manage.wine.source.sikarugir": "Komunitní enginy Wine pro macOS (WS12) se záplatami Metal surface pro DXMT a sestavení založená na CrossOveru.",
   "manage.wine.fetch_failed": "Vydání se nepodařilo načíst: {error}. GitHub možná omezuje požadavky; zkuste to později.",
   "manage.wine.refresh_failed": "{source} se nepodařilo obnovit",
   "manage.wine.rate_limited": "GitHub bez účtu povoluje jen několik kontrol vydání za hodinu a ty jsou vyčerpané. Kontroly budou pokračovat za {minutes} min.",

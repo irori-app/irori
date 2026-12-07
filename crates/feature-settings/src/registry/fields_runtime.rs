@@ -1,8 +1,8 @@
 use super::options::{
-    FPS_LIMIT_HELP, FPS_LIMITER, NEEDS_DXVK, NEEDS_FPS_LIMIT, NEEDS_GAMESCOPE, NEEDS_LIMITER,
-    NEEDS_MANGOHUD, NEEDS_REPLAY, NEEDS_UPSCALING, NEEDS_VKD3D, REPLAY_AUDIO, REPLAY_CAPTURE,
-    REPLAY_CODEC, REPLAY_FPS, REPLAY_QUALITY, REPLAY_RESOLUTION, REPLAY_SECONDS, UPSCALE_METHOD,
-    WINDOW_TYPE,
+    FPS_LIMIT_HELP, FPS_LIMITER, NEEDS_DXMT, NEEDS_DXVK, NEEDS_FPS_LIMIT, NEEDS_GAMESCOPE,
+    NEEDS_LIMITER, NEEDS_MANGOHUD, NEEDS_REPLAY, NEEDS_UPSCALING, NEEDS_VKD3D, REPLAY_AUDIO,
+    REPLAY_CAPTURE, REPLAY_CODEC, REPLAY_FPS, REPLAY_QUALITY, REPLAY_RESOLUTION, REPLAY_SECONDS,
+    UPSCALE_METHOD, WINDOW_TYPE,
 };
 use super::types::{
     CustomKind,
@@ -309,6 +309,29 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .help("settings.field.prefer_system_libs.help")
     .tooltip("settings.field.prefer_system_libs.tip")
     .keywords(&["libraries", "ld_library_path", "system"]),
+    game(
+        "iroriUseDxmt",
+        "settings.field.use_dxmt.label",
+        Wine,
+        "settings.group.graphics_translation",
+        Toggle,
+    )
+    .tag(Verbatim("macOS"))
+    .help("settings.field.use_dxmt.help")
+    .tooltip("settings.field.use_dxmt.tip")
+    .keywords(&["dxmt", "d3d10", "d3d11", "metal", "winemetal", "sikarugir"]),
+    game(
+        "iroriDxmtVersion",
+        "settings.field.dxmt_version.label",
+        Wine,
+        "settings.group.graphics_translation",
+        Custom(CustomKind::DxmtVersion),
+    )
+    .tag(Verbatim("macOS"))
+    .help("settings.field.tool_version.help")
+    .tooltip("settings.field.dxmt_version.tip")
+    .keywords(&["dxmt", "version", "release", "metal", "mac"])
+    .requires(NEEDS_DXMT),
     game(
         "eacRuntime",
         "settings.field.eac_runtime.label",

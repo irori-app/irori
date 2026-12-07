@@ -447,6 +447,7 @@
   "manage.wine.source.wine_crossover": "CodeWeavers’ın CrossOver projesinden açık kaynak Wine; macOS’ta Windows oyunları ve uygulamaları için uygundur.",
   "manage.wine.source.wine_staging_mac": "macOS için deneysel yamalar içeren ana Wine.",
   "manage.wine.source.game_porting_toolkit": "Apple Silicon Mac’lerde DirectX 11 ve 12 Windows oyunlarını çalıştırmak için Apple’ın çeviri katmanı.",
+  "manage.wine.source.sikarugir": "DXMT için Metal yüzey yamalarına sahip topluluk macOS Wine motorları (WS12) ve CrossOver tabanlı derlemeler.",
   "manage.wine.fetch_failed": "Sürümler alınamadı: {error}. GitHub istekleri sınırlıyor olabilir; daha sonra yeniden dene.",
   "manage.wine.refresh_failed": "{source} yenilenemedi",
   "manage.wine.rate_limited": "GitHub hesap olmadan saatte yalnızca birkaç sürüm denetimine izin veriyor ve bunlar tükendi. Denetimler {minutes} dk sonra sürecek.",

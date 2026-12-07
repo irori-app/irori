@@ -255,6 +255,15 @@ pub struct GameSettings {
     /// Irori-only.
     #[serde(rename = "iroriMetalFxDlss")]
     pub metal_fx_dlss: bool,
+    /// macOS: translate Direct3D 10 and 11 directly to Metal using DXMT
+    /// (`3Shain/dxmt`) via `WINEDLLPATH_DXMT` and builtin DLL overrides.
+    /// Irori-only.
+    #[serde(rename = "iroriUseDxmt")]
+    pub use_dxmt: bool,
+    /// macOS: DXMT release tag; empty for the newest builtin release.
+    /// Irori-only.
+    #[serde(rename = "iroriDxmtVersion")]
+    pub dxmt_version: String,
     /// The emulator that plays this game (`duckstation`,
     /// `retroarch:<core>`); empty for the system's default. Irori-only.
     #[serde(rename = "iroriEngine", alias = "emberEngine")]
@@ -699,6 +708,8 @@ impl Default for GameSettings {
             retina_mode: false,
             rosetta: false,
             metal_fx_dlss: false,
+            use_dxmt: false,
+            dxmt_version: String::new(),
             engine: String::new(),
             engine_version: String::new(),
             engine_options: BTreeMap::new(),

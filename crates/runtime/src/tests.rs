@@ -354,6 +354,7 @@ fn facts(wine: Option<WineContext>) -> LaunchFacts {
         umu_game_id: Some("umu-123".into()),
         without_wine: false,
         appimage: None,
+        dxmt: dxmt::Applied::default(),
         metalfx: metalfx::Applied::default(),
         vkbasalt_config: None,
         auto_proxy_dlls: Vec::new(),
@@ -401,17 +402,18 @@ fn composes_variables_in_the_launch_s_order() {
     let umu = compose_env(&app, windows, &facts(Some(wine(true))));
     assert_eq!(umu["GAMEID"], "umu-123");
 
-    // DLSS through MetalFX: the build's switch and its DLLs after the
-    // user's own overrides.
+    // DLSS through MetalFX + DXMT: WINEDLLPATH_DXMT is set, DXMT's graphics
+    // DLLs are forced to builtin, and MetalFX's NVIDIA DLLs override after.
     let mut mac = facts(Some(wine(false)));
-    mac.metalfx = metalfx::Applied {
-        switch: Some("D3DM_ENABLE_METALFX"),
-        unavailable: None,
-    };
-    let with_metalfx = compose_env(&app, windows, &mac);
-    assert_eq!(with_metalfx["D3DM_ENABLE_METALFX"], "1");
-    let overrides = &with_metalfx["WINEDLLOVERRIDES"];
-    assert!(overrides.contains("nvngx=n") && overrides.contains("dinput8=n,b"));
+    mac.dxmt.dll_dir = Some("/tools/dxmt/dxmt-v0.60-builtin".into());
+    mac.metalfx.switch = Some("DXMT_ENABLE_NVEXT");
+    let m = compose_env(&app, windows, &mac);
+    assert_eq!(m["WINEDLLPATH_DXMT"], "/tools/dxmt/dxmt-v0.60-builtin");
+    assert!(!m.contains_key("WINEDLLPATH_PREPEND") && !m.contains_key("WINEDLLPATH"));
+    assert_eq!(m["DXMT_ENABLE_NVEXT"], "1");
+    let ov = &m["WINEDLLOVERRIDES"];
+    let want = "d3d11=b dxgi=b winemetal=b nvngx=n,b nvapi64=n,b dinput8=n,b";
+    assert!(want.split(' ').all(|s| ov.contains(s)), "{ov}");
 
     // An AppImage FUSE can't mount unpacks itself, unless the game's
     // variables say otherwise.
