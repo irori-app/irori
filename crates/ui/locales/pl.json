@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Pokaż nagłówek uruchomienia",
   "ui.logs.summary_exit": "Kod zakończenia {code}",
   "ui.logs.summary_noise_hidden": "Ukryto {count} wierszy Wine fixme",
-  "ui.logs.summary_runtime": "Środowisko: {runtime}"
+  "ui.logs.summary_runtime": "Środowisko: {runtime}",
+  "ui.steam_switch.open_steam": "Otwórz Steam",
+  "ui.steam_switch.remember_body": "Zaloguj się raz na to konto w Steam z zaznaczoną opcją „Zapamiętaj hasło”, aby przełączać konta automatycznie.",
+  "ui.steam_switch.remember_body_named": "Konto „{name}” nie ma zaznaczonej opcji „Zapamiętaj hasło” w Steam. Otwórz Steam i zaloguj się z zaznaczoną opcją „Zapamiętaj hasło”, aby przełączać konta automatycznie.",
+  "ui.steam_switch.title": "Nie udało się przełączyć kont Steam"
 }

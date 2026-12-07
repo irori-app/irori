@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Afișează antetul de lansare",
   "ui.logs.summary_exit": "Cod de ieșire {code}",
   "ui.logs.summary_noise_hidden": "{count} linii Wine fixme ascunse",
-  "ui.logs.summary_runtime": "Runtime: {runtime}"
+  "ui.logs.summary_runtime": "Runtime: {runtime}",
+  "ui.steam_switch.open_steam": "Deschide Steam",
+  "ui.steam_switch.remember_body": "Conectează-te o dată la acest cont în Steam cu «Ține minte parola» bifat pentru a comuta automat conturile.",
+  "ui.steam_switch.remember_body_named": "«{name}» nu are bifat «Ține minte parola» în Steam. Deschide Steam și conectează-te cu «Ține minte parola» bifat pentru a comuta automat conturile.",
+  "ui.steam_switch.title": "Nu s-a putut comuta contul Steam"
 }

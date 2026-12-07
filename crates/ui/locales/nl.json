@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Startkoptekst tonen",
   "ui.logs.summary_exit": "Afsluitcode {code}",
   "ui.logs.summary_noise_hidden": "{count} Wine fixme-regels verborgen",
-  "ui.logs.summary_runtime": "Runtime: {runtime}"
+  "ui.logs.summary_runtime": "Runtime: {runtime}",
+  "ui.steam_switch.open_steam": "Steam openen",
+  "ui.steam_switch.remember_body": "Log eenmaal in op dit account in Steam met ‘Mijn wachtwoord onthouden’ aangevinkt om automatisch van account te wisselen.",
+  "ui.steam_switch.remember_body_named": "Voor ‘{name}’ staat ‘Mijn wachtwoord onthouden’ niet aan in Steam. Open Steam en log in met ‘Mijn wachtwoord onthouden’ aangevinkt om automatisch van account te wisselen.",
+  "ui.steam_switch.title": "Kon niet wisselen van Steam-account"
 }

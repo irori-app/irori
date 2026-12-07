@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Показать заголовок запуска",
   "ui.logs.summary_exit": "Код выхода {code}",
   "ui.logs.summary_noise_hidden": "Скрыто строк Wine fixme: {count}",
-  "ui.logs.summary_runtime": "Среда запуска: {runtime}"
+  "ui.logs.summary_runtime": "Среда запуска: {runtime}",
+  "ui.steam_switch.open_steam": "Открыть Steam",
+  "ui.steam_switch.remember_body": "Войдите в этот аккаунт один раз в Steam с включённым «Запомнить пароль», чтобы переключать аккаунты автоматически.",
+  "ui.steam_switch.remember_body_named": "Для «{name}» в Steam не включён параметр «Запомнить пароль». Откройте Steam и войдите с включённым «Запомнить пароль», чтобы переключать аккаунты автоматически.",
+  "ui.steam_switch.title": "Не удалось переключить аккаунты Steam"
 }

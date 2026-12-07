@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Mostra intestazione di avvio",
   "ui.logs.summary_exit": "Codice di uscita {code}",
   "ui.logs.summary_noise_hidden": "{count} righe fixme di Wine nascoste",
-  "ui.logs.summary_runtime": "Runtime: {runtime}"
+  "ui.logs.summary_runtime": "Runtime: {runtime}",
+  "ui.steam_switch.open_steam": "Apri Steam",
+  "ui.steam_switch.remember_body": "Accedi una volta a questo account in Steam con «Ricorda la mia password» selezionato per cambiare account automaticamente.",
+  "ui.steam_switch.remember_body_named": "«{name}» non ha «Ricorda la mia password» selezionato in Steam. Apri Steam e accedi con «Ricorda la mia password» selezionato per cambiare account automaticamente.",
+  "ui.steam_switch.title": "Impossibile cambiare account Steam"
 }

@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Başlatma üst bilgisini göster",
   "ui.logs.summary_exit": "Çıkış kodu {code}",
   "ui.logs.summary_noise_hidden": "{count} Wine fixme satırı gizlendi",
-  "ui.logs.summary_runtime": "Çalışma zamanı: {runtime}"
+  "ui.logs.summary_runtime": "Çalışma zamanı: {runtime}",
+  "ui.steam_switch.open_steam": "Steam’i Aç",
+  "ui.steam_switch.remember_body": "Hesaplar arasında otomatik geçiş yapmak için bu hesapla Steam’de “Parolamı hatırla” işaretli olarak bir kez oturum açın.",
+  "ui.steam_switch.remember_body_named": "“{name}” için Steam’de “Parolamı hatırla” işaretli değil. Otomatik hesap geçişi için Steam’i açıp “Parolamı hatırla” işaretli olarak oturum açın.",
+  "ui.steam_switch.title": "Steam hesapları değiştirilemedi"
 }

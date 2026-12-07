@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Zobrazit hlavičku spuštění",
   "ui.logs.summary_exit": "Návratový kód {code}",
   "ui.logs.summary_noise_hidden": "Skryto {count} řádků Wine fixme",
-  "ui.logs.summary_runtime": "Runtime: {runtime}"
+  "ui.logs.summary_runtime": "Runtime: {runtime}",
+  "ui.steam_switch.open_steam": "Otevřít Steam",
+  "ui.steam_switch.remember_body": "Přihlaste se k tomuto účtu jednou ve Steamu se zaškrtnutou volbou „Zapamatovat heslo“, aby bylo možné účty přepínat automaticky.",
+  "ui.steam_switch.remember_body_named": "Účet „{name}“ nemá ve Steamu zaškrtnutou volbu „Zapamatovat heslo“. Otevřete Steam a přihlaste se se zaškrtnutou volbou „Zapamatovat heslo“, aby bylo možné účty přepínat automaticky.",
+  "ui.steam_switch.title": "Nepodařilo se přepnout účty Steam"
 }

@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "起動ヘッダーを表示",
   "ui.logs.summary_exit": "終了コード {code}",
   "ui.logs.summary_noise_hidden": "Wine fixme の行を {count}件非表示",
-  "ui.logs.summary_runtime": "ランタイム: {runtime}"
+  "ui.logs.summary_runtime": "ランタイム: {runtime}",
+  "ui.steam_switch.open_steam": "Steam を開く",
+  "ui.steam_switch.remember_body": "アカウントを自動で切り替えるには、Steam で「パスワードを記憶する」にチェックを入れてこのアカウントに一度サインインしてください。",
+  "ui.steam_switch.remember_body_named": "「{name}」は Steam で「パスワードを記憶する」にチェックが入っていません。アカウントを自動で切り替えるには、Steam を開いて「パスワードを記憶する」にチェックを入れてサインインしてください。",
+  "ui.steam_switch.title": "Steam アカウントを切り替えられませんでした"
 }

@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Показати заголовок запуску",
   "ui.logs.summary_exit": "Код виходу {code}",
   "ui.logs.summary_noise_hidden": "Сховано рядків Wine fixme: {count}",
-  "ui.logs.summary_runtime": "Середовище запуску: {runtime}"
+  "ui.logs.summary_runtime": "Середовище запуску: {runtime}",
+  "ui.steam_switch.open_steam": "Відкрити Steam",
+  "ui.steam_switch.remember_body": "Увійдіть у цей обліковий запис один раз у Steam із позначеним «Запам’ятати пароль», щоб перемикати облікові записи автоматично.",
+  "ui.steam_switch.remember_body_named": "Для «{name}» у Steam не позначено «Запам’ятати пароль». Відкрийте Steam і увійдіть із позначеним «Запам’ятати пароль», щоб перемикати облікові записи автоматично.",
+  "ui.steam_switch.title": "Не вдалося перемкнути облікові записи Steam"
 }

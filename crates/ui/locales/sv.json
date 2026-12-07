@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Visa starthuvud",
   "ui.logs.summary_exit": "Avslutningskod {code}",
   "ui.logs.summary_noise_hidden": "{count} Wine fixme-rader dolda",
-  "ui.logs.summary_runtime": "Runtime: {runtime}"
+  "ui.logs.summary_runtime": "Runtime: {runtime}",
+  "ui.steam_switch.open_steam": "Öppna Steam",
+  "ui.steam_switch.remember_body": "Logga in på det här kontot en gång i Steam med ”Kom ihåg mitt lösenord” ikryssat för att växla konton automatiskt.",
+  "ui.steam_switch.remember_body_named": "”{name}” har inte ”Kom ihåg mitt lösenord” ikryssat i Steam. Öppna Steam och logga in med ”Kom ihåg mitt lösenord” ikryssat för att växla konton automatiskt.",
+  "ui.steam_switch.title": "Kunde inte växla Steam-konton"
 }

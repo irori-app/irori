@@ -529,5 +529,9 @@
   "ui.logs.show_launch_header": "Mostrar cabeçalho de arranque",
   "ui.logs.summary_exit": "Código de saída {code}",
   "ui.logs.summary_noise_hidden": "{count} linhas fixme do Wine ocultas",
-  "ui.logs.summary_runtime": "Runtime: {runtime}"
+  "ui.logs.summary_runtime": "Runtime: {runtime}",
+  "ui.steam_switch.open_steam": "Abrir Steam",
+  "ui.steam_switch.remember_body": "Inicie sessão uma vez nesta conta no Steam com «Memorizar palavra-passe» marcado para alternar de conta automaticamente.",
+  "ui.steam_switch.remember_body_named": "«{name}» não tem «Memorizar palavra-passe» marcado no Steam. Abra o Steam e inicie sessão com «Memorizar palavra-passe» marcado para alternar de conta automaticamente.",
+  "ui.steam_switch.title": "Não foi possível alternar contas Steam"
 }
