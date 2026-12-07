@@ -1392,5 +1392,11 @@
   "manage.mod_store.fomod.step": "Steg {step} av {total}",
   "manage.mod_store.fomod.back": "Tillbaka",
   "manage.mod_store.fomod.next": "Nästa",
-  "manage.mod_store.fomod.install": "Installera"
+  "manage.mod_store.fomod.install": "Installera",
+  "manage.accounts.priority.hint": "Dra för att ange butiksprioritet",
+  "manage.accounts.priority.reset": "Återställ",
+  "manage.accounts.priority.reset_tip": "Återställ till standardordning för butiker",
+  "manage.accounts.priority.move_up": "Flytta upp",
+  "manage.accounts.priority.move_down": "Flytta ned",
+  "manage.accounts.priority.move_top": "Flytta överst"
 }

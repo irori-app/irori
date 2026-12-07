@@ -1392,5 +1392,11 @@
   "manage.mod_store.fomod.step": "ステップ {step} / {total}",
   "manage.mod_store.fomod.back": "戻る",
   "manage.mod_store.fomod.next": "次へ",
-  "manage.mod_store.fomod.install": "インストール"
+  "manage.mod_store.fomod.install": "インストール",
+  "manage.accounts.priority.hint": "ドラッグしてストアの優先順位を設定",
+  "manage.accounts.priority.reset": "リセット",
+  "manage.accounts.priority.reset_tip": "既定のストア順に戻す",
+  "manage.accounts.priority.move_up": "上へ移動",
+  "manage.accounts.priority.move_down": "下へ移動",
+  "manage.accounts.priority.move_top": "先頭へ移動"
 }

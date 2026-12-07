@@ -1392,5 +1392,11 @@
   "manage.mod_store.fomod.step": "Adım {step} / {total}",
   "manage.mod_store.fomod.back": "Geri",
   "manage.mod_store.fomod.next": "İleri",
-  "manage.mod_store.fomod.install": "Kur"
+  "manage.mod_store.fomod.install": "Kur",
+  "manage.accounts.priority.hint": "Mağaza önceliğini ayarlamak için sürükleyin",
+  "manage.accounts.priority.reset": "Sıfırla",
+  "manage.accounts.priority.reset_tip": "Varsayılan mağaza sırasına sıfırla",
+  "manage.accounts.priority.move_up": "Yukarı taşı",
+  "manage.accounts.priority.move_down": "Aşağı taşı",
+  "manage.accounts.priority.move_top": "En üste taşı"
 }

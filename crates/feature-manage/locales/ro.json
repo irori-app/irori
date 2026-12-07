@@ -1392,5 +1392,11 @@
   "manage.mod_store.fomod.step": "Pasul {step} din {total}",
   "manage.mod_store.fomod.back": "Înapoi",
   "manage.mod_store.fomod.next": "Înainte",
-  "manage.mod_store.fomod.install": "Instalează"
+  "manage.mod_store.fomod.install": "Instalează",
+  "manage.accounts.priority.hint": "Trage pentru a stabili prioritatea magazinelor",
+  "manage.accounts.priority.reset": "Resetează",
+  "manage.accounts.priority.reset_tip": "Resetează la ordinea implicită a magazinelor",
+  "manage.accounts.priority.move_up": "Mută în sus",
+  "manage.accounts.priority.move_down": "Mută în jos",
+  "manage.accounts.priority.move_top": "Mută la început"
 }

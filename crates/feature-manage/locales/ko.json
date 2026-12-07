@@ -1392,5 +1392,11 @@
   "manage.mod_store.fomod.step": "{step} / {total}단계",
   "manage.mod_store.fomod.back": "뒤로",
   "manage.mod_store.fomod.next": "다음",
-  "manage.mod_store.fomod.install": "설치"
+  "manage.mod_store.fomod.install": "설치",
+  "manage.accounts.priority.hint": "드래그하여 스토어 우선순위를 설정하세요",
+  "manage.accounts.priority.reset": "초기화",
+  "manage.accounts.priority.reset_tip": "기본 스토어 순서로 초기화",
+  "manage.accounts.priority.move_up": "위로 이동",
+  "manage.accounts.priority.move_down": "아래로 이동",
+  "manage.accounts.priority.move_top": "맨 위로 이동"
 }

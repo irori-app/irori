@@ -1392,5 +1392,11 @@
   "manage.mod_store.fomod.step": "第 {step} 步，共 {total} 步",
   "manage.mod_store.fomod.back": "上一步",
   "manage.mod_store.fomod.next": "下一步",
-  "manage.mod_store.fomod.install": "安裝"
+  "manage.mod_store.fomod.install": "安裝",
+  "manage.accounts.priority.hint": "拖曳以設定商店優先順序",
+  "manage.accounts.priority.reset": "重設",
+  "manage.accounts.priority.reset_tip": "還原預設商店順序",
+  "manage.accounts.priority.move_up": "上移",
+  "manage.accounts.priority.move_down": "下移",
+  "manage.accounts.priority.move_top": "移至頂部"
 }

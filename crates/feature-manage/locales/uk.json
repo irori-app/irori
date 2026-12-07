@@ -1392,5 +1392,11 @@
   "manage.mod_store.fomod.step": "Крок {step} із {total}",
   "manage.mod_store.fomod.back": "Назад",
   "manage.mod_store.fomod.next": "Далі",
-  "manage.mod_store.fomod.install": "Встановити"
+  "manage.mod_store.fomod.install": "Встановити",
+  "manage.accounts.priority.hint": "Перетягніть, щоб задати пріоритет магазинів",
+  "manage.accounts.priority.reset": "Скинути",
+  "manage.accounts.priority.reset_tip": "Скинути до стандартного порядку магазинів",
+  "manage.accounts.priority.move_up": "Перемістити вгору",
+  "manage.accounts.priority.move_down": "Перемістити вниз",
+  "manage.accounts.priority.move_top": "Перемістити на початок"
 }
