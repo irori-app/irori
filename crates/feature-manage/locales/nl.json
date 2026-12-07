@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "Standaard winkelvolgorde herstellen",
   "manage.accounts.priority.move_up": "Omhoog verplaatsen",
   "manage.accounts.priority.move_down": "Omlaag verplaatsen",
-  "manage.accounts.priority.move_top": "Naar boven verplaatsen"
+  "manage.accounts.priority.move_top": "Naar boven verplaatsen",
+  "manage.onboarding.launcher.locate": "Andere launcher zoeken…",
+  "manage.onboarding.launcher.locate_prompt": "Selecteer de gegevensmap van een andere launcher",
+  "manage.onboarding.launcher.located": "{launcher} gevonden. Klaar om te importeren.",
+  "manage.onboarding.launcher.locate_not_found": "Geen ondersteunde launcher-gegevens gevonden in die map.",
+  "manage.importers.folder_prompt": "Selecteer de gegevensmap van {launcher}",
+  "manage.importers.folder_custom_source": "Aangepaste gegevensmap",
+  "manage.importers.folder_saved": "Aangepaste map voor {launcher} opgeslagen.",
+  "manage.importers.folder_invalid": "Die map lijkt geen gegevensmap van {launcher} te zijn.",
+  "manage.importers.folder_reset": "{launcher} teruggezet naar automatische detectie."
 }

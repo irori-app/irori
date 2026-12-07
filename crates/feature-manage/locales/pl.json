@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "Przywróć domyślną kolejność sklepów",
   "manage.accounts.priority.move_up": "Przesuń w górę",
   "manage.accounts.priority.move_down": "Przesuń w dół",
-  "manage.accounts.priority.move_top": "Przenieś na górę"
+  "manage.accounts.priority.move_top": "Przenieś na górę",
+  "manage.onboarding.launcher.locate": "Wskaż inny launcher…",
+  "manage.onboarding.launcher.locate_prompt": "Wybierz folder danych innego launchera",
+  "manage.onboarding.launcher.located": "Znaleziono {launcher}. Gotowe do importu.",
+  "manage.onboarding.launcher.locate_not_found": "W tym folderze nie znaleziono danych obsługiwanego launchera.",
+  "manage.importers.folder_prompt": "Wybierz folder danych dla {launcher}",
+  "manage.importers.folder_custom_source": "Własny folder danych",
+  "manage.importers.folder_saved": "Zapisano własny folder dla {launcher}.",
+  "manage.importers.folder_invalid": "Ten folder nie wygląda na folder danych aplikacji {launcher}.",
+  "manage.importers.folder_reset": "Przywrócono automatyczne wykrywanie dla {launcher}."
 }

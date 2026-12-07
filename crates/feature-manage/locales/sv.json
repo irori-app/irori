@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "Återställ till standardordning för butiker",
   "manage.accounts.priority.move_up": "Flytta upp",
   "manage.accounts.priority.move_down": "Flytta ned",
-  "manage.accounts.priority.move_top": "Flytta överst"
+  "manage.accounts.priority.move_top": "Flytta överst",
+  "manage.onboarding.launcher.locate": "Hitta en annan launcher…",
+  "manage.onboarding.launcher.locate_prompt": "Välj datamapp för en annan launcher",
+  "manage.onboarding.launcher.located": "Hittade {launcher}. Redo att importera.",
+  "manage.onboarding.launcher.locate_not_found": "Ingen data från en launcher som stöds hittades i den mappen.",
+  "manage.importers.folder_prompt": "Välj datamapp för {launcher}",
+  "manage.importers.folder_custom_source": "Anpassad datamapp",
+  "manage.importers.folder_saved": "Sparade anpassad mapp för {launcher}.",
+  "manage.importers.folder_invalid": "Den mappen verkar inte vara en datamapp för {launcher}.",
+  "manage.importers.folder_reset": "Återställde {launcher} till automatisk identifiering."
 }

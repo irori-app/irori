@@ -26,7 +26,8 @@ pub async fn import(
         cfg!(windows),
         "Playnite runs on Windows; there is no Playnite library to import here"
     );
-    let dirs = tokio::task::spawn_blocking(PlayniteDirs::discover)
+    let custom = backend.settings.app().launcher_paths.playnite_path();
+    let dirs = tokio::task::spawn_blocking(move || PlayniteDirs::discover_with(custom.as_deref()))
         .await
         .context("looking for Playnite stopped")?
         .context("No Playnite library was found on this computer")?;

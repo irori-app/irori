@@ -20,8 +20,13 @@ pub use crate::lutris_import::{LutrisPlan, SkipReason};
 /// from their own data (only read). Reads files: call it off the async
 /// runtime.
 pub fn found_folders() -> Vec<(&'static str, Vec<PathBuf>)> {
+    found_folders_with(&irori_core::LauncherPaths::default())
+}
+
+/// Like [`found_folders`], honouring user-configured custom launcher paths.
+pub fn found_folders_with(paths: &irori_core::LauncherPaths) -> Vec<(&'static str, Vec<PathBuf>)> {
     let mut lutris = Vec::new();
-    for dirs in crate::lutris_import::LutrisDirs::discover() {
+    for dirs in crate::lutris_import::LutrisDirs::discover_with(paths.lutris_path().as_deref()) {
         lutris.push(dirs.data_dir.join("runners"));
         match crate::lutris_import::plan(&dirs) {
             Ok(plan) => lutris.extend(plan.folders()),
@@ -29,7 +34,7 @@ pub fn found_folders() -> Vec<(&'static str, Vec<PathBuf>)> {
         }
     }
     let mut bottles = Vec::new();
-    for dirs in bottles::BottlesDirs::discover() {
+    for dirs in bottles::BottlesDirs::discover_with(paths.bottles_path().as_deref()) {
         bottles.push(dirs.runners_dir.clone());
         match bottles::plan(&dirs) {
             Ok((plan, found)) => {
@@ -40,7 +45,7 @@ pub fn found_folders() -> Vec<(&'static str, Vec<PathBuf>)> {
         }
     }
     let mut faugus = Vec::new();
-    for file in faugus::discover() {
+    for file in faugus::discover_with(paths.faugus_path().as_deref()) {
         match faugus::plan(&file) {
             Ok(plan) => faugus.extend(plan.folders()),
             Err(e) => tracing::debug!("reading Faugus Launcher's folders: {e:#}"),

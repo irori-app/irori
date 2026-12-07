@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "기본 스토어 순서로 초기화",
   "manage.accounts.priority.move_up": "위로 이동",
   "manage.accounts.priority.move_down": "아래로 이동",
-  "manage.accounts.priority.move_top": "맨 위로 이동"
+  "manage.accounts.priority.move_top": "맨 위로 이동",
+  "manage.onboarding.launcher.locate": "다른 런처 찾기…",
+  "manage.onboarding.launcher.locate_prompt": "다른 런처의 데이터 폴더 선택",
+  "manage.onboarding.launcher.located": "{launcher}을(를) 찾았습니다. 가져올 준비가 되었습니다.",
+  "manage.onboarding.launcher.locate_not_found": "해당 폴더에서 지원하는 런처 데이터를 찾지 못했습니다.",
+  "manage.importers.folder_prompt": "{launcher} 데이터 폴더 선택",
+  "manage.importers.folder_custom_source": "사용자 지정 데이터 폴더",
+  "manage.importers.folder_saved": "{launcher}의 사용자 지정 폴더를 저장했습니다.",
+  "manage.importers.folder_invalid": "해당 폴더는 {launcher} 데이터 폴더가 아닌 것 같습니다.",
+  "manage.importers.folder_reset": "{launcher}을(를) 자동 감지로 되돌렸습니다."
 }

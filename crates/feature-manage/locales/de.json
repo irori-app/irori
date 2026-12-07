@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "Auf Standard-Store-Reihenfolge zurücksetzen",
   "manage.accounts.priority.move_up": "Nach oben",
   "manage.accounts.priority.move_down": "Nach unten",
-  "manage.accounts.priority.move_top": "Ganz nach oben"
+  "manage.accounts.priority.move_top": "Ganz nach oben",
+  "manage.onboarding.launcher.locate": "Anderen Launcher suchen…",
+  "manage.onboarding.launcher.locate_prompt": "Datenordner eines anderen Launchers auswählen",
+  "manage.onboarding.launcher.located": "{launcher} gefunden. Bereit zum Importieren.",
+  "manage.onboarding.launcher.locate_not_found": "In diesem Ordner wurden keine Daten eines unterstützten Launchers gefunden.",
+  "manage.importers.folder_prompt": "Datenordner von {launcher} auswählen",
+  "manage.importers.folder_custom_source": "Benutzerdefinierter Datenordner",
+  "manage.importers.folder_saved": "Benutzerdefinierter Ordner für {launcher} gespeichert.",
+  "manage.importers.folder_invalid": "Dieser Ordner scheint kein Datenordner von {launcher} zu sein.",
+  "manage.importers.folder_reset": "{launcher} auf automatische Erkennung zurückgesetzt."
 }

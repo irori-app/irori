@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "恢复默认商店顺序",
   "manage.accounts.priority.move_up": "上移",
   "manage.accounts.priority.move_down": "下移",
-  "manage.accounts.priority.move_top": "移至顶部"
+  "manage.accounts.priority.move_top": "移至顶部",
+  "manage.onboarding.launcher.locate": "定位其他启动器…",
+  "manage.onboarding.launcher.locate_prompt": "选择其他启动器的数据文件夹",
+  "manage.onboarding.launcher.located": "已找到 {launcher}，可以导入。",
+  "manage.onboarding.launcher.locate_not_found": "该文件夹中未找到受支持的启动器数据。",
+  "manage.importers.folder_prompt": "选择 {launcher} 的数据文件夹",
+  "manage.importers.folder_custom_source": "自定义数据文件夹",
+  "manage.importers.folder_saved": "已保存 {launcher} 的自定义文件夹。",
+  "manage.importers.folder_invalid": "该文件夹看起来不是 {launcher} 的数据文件夹。",
+  "manage.importers.folder_reset": "已将 {launcher} 重置为自动检测。"
 }

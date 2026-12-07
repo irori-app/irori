@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "Restablecer el orden predeterminado de tiendas",
   "manage.accounts.priority.move_up": "Subir",
   "manage.accounts.priority.move_down": "Bajar",
-  "manage.accounts.priority.move_top": "Mover al principio"
+  "manage.accounts.priority.move_top": "Mover al principio",
+  "manage.onboarding.launcher.locate": "Ubicar otro lanzador…",
+  "manage.onboarding.launcher.locate_prompt": "Selecciona la carpeta de datos de otro lanzador",
+  "manage.onboarding.launcher.located": "Se encontró {launcher}. Listo para importar.",
+  "manage.onboarding.launcher.locate_not_found": "No se encontraron datos de un lanzador compatible en esa carpeta.",
+  "manage.importers.folder_prompt": "Selecciona la carpeta de datos de {launcher}",
+  "manage.importers.folder_custom_source": "Carpeta de datos personalizada",
+  "manage.importers.folder_saved": "Carpeta personalizada guardada para {launcher}.",
+  "manage.importers.folder_invalid": "Esa carpeta no parece ser una carpeta de datos de {launcher}.",
+  "manage.importers.folder_reset": "Se restableció la detección automática para {launcher}."
 }

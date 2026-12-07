@@ -28,40 +28,100 @@ pub struct BottlesDirs {
 
 impl BottlesDirs {
     /// Every Bottles installation of the current user with a bottles
-    /// folder: the native one, then the Flatpak.
+    /// folder: the native one (honouring `XDG_DATA_HOME` plus host default
+    /// `~/.local/share`), then the Flatpak.
     pub fn discover() -> Vec<BottlesDirs> {
+        Self::discover_with(None)
+    }
+
+    /// Like [`discover`](Self::discover), using an explicit user-selected
+    /// folder when provided.
+    pub fn discover_with(custom: Option<&Path>) -> Vec<BottlesDirs> {
+        if let Some(custom) = custom {
+            return Self::from_custom(custom).into_iter().collect();
+        }
         let Some(home) = dirs::home_dir() else {
             return Vec::new();
         };
         Self::under(&home, &xdg(&home, "XDG_DATA_HOME", ".local/share"))
     }
 
-    /// The installations under `home`, the native one in `data`.
+    /// Resolve a user-selected Bottles folder. Accepts a Bottles root holding
+    /// `data.yml` or `bottles/`, a direct bottles directory containing
+    /// `<bottle>/bottle.yml`, or a Flatpak root holding `data/bottles`.
+    pub fn from_custom(path: &Path) -> Option<BottlesDirs> {
+        if !path.is_dir() {
+            return None;
+        }
+        for (flatpak, root) in [
+            (false, path.to_path_buf()),
+            (false, path.join("bottles")),
+            (true, path.join("data/bottles")),
+        ] {
+            if let Some(found) = resolve_root(flatpak, &root) {
+                return Some(found);
+            }
+        }
+        if contains_bottle_yml(path) {
+            let runners_dir = path
+                .parent()
+                .map(|p| p.join("runners"))
+                .unwrap_or_else(|| path.join("runners"));
+            return Some(BottlesDirs {
+                flatpak: false,
+                bottles_dir: path.to_path_buf(),
+                runners_dir,
+            });
+        }
+        None
+    }
+
+    /// The installations under `home`, the native one in `data` (and always
+    /// checking `~/.local/share/bottles` when `data` differs, e.g. Flatpak).
     pub fn under(home: &Path, data: &Path) -> Vec<BottlesDirs> {
-        [
+        let candidates = [
             (false, data.join("bottles")),
+            (false, home.join(".local/share/bottles")),
             (
                 true,
                 home.join(".var/app").join(FLATPAK_ID).join("data/bottles"),
             ),
-        ]
-        .into_iter()
-        .filter_map(|(flatpak, root)| {
-            let custom = std::fs::read_to_string(root.join("data.yml"))
-                .ok()
-                .and_then(|text| serde_yaml_ng::from_str::<DataFile>(&text).ok())
-                .and_then(|d| d.custom_bottles_path)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute() && p.is_dir());
-            let bottles_dir = custom.unwrap_or_else(|| root.join("bottles"));
-            bottles_dir.is_dir().then(|| BottlesDirs {
-                flatpak,
-                bottles_dir,
-                runners_dir: root.join("runners"),
-            })
-        })
-        .collect()
+        ];
+        let mut out: Vec<BottlesDirs> = Vec::new();
+        for (flatpak, root) in candidates {
+            if let Some(found) = resolve_root(flatpak, &root)
+                && !out.iter().any(|d| d.bottles_dir == found.bottles_dir)
+            {
+                out.push(found);
+            }
+        }
+        out
     }
+}
+
+fn resolve_root(flatpak: bool, root: &Path) -> Option<BottlesDirs> {
+    let data_yml = root.join("data.yml");
+    let custom = std::fs::read_to_string(&data_yml)
+        .ok()
+        .and_then(|text| serde_yaml_ng::from_str::<DataFile>(&text).ok())
+        .and_then(|d| d.custom_bottles_path)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && p.is_dir());
+    let bottles_dir = custom.unwrap_or_else(|| root.join("bottles"));
+    bottles_dir.is_dir().then(|| BottlesDirs {
+        flatpak,
+        bottles_dir,
+        runners_dir: root.join("runners"),
+    })
+}
+
+fn contains_bottle_yml(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .any(|e| e.path().join("bottle.yml").is_file())
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -321,5 +381,23 @@ Versioning: false
         let installs = BottlesDirs::under(home, &data);
         assert_eq!(installs.len(), 1);
         assert_eq!(installs[0].bottles_dir, custom);
+    }
+
+    #[test]
+    fn discovers_host_bottles_when_xdg_points_elsewhere_and_supports_custom_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let sandbox_data = home.join(".var/app/app.irori.Irori/data");
+        let host_bottles = home.join(".local/share/bottles/bottles");
+        std::fs::create_dir_all(&host_bottles).unwrap();
+
+        let found = BottlesDirs::under(home, &sandbox_data);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].bottles_dir, host_bottles);
+
+        let custom = home.join("disk2/MyBottles");
+        write(&custom.join("GameBottle/bottle.yml"), "Name: GameBottle\n");
+        let resolved = BottlesDirs::from_custom(&custom).unwrap();
+        assert_eq!(resolved.bottles_dir, custom);
     }
 }

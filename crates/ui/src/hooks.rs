@@ -317,33 +317,20 @@ pub fn import_from_playnite(cx: &mut App) -> Task<Result<LutrisSummary>> {
 /// Whether Bottles has a bottles folder on this computer (native or
 /// Flatpak). A custom bottles folder is found by the import itself.
 pub fn bottles_detected() -> bool {
-    let home = dirs::home_dir().unwrap_or_default();
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home.join(".local/share"));
-    [
-        data.join("bottles/bottles"),
-        data.join("bottles/data.yml"),
-        home.join(".var/app/com.usebottles.bottles/data/bottles/bottles"),
-    ]
-    .iter()
-    .any(|p| p.exists())
+    irori_extras::launchers_detect::probe_launcher(
+        irori_extras::launchers_detect::ExternalLauncherKind::Bottles,
+        &irori_core::LauncherPaths::default(),
+    )
+    .detected
 }
 
 /// Whether Faugus Launcher has a game list on this computer.
 pub fn faugus_detected() -> bool {
-    let home = dirs::home_dir().unwrap_or_default();
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home.join(".config"));
-    [
-        config.join("faugus-launcher/games.json"),
-        home.join(".var/app/io.github.Faugus.faugus-launcher/config/faugus-launcher/games.json"),
-    ]
-    .iter()
-    .any(|p| p.is_file())
+    irori_extras::launchers_detect::probe_launcher(
+        irori_extras::launchers_detect::ExternalLauncherKind::Faugus,
+        &irori_core::LauncherPaths::default(),
+    )
+    .detected
 }
 
 /// A view of `id` shaped as `panel`, or `None` without the hook (tests).
@@ -508,20 +495,20 @@ pub fn open_mod_store(id: GameId, window: &mut Window, cx: &mut App) {
 
 /// Whether a Lutris library exists on this computer (native or Flatpak).
 pub fn lutris_detected() -> bool {
-    let home = dirs::home_dir().unwrap_or_default();
-    [
-        home.join(".local/share/lutris/pga.db"),
-        home.join(".var/app/net.lutris.Lutris/data/lutris/pga.db"),
-    ]
-    .iter()
-    .any(|p| p.is_file())
-        || std::env::var_os("XDG_DATA_HOME")
-            .is_some_and(|d| std::path::Path::new(&d).join("lutris/pga.db").is_file())
+    irori_extras::launchers_detect::probe_launcher(
+        irori_extras::launchers_detect::ExternalLauncherKind::Lutris,
+        &irori_core::LauncherPaths::default(),
+    )
+    .detected
 }
 
 /// Whether a Heroic installation with importable data exists.
 pub fn heroic_detected() -> bool {
-    irori_core::paths::heroic_config_dir().is_some()
+    irori_extras::launchers_detect::probe_launcher(
+        irori_extras::launchers_detect::ExternalLauncherKind::Heroic,
+        &irori_core::LauncherPaths::default(),
+    )
+    .detected
 }
 
 /// Intercept a launch before spawning when a feature registers a guided
