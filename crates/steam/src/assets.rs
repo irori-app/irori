@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::api::Client;
-use crate::library::lenient_u64;
+use crate::library::{Platforms, lenient_u64};
 
 /// Apps asked for per request.
 const BATCH: usize = 100;
@@ -37,6 +37,8 @@ pub struct AppAssets {
     pub header: Option<String>,
     /// Store main capsule, 616×353.
     pub main_capsule: Option<String>,
+    /// Operating systems Steam lists for the app.
+    pub platforms: Platforms,
 }
 
 #[derive(Deserialize, Default)]
@@ -47,6 +49,16 @@ struct RawItem {
     name: String,
     assets: Option<RawAssets>,
     basic_info: Option<RawBasicInfo>,
+    platforms: Option<RawPlatforms>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RawPlatforms {
+    windows: bool,
+    mac: bool,
+    #[serde(alias = "linux")]
+    steamos_linux: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -103,7 +115,11 @@ impl Client {
             let input = json!({
                 "ids": chunk.iter().map(|id| json!({"appid": id})).collect::<Vec<_>>(),
                 "context": {"language": language, "country_code": country},
-                "data_request": {"include_assets": true, "include_basic_info": true},
+                "data_request": {
+                    "include_assets": true,
+                    "include_basic_info": true,
+                    "include_platforms": true,
+                },
             });
             let answer: Answer = self
                 .get_json(
@@ -138,6 +154,14 @@ impl Client {
                 .filter(|n| !n.is_empty())
                 .collect()
         };
+        let platforms = item
+            .platforms
+            .map(|p| Platforms {
+                windows: p.windows,
+                mac: p.mac,
+                linux: p.steamos_linux,
+            })
+            .unwrap_or_default();
         Some(AppAssets {
             appid,
             name: item.name,
@@ -152,6 +176,7 @@ impl Client {
             logo_2x: url(&assets.library_logo_2x),
             header: url(&assets.header),
             main_capsule: url(&assets.main_capsule),
+            platforms,
         })
     }
 }
@@ -237,6 +262,11 @@ mod tests {
                             "short_description": "Short.",
                             "publishers": [{"name": "Valve", "creator_clan_account_id": 1}],
                             "developers": [{"name": "Valve"}, {"name": ""}]
+                        },
+                        "platforms": {
+                            "windows": true,
+                            "mac": id % 2 == 0,
+                            "steamos_linux": id % 3 == 0
                         }
                     }),
                 })
@@ -282,6 +312,22 @@ mod tests {
         assert_eq!(game.publishers, ["Valve"]);
         assert_eq!(game.short_description, "Short.");
         assert_eq!(
+            game.platforms,
+            Platforms {
+                windows: true,
+                mac: true,
+                linux: true,
+            }
+        );
+        assert_eq!(
+            art[&1].platforms,
+            Platforms {
+                windows: true,
+                mac: false,
+                linux: false,
+            }
+        );
+        assert_eq!(
             art[&7],
             AppAssets {
                 appid: 7,
@@ -302,6 +348,7 @@ mod tests {
         assert_eq!(first["context"]["country_code"], "US");
         assert_eq!(first["data_request"]["include_assets"], true);
         assert_eq!(first["data_request"]["include_basic_info"], true);
+        assert_eq!(first["data_request"]["include_platforms"], true);
 
         assert!(
             api.store_assets(&[], "english", "US")

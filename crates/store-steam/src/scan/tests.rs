@@ -28,9 +28,37 @@ fn reads_an_installed_game() {
         "\"platform_override_dest\"\t\t\"linux\"\n\t\t\"platform_override_source\"\t\t\"windows\"",
     );
     assert!(
-        parse_manifest(&proton, Path::new("/lib"))
-            .unwrap()
-            .windows_build
+        parse_manifest_for(
+            &proton,
+            Path::new("/lib"),
+            HostPlatform::Linux,
+            &HashMap::new(),
+            &[]
+        )
+        .unwrap()
+        .windows_build
+    );
+    assert!(
+        !parse_manifest_for(
+            &proton,
+            Path::new("/lib"),
+            HostPlatform::Mac,
+            &HashMap::new(),
+            &[]
+        )
+        .unwrap()
+        .windows_build
+    );
+    assert!(
+        !parse_manifest_for(
+            &proton,
+            Path::new("/lib"),
+            HostPlatform::Windows,
+            &HashMap::new(),
+            &[]
+        )
+        .unwrap()
+        .windows_build
     );
     // Installed with an update waiting (4 | 2) still counts.
     assert!(parse_manifest(&manifest("620", "Portal 2", "P", 6), Path::new("/l")).is_some());
@@ -270,57 +298,137 @@ fn reads_the_persona_name() {
 fn detects_proton_windows_builds_without_platform_override() {
     let dir = tempfile::tempdir().unwrap();
     let lib = dir.path();
+    let empty = HashMap::new();
+    let parse_linux =
+        |text: &str| parse_manifest_for(text, lib, HostPlatform::Linux, &empty, &[]).unwrap();
 
     // 1. SharedDepots referencing Steamworks Common Redistributables (228980).
     let with_redist = manifest("934700", "Dead Island 2", "Dead Island 2", 4).replace(
         "\"UserConfig\"",
         "\"SharedDepots\"\n\t{\n\t\t\"228988\"\t\t\"228980\"\n\t}\n\t\"UserConfig\"",
     );
-    assert!(parse_manifest(&with_redist, lib).unwrap().windows_build);
+    assert!(parse_linux(&with_redist).windows_build);
+    assert!(
+        !parse_manifest_for(&with_redist, lib, HostPlatform::Mac, &empty, &[])
+            .unwrap()
+            .windows_build
+    );
 
     // 2. Initialized Proton prefix (compatdata/<id>/pfx), vs empty compatdata on Linux-native.
     std::fs::create_dir_all(lib.join("steamapps/compatdata/1222140/pfx")).unwrap();
-    assert!(
-        parse_manifest(&manifest("1222140", "Detroit", "Detroit", 4), lib)
-            .unwrap()
-            .windows_build
-    );
+    assert!(parse_linux(&manifest("1222140", "Detroit", "Detroit", 4)).windows_build);
     std::fs::create_dir_all(lib.join("steamapps/compatdata/570")).unwrap();
-    assert!(
-        !parse_manifest(&manifest("570", "Dota 2", "dota 2 beta", 4), lib)
-            .unwrap()
-            .windows_build
-    );
+    assert!(!parse_linux(&manifest("570", "Dota 2", "dota 2 beta", 4)).windows_build);
 
     // 3. Unlaunched Windows-only game (no pfx, no 228980) with .exe in install folder.
     let win_dir = lib.join("steamapps/common/IndieWin");
     std::fs::create_dir_all(&win_dir).unwrap();
     std::fs::write(win_dir.join("Game.exe"), b"MZ").unwrap();
-    assert!(
-        parse_manifest(&manifest("999001", "IndieWin", "IndieWin", 4), lib)
-            .unwrap()
-            .windows_build
-    );
+    assert!(parse_linux(&manifest("999001", "IndieWin", "IndieWin", 4)).windows_build);
 
     // 4. Native Linux game with .sh launcher or ELF binary is not classified as Windows.
     let linux_sh_dir = lib.join("steamapps/common/NativeSh");
     std::fs::create_dir_all(linux_sh_dir.join("game")).unwrap();
     std::fs::write(linux_sh_dir.join("game/run.sh"), b"#!/bin/sh\n").unwrap();
-    assert!(
-        !parse_manifest(&manifest("999002", "NativeSh", "NativeSh", 4), lib)
-            .unwrap()
-            .windows_build
-    );
+    assert!(!parse_linux(&manifest("999002", "NativeSh", "NativeSh", 4)).windows_build);
 
     let linux_elf_dir = lib.join("steamapps/common/NativeElf");
     std::fs::create_dir_all(&linux_elf_dir).unwrap();
     std::fs::write(linux_elf_dir.join("game_bin"), b"\x7fELF\x02\x01\x01\x00").unwrap();
     std::fs::write(linux_elf_dir.join("helper.exe"), b"MZ").unwrap();
+    assert!(!parse_linux(&manifest("999003", "NativeElf", "NativeElf", 4)).windows_build);
+}
+
+#[test]
+fn detects_proton_via_compat_tool_mapping_and_primary_steam_compatdata() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    let second = dir.path().join("SecondDrive");
+    std::fs::create_dir_all(steam.join("config")).unwrap();
+    std::fs::create_dir_all(steam.join("steamapps/compatdata/300/pfx")).unwrap();
+    std::fs::create_dir_all(second.join("steamapps")).unwrap();
+
+    let escaped = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+    std::fs::write(
+        steam.join("steamapps/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}",
+            escaped(&steam),
+            escaped(&second),
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        steam.join("config/config.vdf"),
+        r#""InstallConfigStore"
+{
+	"Software"
+	{
+		"Valve"
+		{
+			"Steam"
+			{
+				"CompatToolMapping"
+				{
+					"0"
+					{
+						"name"		"proton_experimental"
+					}
+					"100"
+					{
+						"name"		"GE-Proton10-4"
+					}
+					"200"
+					{
+						"name"		"SteamLinuxRuntime_sniper"
+					}
+					"201"
+					{
+						"name"		"steamlinuxruntime_scout"
+					}
+				}
+			}
+		}
+	}
+}
+"#,
+    )
+    .unwrap();
+
+    for (id, name) in [
+        ("100", "ForcedProton"),
+        ("200", "NativeSniper"),
+        ("201", "NativeScout"),
+        ("300", "SecondDrivePfx"),
+    ] {
+        std::fs::write(
+            second.join(format!("steamapps/appmanifest_{id}.acf")),
+            manifest(id, name, name, 4),
+        )
+        .unwrap();
+    }
+
+    let linux_apps = installed_apps_for(std::slice::from_ref(&steam), HostPlatform::Linux);
+    let by_id = |id: &str| linux_apps.iter().find(|a| a.app_id == id).unwrap();
+    assert!(by_id("100").windows_build, "forced Proton tool");
     assert!(
-        !parse_manifest(&manifest("999003", "NativeElf", "NativeElf", 4), lib)
-            .unwrap()
-            .windows_build
+        !by_id("200").windows_build,
+        "SteamLinuxRuntime_sniper is native Linux"
     );
+    assert!(
+        !by_id("201").windows_build,
+        "lowercase steamlinuxruntime prefix is native Linux"
+    );
+    assert!(
+        by_id("300").windows_build,
+        "compatdata/300/pfx under primary steam_dir"
+    );
+
+    // On macOS and Windows, Proton detection never sets windows_build.
+    for host in [HostPlatform::Mac, HostPlatform::Windows] {
+        let apps = installed_apps_for(std::slice::from_ref(&steam), host);
+        assert!(apps.iter().all(|a| !a.windows_build), "{host:?}");
+    }
 }
 
 #[test]

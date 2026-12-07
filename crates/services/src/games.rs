@@ -435,6 +435,7 @@ impl Backend {
             if game.is_dlc
                 || !game.is_installed
                 || game.id() == *id
+                || !game.runner().manages_installs()
                 || !Self::target_platform(game).needs_wine()
             {
                 continue;
@@ -469,6 +470,7 @@ impl Backend {
                 !g.is_dlc
                     && g.is_installed
                     && g.id() != *id
+                    && g.runner().manages_installs()
                     && Self::target_platform(g).needs_wine()
             })
             .map(|g| {

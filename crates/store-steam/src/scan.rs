@@ -5,7 +5,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use irori_core::HostPlatform;
 use irori_runtime::vdf::{self, Vdf};
+
+use crate::compat::mapping;
 
 /// An app the Steam client installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,7 +82,22 @@ fn is_tool(app_id: &str, name: &str) -> bool {
 
 /// Parse one `appmanifest_<id>.acf` found in `library`. `None` for tools,
 /// apps that are not fully installed and unreadable manifests.
+#[cfg(test)]
 pub(crate) fn parse_manifest(text: &str, library: &Path) -> Option<InstalledApp> {
+    parse_manifest_for(text, library, HostPlatform::current(), &HashMap::new(), &[])
+}
+
+/// Parse one `appmanifest_<id>.acf` found in `library` for `host`, consulting
+/// `compat_tools` (from `config/config.vdf`) and `compatdata_roots` (primary
+/// Steam install folders in addition to `library`) when detecting Proton
+/// Windows builds on Linux.
+pub(crate) fn parse_manifest_for(
+    text: &str,
+    library: &Path,
+    host: HostPlatform,
+    compat_tools: &HashMap<String, String>,
+    compatdata_roots: &[PathBuf],
+) -> Option<InstalledApp> {
     let doc = vdf::parse(text);
     let state = doc.get("AppState")?;
     let field = |key: &str| state.get(key).and_then(Vdf::as_str).map(str::trim);
@@ -91,7 +109,16 @@ pub(crate) fn parse_manifest(text: &str, library: &Path) -> Option<InstalledApp>
         return None;
     }
     let install_path = library.join("steamapps").join("common").join(install_dir);
-    let windows_build = runs_windows_build(state, library, app_id, &install_path);
+    let compat_tool = compat_tools.get(app_id).map(String::as_str);
+    let windows_build = runs_windows_build(
+        host,
+        state,
+        library,
+        app_id,
+        &install_path,
+        compat_tool,
+        compatdata_roots,
+    );
     Some(InstalledApp {
         app_id: app_id.to_string(),
         name: name.to_string(),
@@ -114,23 +141,49 @@ pub(crate) fn parse_manifest(text: &str, library: &Path) -> Option<InstalledApp>
 /// exclusively by Windows builds.
 const WINDOWS_REDIST_APP_ID: &str = "228980";
 
+/// Prefix of Steam's native Linux runtime compatibility tools (not Proton).
+const LINUX_RUNTIME_TOOL_PREFIX: &str = "steamlinuxruntime";
+
 /// Bounds for the shallow fallback scan of an install directory when no
 /// manifest or Proton prefix signal is present yet (e.g. a newly installed
 /// Windows-only game that has not been launched).
 const DETECT_MAX_DEPTH: usize = 2;
 const DETECT_MAX_ENTRIES: usize = 64;
 
-/// Whether a manifest's app runs its Windows build on another system.
+fn is_linux_runtime_tool(name: &str) -> bool {
+    name.get(..LINUX_RUNTIME_TOOL_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(LINUX_RUNTIME_TOOL_PREFIX))
+}
+
+/// Whether a manifest's app runs its Windows build through Proton on Linux.
+///
+/// Only runs on Linux: on Windows every Steam build is already Windows, and
+/// Steam on macOS has no Proton compatibility layer.
 ///
 /// Steam writes `platform_override_source = "windows"` only when the user
 /// forces Proton on an app that also ships a Linux build; Windows-only games
 /// running through default Proton omit that key. Check cheapest signals first:
 /// 1. `UserConfig` / `MountedConfig` `platform_override_source == "windows"`.
-/// 2. `SharedDepots` referencing Steamworks Common Redistributables (`228980`).
-/// 3. An initialized Proton prefix (`steamapps/compatdata/<id>/pfx`).
-/// 4. A bounded shallow scan of `install_path` finding `.exe` binaries without
+/// 2. `config/config.vdf` `CompatToolMapping/<app_id>` forced to a non-empty
+///    tool other than `SteamLinuxRuntime*`.
+/// 3. `SharedDepots` referencing Steamworks Common Redistributables (`228980`).
+/// 4. An initialized Proton prefix (`steamapps/compatdata/<id>/pfx`) under
+///    `library` or any Steam install root in `compatdata_roots`.
+/// 5. A bounded shallow scan of `install_path` finding `.exe` binaries without
 ///    native Linux executables or launch scripts.
-fn runs_windows_build(state: &Vdf, library: &Path, app_id: &str, install_path: &Path) -> bool {
+fn runs_windows_build(
+    host: HostPlatform,
+    state: &Vdf,
+    library: &Path,
+    app_id: &str,
+    install_path: &Path,
+    compat_tool: Option<&str>,
+    compatdata_roots: &[PathBuf],
+) -> bool {
+    if host != HostPlatform::Linux {
+        return false;
+    }
+
     let has_override = ["UserConfig", "MountedConfig"].iter().any(|section| {
         state
             .get(section)
@@ -139,6 +192,12 @@ fn runs_windows_build(state: &Vdf, library: &Path, app_id: &str, install_path: &
             .is_some_and(|p| p.trim().eq_ignore_ascii_case("windows"))
     });
     if has_override {
+        return true;
+    }
+
+    if let Some(tool) = compat_tool.map(str::trim).filter(|t| !t.is_empty())
+        && !is_linux_runtime_tool(tool)
+    {
         return true;
     }
 
@@ -153,12 +212,18 @@ fn runs_windows_build(state: &Vdf, library: &Path, app_id: &str, install_path: &
         return true;
     }
 
-    let pfx = library
-        .join("steamapps")
-        .join("compatdata")
-        .join(app_id)
-        .join("pfx");
-    if pfx.is_dir() {
+    let has_pfx = |root: &Path| {
+        root.join("steamapps")
+            .join("compatdata")
+            .join(app_id)
+            .join("pfx")
+            .is_dir()
+    };
+    if has_pfx(library)
+        || compatdata_roots
+            .iter()
+            .any(|root| root != library && has_pfx(root))
+    {
         return true;
     }
 
@@ -273,6 +338,21 @@ fn is_app_manifest_filename(name: &str) -> bool {
 /// library whose copy has its folder (a move to another drive that stopped
 /// half way leaves a manifest behind), else the first.
 pub(crate) fn installed_apps(installs: &[PathBuf]) -> Vec<InstalledApp> {
+    installed_apps_for(installs, HostPlatform::current())
+}
+
+fn installed_apps_for(installs: &[PathBuf], host: HostPlatform) -> Vec<InstalledApp> {
+    let mut compat_tools: HashMap<String, String> = HashMap::new();
+    if host == HostPlatform::Linux {
+        for steam_dir in installs {
+            let config = steam_dir.join("config").join("config.vdf");
+            if let Ok(text) = std::fs::read_to_string(&config) {
+                for (app_id, tool) in mapping::compat_tool_mappings(&text) {
+                    compat_tools.entry(app_id).or_insert(tool);
+                }
+            }
+        }
+    }
     let mut apps: HashMap<String, InstalledApp> = HashMap::new();
     for library in libraries(installs) {
         let Ok(entries) = std::fs::read_dir(library.join("steamapps")) else {
@@ -288,7 +368,9 @@ pub(crate) fn installed_apps(installs: &[PathBuf]) -> Vec<InstalledApp> {
                 tracing::debug!("unreadable Steam manifest {}", entry.path().display());
                 continue;
             };
-            if let Some(mut app) = parse_manifest(&text, &library) {
+            if let Some(mut app) =
+                parse_manifest_for(&text, &library, host, &compat_tools, installs)
+            {
                 app.manifest = entry.path();
                 match apps.get(&app.app_id) {
                     Some(kept) if kept.install_path.is_dir() || !app.install_path.is_dir() => {}

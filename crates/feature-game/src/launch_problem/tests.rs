@@ -81,3 +81,23 @@ fn findings_say_what_the_checks_found() {
         assert!(!LaunchProblem::fix_label(&fix).is_empty());
     }
 }
+
+#[test]
+fn steam_proton_games_do_not_offer_irori_wine_picker() {
+    use irori_core::{InstallPlatform, Runner};
+    assert!(!crate::manages_wine(
+        Runner::Steam,
+        Some(InstallPlatform::Windows),
+        HostPlatform::Linux,
+    ));
+    assert!(crate::manages_wine(
+        Runner::Gog,
+        Some(InstallPlatform::Windows),
+        HostPlatform::Linux,
+    ));
+    assert!(!crate::manages_wine(
+        Runner::Gog,
+        Some(InstallPlatform::Linux),
+        HostPlatform::Linux,
+    ));
+}

@@ -186,6 +186,9 @@ impl Backend {
     /// games). Never executes anything: surfaced for an explicit 1-click user
     /// action in `Prepare`, `Troubleshooter`, or the game menu.
     pub async fn bundled_redists(&self, id: &GameId) -> Vec<BundledRedist> {
+        if !id.runner.manages_installs() {
+            return Vec::new();
+        }
         let Ok(game) = self.installed_game(id) else {
             return Vec::new();
         };
