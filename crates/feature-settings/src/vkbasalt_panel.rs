@@ -149,18 +149,18 @@ impl VkBasaltPanel {
     fn render_strength_row(
         &self,
         slug: &'static str,
-        label: &'static str,
+        label: SharedString,
         current: u8,
         on_set: impl Fn(&mut Self, u8, &mut Context<Self>) + Copy + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let levels: &[(&'static str, u8)] = &[
-            ("Off", 0),
-            ("20%", 20),
-            ("40%", 40),
-            ("60%", 60),
-            ("80%", 80),
-            ("100%", 100),
+        let levels: [(SharedString, u8); 6] = [
+            (t("settings.framegen.method.none"), 0),
+            ("20%".into(), 20),
+            ("40%".into(), 40),
+            ("60%".into(), 60),
+            ("80%".into(), 80),
+            ("100%".into(), 100),
         ];
         h_flex()
             .w_full()
@@ -173,10 +173,9 @@ impl VkBasaltPanel {
                 h_flex()
                     .flex_wrap()
                     .gap_1()
-                    .children(levels.iter().map(|(text, val)| {
-                        let v = *val;
-                        let active = current == v;
-                        let id = ElementId::Name(format!("vkb-{slug}-{v}").into());
+                    .children(levels.into_iter().map(|(text, val)| {
+                        let active = current == val;
+                        let id = ElementId::Name(format!("vkb-{slug}-{val}").into());
                         let btn = if active {
                             Button::new(id).primary()
                         } else {
@@ -184,8 +183,8 @@ impl VkBasaltPanel {
                         };
                         btn.xsmall()
                             .rounded(CAPSULE_RADIUS)
-                            .label(*text)
-                            .on_click(cx.listener(move |this, _, _, cx| on_set(this, v, cx)))
+                            .label(text)
+                            .on_click(cx.listener(move |this, _, _, cx| on_set(this, val, cx)))
                     })),
             )
             .into_any_element()
@@ -305,28 +304,28 @@ impl Render for VkBasaltPanel {
                 )
                 .child(self.render_strength_row(
                     "cas",
-                    "CAS (Contrast Adaptive Sharpening)",
+                    t("settings.postfx.vkbasalt.effect.cas"),
                     settings.cas,
                     |this, v, cx| this.update_settings(cx, |s| s.cas = v),
                     cx,
                 ))
                 .child(self.render_strength_row(
                     "fxaa",
-                    "FXAA (Fast Approximate AA)",
+                    t("settings.postfx.vkbasalt.effect.fxaa"),
                     settings.fxaa,
                     |this, v, cx| this.update_settings(cx, |s| s.fxaa = v),
                     cx,
                 ))
                 .child(self.render_strength_row(
                     "smaa",
-                    "SMAA (Subpixel Morphological AA)",
+                    t("settings.postfx.vkbasalt.effect.smaa"),
                     settings.smaa,
                     |this, v, cx| this.update_settings(cx, |s| s.smaa = v),
                     cx,
                 ))
                 .child(self.render_strength_row(
                     "dls",
-                    "DLS (Denoised Luma Sharpening)",
+                    t("settings.postfx.vkbasalt.effect.dls"),
                     settings.dls,
                     |this, v, cx| this.update_settings(cx, |s| s.dls = v),
                     cx,

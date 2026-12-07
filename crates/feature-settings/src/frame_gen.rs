@@ -123,7 +123,7 @@ impl FrameGenPanel {
         &self,
         id_prefix: &'static str,
         label: SharedString,
-        items: &[(&'static str, T)],
+        items: &[(SharedString, T)],
         current: T,
         on_pick: impl Fn(&mut Self, T, &mut Context<Self>) + Copy + 'static,
         cx: &mut Context<Self>,
@@ -132,21 +132,26 @@ impl FrameGenPanel {
             .w_full()
             .gap_1p5()
             .child(div().text_xs().font_semibold().child(label))
-            .child(h_flex().w_full().flex_wrap().gap_1p5().children(
-                items.iter().copied().enumerate().map(|(ix, (text, val))| {
-                    let active = current == val;
-                    let id = ElementId::Name(format!("fg-{id_prefix}-{ix}").into());
-                    let btn = if active {
-                        Button::new(id).primary()
-                    } else {
-                        Button::new(id).outline()
-                    };
-                    btn.xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .label(text)
-                        .on_click(cx.listener(move |this, _, _, cx| on_pick(this, val, cx)))
-                }),
-            ))
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .gap_1p5()
+                    .children(items.iter().enumerate().map(|(ix, (text, val))| {
+                        let v = *val;
+                        let active = current == v;
+                        let id = ElementId::Name(format!("fg-{id_prefix}-{ix}").into());
+                        let btn = if active {
+                            Button::new(id).primary()
+                        } else {
+                            Button::new(id).outline()
+                        };
+                        btn.xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .label(text.clone())
+                            .on_click(cx.listener(move |this, _, _, cx| on_pick(this, v, cx)))
+                    })),
+            )
             .into_any_element()
     }
 
@@ -182,8 +187,11 @@ impl FrameGenPanel {
     }
 
     fn render_mako_cards(&self, lsfg: &LsfgSettings, cx: &mut Context<Self>) -> AnyElement {
-        let border = cx.theme().border;
-        let primary = cx.theme().primary;
+        let (border, primary, muted_fg) = {
+            let th = cx.theme();
+            (th.border, th.primary, th.muted_foreground)
+        };
+        let off_label = t("settings.framegen.method.none");
 
         let mode_switch = capsule_choice(
             [
@@ -241,7 +249,12 @@ impl FrameGenPanel {
                     col.child(self.chip_row(
                         "mako-mult",
                         t("settings.framegen.multiplier"),
-                        &[("2×", 2u8), ("3×", 3), ("4×", 4), ("5×", 5)],
+                        &[
+                            ("2×".into(), 2u8),
+                            ("3×".into(), 3),
+                            ("4×".into(), 4),
+                            ("5×".into(), 5),
+                        ],
                         lsfg.multiplier.clamp(2, 5),
                         |this, v, cx| this.update_lsfg(cx, |s| s.multiplier = v),
                         cx,
@@ -252,12 +265,12 @@ impl FrameGenPanel {
                         "mako-target-fps",
                         t("settings.framegen.mako.target_fps"),
                         &[
-                            ("60 FPS", 60u16),
-                            ("90 FPS", 90),
-                            ("120 FPS", 120),
-                            ("144 FPS", 144),
-                            ("165 FPS", 165),
-                            ("240 FPS", 240),
+                            ("60 FPS".into(), 60u16),
+                            ("90 FPS".into(), 90),
+                            ("120 FPS".into(), 120),
+                            ("144 FPS".into(), 144),
+                            ("165 FPS".into(), 165),
+                            ("240 FPS".into(), 240),
                         ],
                         lsfg.target_fps,
                         |this, v, cx| this.update_lsfg(cx, |s| s.target_fps = v),
@@ -268,11 +281,11 @@ impl FrameGenPanel {
                     "mako-flow",
                     t("settings.framegen.flow_scale"),
                     &[
-                        ("25%", 25u8),
-                        ("50%", 50),
-                        ("75%", 75),
-                        ("85%", 85),
-                        ("100%", 100),
+                        ("25%".into(), 25u8),
+                        ("50%".into(), 50),
+                        ("75%".into(), 75),
+                        ("85%".into(), 85),
+                        ("100%".into(), 100),
                     ],
                     lsfg.flow_scale,
                     |this, v, cx| this.update_lsfg(cx, |s| s.flow_scale = v),
@@ -282,11 +295,11 @@ impl FrameGenPanel {
                     "mako-headroom",
                     t("settings.framegen.mako.gpu_headroom"),
                     &[
-                        ("Off", 0u8),
-                        ("5%", 5),
-                        ("10%", 10),
-                        ("15%", 15),
-                        ("20%", 20),
+                        (off_label.clone(), 0u8),
+                        ("5%".into(), 5),
+                        ("10%".into(), 10),
+                        ("15%".into(), 15),
+                        ("20%".into(), 20),
                     ],
                     lsfg.gpu_headroom_percent,
                     |this, v, cx| this.update_lsfg(cx, |s| s.gpu_headroom_percent = v),
@@ -296,13 +309,13 @@ impl FrameGenPanel {
                     "mako-base-cap",
                     t("settings.framegen.mako.base_fps_cap"),
                     &[
-                        ("Off", 0u16),
-                        ("30", 30),
-                        ("40", 40),
-                        ("45", 45),
-                        ("60", 60),
-                        ("72", 72),
-                        ("90", 90),
+                        (off_label.clone(), 0u16),
+                        ("30".into(), 30),
+                        ("40".into(), 40),
+                        ("45".into(), 45),
+                        ("60".into(), 60),
+                        ("72".into(), 72),
+                        ("90".into(), 90),
                     ],
                     lsfg.base_fps_cap,
                     |this, v, cx| this.update_lsfg(cx, |s| s.base_fps_cap = v),
@@ -312,11 +325,11 @@ impl FrameGenPanel {
                     "mako-refresh",
                     t("settings.framegen.mako.refresh_threshold"),
                     &[
-                        ("Off", 0u16),
-                        ("60 Hz", 60),
-                        ("90 Hz", 90),
-                        ("120 Hz", 120),
-                        ("144 Hz", 144),
+                        (off_label.clone(), 0u16),
+                        ("60 Hz".into(), 60),
+                        ("90 Hz".into(), 90),
+                        ("120 Hz".into(), 120),
+                        ("144 Hz".into(), 144),
                     ],
                     lsfg.refresh_threshold,
                     |this, v, cx| this.update_lsfg(cx, |s| s.refresh_threshold = v),
@@ -365,14 +378,14 @@ impl FrameGenPanel {
         );
 
         let scaling_method = lsfg.scaling_method.as_str();
-        let scaling_methods: &[(&'static str, &'static str)] = &[
-            ("Off", ""),
-            ("NIS", "nis"),
-            ("FSR", "fsr"),
-            ("SGSM", "sgsm"),
-            ("Bicubic", "bicubic"),
-            ("Catmull-Rom", "catmull_rom"),
-            ("Bilinear", "bilinear"),
+        let scaling_methods: Vec<(SharedString, &'static str)> = vec![
+            (off_label, ""),
+            ("NIS".into(), "nis"),
+            ("FSR".into(), "fsr"),
+            ("SGSM".into(), "sgsm"),
+            ("Bicubic".into(), "bicubic"),
+            ("Catmull-Rom".into(), "catmull_rom"),
+            ("Bilinear".into(), "bilinear"),
         ];
         let scaling_active = !scaling_method.is_empty();
         let scaling_card = group_panel(cx).p_4().child(
@@ -380,21 +393,31 @@ impl FrameGenPanel {
                 .w_full()
                 .gap_3()
                 .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(Icon::new(IconName::Scaling).small().text_color(primary))
+                    v_flex()
+                        .gap_0p5()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(Icon::new(IconName::Scaling).small().text_color(primary))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .child(t("settings.framegen.mako.spatial_scaling")),
+                                ),
+                        )
                         .child(
                             div()
-                                .text_sm()
-                                .font_semibold()
-                                .child(t("settings.framegen.mako.spatial_scaling")),
+                                .text_xs()
+                                .text_color(muted_fg)
+                                .child(t("settings.framegen.mako.spatial_scaling_help")),
                         ),
                 )
                 .child(
                     h_flex().w_full().flex_wrap().gap_1p5().children(
                         scaling_methods
-                            .iter()
+                            .into_iter()
                             .enumerate()
                             .map(|(ix, (label, val))| {
                                 let active = scaling_method.eq_ignore_ascii_case(val);
@@ -404,8 +427,8 @@ impl FrameGenPanel {
                                 } else {
                                     Button::new(id).outline()
                                 };
-                                let val_str = (*val).to_string();
-                                btn.xsmall().rounded(CAPSULE_RADIUS).label(*label).on_click(
+                                let val_str = val.to_string();
+                                btn.xsmall().rounded(CAPSULE_RADIUS).label(label).on_click(
                                     cx.listener(move |this, _, _, cx| {
                                         let v = val_str.clone();
                                         this.update_lsfg(cx, |s| s.scaling_method = v);
@@ -419,12 +442,12 @@ impl FrameGenPanel {
                         "mako-scale-factor",
                         t("settings.framegen.mako.scaling_factor"),
                         &[
-                            ("1.25×", 125u16),
-                            ("1.50×", 150),
-                            ("1.75×", 175),
-                            ("2.00×", 200),
-                            ("2.50×", 250),
-                            ("3.00×", 300),
+                            ("1.25×".into(), 125u16),
+                            ("1.50×".into(), 150),
+                            ("1.75×".into(), 175),
+                            ("2.00×".into(), 200),
+                            ("2.50×".into(), 250),
+                            ("3.00×".into(), 300),
                         ],
                         lsfg.scaling_factor,
                         |this, v, cx| this.update_lsfg(cx, |s| s.scaling_factor = v),
@@ -434,11 +457,11 @@ impl FrameGenPanel {
                         "mako-scale-sharp",
                         t("settings.framegen.mako.sharpness"),
                         &[
-                            ("0.20", 20u8),
-                            ("0.40", 40),
-                            ("0.60", 60),
-                            ("0.80", 80),
-                            ("1.00", 100),
+                            ("20%".into(), 20u8),
+                            ("40%".into(), 40),
+                            ("60%".into(), 60),
+                            ("80%".into(), 80),
+                            ("100%".into(), 100),
                         ],
                         lsfg.scaling_sharpness,
                         |this, v, cx| this.update_lsfg(cx, |s| s.scaling_sharpness = v),
@@ -478,7 +501,13 @@ impl FrameGenPanel {
                     .child(self.chip_row(
                         "lsfg-mult",
                         t("settings.framegen.multiplier"),
-                        &[("2×", 2u8), ("3×", 3), ("4×", 4), ("5×", 5), ("8×", 8)],
+                        &[
+                            ("2×".into(), 2u8),
+                            ("3×".into(), 3),
+                            ("4×".into(), 4),
+                            ("5×".into(), 5),
+                            ("8×".into(), 8),
+                        ],
                         lsfg.multiplier.clamp(2, 20),
                         |this, v, cx| this.update_lsfg(cx, |s| s.multiplier = v),
                         cx,
@@ -487,11 +516,11 @@ impl FrameGenPanel {
                         "lsfg-flow",
                         t("settings.framegen.flow_scale"),
                         &[
-                            ("25%", 25u8),
-                            ("50%", 50),
-                            ("75%", 75),
-                            ("85%", 85),
-                            ("100%", 100),
+                            ("25%".into(), 25u8),
+                            ("50%".into(), 50),
+                            ("75%".into(), 75),
+                            ("85%".into(), 85),
+                            ("100%".into(), 100),
                         ],
                         lsfg.flow_scale,
                         |this, v, cx| this.update_lsfg(cx, |s| s.flow_scale = v),
@@ -585,22 +614,34 @@ impl Render for FrameGenPanel {
                 .flex_wrap()
                 .gap_1p5()
                 .child(if has_mako {
-                    Tag::primary().xsmall().child("MAKO ready")
-                } else {
-                    Tag::secondary().xsmall().outline().child("MAKO not found")
-                })
-                .child(if has_lsfg {
-                    Tag::primary().xsmall().child("LSFG-VK ready")
+                    Tag::primary()
+                        .xsmall()
+                        .child(t("settings.framegen.status.mako_ready"))
                 } else {
                     Tag::secondary()
                         .xsmall()
                         .outline()
-                        .child("LSFG-VK not found")
+                        .child(t("settings.framegen.status.mako_missing"))
+                })
+                .child(if has_lsfg {
+                    Tag::primary()
+                        .xsmall()
+                        .child(t("settings.framegen.status.lsfg_ready"))
+                } else {
+                    Tag::secondary()
+                        .xsmall()
+                        .outline()
+                        .child(t("settings.framegen.status.lsfg_missing"))
                 })
                 .child(if has_smooth {
-                    Tag::primary().xsmall().child("Smooth Motion ready")
+                    Tag::primary()
+                        .xsmall()
+                        .child(t("settings.framegen.status.smooth_ready"))
                 } else {
-                    Tag::secondary().xsmall().outline().child("NVIDIA RTX 40+")
+                    Tag::secondary()
+                        .xsmall()
+                        .outline()
+                        .child(t("settings.framegen.status.smooth_missing"))
                 })
         });
 
