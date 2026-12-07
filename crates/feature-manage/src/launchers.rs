@@ -27,6 +27,7 @@ use gpui_kit::component::IndexPath;
 #[cfg(not(target_os = "linux"))]
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::select::{Select, SelectItem, SelectState};
@@ -197,6 +198,8 @@ pub struct LaunchersSection {
     signing_out: bool,
     wines: Vec<WineInstallation>,
     wine_select: Entity<SelectState<Vec<WineChoice>>>,
+    prefix_inputs: HashMap<Launcher, Entity<InputState>>,
+    default_prefixes: HashMap<Launcher, std::path::PathBuf>,
     running: HashMap<Launcher, Arc<Mutex<Live>>>,
     focused: Option<Launcher>,
     grid_width: Rc<Cell<Pixels>>,
@@ -207,14 +210,18 @@ pub struct LaunchersSection {
 impl LaunchersSection {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let wine_select = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
+        let mut prefix_state = Self::init_prefix_inputs(window, cx);
         let m = models(cx).clone();
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe(&m.library, |this, _, cx| {
                 this.refresh_statuses(cx);
             }),
-            cx.observe(&m.settings, |_, _, cx| cx.notify()),
+            cx.observe_in(&m.settings, window, |this, _, window, cx| {
+                this.sync_default_prefixes(window, cx);
+            }),
             cx.observe(&m.accounts, |this, _, cx| this.refresh_statuses(cx)),
         ];
+        subscriptions.append(&mut prefix_state.subscriptions);
         let mut this = Self {
             statuses: Vec::new(),
             #[cfg(not(target_os = "linux"))]
@@ -225,6 +232,8 @@ impl LaunchersSection {
             signing_out: false,
             wines: Vec::new(),
             wine_select,
+            prefix_inputs: prefix_state.inputs,
+            default_prefixes: prefix_state.defaults,
             running: HashMap::new(),
             focused: None,
             grid_width: Rc::new(Cell::new(px(0.))),
@@ -247,6 +256,11 @@ impl LaunchersSection {
             self.focused = kind;
             cx.notify();
         }
+    }
+
+    #[cfg(all(test, not(windows)))]
+    pub(crate) fn prefix_input(&self, launcher: Launcher) -> Option<&Entity<InputState>> {
+        self.prefix_inputs.get(&launcher)
     }
 
     fn refresh_statuses(&mut self, cx: &mut Context<Self>) {
@@ -308,6 +322,7 @@ impl LaunchersSection {
         }
         ensure_third_party_launchers_enabled(cx);
         let wine = self.chosen_wine(cx);
+        let prefix = self.chosen_prefix(launcher, cx);
         let live = Arc::new(Mutex::new(Live::default()));
         let (progress_live, step_live) = (live.clone(), live.clone());
         let ctx = OpContext {
@@ -326,7 +341,9 @@ impl LaunchersSection {
         self.running.insert(launcher, live);
         self.ensure_ticker(window, cx);
         cx.notify();
-        let task = irori_ui::run(cx, async move { store.set_up(launcher, wine, &ctx).await });
+        let task = irori_ui::run(cx, async move {
+            store.set_up(launcher, wine, prefix, &ctx).await
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -561,6 +578,7 @@ impl LaunchersSection {
 }
 
 mod cards;
+mod prefix;
 mod render;
 
 pub(crate) fn ensure_third_party_launchers_enabled(cx: &mut App) {
