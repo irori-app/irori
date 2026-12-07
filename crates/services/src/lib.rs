@@ -97,6 +97,7 @@ pub mod troubleshoot;
 pub mod updates;
 pub mod user_actions;
 pub mod userdata;
+pub mod vkbasalt;
 mod vndb;
 pub mod web_downloads;
 mod windows_files;

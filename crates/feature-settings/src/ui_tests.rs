@@ -2978,7 +2978,9 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
     drop(vcx);
 
     if cfg!(target_os = "linux") {
-        // Unsupported native Linux game omits OptiScaler and falls back cleanly from "optiscaler".
+        // Installed native Linux games omit OptiScaler from the form while still
+        // hosting Linux Frame Interpolation (lsfg-vk / MAKO / Smooth Motion) on
+        // the Upscaling section.
         let (native_handle, native_view) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 cx.new(|cx| GameSettingsView::new(native_id, "optiscaler".into(), window, cx))
@@ -2993,7 +2995,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         });
         nvcx.read(|cx| {
             let v = native_view.read(cx);
-            assert_eq!(v.section(), GameSection::Launch);
+            assert_eq!(v.section(), GameSection::Optiscaler);
             assert!(
                 !v.form()
                     .read(cx)
@@ -3091,6 +3093,27 @@ fn hex_patches_panel_renders_presets_and_restore_button(cx: &mut TestAppContext)
     };
     cx.update_window(handle, |_, window, cx| {
         panel.update(cx, |p, cx| p.set_status_for_test(status, window, cx));
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn frame_gen_and_vkbasalt_panels_render_cleanly(cx: &mut TestAppContext) {
+    let id = GameId::new(Runner::Steam, "framegen-vkbasalt-ui-test");
+    let id_vk = id.clone();
+    let (h1, _fg) = open(cx, move |_, _| crate::frame_gen::FrameGenPanel::new(id));
+    cx.update_window(h1, |_, window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+
+    let (h2, _vk) = open(cx, move |window, cx| {
+        crate::vkbasalt_panel::VkBasaltPanel::new(id_vk, window, cx)
+    });
+    cx.update_window(h2, |_, window, cx| {
         window.refresh();
         let _ = window.draw(cx);
     })

@@ -9,22 +9,18 @@ use gpui_kit::component::select::Select;
 use gpui_kit::component::slider::Slider;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, ElementId, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
-use irori_core::controller_prefs::{
-    DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF, combine_steam_launch_options,
-    steam_env_prefix_for_profile_file,
-};
-use irori_core::hud::resolve_effective_hud;
+use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
 use irori_core::settings::UiPrefs;
-use irori_core::{HostPlatform, HudBackend, Paths, Runner, TrayIconMode};
-use irori_runtime::hud::launch_env::steam_launch_snippet;
+use irori_core::{HostPlatform, Runner, TrayIconMode};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{Route, backend, models};
+use irori_ui::{Route, models};
 use serde_json::Value;
 
 use crate::registry::{ChoiceValue, CustomKind, FieldSpec};
@@ -398,67 +394,32 @@ impl SettingsForm {
                         menu
                     });
 
-                // On Steam games, offer a 1-click Copy for Steam button
-                // combining this game's controller profile with its HUD snippet.
+                // On Steam games, offer a 1-click Copy for Steam button using
+                // the single canonical composer (Controller + HUD + Frame Gen + vkBasalt + Args).
                 let steam_copy_btn = match &self.target {
                     super::FormTarget::Game(id) if id.runner == Runner::Steam => {
-                        let resolved_profile = controller
-                            .resolved_profile_id_for_override(
-                                (!current.is_empty()).then_some(current.as_str()),
-                            )
-                            .map(str::to_owned);
-                        resolved_profile.map(|profile_id| {
-                            let paths = Paths::get();
-                            let profile_file = paths.controller_profile_file(&profile_id);
-                            let ctrl_prefix = steam_env_prefix_for_profile_file(&profile_file);
-                            let app = models(cx).settings.read(cx).app.clone();
-                            let game_settings = backend(cx).settings.game(id);
-                            let hud_backend = HudBackend::current();
-                            let hud_snippet = if hud_backend.is_supported() {
-                                let resolved_hud = resolve_effective_hud(
-                                    &app.hud,
-                                    &game_settings.game_hud,
-                                    game_settings.show_mangohud,
-                                    game_settings.show_fps,
-                                    hud_backend,
-                                );
-                                let conf_name = if game_settings.game_hud.mode
-                                    == irori_core::GameHudMode::Custom
-                                {
-                                    format!("{}_{}", id.runner.id(), id.app_name)
-                                } else {
-                                    "global".to_owned()
-                                };
-                                let has_mangohud_bin =
-                                    irori_runtime::hud::hardware_linux::cached_linux_hud_env_effective()
-                                        .is_some_and(|e| e.mangohud_bin_path.is_some());
-                                steam_launch_snippet(
-                                    hud_backend,
-                                    &resolved_hud,
-                                    &paths.mangohud_config_file(&conf_name),
-                                    &paths.mangohud_presets_file(&conf_name),
-                                    has_mangohud_bin,
-                                )
-                            } else {
-                                None
-                            };
-                            let combined = combine_steam_launch_options(
-                                Some(&ctrl_prefix),
-                                hud_snippet.as_deref(),
-                            )
-                            .unwrap_or_else(|| format!("{ctrl_prefix} %command%"));
+                        let scope = irori_services::steam_launch_compose::SteamLaunchScope::PerGame(
+                            id.clone(),
+                        );
+                        let comp = crate::steam_launch_bar::compose_for_ui(&scope, &[], cx);
+                        comp.command.clone().map(|combined| {
                             let copied_toast = t("settings.controller_map.games.steam_copied");
                             let tip: SharedString = combined.clone().into();
-                            let ctrl_for_write = controller.clone();
+                            let comp_click = comp.clone();
+                            let scope_click = scope.clone();
                             Button::new("field-iroriControllerProfile-steam-copy")
                                 .outline()
                                 .small()
+                                .rounded(crate::widgets::CAPSULE_RADIUS)
                                 .icon(IconName::Copy)
                                 .label(t("settings.controller_map.games.steam_copy"))
                                 .tooltip(tip)
                                 .on_click(move |_, window, cx| {
-                                    let _ = ctrl_for_write
-                                        .write_profile_file(&profile_id, &profile_file);
+                                    crate::steam_launch_bar::flush_sidecars(
+                                        &comp_click,
+                                        &scope_click,
+                                        cx,
+                                    );
                                     cx.write_to_clipboard(ClipboardItem::new_string(
                                         combined.clone(),
                                     ));
@@ -481,5 +442,84 @@ impl SettingsForm {
                     .into_any_element()
             }
         }
+    }
+
+    /// 1-click chips for local proxy DLLs detected inside the game folder,
+    /// allowing users to pin `<dll>=n,b` into `iroriDllOverrides` without typing.
+    pub(super) fn render_detected_proxy_dlls(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let dlls = self
+            .detected_proxy_dlls
+            .as_ref()
+            .filter(|d| !d.is_empty())?;
+        let existing: std::collections::HashSet<String> = self
+            .rows("iroriDllOverrides")
+            .into_iter()
+            .map(|(k, _)| k.to_ascii_lowercase())
+            .collect();
+        let muted_fg = cx.theme().muted_foreground;
+        Some(
+            v_flex()
+                .w_full()
+                .gap_1p5()
+                .pt_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(muted_fg)
+                        .child(t("settings.dll_overrides.detected_label")),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .gap_1p5()
+                        .children(dlls.iter().map(|dll| {
+                            let lower = dll.to_ascii_lowercase();
+                            let added = existing.contains(&lower);
+                            let dll_click = dll.clone();
+                            let label: SharedString = format!("{dll}=n,b").into();
+                            let btn = Button::new(ElementId::Name(
+                                format!("detected-proxy-dll-{lower}").into(),
+                            ))
+                            .xsmall()
+                            .rounded(crate::widgets::CAPSULE_RADIUS)
+                            .icon(if added {
+                                IconName::Check
+                            } else {
+                                IconName::Plus
+                            })
+                            .label(label)
+                            .disabled(added)
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.add_detected_proxy_dll(&dll_click, window, cx);
+                                },
+                            ));
+                            if added {
+                                btn.ghost().into_any_element()
+                            } else {
+                                btn.outline().into_any_element()
+                            }
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn add_detected_proxy_dll(&mut self, dll: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mut rows = self
+            .value("iroriDllOverrides")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if rows.iter().any(|r| {
+            r.get("dll")
+                .and_then(Value::as_str)
+                .is_some_and(|d| d.eq_ignore_ascii_case(dll))
+        }) {
+            return;
+        }
+        rows.push(serde_json::json!({ "dll": dll, "mode": "n,b" }));
+        self.write("iroriDllOverrides", Value::Array(rows), window, cx);
     }
 }

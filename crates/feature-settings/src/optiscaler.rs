@@ -1336,6 +1336,7 @@ impl OptiscalerPanel {
     }
 }
 
+mod render_latency;
 mod render_ready;
 mod render_status;
 

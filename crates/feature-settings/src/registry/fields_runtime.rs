@@ -127,6 +127,25 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "lutris",
     ]),
     game(
+        "iroriAutoProxyDlls",
+        "settings.field.auto_proxy_dlls.label",
+        Wine,
+        "settings.group.compatibility_layer",
+        Toggle,
+    )
+    .help("settings.field.auto_proxy_dlls.help")
+    .tooltip("settings.field.auto_proxy_dlls.tip")
+    .keywords(&[
+        "dll",
+        "proxy",
+        "auto",
+        "winedlloverrides",
+        "mod",
+        "winmm",
+        "version",
+        "dinput8",
+    ]),
+    game(
         "enableWoW64",
         "settings.field.enable_wow64.label",
         Wine,

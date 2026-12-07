@@ -110,6 +110,24 @@ impl SettingsForm {
         .detach();
     }
 
+    /// Scan the game's install folder for local proxy DLLs (once).
+    pub(super) fn load_detected_proxy_dlls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let FormTarget::Game(id) = &self.target else {
+            return;
+        };
+        let (b, id) = (backend(cx), id.clone());
+        let task = irori_ui::run(cx, async move { b.detect_game_proxy_dlls(&id).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let dlls = task.await.unwrap_or_default();
+            this.update(cx, |this, cx| {
+                this.detected_proxy_dlls = Some(dlls);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// The menu beside a game's prefix field: the prefixes in the prefixes
     /// folder and those other games play in, to share one.
     pub(super) fn prefix_menu(&self, disabled: bool, cx: &mut Context<Self>) -> Option<AnyElement> {

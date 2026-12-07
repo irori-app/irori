@@ -354,6 +354,16 @@ pub struct OptiscalerConfig {
     pub fg_input: FgInput,
     /// `[FrameGen] FGOutput` override (`Auto` leaves OptiScaler's default).
     pub fg_output: FgOutput,
+    /// `[Reflex] ForceReflex` (`0` = follow game, `1` = force disable, `2` = force enable).
+    pub force_reflex: u8,
+    /// `[Reflex] ForceLatencyFlex` low-latency override.
+    pub force_latency_flex: bool,
+    /// `[Reflex] LatencyFlexMode` (`0` = conservative, `1` = aggressive, `2` = reflex frame IDs).
+    pub latency_flex_mode: u8,
+    /// Enable FSR 4 INT8 / RDNA 3 path.
+    pub force_fsr4_i8: bool,
+    /// Force MLFG frame generation on RDNA 3 GPUs.
+    pub force_mlfg_rdna3: bool,
 }
 
 impl OptiscalerConfig {
@@ -377,6 +387,11 @@ impl OptiscalerConfig {
             gpu_driver,
             proxy_dll,
             enable_optipatcher: defaults.enable_optipatcher,
+            force_reflex: defaults.force_reflex.min(2),
+            force_latency_flex: defaults.force_latency_flex,
+            latency_flex_mode: defaults.latency_flex_mode.min(2),
+            force_fsr4_i8: defaults.force_fsr4_i8,
+            force_mlfg_rdna3: defaults.force_mlfg_rdna3,
             ..Self::default()
         }
     }
@@ -392,6 +407,11 @@ impl OptiscalerConfig {
             || self.streamline_spoofing != other.streamline_spoofing
             || self.fg_input != other.fg_input
             || self.fg_output != other.fg_output
+            || self.force_reflex != other.force_reflex
+            || self.force_latency_flex != other.force_latency_flex
+            || self.latency_flex_mode != other.latency_flex_mode
+            || self.force_fsr4_i8 != other.force_fsr4_i8
+            || self.force_mlfg_rdna3 != other.force_mlfg_rdna3
     }
 }
 

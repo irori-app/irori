@@ -1,16 +1,9 @@
-//! ReShade for one game, in the game's dedicated ReShade section: install
-//! (asking first when the game has anticheat, and before taking over a ReShade
-//! installed by hand), turn on or off, update, remove, and configure
-//! `ReShade.ini` hotkeys, presets, Performance Mode, and overlay options.
-//! Removing ReShade removes the RenoDX mod it loads too, so the RenoDX panel
-//! is told.
-//!
-//! Steam starts its games itself, so a Steam game under Proton loads
-//! ReShade only when Steam's launch options set `WINEDLLOVERRIDES`. After
-//! each change the panel brings that line in step when Steam is closed, and
-//! otherwise offers to, asking before it closes Steam.
+//! ReShade for one game: install, toggle, update, remove, shader packs,
+//! and `ReShade.ini` config. Removing ReShade removes RenoDX too. Steam games
+//! under Proton also keep `WINEDLLOVERRIDES` in step.
 
 mod key_capture;
+mod packs_card;
 mod render;
 
 use std::path::PathBuf;
@@ -67,6 +60,9 @@ pub(crate) struct ReshadePanel {
     effects_key: Entity<ReshadeKeyCapture>,
     preset_select: Entity<SelectState<Vec<ChoiceItem>>>,
     syncing_controls: bool,
+    pub(super) shaders_dir: Option<PathBuf>,
+    pub(super) installed_packs: Vec<irori_reshade::ShaderPackId>,
+    pub(super) installing_pack: Option<irori_reshade::ShaderPackId>,
     #[cfg(test)]
     force_applies: bool,
     _subscriptions: Vec<Subscription>,
@@ -196,6 +192,9 @@ impl ReshadePanel {
             effects_key,
             preset_select,
             syncing_controls: false,
+            shaders_dir: None,
+            installed_packs: Vec::new(),
+            installing_pack: None,
             #[cfg(test)]
             force_applies: false,
             _subscriptions: subs,
@@ -426,6 +425,9 @@ impl ReshadePanel {
                 this.load = match result {
                     Ok(status) => {
                         this.sync_config_controls(&status, window, cx);
+                        if status.manifest.is_some() {
+                            this.load_shader_packs(window, cx);
+                        }
                         Load::Ready(Box::new(status))
                     }
                     Err(e) => Load::Failed(error_text(&e)),

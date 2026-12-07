@@ -266,6 +266,62 @@ pub(super) fn patch_optiscaler_ini_with_previous(
     {
         updates.push(("FrameGen", "FGOutput", config.fg_output.as_ini_value()));
     }
+    if config.force_reflex != 0 || previous.is_some_and(|p| p.force_reflex != config.force_reflex) {
+        let val = match config.force_reflex {
+            1 => "1",
+            2 => "2",
+            _ => "0",
+        };
+        updates.push(("Reflex", "ForceReflex", val));
+    }
+    if config.force_latency_flex
+        || previous.is_some_and(|p| p.force_latency_flex != config.force_latency_flex)
+    {
+        updates.push((
+            "Reflex",
+            "ForceLatencyFlex",
+            if config.force_latency_flex {
+                "true"
+            } else {
+                "false"
+            },
+        ));
+    }
+    if config.force_latency_flex
+        || config.latency_flex_mode != 0
+        || previous.is_some_and(|p| p.latency_flex_mode != config.latency_flex_mode)
+    {
+        let mode = match config.latency_flex_mode {
+            1 => "1",
+            2 => "2",
+            _ => "0",
+        };
+        updates.push(("Reflex", "LatencyFlexMode", mode));
+    }
+    if config.force_fsr4_i8 || previous.is_some_and(|p| p.force_fsr4_i8 != config.force_fsr4_i8) {
+        updates.push((
+            "FSR",
+            "Fsr4Update",
+            if config.force_fsr4_i8 {
+                "true"
+            } else {
+                "false"
+            },
+        ));
+    }
+    if config.force_mlfg_rdna3
+        || previous.is_some_and(|p| p.force_mlfg_rdna3 != config.force_mlfg_rdna3)
+    {
+        updates.push((
+            "FrameGen",
+            "ForceMLFG",
+            if config.force_mlfg_rdna3 {
+                "true"
+            } else {
+                "false"
+            },
+        ));
+    }
 
     patch_ini(input, &updates)
 }

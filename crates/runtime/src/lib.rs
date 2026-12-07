@@ -15,12 +15,14 @@ pub mod hooks;
 pub mod hud;
 pub mod locations;
 pub mod mac_driver;
+pub mod mako_env;
 pub mod manager;
 pub mod mangohud;
 pub mod metalfx;
 pub mod prefix;
 mod prefix_paths;
 pub mod protontricks;
+pub mod proxy_dlls;
 pub mod release_checks;
 pub mod rosetta;
 pub mod runtimes;
@@ -574,6 +576,11 @@ pub struct LaunchFacts {
     /// DLSS through MetalFX on macOS: the build's switch and DLL
     /// preferences.
     pub metalfx: metalfx::Applied,
+    /// Generated `vkBasalt` configuration path when active on Linux.
+    pub vkbasalt_config: Option<PathBuf>,
+    /// Auto-detected local proxy DLL stems (merged into `WINEDLLOVERRIDES` as
+    /// `native,builtin` before manual overrides when `iroriAutoProxyDlls` is on).
+    pub auto_proxy_dlls: Vec<String>,
 }
 
 /// The variables a launch starts with, MangoHud's and the sandbox's aside,
@@ -616,6 +623,17 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
                 prefix::wine_env_for(app, &effective, wc, &target.folder_id(), host),
             );
             env::layer(&mut vars, env::game_debug_env(&effective, host));
+            if !facts.auto_proxy_dlls.is_empty() {
+                let auto_overrides: Vec<irori_core::DllOverride> = facts
+                    .auto_proxy_dlls
+                    .iter()
+                    .map(|dll| irori_core::DllOverride {
+                        dll: dll.clone(),
+                        mode: "n,b".into(),
+                    })
+                    .collect();
+                env::apply_dll_overrides(&mut vars, &auto_overrides);
+            }
             env::apply_dll_overrides(&mut vars, &effective.dll_overrides);
             facts.metalfx.add_to(&mut vars);
             if wc.uses_umu
@@ -624,6 +642,19 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
                 vars.insert("GAMEID".into(), id.clone());
             }
         }
+    }
+    if let Some(conf) = &facts.vkbasalt_config
+        && !facts
+            .settings
+            .environment_options
+            .iter()
+            .any(|v| v.key.trim() == "ENABLE_VKBASALT")
+    {
+        vars.insert("ENABLE_VKBASALT".into(), "1".into());
+        vars.insert(
+            "VKBASALT_CONFIG_FILE".into(),
+            conf.to_string_lossy().into_owned(),
+        );
     }
     // The in-game stats' variables win over the game's own, which may set
     // MangoHud's for stats switched off.
@@ -671,6 +702,8 @@ async fn gather_facts(
     let (adjusted, limit, mango) = frame_limits(settings, target.platform, deck, &hud_plan);
     let settings = &adjusted;
     let mut parts = wrapper_parts(settings, &hud_plan, mango.limit_only).await?;
+    let vkbasalt_config = (cfg!(target_os = "linux") && settings.vkbasalt.is_active())
+        .then(|| irori_core::Paths::get().vkbasalt_config_file(&target.folder_id()));
     let fixes = if cfg!(target_os = "linux") {
         hooks::hooks().known_fixes_env(target.id).await
     } else {
@@ -721,6 +754,8 @@ async fn gather_facts(
                 without_wine,
                 appimage,
                 metalfx: metalfx::Applied::default(),
+                vkbasalt_config,
+                auto_proxy_dlls: Vec::new(),
             },
             Vec::new(),
         ));
@@ -753,6 +788,18 @@ async fn gather_facts(
     } else {
         None
     };
+    let auto_proxy_dlls = if effective.auto_proxy_dlls
+        && let Some(root) = target.game.install_path()
+    {
+        let exe = without_wine::launch_program(&effective, target.game);
+        tokio::task::spawn_blocking(move || {
+            proxy_dlls::detect_local_proxy_dlls(&root, exe.as_deref(), &[])
+        })
+        .await
+        .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     Ok((
         LaunchFacts {
             graphics: graphics_env(app, &effective, &host).await,
@@ -769,6 +816,8 @@ async fn gather_facts(
             without_wine: false,
             appimage: None,
             metalfx,
+            vkbasalt_config,
+            auto_proxy_dlls,
         },
         steps,
     ))

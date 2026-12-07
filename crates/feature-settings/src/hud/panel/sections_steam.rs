@@ -36,6 +36,17 @@ impl HudPanel {
             .label(self.labels.steam_copy.clone())
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.sync_live_mangohud_config(cx);
+                let scope = match &this.scope {
+                    HudPanelScope::PerGame { id, .. } => {
+                        irori_services::steam_launch_compose::SteamLaunchScope::PerGame(id.clone())
+                    }
+                    HudPanelScope::Global => {
+                        irori_services::steam_launch_compose::SteamLaunchScope::Global
+                    }
+                };
+                let comp =
+                    crate::steam_launch_bar::compose_for_ui(&scope, &this.extra_steam_args, cx);
+                crate::steam_launch_bar::flush_sidecars(&comp, &scope, cx);
                 cx.write_to_clipboard(ClipboardItem::new_string(snippet.to_string()));
                 window.push_notification(Notification::success(copied_msg.clone()), cx);
             }))
@@ -111,71 +122,125 @@ impl HudPanel {
             IconName::ChevronDown
         };
 
-        let header = v_flex()
-            .w_full()
-            .gap_2()
-            .px_4()
-            .py_2p5()
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_start()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .items_start()
-                            .gap_2p5()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .pt_0p5()
-                                    .flex_shrink_0()
-                                    .child(StoreLogo::Steam.icon().small().text_color(muted_fg)),
-                            )
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_0p5()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .child(self.labels.steam_snippet_label.clone()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(muted_fg)
-                                            .child(self.labels.steam_card_subtitle.clone()),
+        let steam_scope = match &self.scope {
+            HudPanelScope::PerGame { id, .. } => {
+                irori_services::steam_launch_compose::SteamLaunchScope::PerGame(id.clone())
+            }
+            HudPanelScope::Global => irori_services::steam_launch_compose::SteamLaunchScope::Global,
+        };
+        let comp =
+            crate::steam_launch_bar::compose_for_ui(&steam_scope, &self.extra_steam_args, cx);
+        let feature_badges: Vec<_> = comp
+            .features
+            .iter()
+            .map(|f| {
+                gpui_kit::component::tag::Tag::primary()
+                    .xsmall()
+                    .outline()
+                    .child(crate::steam_launch_bar::feature_badge_label(f))
+            })
+            .collect();
+        let save_steam_btn = match &self.scope {
+            HudPanelScope::PerGame {
+                id, is_steam: true, ..
+            } if crate::stores::steam(cx).is_some() => {
+                let gid = id.clone();
+                let line = snippet.to_string();
+                let comp_save = comp.clone();
+                let scope_save = steam_scope.clone();
+                Some(
+                    Button::new("hud-steam-save")
+                        .outline()
+                        .small()
+                        .rounded(crate::widgets::CAPSULE_RADIUS)
+                        .icon(IconName::Check)
+                        .label(irori_ui::i18n::t("settings.steam_launch.save"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.sync_live_mangohud_config(cx);
+                            crate::steam_launch_bar::flush_sidecars(&comp_save, &scope_save, cx);
+                            crate::steam_launch_bar::save_to_steam(
+                                gid.clone(),
+                                line.clone(),
+                                window,
+                                cx,
+                            );
+                        })),
+                )
+            }
+            _ => None,
+        };
+        let header =
+            v_flex()
+                .w_full()
+                .gap_2()
+                .px_4()
+                .py_2p5()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_start()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .items_start()
+                                .gap_2p5()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div().pt_0p5().flex_shrink_0().child(
+                                        StoreLogo::Steam.icon().small().text_color(muted_fg),
                                     ),
-                            ),
-                    )
-                    .child(
-                        Button::new("hud-steam-toggle")
-                            .ghost()
-                            .small()
-                            .flex_shrink_0()
-                            .icon(toggle_icon)
-                            .accessibility_label(toggle_label.clone())
-                            .tooltip(toggle_label)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.steam_expanded = !this.steam_expanded;
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1p5()
-                    .child(self.copy_steam_button("hud-steam-copy", snippet.clone(), cx))
-                    .child(self.how_to_paste_button("hud-steam-how-to", snippet.clone(), cx)),
-            );
+                                )
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_0p5()
+                                        .child(
+                                            h_flex()
+                                                .flex_wrap()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .child(
+                                                    div().text_xs().font_semibold().child(
+                                                        self.labels.steam_snippet_label.clone(),
+                                                    ),
+                                                )
+                                                .children(feature_badges),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(muted_fg)
+                                                .child(self.labels.steam_card_subtitle.clone()),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            Button::new("hud-steam-toggle")
+                                .ghost()
+                                .small()
+                                .flex_shrink_0()
+                                .icon(toggle_icon)
+                                .accessibility_label(toggle_label.clone())
+                                .tooltip(toggle_label)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.steam_expanded = !this.steam_expanded;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .child(self.copy_steam_button("hud-steam-copy", snippet.clone(), cx))
+                        .children(save_steam_btn)
+                        .child(self.how_to_paste_button("hud-steam-how-to", snippet.clone(), cx)),
+                );
 
         let code_box = div()
             .id("hud-steam-snippet")

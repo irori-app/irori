@@ -17,7 +17,10 @@ use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
 use super::GameSettingsView;
-use crate::widgets::{CAPSULE_RADIUS, RowState, field_row, group_header, group_panel, muted};
+use crate::widgets::{
+    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, field_row, group_header,
+    group_panel, muted,
+};
 
 /// Prefix tools offered for Windows games managed by Irori.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -173,48 +176,154 @@ impl GameSettingsView {
         cx.notify();
     }
 
-    /// Dedicated ReShade section housing ReShade settings and its RenoDX HDR add-on.
-    pub(super) fn render_reshade(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let viewport_rem =
-            f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
-        let two_cols = viewport_rem >= 76.0;
-        let reshade_col = v_flex()
-            .flex_1()
-            .min_w_0()
-            .w_full()
-            .child(group_header(
-                t("settings.tools.group.reshade"),
-                None,
-                true,
-                cx,
-            ))
-            .child(self.reshade.clone());
-        let renodx_col = v_flex()
-            .flex_1()
-            .min_w_0()
-            .w_full()
-            .child(group_header(
-                t("settings.tools.group.renodx"),
-                None,
-                two_cols,
-                cx,
-            ))
-            .child(self.renodx.clone());
-        if two_cols {
-            h_flex()
-                .w_full()
-                .items_start()
-                .gap_5()
-                .child(reshade_col)
-                .child(renodx_col)
-                .into_any_element()
+    /// Dedicated Upscaling section: OptiScaler + (on Linux) Goverlay-style
+    /// Frame Interpolation (`lsfg-vk`, `MAKO`, NVIDIA Smooth Motion).
+    pub(super) fn render_upscaling(
+        &self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if !cfg!(target_os = "linux") {
+            return self.form.clone().into_any_element();
+        }
+        let has_optiscaler = self.supports_graphics_mods(cx);
+        if !has_optiscaler {
+            return self.frame_gen.clone().into_any_element();
+        }
+        let active = self.upscaling_tab;
+        let tabs = [
+            SegmentedOption {
+                id: ElementId::Name("game-upscaling-tab-optiscaler".into()),
+                debug_id: "game-upscaling-tab-optiscaler".into(),
+                label: t("settings.upscaling.tab.optiscaler"),
+                tooltip: None,
+                selected: active == 0,
+                on_click: Box::new(cx.listener(|this, _, _, cx| {
+                    this.upscaling_tab = 0;
+                    cx.notify();
+                })),
+            },
+            SegmentedOption {
+                id: ElementId::Name("game-upscaling-tab-framegen".into()),
+                debug_id: "game-upscaling-tab-framegen".into(),
+                label: t("settings.upscaling.tab.frame_gen"),
+                tooltip: None,
+                selected: active == 1,
+                on_click: Box::new(cx.listener(|this, _, window, cx| {
+                    this.upscaling_tab = 1;
+                    this.frame_gen.update(cx, |f, cx| f.activate(window, cx));
+                    cx.notify();
+                })),
+            },
+        ];
+        let switcher = capsule_choice(tabs, false, cx);
+        let body: AnyElement = if active == 1 {
+            self.frame_gen.clone().into_any_element()
         } else {
+            self.form.clone().into_any_element()
+        };
+        v_flex()
+            .w_full()
+            .gap_3()
+            .child(h_flex().w_full().child(switcher))
+            .child(body)
+            .into_any_element()
+    }
+
+    /// Dedicated Post-processing section housing ReShade + RenoDX HDR and (on
+    /// Linux) the `vkBasalt` Vulkan post-processing panel.
+    pub(super) fn render_reshade(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let has_reshade = self.supports_graphics_mods(cx);
+        if cfg!(target_os = "linux") && !has_reshade {
+            return self.vkbasalt.clone().into_any_element();
+        }
+        let active = if cfg!(target_os = "linux") {
+            self.postfx_tab
+        } else {
+            0
+        };
+        let switcher = cfg!(target_os = "linux").then(|| {
+            let tabs = [
+                SegmentedOption {
+                    id: ElementId::Name("game-postfx-tab-reshade".into()),
+                    debug_id: "game-postfx-tab-reshade".into(),
+                    label: t("settings.postfx.tab.reshade"),
+                    tooltip: None,
+                    selected: active == 0,
+                    on_click: Box::new(cx.listener(|this, _, _, cx| {
+                        this.postfx_tab = 0;
+                        cx.notify();
+                    })),
+                },
+                SegmentedOption {
+                    id: ElementId::Name("game-postfx-tab-vkbasalt".into()),
+                    debug_id: "game-postfx-tab-vkbasalt".into(),
+                    label: t("settings.postfx.tab.vkbasalt"),
+                    tooltip: None,
+                    selected: active == 1,
+                    on_click: Box::new(cx.listener(|this, _, window, cx| {
+                        this.postfx_tab = 1;
+                        this.vkbasalt.update(cx, |v, cx| v.activate(window, cx));
+                        cx.notify();
+                    })),
+                },
+            ];
+            capsule_choice(tabs, false, cx)
+        });
+        let content: AnyElement = if cfg!(target_os = "linux") && active == 1 {
+            self.vkbasalt.clone().into_any_element()
+        } else {
+            let viewport_rem = f32::from(irori_ui::style::visible_size(window).width)
+                / f32::from(window.rem_size());
+            let two_cols = viewport_rem >= 76.0;
+            let reshade_col = v_flex()
+                .flex_1()
+                .min_w_0()
+                .w_full()
+                .child(group_header(
+                    t("settings.tools.group.reshade"),
+                    None,
+                    true,
+                    cx,
+                ))
+                .child(self.reshade.clone());
+            let renodx_col = v_flex()
+                .flex_1()
+                .min_w_0()
+                .w_full()
+                .child(group_header(
+                    t("settings.tools.group.renodx"),
+                    None,
+                    two_cols,
+                    cx,
+                ))
+                .child(self.renodx.clone());
+            if two_cols {
+                h_flex()
+                    .w_full()
+                    .items_start()
+                    .gap_5()
+                    .child(reshade_col)
+                    .child(renodx_col)
+                    .into_any_element()
+            } else {
+                v_flex()
+                    .w_full()
+                    .gap_3()
+                    .child(reshade_col)
+                    .child(renodx_col)
+                    .into_any_element()
+            }
+        };
+        if let Some(switcher) = switcher {
             v_flex()
                 .w_full()
                 .gap_3()
-                .child(reshade_col)
-                .child(renodx_col)
+                .child(h_flex().w_full().child(switcher))
+                .child(content)
                 .into_any_element()
+        } else {
+            content
         }
     }
 

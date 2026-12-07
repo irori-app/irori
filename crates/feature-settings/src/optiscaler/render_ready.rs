@@ -546,7 +546,8 @@ impl OptiscalerPanel {
                 self.labels.card_framegen.clone(),
                 framegen_body,
                 cx,
-            ));
+            ))
+            .child(self.render_latency_card(busy, cx));
 
         // Footer card: Game program & folder
         let target_folder = self.target_dir(status, cx);

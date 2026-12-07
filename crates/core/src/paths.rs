@@ -214,6 +214,24 @@ impl Paths {
         ))
     }
 
+    /// Directory holding Irori-generated vkBasalt configuration files and shared shaders.
+    pub fn vkbasalt_dir(&self) -> PathBuf {
+        self.data.join("vkbasalt")
+    }
+
+    /// Path to a generated `vkBasalt` configuration file (`<name>.conf`).
+    pub fn vkbasalt_config_file(&self, name: &str) -> PathBuf {
+        self.vkbasalt_dir().join(format!(
+            "{}.conf",
+            crate::hud::sanitize_game_id_for_filename(name)
+        ))
+    }
+
+    /// Shared ReShade shader library directory used by `vkBasalt` on Linux.
+    pub fn vkbasalt_shaders_dir(&self) -> PathBuf {
+        self.vkbasalt_dir().join("reshade-shaders")
+    }
+
     pub fn game_log_file(&self, id: &GameId) -> PathBuf {
         self.logs_dir().join("games").join(format!(
             "{}-{}.log",

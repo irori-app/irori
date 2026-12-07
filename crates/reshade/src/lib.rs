@@ -41,6 +41,7 @@ pub mod optiscaler_keys;
 pub mod pe;
 pub mod renodx;
 pub mod reshade_ini;
+pub mod shader_packs;
 
 use std::path::PathBuf;
 
@@ -61,6 +62,7 @@ pub use optiscaler::{
 };
 pub use pe::{Machine, PeInfo};
 pub use reshade_ini::{ReshadeConfig, ReshadeConfigPatch, ReshadeKey};
+pub use shader_packs::{SHADER_PACKS, ShaderPackId, ShaderPackSpec};
 
 /// A render API, as ReShade's installer tells them apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

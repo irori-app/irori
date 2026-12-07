@@ -182,6 +182,8 @@ pub struct SettingsForm {
     /// Game target: the prefixes it could use instead of its own, once
     /// looked for.
     prefix_choices: Option<Arc<Vec<irori_services::PrefixChoice>>>,
+    /// Game target: local proxy DLLs detected inside the game's folder.
+    detected_proxy_dlls: Option<Vec<String>>,
     /// Release tags offered by each version picker, once loaded.
     tool_versions: HashMap<&'static str, Vec<String>>,
     tool_versions_requested: bool,
@@ -259,6 +261,7 @@ impl SettingsForm {
             hideable_gpus: None,
             displays: None,
             prefix_choices: None,
+            detected_proxy_dlls: None,
             tool_versions: HashMap::new(),
             tool_versions_requested: false,
             errors: HashMap::new(),
@@ -287,6 +290,9 @@ impl SettingsForm {
         }
         if this.fields.iter().any(|f| f.path == "winePrefix") {
             this.load_prefix_choices(window, cx);
+        }
+        if this.fields.iter().any(|f| f.path == "iroriDllOverrides") {
+            this.load_detected_proxy_dlls(window, cx);
         }
         if this.fields.iter().any(|f| f.path == "iroriHideGpu") {
             this.load_hideable_gpus(window, cx);

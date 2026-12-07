@@ -17,10 +17,9 @@ use gpui_kit::{
 use irori_core::hud::{DEFAULT_TOGGLE_HUD, resolve_effective_hud, sanitize_hex6};
 use irori_core::{
     GameHudMode, GameHudSettings, GlobalHudMode, GlobalHudSettings, GpuSelection, HudBackend,
-    HudColorPalette, MangoHudProfile, MetalHudSettings, Paths, ResolvedHud, ThemeHudColors,
+    HudColorPalette, MangoHudProfile, MetalHudSettings, ResolvedHud, ThemeHudColors,
 };
 use irori_runtime::hud::hardware_linux::{LinuxHudEnv, default_gpu_vendor};
-use irori_runtime::hud::launch_env::steam_launch_snippet;
 use irori_runtime::hud::mangohud_conf::{ConfRenderContext, resolve_effective_colors};
 use irori_ui::backend;
 use irori_ui::i18n::t_args;
@@ -341,17 +340,6 @@ pub(super) fn hud_conf_name(scope: &HudPanelScope, game: &GameHudSettings) -> St
     }
 }
 
-pub(super) fn steam_conf_path(scope: &HudPanelScope, game: &GameHudSettings) -> std::path::PathBuf {
-    Paths::get().mangohud_config_file(&hud_conf_name(scope, game))
-}
-
-pub(super) fn steam_presets_path(
-    scope: &HudPanelScope,
-    game: &GameHudSettings,
-) -> std::path::PathBuf {
-    Paths::get().mangohud_presets_file(&hud_conf_name(scope, game))
-}
-
 pub(super) fn build_gpu_options(
     labels: &HudLabels,
     env: &LinuxHudEnv,
@@ -474,55 +462,37 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
         scope,
         HudPanelScope::Global | HudPanelScope::PerGame { is_steam: true, .. }
     ) {
-        let resolved = resolve_hud_for_scope(scope, hud_backend, global, game, cx);
-        let conf_path = steam_conf_path(scope, game);
-        let presets_path = steam_presets_path(scope, game);
-        let has_mangohud_bin = env.mangohud_bin_path.is_some();
-        let base_hud = steam_launch_snippet(
-            hud_backend,
-            &resolved,
-            &conf_path,
-            &presets_path,
-            has_mangohud_bin,
-        );
-        let composed = irori_services::steam_launch_compose::compose_steam_launch_line(
-            base_hud.as_deref(),
-            &[],
-            extra_steam_args,
-        );
-        // When the user also has an active in-game controller remap profile,
-        // include its SDL_GAMECONTROLLERCONFIG_FILE prefix so Steam users get
-        // one combined Launch Options command instead of choosing one or the other.
-        let controller_prefix = {
-            let app_ctrl = backend(cx).settings.app().controller.clone();
-            let game_override = match scope {
-                HudPanelScope::PerGame { id, .. } => {
-                    let v = backend(cx).settings.game(id).controller_profile;
-                    (!v.trim().is_empty()).then_some(v)
-                }
-                HudPanelScope::Global => None,
-            };
-            app_ctrl
-                .resolved_profile_id_for_override(game_override.as_deref())
-                .filter(|profile_id| {
-                    app_ctrl
-                        .sdl_gamecontrollerconfig_for_profile(profile_id, None)
-                        .is_some()
-                })
-                .map(|profile_id| {
-                    let path = Paths::get().controller_profile_file(profile_id);
-                    let _ = app_ctrl.write_profile_file(profile_id, &path);
-                    irori_core::controller_prefs::steam_env_prefix_for_profile_file(&path)
-                })
+        let steam_scope = match scope {
+            HudPanelScope::PerGame { id, .. } => {
+                irori_services::steam_launch_compose::SteamLaunchScope::PerGame(id.clone())
+            }
+            HudPanelScope::Global => irori_services::steam_launch_compose::SteamLaunchScope::Global,
         };
-        composed
-            .and_then(|hud| {
-                irori_core::controller_prefs::combine_steam_launch_options(
-                    controller_prefix.as_deref(),
-                    Some(&hud),
-                )
-            })
-            .map(SharedString::from)
+        let has_mangohud_bin = env.mangohud_bin_path.is_some();
+        let app_for_compose = {
+            let mut a = (*backend(cx).settings.app()).clone();
+            a.hud = global.clone();
+            a
+        };
+        let game_for_compose = match scope {
+            HudPanelScope::PerGame { id, .. } => {
+                let mut g = backend(cx).settings.game(id);
+                g.game_hud = game.clone();
+                g
+            }
+            HudPanelScope::Global => app_for_compose.game.clone(),
+        };
+        let comp =
+            irori_services::steam_launch_compose::compose_steam_launch_for_settings_with_backend(
+                &app_for_compose,
+                &game_for_compose,
+                &steam_scope,
+                hud_backend,
+                has_mangohud_bin,
+                crate::steam_launch_bar::cached_mako_bin(),
+                extra_steam_args,
+            );
+        comp.command.map(SharedString::from)
     } else {
         None
     };

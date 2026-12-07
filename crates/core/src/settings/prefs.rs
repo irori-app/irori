@@ -504,6 +504,16 @@ pub struct OptiscalerDefaults {
     /// Default `[Menu] ShortcutKey` Windows VK hex code (e.g. `"0x2E"`, `"0x24"`),
     /// or empty for OptiScaler's default (`auto` / Insert).
     pub shortcut_key: String,
+    /// Force NVIDIA Reflex state (`0` = follow game, `1` = force disable, `2` = force enable).
+    pub force_reflex: u8,
+    /// Force LatencyFlex low-latency limiter (`true` / `false`).
+    pub force_latency_flex: bool,
+    /// LatencyFlex mode (`0` = Conservative, `1` = Aggressive, `2` = Reflex frame IDs).
+    pub latency_flex_mode: u8,
+    /// Force FSR 4 INT8 path (for RDNA 3 / older GPUs).
+    pub force_fsr4_i8: bool,
+    /// Force Machine Learning Frame Generation on RDNA 3 GPUs.
+    pub force_mlfg_rdna3: bool,
 }
 
 impl Default for OptiscalerDefaults {
@@ -514,6 +524,11 @@ impl Default for OptiscalerDefaults {
             proxy_dll: "dxgi.dll".into(),
             enable_optipatcher: false,
             shortcut_key: String::new(),
+            force_reflex: 0,
+            force_latency_flex: false,
+            latency_flex_mode: 0,
+            force_fsr4_i8: false,
+            force_mlfg_rdna3: false,
         }
     }
 }

@@ -613,11 +613,15 @@ impl SettingsForm {
             });
         let hint = (editor.kind == CustomKind::Wrappers)
             .then(|| muted(t("settings.pairs.wrapper_hint"), cx).text_xs());
+        let detected_dlls = (editor.kind == CustomKind::DllOverrides)
+            .then(|| self.render_detected_proxy_dlls(cx))
+            .flatten();
         v_flex()
             .gap_2()
             .w_full()
             .child(list)
             .child(add)
+            .children(detected_dlls)
             .children(hint)
             .when_some(editor.error.clone(), |v, e| {
                 v.child(div().text_xs().text_color(danger).child(e))

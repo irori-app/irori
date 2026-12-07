@@ -28,6 +28,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models};
 
 use crate::form::{FormTarget, SettingsForm, info_alert};
+use crate::frame_gen::FrameGenPanel;
 use crate::graphics_mods::GraphicsModsChanged;
 use crate::hex_patches::HexPatchesPanel;
 use crate::i18n::{LanguageStamp, english};
@@ -36,6 +37,7 @@ use crate::mods_quick::ModsQuickPanel;
 use crate::registry::FieldSection;
 use crate::renodx::RenodxPanel;
 use crate::reshade::ReshadePanel;
+use crate::vkbasalt_panel::VkBasaltPanel;
 use crate::widgets::{CAPSULE_RADIUS, group_heading, muted};
 use crate::winetricks::WinetricksPanel;
 
@@ -111,8 +113,10 @@ impl GameSection {
             "performance" | "other" => GameSection::Performance,
             "gpu" | "graphics" | "frame-generation" => GameSection::Gpu,
             "hud" | "in-game-stats" | "fps-overlay" | "mangohud" => GameSection::PerformanceHud,
-            "optiscaler" | "upscaling" => GameSection::Optiscaler,
-            "reshade" | "renodx" | "hdr" => GameSection::Reshade,
+            "optiscaler" | "upscaling" | "frame-interpolation" | "mako" | "lsfg" => {
+                GameSection::Optiscaler
+            }
+            "reshade" | "renodx" | "hdr" | "vkbasalt" | "post-processing" => GameSection::Reshade,
             "replay" | "clips" => GameSection::Replay,
             "mods" | "mod-store" | "profiles" => GameSection::Mods,
             "hex-patches" | "hex" | "ultrawide" => GameSection::HexPatches,
@@ -156,10 +160,10 @@ impl GameSection {
                 "hud mangohud metal overlay fps frametime stats vsync in-game stats"
             }
             GameSection::Optiscaler => {
-                "optiscaler upscaling dlss xess fsr upscaler frame generation fakenvapi optipatcher"
+                "optiscaler upscaling dlss xess fsr upscaler frame generation interpolation lsfg mako smooth motion fakenvapi optipatcher reflex latencyflex"
             }
             GameSection::Reshade => {
-                "reshade renodx hdr shaders presets post-processing hotkey effects"
+                "reshade renodx hdr shaders presets post-processing hotkey effects vkbasalt cas fxaa smaa dls sweetfx quint"
             }
             GameSection::Replay => "clips replay clip record video capture shadowplay buffer",
             GameSection::Mods => "mods thunderstore nexus gamebanana profiles vanilla",
@@ -230,6 +234,10 @@ pub struct GameSettingsView {
     pub(super) winetricks: Entity<WinetricksPanel>,
     pub(super) reshade: Entity<ReshadePanel>,
     pub(super) renodx: Entity<RenodxPanel>,
+    pub(super) frame_gen: Entity<FrameGenPanel>,
+    pub(super) vkbasalt: Entity<VkBasaltPanel>,
+    pub(super) upscaling_tab: usize,
+    pub(super) postfx_tab: usize,
     pub(super) hex_patches: Entity<HexPatchesPanel>,
     mods_quick: Entity<ModsQuickPanel>,
     running: HashSet<Tool>,
@@ -299,6 +307,14 @@ impl GameSettingsView {
             let id = id.clone();
             cx.new(|cx| RenodxPanel::new(id, window, cx))
         };
+        let frame_gen = {
+            let id = id.clone();
+            cx.new(|_| FrameGenPanel::new(id))
+        };
+        let vkbasalt = {
+            let id = id.clone();
+            cx.new(|cx| VkBasaltPanel::new(id, window, cx))
+        };
         // RenoDX installs ReShade's build with add-on support, removing ReShade
         // removes RenoDX, and graphics mods may share or release proxy DLL slots:
         // each panel reads the others' changes.
@@ -364,6 +380,10 @@ impl GameSettingsView {
             winetricks,
             reshade,
             renodx,
+            frame_gen,
+            vkbasalt,
+            upscaling_tab: 0,
+            postfx_tab: 0,
             hex_patches,
             mods_quick,
             running: HashSet::new(),
@@ -453,6 +473,12 @@ impl GameSettingsView {
         self.platform(cx).is_none_or(InstallPlatform::needs_wine)
     }
 
+    pub(super) fn supports_graphics_mods(&self, cx: &Context<Self>) -> bool {
+        backend(cx)
+            .game(&self.id)
+            .is_some_and(|g| irori_services::supports_reshade(&g))
+    }
+
     fn has_subtab_fields(&self, subtab: &'static str) -> bool {
         let is_steam = self.id.runner == Runner::Steam;
         crate::registry::FIELDS.iter().any(|f| {
@@ -472,9 +498,10 @@ impl GameSettingsView {
         let supports_mods = backend(cx)
             .game(&self.id)
             .is_some_and(|g| irori_services::supports_mods(&g));
-        let graphics_mods = backend(cx)
-            .game(&self.id)
-            .is_some_and(|g| irori_services::supports_reshade(&g));
+        let graphics_mods = self.supports_graphics_mods(cx);
+        let linux_graphics = graphics_mods
+            || (cfg!(target_os = "linux")
+                && backend(cx).game(&self.id).is_some_and(|g| g.is_installed));
         let supports_hex = backend(cx)
             .game(&self.id)
             .is_some_and(|g| irori_services::hex_patch::supports_hex_patches(&g));
@@ -487,7 +514,7 @@ impl GameSettingsView {
                 .into_iter()
                 .filter(|s| match s {
                     GameSection::PerformanceHud => has_hud,
-                    GameSection::Optiscaler | GameSection::Reshade => graphics_mods,
+                    GameSection::Optiscaler | GameSection::Reshade => linux_graphics,
                     GameSection::Replay => has_replay,
                     GameSection::Performance => has_perf,
                     GameSection::Mods => supports_mods,
@@ -502,7 +529,7 @@ impl GameSettingsView {
                 GameSection::Changed => true,
                 GameSection::Launch | GameSection::CloudSaves | GameSection::Artwork => true,
                 GameSection::PerformanceHud => has_hud,
-                GameSection::Optiscaler | GameSection::Reshade => graphics_mods,
+                GameSection::Optiscaler | GameSection::Reshade => linux_graphics,
                 GameSection::Replay => has_replay,
                 GameSection::Performance => has_perf,
                 GameSection::Mods => supports_mods,
@@ -598,6 +625,9 @@ impl GameSettingsView {
         if section == GameSection::Reshade {
             self.reshade.update(cx, |r, cx| r.activate(window, cx));
             self.renodx.update(cx, |r, cx| r.activate(window, cx));
+            if cfg!(target_os = "linux") {
+                self.vkbasalt.update(cx, |v, cx| v.activate(window, cx));
+            }
         }
         if section == GameSection::Mods {
             self.mods_quick.update(cx, |m, cx| m.activate(window, cx));
@@ -607,6 +637,9 @@ impl GameSettingsView {
         }
         if section == GameSection::Optiscaler {
             self.activate_optiscaler(window, cx);
+            if cfg!(target_os = "linux") {
+                self.frame_gen.update(cx, |f, cx| f.activate(window, cx));
+            }
         }
         self.apply_filter(window, cx);
     }
@@ -834,6 +867,8 @@ impl Render for GameSettingsView {
                     self.mods_quick.clone().into_any_element()
                 } else if !searching && self.section == GameSection::HexPatches {
                     self.hex_patches.clone().into_any_element()
+                } else if !searching && self.section == GameSection::Optiscaler {
+                    self.render_upscaling(window, cx)
                 } else if !searching && self.section == GameSection::Reshade {
                     self.render_reshade(window, cx)
                 } else if !searching && self.section == GameSection::Tools {

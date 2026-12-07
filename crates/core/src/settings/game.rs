@@ -413,6 +413,14 @@ pub struct GameSettings {
     /// configuration. Irori-only.
     #[serde(rename = "iroriOptiscaler", default)]
     pub optiscaler: super::OptiscalerDefaults,
+    /// Automatic detection of local Windows/mod proxy DLLs beside the game
+    /// executable (`winmm`, `version`, `dinput8`, etc.), merged into
+    /// `WINEDLLOVERRIDES` as `native,builtin` before manual overrides. Irori-only.
+    #[serde(rename = "iroriAutoProxyDlls", default)]
+    pub auto_proxy_dlls: bool,
+    /// Linux vkBasalt Vulkan post-processing layer settings. Irori-only.
+    #[serde(rename = "iroriVkBasalt", default)]
+    pub vkbasalt: super::VkBasaltSettings,
     /// Per-game controller button remap profile override
     /// (`iroriControllerProfile`): empty follows the global Controller setting,
     /// `"off"` disables `SDL_GAMECONTROLLERCONFIG` for this game, `"default"` or
@@ -452,12 +460,37 @@ pub struct LsfgSettings {
     /// Resolution the motion is estimated at, in percent (25 to 100); lower
     /// is faster and less accurate.
     pub flow_scale: u8,
-    /// lsfg-vk's lighter model.
+    /// Lighter frame-generation model.
     pub performance_mode: bool,
     /// The Vulkan layer that generates the frames: [`LAYER_LSFG_VK`] or
     /// [`LAYER_MAKO`] (MAKO Renderer, lsfg-vk's descendant). Settings
     /// written before the choice existed lack the key and keep lsfg-vk.
     pub layer: String,
+    /// MAKO adaptive frame-generation mode (`MAKO_ADAPTIVE=1`).
+    pub adaptive_mode: bool,
+    /// Target FPS when MAKO adaptive mode is enabled (`MAKO_TARGET_FPS`).
+    pub target_fps: u16,
+    /// GPU headroom reserve percentage for MAKO (`0` = off, `5..=30`).
+    pub gpu_headroom_percent: u8,
+    /// Target GPU device identifier for MAKO (`""` = Auto primary display GPU).
+    pub target_gpu: String,
+    /// Optional base FPS cap (`0` = disabled -> `MAKO_BASE_FPS_CAP`).
+    pub base_fps_cap: u16,
+    /// Refresh-rate threshold in Hz (`0` = disabled -> `MAKO_FRAME_GENERATION_REFRESH_THRESHOLD`).
+    pub refresh_threshold: u16,
+    /// MAKO ultra-performance optical flow model (`MAKO_ULTRA_PERFORMANCE=1`).
+    pub ultra_performance: bool,
+    /// FP16 shader acceleration (`false` emits `MAKO_NO_FP16=1`).
+    pub fp16_acceleration: bool,
+    /// Provision live in-game FG toggle (`MAKO_FRAME_GENERATION_PROVISIONED=1`).
+    pub live_fg_switch: bool,
+    /// MAKO spatial scaling method (`""` = disabled, `"nis"`, `"fsr"`, `"sgsm"`,
+    /// `"bicubic"`, `"catmull_rom"`, `"bilinear"`).
+    pub scaling_method: String,
+    /// Spatial scaling factor in hundredths (`100..=400`, e.g. `150` = `1.50x`).
+    pub scaling_factor: u16,
+    /// Spatial scaling sharpness in percent (`0..=100`, e.g. `80` = `0.80`).
+    pub scaling_sharpness: u8,
 }
 
 /// [`LsfgSettings::layer`] for lsfg-vk.
@@ -498,6 +531,18 @@ impl Default for LsfgSettings {
             flow_scale: 100,
             performance_mode: false,
             layer: LAYER_LSFG_VK.into(),
+            adaptive_mode: false,
+            target_fps: 120,
+            gpu_headroom_percent: 0,
+            target_gpu: String::new(),
+            base_fps_cap: 0,
+            refresh_threshold: 0,
+            ultra_performance: false,
+            fp16_acceleration: true,
+            live_fg_switch: true,
+            scaling_method: String::new(),
+            scaling_factor: 150,
+            scaling_sharpness: 80,
         }
     }
 }
@@ -669,6 +714,8 @@ impl Default for GameSettings {
             replay: ReplaySettings::default(),
             game_hud: crate::hud::GameHudSettings::default(),
             optiscaler: super::OptiscalerDefaults::default(),
+            auto_proxy_dlls: false,
+            vkbasalt: super::VkBasaltSettings::default(),
             controller_profile: String::new(),
         }
     }

@@ -36,8 +36,6 @@ const LOSSLESS_DLLS: [&str; 2] = ["lsfg-vk.dll", "Lossless.dll"];
 /// MAKO only runs in a game started through one: it enables its layer from a
 /// folder of its own and keeps lsfg-vk's layers out of the game.
 const MAKO_LAUNCHERS: [&str; 2] = ["mako-launch", "mako-run"];
-/// MAKO's frame multipliers, total frames per rendered one.
-const MAKO_MULTIPLIERS: (u8, u8) = (2, 5);
 
 /// One graphics card.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -494,21 +492,7 @@ pub fn graphics_env(settings: &GameSettings, graphics: &HostGraphics) -> EnvMap 
     let lsfg = &settings.lsfg;
     let flow_scale = (f64::from(lsfg.flow_scale.clamp(25, 100)) / 100.0).to_string();
     if lsfg.active_layer() == Some(FrameGenLayer::Mako) {
-        // MAKO's environment-only profile, as with lsfg-vk: its own
-        // profiles in `conf.toml` stay the user's. Its default model is its
-        // own (MAKO FG); "performance" lightens that one and Lossless
-        // Scaling's alike.
-        let (low, high) = MAKO_MULTIPLIERS;
-        env.insert("MAKO_ENV".into(), "1".into());
-        env.insert(
-            "MAKO_MULTIPLIER".into(),
-            lsfg.multiplier.clamp(low, high).to_string(),
-        );
-        env.insert("MAKO_FLOW_SCALE".into(), flow_scale.clone());
-        if lsfg.performance_mode {
-            env.insert("MAKO_FG_MODE".into(), "performance".into());
-            env.insert("MAKO_PERFORMANCE_MODE".into(), "1".into());
-        }
+        crate::mako_env::apply_mako_env(lsfg, &mut env);
     } else if lsfg.active_layer() == Some(FrameGenLayer::LsfgVk) {
         // An environment profile: lsfg-vk ignores its configuration file's
         // profiles for this game.

@@ -419,6 +419,7 @@ impl Render for ReshadePanel {
         }
         let mut extra_rows: Vec<AnyElement> = Vec::new();
         let mut config_section: Option<AnyElement> = None;
+        let mut packs_card: Option<AnyElement> = None;
         let body: AnyElement = if self.busy == Some(Busy::Installing) {
             self.render_installing(cx)
         } else {
@@ -446,10 +447,11 @@ impl Render for ReshadePanel {
                 Load::Ready(status) => match &status.manifest {
                     Some(m) => {
                         extra_rows.push(self.render_folder_row(m, cx));
-                        if m.complete
-                            && let Some(cfg) = &status.config
-                        {
-                            config_section = Some(self.render_config_section(status, cfg, cx));
+                        if m.complete {
+                            if let Some(cfg) = &status.config {
+                                config_section = Some(self.render_config_section(status, cfg, cx));
+                            }
+                            packs_card = Some(self.render_shader_packs_card(&m.dir, cx));
                         }
                         self.render_installed(status, m, cx)
                     }
@@ -473,6 +475,7 @@ impl Render for ReshadePanel {
                     .children(steam_line),
             )
             .children(config_section)
+            .children(packs_card)
             .into_any_element()
     }
 }
