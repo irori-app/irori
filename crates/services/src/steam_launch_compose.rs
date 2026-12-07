@@ -481,8 +481,8 @@ mod tests {
         };
         let scope = SteamLaunchScope::PerGame(GameId::new(Runner::Steam, "1091500"));
         let res = compose_steam_launch_for_settings(&app, &game, &scope, true, None, &[]);
-        let cmd = res.command.expect("command");
         if cfg!(target_os = "linux") {
+            let cmd = res.command.expect("command");
             assert!(cmd.contains("AFMF_ENABLE=1"), "{cmd}");
             assert!(cmd.contains("AFMF_PERFORMANCE_MODE=quality"), "{cmd}");
             assert!(cmd.contains("AFMF_GAMESCOPE=1"), "{cmd}");

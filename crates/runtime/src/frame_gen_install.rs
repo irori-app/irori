@@ -329,14 +329,19 @@ mod tests {
 
         install_from_tar_xz(FrameGenTool::Afmf, &archive, &home, &data).unwrap();
 
-        let expected_lib = home.join(".local/lib/afmf-linux/libafmf-linux.so");
+        let expected_lib = home
+            .join(".local/lib")
+            .join("afmf-linux")
+            .join("libafmf-linux.so");
         assert!(expected_lib.is_file());
         let installed_manifest = data.join("vulkan/implicit_layer.d/afmf-linux.json");
         let json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&installed_manifest).unwrap()).unwrap();
         assert_eq!(
-            json["layer"]["library_path"].as_str(),
-            Some(expected_lib.to_string_lossy().as_ref())
+            json["layer"]["library_path"]
+                .as_str()
+                .map(std::path::Path::new),
+            Some(expected_lib.as_path())
         );
     }
 
@@ -356,15 +361,20 @@ mod tests {
 
         install_from_tar_xz(FrameGenTool::LsfgVk, &archive, &home, &data).unwrap();
 
-        let expected_lib = home.join(".local/lib/lsfg-vk/liblsfg-vk-layer.so");
+        let expected_lib = home
+            .join(".local/lib")
+            .join("lsfg-vk")
+            .join("liblsfg-vk-layer.so");
         assert!(expected_lib.is_file());
         let installed_manifest =
             data.join("vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json");
         let json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&installed_manifest).unwrap()).unwrap();
         assert_eq!(
-            json["layer"]["library_path"].as_str(),
-            Some(expected_lib.to_string_lossy().as_ref())
+            json["layer"]["library_path"]
+                .as_str()
+                .map(std::path::Path::new),
+            Some(expected_lib.as_path())
         );
     }
 }
