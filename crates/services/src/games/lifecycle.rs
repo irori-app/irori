@@ -76,7 +76,11 @@ impl Backend {
         if let Some((wine, prefix)) = wine_prefix {
             let _ = irori_runtime::kill_wine_prefix(&wine, &prefix).await;
         } else if let Some(game) = self.game(id)
-            && Self::target_platform(&game).needs_wine()
+            && should_kill_managed_prefix(
+                id.runner,
+                Self::target_platform(&game),
+                irori_core::HostPlatform::current(),
+            )
         {
             let app = self.settings.app();
             let _ = irori_runtime::kill_game_prefix(&app, &self.settings.game(id), &game).await;
@@ -323,4 +327,45 @@ pub(super) async fn remove_prefix_dir(prefix: &Path, app: &irori_core::AppSettin
     tokio::fs::remove_dir_all(prefix)
         .await
         .with_context(|| format!("Could not delete {}", prefix.display()))
+}
+
+/// Whether stopping a game without a tracked Wine process should also run
+/// `kill_game_prefix` on Irori's Wine prefix. Non-managed stores (Steam,
+/// third-party launchers) own their own prefixes and must never be touched.
+fn should_kill_managed_prefix(
+    runner: Runner,
+    platform: InstallPlatform,
+    host: irori_core::HostPlatform,
+) -> bool {
+    runner.manages_installs() && host.needs_wine(platform)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use irori_core::HostPlatform;
+
+    #[test]
+    fn steam_proton_stop_does_not_kill_irori_prefix() {
+        assert!(!should_kill_managed_prefix(
+            Runner::Steam,
+            InstallPlatform::Windows,
+            HostPlatform::Linux,
+        ));
+        assert!(!should_kill_managed_prefix(
+            Runner::Launchers,
+            InstallPlatform::Windows,
+            HostPlatform::Linux,
+        ));
+        assert!(should_kill_managed_prefix(
+            Runner::Gog,
+            InstallPlatform::Windows,
+            HostPlatform::Linux,
+        ));
+        assert!(!should_kill_managed_prefix(
+            Runner::Gog,
+            InstallPlatform::Linux,
+            HostPlatform::Linux,
+        ));
+    }
 }

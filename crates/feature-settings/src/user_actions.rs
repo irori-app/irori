@@ -83,11 +83,8 @@ impl UserActionsPanel {
         let b = backend(cx);
         let host = HostPlatform::current();
         self.actions = b.settings.game(&self.id).actions;
-        let wine = b
-            .game(&self.id)
-            .and_then(|g| g.installed_platform())
-            .is_none_or(|p| host.needs_wine(p));
-        self.prefix_possible = host != HostPlatform::Windows && wine;
+        let platform = b.game(&self.id).and_then(|g| g.installed_platform());
+        self.prefix_possible = prefix_possible_for(self.id.runner, platform, host);
     }
 
     fn save(&mut self, actions: Vec<UserAction>, cx: &mut Context<Self>) {
@@ -497,6 +494,16 @@ impl Render for UserActionsPanel {
     }
 }
 
+fn prefix_possible_for(
+    runner: irori_core::Runner,
+    platform: Option<irori_core::InstallPlatform>,
+    host: HostPlatform,
+) -> bool {
+    host != HostPlatform::Windows
+        && runner.manages_installs()
+        && platform.is_none_or(|p| host.needs_wine(p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,5 +520,30 @@ mod tests {
         assert_eq!(names(moved_up(list.clone(), 2)), ["a", "c", "b"]);
         assert_eq!(names(moved_up(list.clone(), 0)), ["a", "b", "c"]);
         assert_eq!(names(moved_up(list, 9)), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn steam_proton_games_cannot_target_irori_prefix_in_actions() {
+        use irori_core::{InstallPlatform, Runner};
+        assert!(!prefix_possible_for(
+            Runner::Steam,
+            Some(InstallPlatform::Windows),
+            HostPlatform::Linux,
+        ));
+        assert!(prefix_possible_for(
+            Runner::Gog,
+            Some(InstallPlatform::Windows),
+            HostPlatform::Linux,
+        ));
+        assert!(!prefix_possible_for(
+            Runner::Gog,
+            Some(InstallPlatform::Linux),
+            HostPlatform::Linux,
+        ));
+        assert!(!prefix_possible_for(
+            Runner::Gog,
+            Some(InstallPlatform::Windows),
+            HostPlatform::Windows,
+        ));
     }
 }

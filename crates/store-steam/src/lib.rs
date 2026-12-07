@@ -636,7 +636,7 @@ impl SteamStore {
         let missing_art = games
             .iter()
             .map(|g| g.app_name.clone())
-            .filter(|id| !remote.contains_key(id) && entries::needs_remote_art(art.get(id)))
+            .filter(|id| entries::needs_remote_assets(remote.get(id)))
             .collect();
         let changed = {
             let old = self.library.read();
@@ -806,7 +806,14 @@ impl SteamStore {
         let mut changed = false;
         for id in missing {
             let key = id.to_string();
-            let art = found.get(&id).map(entries::remote_art).unwrap_or_default();
+            let art = match found.get(&id) {
+                Some(assets) => entries::remote_art(assets),
+                None => {
+                    let mut existing = updated_art.get(&key).cloned().unwrap_or_default();
+                    existing.platforms = Some(irori_steam_api::Platforms::default());
+                    existing
+                }
+            };
             if updated_art.get(&key) != Some(&art) {
                 updated_art.insert(key, art);
                 changed = true;

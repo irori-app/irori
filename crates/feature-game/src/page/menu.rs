@@ -433,10 +433,11 @@ pub(crate) fn build_menu(
                 ),
             );
         }
-        let uses_wine = game
-            .installed_platform()
-            .unwrap_or(InstallPlatform::Windows)
-            .needs_wine();
+        let uses_wine = offers_wine_submenu(
+            id.runner,
+            game.installed_platform(),
+            irori_core::HostPlatform::current(),
+        );
         if uses_wine {
             let wine_id = id.clone();
             menu = submenu(
@@ -768,6 +769,18 @@ pub(crate) fn rating_submenu(
             )
         },
     )
+}
+
+/// Whether the game menu shows Irori's Wine submenu (prefix folder, run exe,
+/// winecfg, Winetricks). Only managed stores have Irori-managed Wine prefixes;
+/// Steam manages Proton prefixes itself.
+pub(crate) fn offers_wine_submenu(
+    runner: Runner,
+    installed_platform: Option<InstallPlatform>,
+    host: irori_core::HostPlatform,
+) -> bool {
+    runner.manages_installs()
+        && host.needs_wine(installed_platform.unwrap_or(InstallPlatform::Windows))
 }
 
 #[cfg(test)]

@@ -643,7 +643,7 @@ impl GamePage {
                         muted,
                     ));
                 }
-                if install.platform.needs_wine() {
+                if managed && install.platform.needs_wine() {
                     let settings = b.settings.game(&self.id);
                     let wine = if settings.wine_version.is_set() {
                         settings.wine_version.name.clone()

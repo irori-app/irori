@@ -13,7 +13,7 @@
 
 mod launch_options;
 pub(crate) mod login_switch;
-mod mapping;
+pub(crate) mod mapping;
 mod tools;
 
 use std::fmt;

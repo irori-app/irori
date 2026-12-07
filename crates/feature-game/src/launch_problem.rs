@@ -189,7 +189,7 @@ impl LaunchProblem {
     ) -> Self {
         let b = backend(cx);
         let platform = b.game(&id).and_then(|g| g.installed_platform());
-        let needs_wine = platform.is_some_and(|p| HostPlatform::current().needs_wine(p));
+        let needs_wine = crate::manages_wine(id.runner, platform, HostPlatform::current());
         let wine_select = choice_select(Vec::new(), None, window, cx);
         let subscription = cx.subscribe_in(
             &wine_select,

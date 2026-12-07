@@ -212,8 +212,8 @@ pub(crate) struct LibraryGame {
     pub hidden: bool,
 }
 
-/// Store-page art of one app, from Steam's store (newer apps keep their art
-/// under addresses only the store knows).
+/// Store-page art and platform support of one app, from Steam's store (newer
+/// apps keep their art under addresses only the store knows).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct RemoteArt {
@@ -221,6 +221,10 @@ pub(crate) struct RemoteArt {
     pub hero: Option<String>,
     pub logo: Option<String>,
     pub header: Option<String>,
+    /// Supported operating systems from `IStoreBrowseService/GetItems`, `None`
+    /// until fetched (keeping older `library.json` caches backward-compatible).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platforms: Option<irori_steam_api::Platforms>,
 }
 
 /// `library.json`.

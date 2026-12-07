@@ -8,6 +8,8 @@
 //! A file this parser can't read completely is refused rather than guessed
 //! at, and every edit is read back before it is accepted.
 
+use std::collections::HashMap;
+
 use anyhow::{Context as _, Result, bail};
 use irori_runtime::vdf::{self, Vdf};
 
@@ -32,6 +34,25 @@ pub(crate) fn compat_tool(text: &str, app_id: &str) -> Option<String> {
         .try_fold(&doc, |node, key| node.get(key))?;
     let name = mapping.get(app_id)?.get("name")?.as_str()?.trim();
     (!name.is_empty()).then(|| name.to_string())
+}
+
+/// Every non-empty `CompatToolMapping/<app_id>/name` entry in `config.vdf`.
+pub(crate) fn compat_tool_mappings(text: &str) -> HashMap<String, String> {
+    let doc = vdf::parse(text);
+    let Some(mapping) = MAPPING_PATH
+        .iter()
+        .try_fold(&doc, |node, key| node.get(key))
+    else {
+        return HashMap::new();
+    };
+    mapping
+        .entries()
+        .iter()
+        .filter_map(|(app_id, entry)| {
+            let name = entry.get("name")?.as_str()?.trim();
+            (!name.is_empty()).then(|| (app_id.clone(), name.to_string()))
+        })
+        .collect()
 }
 
 /// `text` with `app_id` mapped to `tool`, or with its mapping removed (Steam's

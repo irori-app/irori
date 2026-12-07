@@ -73,6 +73,10 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
                 {"appid": 70, "assets": {
                     "asset_url_format": "steam/apps/70/abc/${FILENAME}",
                     "library_capsule": "library_capsule.jpg"
+                }, "platforms": {
+                    "windows": true,
+                    "mac": false,
+                    "steamos_linux": true
                 }}
             ]}}))
         } else if path.starts_with("/IPlayerService/GetPlayerLinkDetails/") {
@@ -112,6 +116,12 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
     assert!(s.game("620").unwrap().is_installed);
     let half_life = s.game("70").unwrap();
     assert!(!half_life.is_installed && half_life.installable);
+    assert_eq!(
+        half_life.platforms,
+        vec![InstallPlatform::Windows, InstallPlatform::Linux]
+    );
+    assert!(half_life.is_linux_native);
+    assert!(!half_life.is_mac_native);
     // Newer apps' art comes from the store's hashed address.
     assert!(
         half_life
@@ -144,11 +154,15 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
         "games that aren't installed don't start"
     );
 
-    // A new start reads the account from disk without the network.
+    // A new start reads the account and cached platforms from disk without the network.
     let again = store(&steam, AppSettings::default());
     again.init().await.unwrap();
     assert_eq!(again.games().len(), 3);
     assert_eq!(again.user().unwrap().display_name, "player");
+    assert_eq!(
+        again.game("70").unwrap().platforms,
+        vec![InstallPlatform::Windows, InstallPlatform::Linux]
+    );
 
     s.logout().await.unwrap();
     assert_eq!(s.games().len(), 1);
@@ -159,6 +173,7 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
 
 /// The arguments after `-applaunch <id>` of what Steam was last handed,
 /// or those of Steam's `run` link when Steam's program isn't found.
+#[cfg(not(target_os = "macos"))]
 fn launched_args(s: &SteamStore) -> Vec<String> {
     let argv: Vec<String> = s
         .opener
@@ -185,6 +200,8 @@ fn launched_args(s: &SteamStore) -> Vec<String> {
     irori_core::process::split_program_args(true, &joined)
 }
 
+// Steam runs Windows builds natively on Windows and via Proton on Linux, not on macOS.
+#[cfg(not(target_os = "macos"))]
 #[tokio::test]
 async fn launch_options_reach_a_windows_build_as_written() {
     let dir = tempfile::tempdir().unwrap();

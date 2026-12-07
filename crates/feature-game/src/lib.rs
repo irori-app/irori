@@ -119,6 +119,17 @@ gpui_kit::actions!(
     ]
 );
 
+/// Whether Irori manages a Wine prefix and Wine version for `runner` on `host`.
+/// External launchers (Steam, third-party launchers) own their own prefixes and
+/// compatibility layers.
+pub(crate) fn manages_wine(
+    runner: irori_core::Runner,
+    platform: Option<irori_core::InstallPlatform>,
+    host: irori_core::HostPlatform,
+) -> bool {
+    runner.manages_installs() && platform.is_some_and(|p| host.needs_wine(p))
+}
+
 /// Register the game page's translations and key bindings. Call once after
 /// `gpui_kit::init`.
 pub fn init(cx: &mut App) {
