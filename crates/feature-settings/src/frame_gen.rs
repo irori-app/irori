@@ -23,6 +23,12 @@ use irori_ui::i18n::t;
 use crate::steam_launch_bar::render_steam_launch_bar;
 use crate::widgets::{CAPSULE_RADIUS, SegmentedOption, capsule_choice, group_panel};
 
+/// Monochrome 24x24 vector emblems for each Frame Generation method so buttons
+/// stay crisp and legible across every light and dark theme.
+const SVG_LSFG_DUCK: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M14.5 4.2c-2.2 0-3.9 1.6-4.1 3.7-.1.9.1 1.7.5 2.4-.7.6-1.9 1.1-3.4 1.1-1.6 0-2.8-.6-3.7-1.4-.4-.4-1.1-.1-1.1.5 0 4.6 3.5 8.5 8.8 8.5 4.9 0 8.2-3 8.2-6.8 0-1.9-.9-3.6-2.3-4.6l2.3-.9c.5-.2.5-.9 0-1.1l-2-.8c-.7-.4-1.9-.6-3.2-.6zm.9 2.6a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8z"/></svg>"#;
+const SVG_MAKO_FIN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 17.5c3.5-.6 6.2-2.7 8.4-6.4C13.2 8 15.6 5.6 19.2 4c-1.4 3.4-1.6 6.6-.4 9.7.9 2.2 2.1 3.4 3.2 4.3H3v-.5zm1.5-5.3c2-.5 3.6-1.5 4.9-3.1-1.9.4-3.7 1.3-5.2 2.7l.3.4z"/></svg>"#;
+const SVG_SMOOTH_MOTION: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 4.5C6.8 4.5 2.5 7.9 1.2 12c1.3 4.1 5.6 7.5 10.8 7.5 5.2 0 9.5-3.4 10.8-7.5-1.3-4.1-5.6-7.5-10.8-7.5zm0 12.2c-2.9 0-5.2-2.1-5.2-4.7S9.1 7.3 12 7.3s5.2 2.1 5.2 4.7-2.3 4.7-5.2 4.7zm0-7.4c-1.5 0-2.7 1.2-2.7 2.7s1.2 2.7 2.7 2.7 2.7-1.2 2.7-2.7-1.2-2.7-2.7-2.7z"/></svg>"#;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Method {
     None,
@@ -562,52 +568,71 @@ impl Render for FrameGenPanel {
             .as_deref()
             .is_some_and(|g| g.smooth_motion_blocker().is_none());
 
-        let selector = capsule_choice(
-            [
-                SegmentedOption {
-                    id: ElementId::Name(SharedString::new_static("fg-method-none")),
-                    debug_id: "fg-method-none".into(),
-                    label: t("settings.framegen.method.none"),
-                    tooltip: None,
-                    selected: method == Method::None,
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
-                        this.set_method(Method::None, cx);
-                    })),
-                },
-                SegmentedOption {
-                    id: ElementId::Name(SharedString::new_static("fg-method-lsfg")),
-                    debug_id: "fg-method-lsfg".into(),
-                    label: SharedString::new_static("LSFG-VK"),
-                    tooltip: None,
-                    selected: method == Method::LsfgVk,
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
-                        this.set_method(Method::LsfgVk, cx);
-                    })),
-                },
-                SegmentedOption {
-                    id: ElementId::Name(SharedString::new_static("fg-method-mako")),
-                    debug_id: "fg-method-mako".into(),
-                    label: SharedString::new_static("MAKO"),
-                    tooltip: None,
-                    selected: method == Method::Mako,
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
-                        this.set_method(Method::Mako, cx);
-                    })),
-                },
-                SegmentedOption {
-                    id: ElementId::Name(SharedString::new_static("fg-method-smooth")),
-                    debug_id: "fg-method-smooth".into(),
-                    label: SharedString::new_static("Smooth Motion"),
-                    tooltip: None,
-                    selected: method == Method::SmoothMotion,
-                    on_click: Box::new(cx.listener(|this, _, _, cx| {
-                        this.set_method(Method::SmoothMotion, cx);
-                    })),
-                },
-            ],
-            false,
-            cx,
-        );
+        let (border, secondary_bg) = {
+            let th = cx.theme();
+            (th.border, th.secondary)
+        };
+        let method_item = |id: &'static str,
+                           icon: Icon,
+                           label: SharedString,
+                           target: Method,
+                           cx: &mut Context<Self>| {
+            let active = method == target;
+            let btn = if active {
+                Button::new(id).primary()
+            } else {
+                Button::new(id).ghost()
+            };
+            btn.small()
+                .rounded(CAPSULE_RADIUS)
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(icon.xsmall())
+                        .child(label),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.set_method(target, cx);
+                }))
+        };
+        let selector = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .p_1()
+            .rounded(CAPSULE_RADIUS)
+            .border_1()
+            .border_color(border)
+            .bg(secondary_bg.opacity(0.45))
+            .child(method_item(
+                "fg-method-none",
+                Icon::new(IconName::Close),
+                t("settings.framegen.method.none"),
+                Method::None,
+                cx,
+            ))
+            .child(method_item(
+                "fg-method-lsfg",
+                Icon::empty().data(SVG_LSFG_DUCK),
+                SharedString::new_static("LSFG-VK"),
+                Method::LsfgVk,
+                cx,
+            ))
+            .child(method_item(
+                "fg-method-mako",
+                Icon::empty().data(SVG_MAKO_FIN),
+                SharedString::new_static("MAKO"),
+                Method::Mako,
+                cx,
+            ))
+            .child(method_item(
+                "fg-method-smooth",
+                Icon::empty().data(SVG_SMOOTH_MOTION),
+                SharedString::new_static("NVIDIA Smooth Motion"),
+                Method::SmoothMotion,
+                cx,
+            ));
 
         let availability_tags = self.graphics.as_ref().map(|_| {
             h_flex()

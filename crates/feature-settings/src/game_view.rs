@@ -120,7 +120,7 @@ impl GameSection {
             "reshade" | "renodx" | "hdr" | "vkbasalt" | "post-processing" => GameSection::Reshade,
             "replay" | "clips" => GameSection::Replay,
             "mods" | "mod-store" | "profiles" => GameSection::Mods,
-            "hex-patches" | "hex" | "ultrawide" => GameSection::HexPatches,
+            "hex-patches" | "hex" | "hex-editor" | "ultrawide" => GameSection::HexPatches,
             "saves" | "sync" | "cloud" => GameSection::CloudSaves,
             "art" | "artwork" | "metadata" => GameSection::Artwork,
             "tools" => GameSection::Tools,
