@@ -19,8 +19,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Window, div, rems,
+    AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 use irori_core::{
     AfmfSettings, FrameGenLayer, GameId, LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings, Runner,
@@ -49,6 +49,7 @@ pub struct FrameGenPanel {
     graphics: Option<Arc<HostGraphics>>,
     probed: bool,
     installing: Option<FrameGenTool>,
+    inline_header: bool,
 }
 
 impl FrameGenPanel {
@@ -58,7 +59,77 @@ impl FrameGenPanel {
             graphics: None,
             probed: false,
             installing: None,
+            inline_header: false,
         }
+    }
+
+    pub(crate) fn with_inline_header(mut self, inline: bool) -> Self {
+        self.inline_header = inline;
+        self
+    }
+
+    pub(crate) fn render_method_selector(&self, entity: Entity<Self>, cx: &App) -> AnyElement {
+        let method = self.current_method_app(cx);
+        let (border, secondary_bg) = {
+            let th = cx.theme();
+            (th.border, th.secondary)
+        };
+        let method_item =
+            |id: &'static str, emblem: AnyElement, label: SharedString, target: Method| {
+                let active = method == target;
+                let btn = if active {
+                    Button::new(id).primary()
+                } else {
+                    Button::new(id).ghost()
+                };
+                let entity = entity.clone();
+                btn.small()
+                    .rounded(CAPSULE_RADIUS)
+                    .child(h_flex().items_center().gap_1p5().child(emblem).child(label))
+                    .on_click(move |_, _, cx| {
+                        entity.update(cx, |this, cx| this.set_method(target, cx));
+                    })
+            };
+        h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1()
+            .p_1()
+            .rounded(CAPSULE_RADIUS)
+            .border_1()
+            .border_color(border)
+            .bg(secondary_bg.opacity(0.45))
+            .child(method_item(
+                "fg-method-none",
+                Icon::new(IconName::Close).xsmall().into_any_element(),
+                t("settings.framegen.method.none"),
+                Method::None,
+            ))
+            .child(method_item(
+                "fg-method-lsfg",
+                logo_img(lsfg_logo()).into_any_element(),
+                SharedString::new_static("LSFG-VK"),
+                Method::LsfgVk,
+            ))
+            .child(method_item(
+                "fg-method-mako",
+                logo_img(mako_logo()).into_any_element(),
+                SharedString::new_static("MAKO"),
+                Method::Mako,
+            ))
+            .child(method_item(
+                "fg-method-afmf",
+                logo_img(afmf_logo()).into_any_element(),
+                SharedString::new_static("AFMF"),
+                Method::Afmf,
+            ))
+            .child(method_item(
+                "fg-method-smooth",
+                logo_img(nvidia_logo()).into_any_element(),
+                SharedString::new_static("NVIDIA Smooth Motion"),
+                Method::SmoothMotion,
+            ))
+            .into_any_element()
     }
 
     pub(crate) fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -123,7 +194,7 @@ impl FrameGenPanel {
         .detach();
     }
 
-    fn current_method(&self, cx: &Context<Self>) -> Method {
+    fn current_method_app(&self, cx: &App) -> Method {
         let g = backend(cx).settings.game(&self.id);
         if g.smooth_motion {
             Method::SmoothMotion
@@ -136,6 +207,10 @@ impl FrameGenPanel {
                 None => Method::None,
             }
         }
+    }
+
+    fn current_method(&self, cx: &Context<Self>) -> Method {
+        self.current_method_app(cx)
     }
 
     fn set_method(&mut self, method: Method, cx: &mut Context<Self>) {
@@ -303,125 +378,29 @@ impl Render for FrameGenPanel {
             .is_some_and(|g| g.smooth_motion_blocker().is_none());
         let busy = self.installing.is_some();
 
-        let (border, secondary_bg) = {
-            let th = cx.theme();
-            (th.border, th.secondary)
-        };
-        let method_item = |id: &'static str,
-                           emblem: AnyElement,
-                           label: SharedString,
-                           target: Method,
-                           cx: &mut Context<Self>| {
-            let active = method == target;
-            let btn = if active {
-                Button::new(id).primary()
-            } else {
-                Button::new(id).ghost()
-            };
-            btn.small()
-                .rounded(CAPSULE_RADIUS)
-                .child(h_flex().items_center().gap_1p5().child(emblem).child(label))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_method(target, cx);
-                }))
-        };
-        let selector = h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_1()
-            .p_1()
-            .rounded(CAPSULE_RADIUS)
-            .border_1()
-            .border_color(border)
-            .bg(secondary_bg.opacity(0.45))
-            .child(method_item(
-                "fg-method-none",
-                Icon::new(IconName::Close).xsmall().into_any_element(),
-                t("settings.framegen.method.none"),
-                Method::None,
-                cx,
-            ))
-            .child(method_item(
-                "fg-method-lsfg",
-                logo_img(lsfg_logo()).into_any_element(),
-                SharedString::new_static("LSFG-VK"),
-                Method::LsfgVk,
-                cx,
-            ))
-            .child(method_item(
-                "fg-method-mako",
-                logo_img(mako_logo()).into_any_element(),
-                SharedString::new_static("MAKO"),
-                Method::Mako,
-                cx,
-            ))
-            .child(method_item(
-                "fg-method-afmf",
-                logo_img(afmf_logo()).into_any_element(),
-                SharedString::new_static("AFMF"),
-                Method::Afmf,
-                cx,
-            ))
-            .child(method_item(
-                "fg-method-smooth",
-                logo_img(nvidia_logo()).into_any_element(),
-                SharedString::new_static("NVIDIA Smooth Motion"),
-                Method::SmoothMotion,
-                cx,
-            ));
-
-        let availability_tags = self.graphics.as_ref().map(|_| {
-            let mut row = h_flex()
+        let standalone_selector = (!self.inline_header).then(|| {
+            h_flex()
                 .w_full()
                 .min_w_0()
                 .flex_wrap()
                 .items_center()
-                .gap_1p5()
-                .child(if has_mako {
-                    Tag::primary()
-                        .xsmall()
-                        .child(t("settings.framegen.status.mako_ready"))
-                } else {
-                    Tag::secondary()
-                        .xsmall()
-                        .outline()
-                        .child(t("settings.framegen.status.mako_missing"))
-                })
-                .child(match lsfg_blocker {
-                    None => Tag::primary()
-                        .xsmall()
-                        .child(t("settings.framegen.status.lsfg_ready")),
-                    Some(LsfgBlocker::NoLosslessScaling) => Tag::secondary()
-                        .xsmall()
-                        .outline()
-                        .child(t("settings.framegen.status.lsfg_needs_dll")),
-                    Some(LsfgBlocker::NotInstalled | LsfgBlocker::Outdated) => Tag::secondary()
-                        .xsmall()
-                        .outline()
-                        .child(t("settings.framegen.status.lsfg_missing")),
-                })
-                .child(if has_afmf {
-                    Tag::primary()
-                        .xsmall()
-                        .child(t("settings.framegen.status.afmf_ready"))
-                } else {
-                    Tag::secondary()
-                        .xsmall()
-                        .outline()
-                        .child(t("settings.framegen.status.afmf_missing"))
-                })
-                .child(if has_smooth {
-                    Tag::primary()
-                        .xsmall()
-                        .child(t("settings.framegen.status.smooth_ready"))
-                } else {
-                    Tag::secondary()
-                        .xsmall()
-                        .outline()
-                        .child(t("settings.framegen.status.smooth_missing"))
-                });
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_sm()
+                        .font_semibold()
+                        .child(t("settings.framegen.title")),
+                )
+                .child(self.render_method_selector(cx.entity(), cx))
+        });
+
+        // Clean compact strip: only show actionable 1-click install buttons or
+        // missing-requirement warnings for the currently selected method.
+        let status_strip: Option<AnyElement> = self.graphics.as_ref().and_then(|_| {
+            let mut items: Vec<AnyElement> = Vec::new();
             if lsfg_can_install && cfg!(target_arch = "x86_64") {
-                row = row.child(
+                items.push(
                     Button::new("fg-install-lsfg")
                         .outline()
                         .xsmall()
@@ -432,11 +411,22 @@ impl Render for FrameGenPanel {
                         .label(t("settings.framegen.install_lsfg"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.install_tool(FrameGenTool::LsfgVk, window, cx);
-                        })),
+                        }))
+                        .into_any_element(),
+                );
+            } else if method == Method::LsfgVk
+                && lsfg_blocker == Some(LsfgBlocker::NoLosslessScaling)
+            {
+                items.push(
+                    Tag::secondary()
+                        .xsmall()
+                        .outline()
+                        .child(t("settings.framegen.status.lsfg_needs_dll"))
+                        .into_any_element(),
                 );
             }
             if !has_afmf && cfg!(target_arch = "x86_64") {
-                row = row.child(
+                items.push(
                     Button::new("fg-install-afmf")
                         .outline()
                         .xsmall()
@@ -447,45 +437,39 @@ impl Render for FrameGenPanel {
                         .label(t("settings.framegen.install_afmf"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.install_tool(FrameGenTool::Afmf, window, cx);
-                        })),
+                        }))
+                        .into_any_element(),
                 );
             }
-            row
+            if method == Method::Mako && !has_mako {
+                items.push(
+                    Tag::secondary()
+                        .xsmall()
+                        .outline()
+                        .child(t("settings.framegen.status.mako_missing"))
+                        .into_any_element(),
+                );
+            }
+            if method == Method::SmoothMotion && !has_smooth {
+                items.push(
+                    Tag::secondary()
+                        .xsmall()
+                        .outline()
+                        .child(t("settings.framegen.status.smooth_missing"))
+                        .into_any_element(),
+                );
+            }
+            (!items.is_empty()).then(|| {
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .children(items)
+                    .into_any_element()
+            })
         });
-
-        let top_card = group_panel(cx).min_w_0().p_4().child(
-            v_flex()
-                .w_full()
-                .gap_2p5()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w(rems(14.))
-                                .gap_0p5()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .child(t("settings.framegen.title")),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted_fg)
-                                        .child(t("settings.framegen.subtitle")),
-                                ),
-                        )
-                        .child(selector),
-                )
-                .children(availability_tags),
-        );
 
         let body: Option<AnyElement> = match method {
             Method::None => None,
@@ -525,8 +509,9 @@ impl Render for FrameGenPanel {
             .id("frame-gen-panel")
             .w_full()
             .min_w_0()
-            .gap_3()
-            .child(top_card)
+            .gap_2p5()
+            .children(standalone_selector)
+            .children(status_strip)
             .children(body)
             .children(steam_bar.flatten())
             .into_any_element()

@@ -3063,7 +3063,7 @@ fn reshade_panel_renders_config_controls_when_installed(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn hex_patches_panel_renders_presets_and_restore_button(cx: &mut TestAppContext) {
+fn hex_patches_panel_renders_custom_and_restore_button(cx: &mut TestAppContext) {
     use irori_services::hex_patch::{
         HexBackupState, HexCandidateBinary, HexFileEntry, HexFileStatus, HexGameStatus,
         HexPatchMode, HexPatchRecord,

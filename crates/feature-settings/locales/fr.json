@@ -3197,7 +3197,7 @@
   "settings.game.section.hex_patches": "Éditeur hex",
   "settings.hex.loading": "Analyse des exécutables et sauvegardes...",
   "settings.hex.title": "Éditeur hex",
-  "settings.hex.subtitle": "Fix black bars, ultrawide aspect ratios, or apply community hex tweaks safely with automatic backup.",
+  "settings.hex.subtitle": "Appliquez des patchs hex vérifiés issus de guides communautaires (PCGamingWiki, WSGF) avec sauvegarde SHA-256 automatique et restauration en 1 clic.",
   "settings.hex.status.untouched": "Original",
   "settings.hex.status.backed_up": "Original sauvegardé",
   "settings.hex.status.updated": "Mis à jour hors Irori",
@@ -3208,14 +3208,6 @@
   "settings.hex.updated.body": "Une mise à jour ou vérification a remplacé ce fichier. Réappliquez vos patchs enregistrés en un clic.",
   "settings.hex.updated.reapply": "Réappliquer les patchs",
   "settings.hex.updated.dismiss": "Ignorer",
-  "settings.hex.aspect.title": "Ultrawide et format d'image",
-  "settings.hex.aspect.help": "Corrigez les formats 16:9 ou 4:3 codés en dur en un clic sans éditeur hexadécimal externe.",
-  "settings.hex.aspect.target_label": "Format d'écran cible",
-  "settings.hex.aspect.my_monitor": "Mon écran ({width}×{height})",
-  "settings.hex.aspect.custom": "Personnalisé",
-  "settings.hex.aspect.base_label": "Encodage actuel du jeu",
-  "settings.hex.aspect.apply": "Appliquer le patch de format",
-  "settings.hex.aspect.inspect": "Vérifier les offsets dans Personnalisé",
   "settings.hex.scan.pick_file": "Sélectionnez un fichier ci-dessus pour rechercher des correspondances.",
   "settings.hex.scan.scanning": "Analyse du fichier...",
   "settings.hex.scan.none": "Aucune correspondance trouvée dans ce fichier. Essayez un autre encodage ou exécutable.",
@@ -3379,5 +3371,7 @@
   "settings.framegen.install_afmf": "Installer AFMF",
   "settings.framegen.installed_ok": "{name} {version} installé.",
   "settings.framegen.install_failed": "Impossible d'installer {name}",
-  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK nécessite Lossless Scaling (Steam)"
+  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK nécessite Lossless Scaling (Steam)",
+  "settings.steam_bar.scope_global": "Global",
+  "settings.steam_bar.scope_global_note": "Applique vos réglages globaux (Manette et HUD). Pour les jeux ayant leur propre Frame Generation, vkBasalt ou HUD, copiez ou enregistrez depuis les paramètres du jeu."
 }

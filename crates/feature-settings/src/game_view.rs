@@ -308,9 +308,12 @@ impl GameSettingsView {
             let id = id.clone();
             cx.new(|cx| RenodxPanel::new(id, window, cx))
         };
+        let has_optiscaler_tab = backend(cx)
+            .game(&id)
+            .is_some_and(|g| irori_services::supports_reshade(&g));
         let frame_gen = cfg!(target_os = "linux").then(|| {
             let id = id.clone();
-            cx.new(|_| FrameGenPanel::new(id))
+            cx.new(|_| FrameGenPanel::new(id).with_inline_header(has_optiscaler_tab))
         });
         let vkbasalt = cfg!(target_os = "linux").then(|| {
             let id = id.clone();

@@ -219,6 +219,23 @@ impl GameSettingsView {
             },
         ];
         let switcher = capsule_choice(tabs, false, cx);
+        let top_row = if active == 1 {
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(switcher)
+                .child(
+                    frame_gen
+                        .read(cx)
+                        .render_method_selector(frame_gen.clone(), cx),
+                )
+        } else {
+            h_flex().w_full().min_w_0().child(switcher)
+        };
         let body: AnyElement = if active == 1 {
             frame_gen.clone().into_any_element()
         } else {
@@ -226,8 +243,9 @@ impl GameSettingsView {
         };
         v_flex()
             .w_full()
+            .min_w_0()
             .gap_3()
-            .child(h_flex().w_full().child(switcher))
+            .child(top_row)
             .child(body)
             .into_any_element()
     }

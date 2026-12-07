@@ -1,6 +1,6 @@
-//! Per-game `Hex patches` panel: 1-click aspect-ratio/ultrawide fixes,
-//! guided custom Find & Replace / At Offset patching, anti-cheat confirmation,
-//! and SHA-256 verified 1-click restore / post-update re-apply.
+//! Per-game `Hex Editor` panel: guided custom Find & Replace / At Offset
+//! patching, anti-cheat confirmation, and SHA-256 verified 1-click restore /
+//! post-update re-apply.
 
 mod actions;
 mod render;
@@ -8,7 +8,6 @@ mod render_custom;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::WindowExt as _;
@@ -19,57 +18,14 @@ use gpui_kit::{
     AppContext as _, Context, Entity, PathPromptOptions, SharedString, Subscription, Window,
 };
 use irori_core::GameId;
-use irori_services::displays::DisplayReport;
 use irori_services::hex_patch::{
-    AspectBase, HexBackupState, HexCandidateBinary, HexFileStatus, HexGameStatus, HexMatch,
-    HexScanResult, parse_hex_pattern, parse_offset,
+    HexBackupState, HexCandidateBinary, HexFileStatus, HexGameStatus, HexMatch, HexScanResult,
+    parse_hex_pattern, parse_offset,
 };
 use irori_ui::backend;
 use irori_ui::i18n::t;
 
 use crate::i18n::LanguageStamp;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TargetPreset {
-    AutoMonitor,
-    Ratio16x10,
-    Ratio21x9Fhd,
-    Ratio21x9Qhd,
-    Ratio32x9,
-    Custom,
-}
-
-impl TargetPreset {
-    pub(super) const ALL: &'static [TargetPreset] = &[
-        TargetPreset::AutoMonitor,
-        TargetPreset::Ratio16x10,
-        TargetPreset::Ratio21x9Fhd,
-        TargetPreset::Ratio21x9Qhd,
-        TargetPreset::Ratio32x9,
-        TargetPreset::Custom,
-    ];
-
-    pub(super) fn slug(self) -> &'static str {
-        match self {
-            TargetPreset::AutoMonitor => "monitor",
-            TargetPreset::Ratio16x10 => "16x10",
-            TargetPreset::Ratio21x9Fhd => "21x9-fhd",
-            TargetPreset::Ratio21x9Qhd => "21x9-qhd",
-            TargetPreset::Ratio32x9 => "32x9",
-            TargetPreset::Custom => "custom",
-        }
-    }
-
-    pub(super) fn fixed_dimensions(self) -> Option<(u32, u32)> {
-        match self {
-            TargetPreset::Ratio16x10 => Some((1280, 800)),
-            TargetPreset::Ratio21x9Fhd => Some((2560, 1080)),
-            TargetPreset::Ratio21x9Qhd => Some((3440, 1440)),
-            TargetPreset::Ratio32x9 => Some((5120, 1440)),
-            TargetPreset::AutoMonitor | TargetPreset::Custom => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CustomMode {
@@ -126,17 +82,8 @@ pub(super) enum BusyOp {
 pub struct HexPatchesPanel {
     pub(super) id: GameId,
     pub(super) load: LoadState,
-    pub(super) displays: Option<Arc<DisplayReport>>,
     pub(super) selected_target: Option<PathBuf>,
     pub(super) binary_select: Entity<SelectState<Vec<BinaryItem>>>,
-
-    // 1-Click Ultrawide / Aspect Ratio hero state
-    pub(super) aspect_preset: TargetPreset,
-    pub(super) aspect_base: AspectBase,
-    pub(super) custom_w: Entity<InputState>,
-    pub(super) custom_h: Entity<InputState>,
-    pub(super) preset_scan: ScanState,
-    preset_scan_gen: u64,
 
     // Custom Hex Patch state
     pub(super) custom_mode: CustomMode,
@@ -159,8 +106,6 @@ impl HexPatchesPanel {
     pub fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let binary_select =
             cx.new(|cx| SelectState::new(Vec::<BinaryItem>::new(), None, window, cx));
-        let custom_w = cx.new(|cx| InputState::new(window, cx).placeholder("3440"));
-        let custom_h = cx.new(|cx| InputState::new(window, cx).placeholder("1440"));
         let find_input = cx.new(|cx| InputState::new(window, cx).placeholder("39 8E E3 3F"));
         let replace_input = cx.new(|cx| InputState::new(window, cx).placeholder("8E E3 18 40"));
         let offset_input = cx.new(|cx| InputState::new(window, cx).placeholder("0x0024B810"));
@@ -172,24 +117,12 @@ impl HexPatchesPanel {
         subs.push(cx.subscribe_in(
             &binary_select,
             window,
-            |this, _, event: &SelectEvent<Vec<BinaryItem>>, window, cx| {
+            |this, _, event: &SelectEvent<Vec<BinaryItem>>, _window, cx| {
                 if let SelectEvent::Confirm(Some(path)) = event {
-                    this.select_target(path.clone(), window, cx);
+                    this.select_target(path.clone(), cx);
                 }
             },
         ));
-        for input in [&custom_w, &custom_h] {
-            subs.push(
-                cx.subscribe_in(input, window, |_this, _, ev: &InputEvent, _, cx| {
-                    if matches!(
-                        ev,
-                        InputEvent::Change | InputEvent::Blur | InputEvent::PressEnter { .. }
-                    ) {
-                        cx.notify();
-                    }
-                }),
-            );
-        }
         subs.push(cx.subscribe_in(
             &find_input,
             window,
@@ -228,15 +161,8 @@ impl HexPatchesPanel {
         Self {
             id,
             load: LoadState::Idle,
-            displays: None,
             selected_target: None,
             binary_select,
-            aspect_preset: TargetPreset::Ratio21x9Qhd,
-            aspect_base: AspectBase::Ratio16x9Float,
-            custom_w,
-            custom_h,
-            preset_scan: ScanState::Idle,
-            preset_scan_gen: 0,
             custom_mode: CustomMode::FindReplace,
             find_input,
             replace_input,
@@ -255,38 +181,8 @@ impl HexPatchesPanel {
 
     pub(crate) fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.load, LoadState::Idle) {
-            self.load_displays(window, cx);
             self.reload(window, cx);
         }
-    }
-
-    fn load_displays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.displays(false).await) });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(report) = task.await else { return };
-            this.update_in(cx, |this, _, cx| {
-                if let Some(m) = report
-                    .displays
-                    .iter()
-                    .find(|d| d.primary)
-                    .or(report.displays.first())
-                    .and_then(|d| d.current.or_else(|| d.modes.first().copied()))
-                    && m.width >= 640
-                    && m.height >= 480
-                {
-                    // Prefer "My monitor" automatically when the user has a non-16:9 display.
-                    let ratio = m.width as f64 / m.height as f64;
-                    if (ratio - (16.0 / 9.0)).abs() > 0.05 {
-                        this.aspect_preset = TargetPreset::AutoMonitor;
-                    }
-                }
-                this.displays = Some(report);
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
     }
 
     pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -301,7 +197,6 @@ impl HexPatchesPanel {
                     Ok(status) => {
                         this.sync_target_dropdown(&status, window, cx);
                         this.load = LoadState::Ready(Box::new(status));
-                        this.scan_aspect_preset(window, cx);
                     }
                     Err(e) => {
                         this.load = LoadState::Failed(format!("{e:#}").into());
@@ -323,14 +218,12 @@ impl HexPatchesPanel {
     ) {
         let mut items: Vec<BinaryItem> = status.candidates.iter().map(candidate_item).collect();
 
-        // Keep previously chosen file (or backed-up file) in the list even if it wasn't in top 32.
         if let Some(current) = self.selected_target.clone()
             && !items.iter().any(|i| i.path == current)
         {
             items.insert(0, custom_binary_item(&status.game_root, current));
         }
 
-        // Default selection: first patched file if any, else recommended candidate.
         let chosen = self
             .selected_target
             .clone()
@@ -349,17 +242,11 @@ impl HexPatchesPanel {
         });
     }
 
-    pub(super) fn select_target(
-        &mut self,
-        path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn select_target(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.selected_target = Some(path);
         self.custom_scan = ScanState::Idle;
         self.selected_offsets.clear();
         self.offset_preview = OffsetPreviewState::Idle;
-        self.scan_aspect_preset(window, cx);
         cx.notify();
     }
 
@@ -407,114 +294,11 @@ impl HexPatchesPanel {
                     let snap = (**s).clone();
                     this.sync_target_dropdown(&snap, window, cx);
                 }
-                this.select_target(canon_path, window, cx);
+                this.select_target(canon_path, cx);
             })
             .ok();
         })
         .detach();
-    }
-
-    pub(super) fn primary_monitor_dims(&self) -> Option<(u32, u32)> {
-        self.displays
-            .as_deref()
-            .and_then(|r| r.displays.iter().find(|d| d.primary).or(r.displays.first()))
-            .and_then(|d| d.current.or_else(|| d.modes.first().copied()))
-            .filter(|m| m.width >= 640 && m.height >= 480)
-            .map(|m| (m.width, m.height))
-    }
-
-    pub(super) fn target_aspect_dims(&self, cx: &Context<Self>) -> Option<(u32, u32)> {
-        match self.aspect_preset {
-            TargetPreset::AutoMonitor => self.primary_monitor_dims(),
-            TargetPreset::Custom => {
-                let w = self.custom_w.read(cx).value().trim().parse::<u32>().ok()?;
-                let h = self.custom_h.read(cx).value().trim().parse::<u32>().ok()?;
-                (w >= 320 && h >= 200).then_some((w, h))
-            }
-            other => other.fixed_dimensions(),
-        }
-    }
-
-    pub(super) fn set_aspect_preset(
-        &mut self,
-        preset: TargetPreset,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.aspect_preset = preset;
-        if preset == TargetPreset::Custom
-            && self.custom_w.read(cx).value().trim().is_empty()
-            && let Some((w, h)) = self.primary_monitor_dims()
-        {
-            self.custom_w
-                .update(cx, |i, cx| i.set_value(w.to_string(), window, cx));
-            self.custom_h
-                .update(cx, |i, cx| i.set_value(h.to_string(), window, cx));
-        }
-        cx.notify();
-    }
-
-    pub(super) fn set_aspect_base(
-        &mut self,
-        base: AspectBase,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.aspect_base != base {
-            self.aspect_base = base;
-            self.scan_aspect_preset(window, cx);
-        }
-    }
-
-    pub(super) fn scan_aspect_preset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(target) = self.selected_target.clone() else {
-            self.preset_scan = ScanState::Idle;
-            return;
-        };
-        self.preset_scan_gen = self.preset_scan_gen.wrapping_add(1);
-        let generation = self.preset_scan_gen;
-        self.preset_scan = ScanState::Scanning;
-        let b = backend(cx);
-        let id = self.id.clone();
-        let find = self.aspect_base.find_hex();
-        let task = irori_ui::run(cx, async move { b.hex_patch_scan(&id, target, find).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, _, cx| {
-                if this.preset_scan_gen != generation {
-                    return;
-                }
-                this.preset_scan = match result {
-                    Ok(scan) => ScanState::Ready(scan),
-                    Err(e) => ScanState::Failed(format!("{e:#}").into()),
-                };
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// Populate the Custom Hex Patch card from the current Ultrawide preset so
-    /// advanced users can inspect individual byte offsets before applying.
-    pub(super) fn open_preset_in_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((w, h)) = self.target_aspect_dims(cx) else {
-            return;
-        };
-        let find_hex = self.aspect_base.find_hex();
-        let Ok(rep_hex) = self.aspect_base.replace_hex(w, h) else {
-            return;
-        };
-        self.custom_mode = CustomMode::FindReplace;
-        self.find_input
-            .update(cx, |i, cx| i.set_value(find_hex, window, cx));
-        self.replace_input
-            .update(cx, |i, cx| i.set_value(rep_hex, window, cx));
-        self.label_input.update(cx, |i, cx| {
-            i.set_value(format!("Aspect {w}×{h}"), window, cx)
-        });
-        self.scan_custom(window, cx);
     }
 
     pub(super) fn scan_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {

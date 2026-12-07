@@ -3197,7 +3197,7 @@
   "settings.game.section.hex_patches": "Editor Hex",
   "settings.hex.loading": "Buscando ejecutables y copias de seguridad...",
   "settings.hex.title": "Editor Hex",
-  "settings.hex.subtitle": "Quita barras negras, corrige ultrawide o aplica parches hex de la comunidad con copia de seguridad automática.",
+  "settings.hex.subtitle": "Aplica parches hex validados de guías de la comunidad (PCGamingWiki, WSGF) con copia de seguridad SHA-256 automática y restauración en 1 clic.",
   "settings.hex.status.untouched": "Sin cambios",
   "settings.hex.status.backed_up": "Copia guardada",
   "settings.hex.status.updated": "Actualizado externamente",
@@ -3208,14 +3208,6 @@
   "settings.hex.updated.body": "Una actualización o verificación reemplazó este archivo. Reaplica tus parches guardados en un clic.",
   "settings.hex.updated.reapply": "Reaplicar parches guardados",
   "settings.hex.updated.dismiss": "Descartar",
-  "settings.hex.aspect.title": "Ultrawide y relación de aspecto",
-  "settings.hex.aspect.help": "Parchea relaciones fijas 16:9 o 4:3 en un clic sin editor hexadecimal externo.",
-  "settings.hex.aspect.target_label": "Relación de pantalla deseada",
-  "settings.hex.aspect.my_monitor": "Mi monitor ({width}×{height})",
-  "settings.hex.aspect.custom": "Personalizada",
-  "settings.hex.aspect.base_label": "Codificación actual del juego",
-  "settings.hex.aspect.apply": "Aplicar parche de aspecto",
-  "settings.hex.aspect.inspect": "Inspeccionar offsets en Personalizado",
   "settings.hex.scan.pick_file": "Selecciona un archivo arriba para buscar coincidencias.",
   "settings.hex.scan.scanning": "Analizando archivo...",
   "settings.hex.scan.none": "No se encontraron coincidencias en este archivo. Prueba otra codificación u otro ejecutable.",
@@ -3379,5 +3371,7 @@
   "settings.framegen.install_afmf": "Instalar AFMF",
   "settings.framegen.installed_ok": "{name} {version} instalado.",
   "settings.framegen.install_failed": "No se pudo instalar {name}",
-  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK necesita Lossless Scaling (Steam)"
+  "settings.framegen.status.lsfg_needs_dll": "LSFG-VK necesita Lossless Scaling (Steam)",
+  "settings.steam_bar.scope_global": "Global",
+  "settings.steam_bar.scope_global_note": "Aplica tus valores globales (Mando y HUD). Para juegos con Frame Generation, vkBasalt o HUD propios, copia o guarda desde los ajustes de ese juego."
 }

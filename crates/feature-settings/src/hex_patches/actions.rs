@@ -14,26 +14,6 @@ use irori_ui::i18n::{t, t_args};
 use super::{BusyOp, CustomMode, HexPatchesPanel, LoadState, OffsetPreviewState, ScanState};
 
 impl HexPatchesPanel {
-    pub(super) fn request_apply_aspect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(target) = self.selected_target.clone() else {
-            return;
-        };
-        let Some((w, h)) = self.target_aspect_dims(cx) else {
-            return;
-        };
-        let find = self.aspect_base.find_hex();
-        let Ok(replace) = self.aspect_base.replace_hex(w, h) else {
-            return;
-        };
-        let req = HexApplyRequest {
-            target,
-            label: format!("Aspect ratio {w}×{h}"),
-            mode: HexPatchMode::FindReplace { find, replace },
-            selected_offsets: Vec::new(),
-        };
-        self.confirm_or_apply(req, window, cx);
-    }
-
     pub(super) fn request_apply_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.selected_target.clone() else {
             return;

@@ -295,6 +295,19 @@ pub(crate) fn render_steam_launch_bar(
             );
         });
 
+    let is_global = matches!(scope, SteamLaunchScope::Global);
+    let global_tag = is_global.then(|| {
+        Tag::secondary()
+            .xsmall()
+            .outline()
+            .child(t("settings.steam_bar.scope_global"))
+    });
+    let global_note = is_global.then(|| {
+        div()
+            .text_xs()
+            .text_color(muted_fg)
+            .child(t("settings.steam_bar.scope_global_note"))
+    });
     let badges = comp.features.iter().map(|f| {
         Tag::primary()
             .xsmall()
@@ -330,6 +343,7 @@ pub(crate) fn render_steam_launch_bar(
                                             .font_semibold()
                                             .child(t("settings.field.panel_steam_launch.label")),
                                     )
+                                    .children(global_tag)
                                     .children(badges),
                             )
                             .child(
@@ -342,6 +356,7 @@ pub(crate) fn render_steam_launch_bar(
                                     .child(guide_btn),
                             ),
                     )
+                    .children(global_note)
                     .child(
                         div()
                             .id(ElementId::Name(format!("{id_prefix}-snippet").into()))

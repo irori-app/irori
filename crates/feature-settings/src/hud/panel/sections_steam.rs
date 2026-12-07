@@ -169,78 +169,87 @@ impl HudPanel {
             }
             _ => None,
         };
-        let header =
-            v_flex()
-                .w_full()
-                .gap_2()
-                .px_4()
-                .py_2p5()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_start()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            h_flex()
-                                .items_start()
-                                .gap_2p5()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    div().pt_0p5().flex_shrink_0().child(
-                                        StoreLogo::Steam.icon().small().text_color(muted_fg),
-                                    ),
-                                )
-                                .child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_0p5()
-                                        .child(
-                                            h_flex()
-                                                .flex_wrap()
-                                                .items_center()
-                                                .gap_1p5()
-                                                .child(
-                                                    div().text_xs().font_semibold().child(
-                                                        self.labels.steam_snippet_label.clone(),
-                                                    ),
-                                                )
-                                                .children(feature_badges),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(muted_fg)
-                                                .child(self.labels.steam_card_subtitle.clone()),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            Button::new("hud-steam-toggle")
-                                .ghost()
-                                .small()
-                                .flex_shrink_0()
-                                .icon(toggle_icon)
-                                .accessibility_label(toggle_label.clone())
-                                .tooltip(toggle_label)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.steam_expanded = !this.steam_expanded;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_1p5()
-                        .child(self.copy_steam_button("hud-steam-copy", snippet.clone(), cx))
-                        .children(save_steam_btn)
-                        .child(self.how_to_paste_button("hud-steam-how-to", snippet.clone(), cx)),
-                );
+        let is_global = matches!(self.scope, HudPanelScope::Global);
+        let global_tag = is_global.then(|| {
+            gpui_kit::component::tag::Tag::secondary()
+                .xsmall()
+                .outline()
+                .child(irori_ui::i18n::t("settings.steam_bar.scope_global"))
+        });
+        let subtitle = if is_global {
+            irori_ui::i18n::t("settings.steam_bar.scope_global_note")
+        } else {
+            self.labels.steam_card_subtitle.clone()
+        };
+        let header = v_flex()
+            .w_full()
+            .gap_2()
+            .px_4()
+            .py_2p5()
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_start()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_start()
+                            .gap_2p5()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .pt_0p5()
+                                    .flex_shrink_0()
+                                    .child(StoreLogo::Steam.icon().small().text_color(muted_fg)),
+                            )
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0p5()
+                                    .child(
+                                        h_flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_semibold()
+                                                    .child(self.labels.steam_snippet_label.clone()),
+                                            )
+                                            .children(global_tag)
+                                            .children(feature_badges),
+                                    )
+                                    .child(div().text_xs().text_color(muted_fg).child(subtitle)),
+                            ),
+                    )
+                    .child(
+                        Button::new("hud-steam-toggle")
+                            .ghost()
+                            .small()
+                            .flex_shrink_0()
+                            .icon(toggle_icon)
+                            .accessibility_label(toggle_label.clone())
+                            .tooltip(toggle_label)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.steam_expanded = !this.steam_expanded;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .child(self.copy_steam_button("hud-steam-copy", snippet.clone(), cx))
+                    .children(save_steam_btn)
+                    .child(self.how_to_paste_button("hud-steam-how-to", snippet.clone(), cx)),
+            );
 
         let code_box = div()
             .id("hud-steam-snippet")

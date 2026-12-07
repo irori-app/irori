@@ -391,6 +391,12 @@ impl ButtonMapPanel {
                             .text_color(fg)
                             .child(t("settings.controller_map.games.steam_title")),
                     )
+                    .child(
+                        Tag::secondary()
+                            .xsmall()
+                            .outline()
+                            .child(t("settings.steam_bar.scope_global")),
+                    )
                     .child(Tag::secondary().xsmall().outline().child(t_args(
                         "settings.controller_map.games.profile_for",
                         &[("controller", badge_label.as_str())],
@@ -476,6 +482,12 @@ impl ButtonMapPanel {
             .border_1()
             .border_color(border)
             .child(header)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted_fg)
+                    .child(t("settings.steam_bar.scope_global_note")),
+            )
             .child(body)
             .into_any_element()
     }
