@@ -22,7 +22,6 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::spinner::Spinner;
@@ -32,8 +31,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Pixels, Render, SharedString, Size,
+    Anchor, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, Pixels, Render, SharedString, Size,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas, div, px,
     rems,
 };
@@ -47,13 +46,11 @@ use irori_ui::{backend, models};
 use crate::common::{backend_op, info_tip, notify_error, notify_success, plain_tooltip};
 use crate::format;
 use installed::{OriginFilter, WineOrigin, exclude_managed, group, natural_desc};
-use irori_ui::wine_installs::{
-    OpLive, WineOps, cancel_install, release_key, start_install, wine_ops,
-};
+use irori_ui::wine_installs::{WineOps, cancel_install, release_key, start_install, wine_ops};
 use ui::{
     PillTone, capsule_card, capsule_columns, capsule_grid, choice_pill, control_switch_capsule,
-    eid, icon_tile, muted_color, muted_xs, page_scroll_wrap, pane_shell, pill, seg_button,
-    seg_group,
+    eid, icon_tile, muted_color, muted_xs, page_scroll_wrap, pane_shell, pill, render_op,
+    seg_button, seg_group,
 };
 
 const PROGRESS_TICK: Duration = Duration::from_millis(300);
@@ -156,11 +153,30 @@ pub struct WineManagerView {
     ticking: bool,
     placeholder_language: String,
     _ticker: Option<Task<()>>,
+    list_tasks: HashMap<ReleaseKind, Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl WineManagerView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_inner(None, window, cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_with_releases_for_test(
+        kind: ReleaseKind,
+        releases: Vec<Release>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::new_inner(Some((kind, releases)), window, cx)
+    }
+
+    fn new_inner(
+        initial_releases: Option<(ReleaseKind, Vec<Release>)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         crate::i18n::register();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.wine.search")));
         let installed_search =
@@ -225,14 +241,22 @@ impl WineManagerView {
             cx.observe(&models(cx).components.clone(), |_, _, cx| cx.notify()),
         ];
         let seen_revision = ops.read(cx).revision;
-        let selected_source = ReleaseKind::available().first().copied();
+        let selected_source = initial_releases
+            .as_ref()
+            .map(|(k, _)| *k)
+            .or_else(|| ReleaseKind::available().first().copied());
+        let mut lists = HashMap::new();
+        let seeded = initial_releases.is_some();
+        if let Some((kind, releases)) = initial_releases {
+            lists.insert(kind, ListState::Loaded(releases));
+        }
         let mut this = Self {
             active_tab: WineTab::Builds,
             narrow_pane: NarrowPane::Installed,
             selected_source,
             more_sources_open: false,
             show_older: HashSet::new(),
-            lists: HashMap::new(),
+            lists,
             refreshing: false,
             limited_until: None,
             search,
@@ -251,10 +275,11 @@ impl WineManagerView {
             ticking: false,
             placeholder_language: irori_ui::i18n::language(),
             _ticker: None,
+            list_tasks: HashMap::new(),
             _subscriptions: subscriptions,
         };
         this.load_system(window, cx);
-        if let Some(kind) = selected_source {
+        if !seeded && let Some(kind) = selected_source {
             this.load_list(kind, false, window, cx);
         }
         this.load_prefixes(window, cx);
@@ -413,7 +438,7 @@ impl WineManagerView {
             let now = irori_core::util::unix_now();
             Ok((list, release_checks::exhausted_until(now)))
         });
-        cx.spawn_in(window, async move |this, cx| {
+        let handle = cx.spawn_in(window, async move |this, cx| {
             let Ok((result, limited_until)) = task.await else {
                 return;
             };
@@ -466,8 +491,8 @@ impl WineManagerView {
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.list_tasks.insert(kind, handle);
     }
 
     fn load_system(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1549,69 +1574,6 @@ impl WineManagerView {
             content.flex_1().min_h_0().into_any_element()
         }
     }
-
-    #[cfg(test)]
-    pub(crate) fn set_releases_for_test(
-        &mut self,
-        kind: ReleaseKind,
-        releases: Vec<Release>,
-        cx: &mut Context<Self>,
-    ) {
-        self.selected_source = Some(kind);
-        self.lists.insert(kind, ListState::Loaded(releases));
-        cx.notify();
-    }
-}
-
-/// Inline progress of a running install.
-pub(super) fn render_op(live: &OpLive, cx: &App) -> impl IntoElement {
-    let progress = live.progress.unwrap_or_default();
-    let extracting = live.extracting();
-    let detail = if extracting {
-        t("manage.wine.progress.extracting").to_string()
-    } else {
-        [
-            progress.percent.map(|p| {
-                t_args(
-                    "manage.wine.progress.percent",
-                    &[("percent", &format!("{p:.0}"))],
-                )
-                .to_string()
-            }),
-            Some(format::rate(progress.download_speed)).filter(|s| s != "—"),
-            progress.eta_secs.filter(|e| *e > 0).map(|e| {
-                t_args(
-                    "manage.wine.progress.time_left",
-                    &[("time", &format::eta(Some(e)))],
-                )
-                .to_string()
-            }),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ")
-    };
-    v_flex()
-        .w_full()
-        .min_w_0()
-        .gap_1()
-        .child(
-            Progress::new("wine-progress")
-                .value(progress.percent.unwrap_or(0.0))
-                .loading(extracting || progress.percent.is_none()),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(muted_color(cx))
-                .truncate()
-                .child(if detail.is_empty() {
-                    t("manage.wine.progress.starting").to_string()
-                } else {
-                    detail
-                }),
-        )
 }
 
 impl Render for WineManagerView {

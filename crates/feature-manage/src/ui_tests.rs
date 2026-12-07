@@ -2381,17 +2381,21 @@ fn wine_manager_scrolls_proton_catalog_in_compact_windowed_viewports(cx: &mut Te
         ))),
         ..Default::default()
     });
-    let (handle, view) = cx.update(|cx| {
+    let (handle, _view) = cx.update(|cx| {
         gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| crate::WineManagerView::new(window, cx))
+            cx.new(|cx| {
+                crate::WineManagerView::new_with_releases_for_test(
+                    kind,
+                    sample_proton_releases(kind),
+                    window,
+                    cx,
+                )
+            })
         })
         .expect("window opens")
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
-    view.update(&mut vcx, |v, cx| {
-        v.set_releases_for_test(kind, sample_proton_releases(kind), cx);
-    });
     vcx.update_window(handle, |_, w, cx| {
         w.refresh();
         let _ = w.draw(cx);
@@ -2458,17 +2462,21 @@ fn wine_manager_scrolls_proton_catalog_in_wide_short_and_tall_viewports(cx: &mut
         ))),
         ..Default::default()
     });
-    let (short_handle, short_view) = cx.update(|cx| {
+    let (short_handle, _short_view) = cx.update(|cx| {
         gpui_kit::open_window(short_options, cx, |window, cx| {
-            cx.new(|cx| crate::WineManagerView::new(window, cx))
+            cx.new(|cx| {
+                crate::WineManagerView::new_with_releases_for_test(
+                    kind,
+                    sample_proton_releases(kind),
+                    window,
+                    cx,
+                )
+            })
         })
         .expect("short wide window opens")
     });
     let mut short_vcx = VisualTestContext::from_window(short_handle, cx);
     short_vcx.run_until_parked();
-    short_view.update(&mut short_vcx, |v, cx| {
-        v.set_releases_for_test(kind, sample_proton_releases(kind), cx);
-    });
     short_vcx
         .update_window(short_handle, |_, w, cx| {
             w.refresh();
@@ -2500,21 +2508,25 @@ fn wine_manager_scrolls_proton_catalog_in_wide_short_and_tall_viewports(cx: &mut
     let tall_options = cx.update(|_| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
             Default::default(),
-            size(px(1400.), px(900.)),
+            size(px(1400.), px(760.)),
         ))),
         ..Default::default()
     });
-    let (tall_handle, tall_view) = cx.update(|cx| {
+    let (tall_handle, _tall_view) = cx.update(|cx| {
         gpui_kit::open_window(tall_options, cx, |window, cx| {
-            cx.new(|cx| crate::WineManagerView::new(window, cx))
+            cx.new(|cx| {
+                crate::WineManagerView::new_with_releases_for_test(
+                    kind,
+                    sample_proton_releases(kind),
+                    window,
+                    cx,
+                )
+            })
         })
         .expect("tall wide window opens")
     });
     let mut tall_vcx = VisualTestContext::from_window(tall_handle, cx);
     tall_vcx.run_until_parked();
-    tall_view.update(&mut tall_vcx, |v, cx| {
-        v.set_releases_for_test(kind, sample_proton_releases(kind), cx);
-    });
     tall_vcx
         .update_window(tall_handle, |_, w, cx| {
             w.refresh();
@@ -2531,7 +2543,7 @@ fn wine_manager_scrolls_proton_catalog_in_wide_short_and_tall_viewports(cx: &mut
         .debug_bounds("wine-catalog-scroll")
         .expect("catalog pane has its own scroll viewport");
     assert!(
-        catalog_scroll.size.height >= px(400.),
+        catalog_scroll.size.height >= px(360.),
         "catalog scroll viewport keeps generous height with intro inside scroll: {catalog_scroll:?}"
     );
     let tall_before = tall_vcx

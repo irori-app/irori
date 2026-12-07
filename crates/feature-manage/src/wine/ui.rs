@@ -7,6 +7,7 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
@@ -17,10 +18,12 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, canvas, div, px,
     transparent_black,
 };
-use irori_ui::i18n::t;
+use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::wine_installs::OpLive;
 
 use super::WineManagerView;
+use crate::format;
 
 /// Gap between capsules in a [`capsule_grid`] (`gap_2p5`), in rem.
 const CAPSULE_GAP_REM: f32 = 0.625;
@@ -325,6 +328,57 @@ pub(super) fn page_scroll_wrap(id: &'static str, content: impl IntoElement) -> A
                 .child(content),
         )
         .into_any_element()
+}
+
+/// Inline progress of a running install.
+pub(super) fn render_op(live: &OpLive, cx: &App) -> impl IntoElement {
+    let progress = live.progress.unwrap_or_default();
+    let extracting = live.extracting();
+    let detail = if extracting {
+        t("manage.wine.progress.extracting").to_string()
+    } else {
+        [
+            progress.percent.map(|p| {
+                t_args(
+                    "manage.wine.progress.percent",
+                    &[("percent", &format!("{p:.0}"))],
+                )
+                .to_string()
+            }),
+            Some(format::rate(progress.download_speed)).filter(|s| s != "—"),
+            progress.eta_secs.filter(|e| *e > 0).map(|e| {
+                t_args(
+                    "manage.wine.progress.time_left",
+                    &[("time", &format::eta(Some(e)))],
+                )
+                .to_string()
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+    };
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .gap_1()
+        .child(
+            Progress::new("wine-progress")
+                .value(progress.percent.unwrap_or(0.0))
+                .loading(extracting || progress.percent.is_none()),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(muted_color(cx))
+                .truncate()
+                .child(if detail.is_empty() {
+                    t("manage.wine.progress.starting").to_string()
+                } else {
+                    detail
+                }),
+        )
 }
 
 pub(super) fn control_switch_capsule(
