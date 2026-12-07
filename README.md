@@ -45,7 +45,7 @@ Install on any Linux distribution in one command (auto-detects `apt`, `dnf`, `zy
 curl -fsSL https://packages.irori.app/install.sh | sh
 ```
 
-For a no-sudo user install on any distribution (with built-in in-app updates), run `curl -fsSL https://packages.irori.app/install.sh | sh -s -- --user`.
+For a no-sudo user install on any distribution (with built-in in-app updates), run `curl -fsSL https://packages.irori.app/install.sh | sh -s -- --user`. On NixOS, prefer the nixpkgs package (see **NixOS (nixpkgs)** below).
 
 | Platform | Package | Download |
 | --- | --- | --- |
@@ -71,6 +71,7 @@ All release files and `SHA256SUMS` are also listed on the [latest release](https
 | Debian, Ubuntu, Mint, Pop!_OS | `irori_*-1_amd64.deb` | `sudo apt install ./irori_*_amd64.deb` |
 | Fedora, openSUSE | `irori-*-1.x86_64.rpm` | `sudo dnf install ./irori-*.x86_64.rpm` |
 | Arch, Manjaro, EndeavourOS, CachyOS | `irori-*-1-x86_64.pkg.tar.zst` | `sudo pacman -U irori-*-x86_64.pkg.tar.zst` |
+| NixOS | nixpkgs `irori` | Add `pkgs.irori` to `environment.systemPackages` (see **NixOS (nixpkgs)** below) |
 | Windows 10 and 11 (recommended) | `Irori-*-windows-setup.exe` | Run it: installs for your user with no administrator rights required |
 | Windows 10 and 11, portable | `Irori-*-windows-portable.zip` | Extract anywhere and run `irori.exe`; config, data, and cache stay in that folder |
 | macOS 12+ (Apple silicon / Intel) | `Irori-*-macos-*.dmg` | Open the `.dmg` and drag Irori to `Applications` |
@@ -118,6 +119,44 @@ sudo pacman-key --add /tmp/irori.asc && sudo pacman-key --lsign-key 6DD7B72703FE
 grep -Eq '^[[:space:]]*\[irori\][[:space:]]*$' /etc/pacman.conf || printf '\n[irori]\nServer = https://packages.irori.app/arch/$arch\n' | sudo tee -a /etc/pacman.conf
 sudo pacman -Syu --needed irori irori-sign-in
 ```
+
+</details>
+
+<details>
+<summary><b>NixOS (nixpkgs)</b></summary>
+
+<br>
+
+Irori is available in nixpkgs:
+
+| Package | Use it on |
+| --- | --- |
+| `irori` | x86_64. Runs Irori inside the Steam runtime, like nixpkgs' `heroic` and `lutris`, so downloaded tools and native games find the libraries they expect. |
+| `irori-unwrapped` | aarch64, or x86_64 without the Steam runtime. |
+
+Add it to your NixOS configuration, then run `sudo nixos-rebuild switch`:
+
+To try it without installing, run `nix run nixpkgs#irori` (needs flakes enabled) or `nix-shell -p irori --run irori`.
+
+```nix
+{ pkgs, ... }:
+{
+  environment.systemPackages = [ pkgs.irori ];
+
+  # 32-bit graphics drivers for Proton and 32-bit games (already on with programs.steam.enable)
+  hardware.graphics.enable32Bit = true;
+
+  # Optional: tools Irori uses when they're installed
+  programs.gamemode.enable = true;
+  programs.gamescope.enable = true;
+}
+```
+
+With Home Manager, use `home.packages = [ pkgs.irori ];` instead.
+
+Updates arrive with nixpkgs: Irori's in-app updater is turned off in this build. To run the latest `main` instead, use the flake (see [With Nix](#with-nix)).
+
+On aarch64, Irori downloads arm64 Proton builds with FEX built in, so Windows games need no extra setup. Native x86 programs need an x86 emulator registered through binfmt_misc, such as `boot.binfmt.emulatedSystems = [ "x86_64-linux" ];`.
 
 </details>
 
@@ -351,6 +390,29 @@ Requires Rust 1.95+. Linux needs GPUI system libraries (Vulkan, Wayland, X11/xcb
 cargo run --release -p irori
 # Optional per-user Linux desktop install:
 packaging/install.sh
+```
+
+### With Nix
+
+The flake in this repository builds Irori from the checkout, on x86_64 and aarch64 Linux (flakes must be enabled):
+
+```bash
+nix run                          # build and start Irori
+nix build && ./result/bin/irori  # build only; the result is in ./result
+nix build .#irori-unwrapped      # without the Steam runtime (the default on aarch64)
+nix develop                      # shell with Rust, the system libraries and the test tools
+```
+
+On x86_64, the default package runs Irori inside the Steam runtime, like the nixpkgs package. `nix develop` provides everything the commands in [AGENTS.md](AGENTS.md#verification-commands-and-pull-request-gate) need (`cargo`, `clippy`, `rustfmt`, `rust-analyzer`, `cargo-nextest`, `cargo-deny`, `xvfb-run` and `python3`), so `cargo run --release -p irori` works inside it. Without cloning, `nix run github:irori-app/irori` builds the latest `main`.
+
+To install a build of `main` on NixOS, add the flake as an input and use its package in place of `pkgs.irori`. Note there is no binary cache, so you will compile irori with this method.
+
+```nix
+# flake.nix
+inputs.irori.url = "github:irori-app/irori";
+
+# configuration.nix (with inputs passed through specialArgs)
+environment.systemPackages = [ inputs.irori.packages.${pkgs.stdenv.hostPlatform.system}.default ];
 ```
 
 See [docs/RELEASING.md](docs/RELEASING.md) for release packaging, channel publishing, and pre-release hardware verification.
