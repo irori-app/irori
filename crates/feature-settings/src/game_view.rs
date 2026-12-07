@@ -234,8 +234,8 @@ pub struct GameSettingsView {
     pub(super) winetricks: Entity<WinetricksPanel>,
     pub(super) reshade: Entity<ReshadePanel>,
     pub(super) renodx: Entity<RenodxPanel>,
-    pub(super) frame_gen: Entity<FrameGenPanel>,
-    pub(super) vkbasalt: Entity<VkBasaltPanel>,
+    pub(super) frame_gen: Option<Entity<FrameGenPanel>>,
+    pub(super) vkbasalt: Option<Entity<VkBasaltPanel>>,
     pub(super) upscaling_tab: usize,
     pub(super) postfx_tab: usize,
     pub(super) hex_patches: Entity<HexPatchesPanel>,
@@ -307,14 +307,14 @@ impl GameSettingsView {
             let id = id.clone();
             cx.new(|cx| RenodxPanel::new(id, window, cx))
         };
-        let frame_gen = {
+        let frame_gen = cfg!(target_os = "linux").then(|| {
             let id = id.clone();
             cx.new(|_| FrameGenPanel::new(id))
-        };
-        let vkbasalt = {
+        });
+        let vkbasalt = cfg!(target_os = "linux").then(|| {
             let id = id.clone();
             cx.new(|cx| VkBasaltPanel::new(id, window, cx))
-        };
+        });
         // RenoDX installs ReShade's build with add-on support, removing ReShade
         // removes RenoDX, and graphics mods may share or release proxy DLL slots:
         // each panel reads the others' changes.
@@ -625,8 +625,8 @@ impl GameSettingsView {
         if section == GameSection::Reshade {
             self.reshade.update(cx, |r, cx| r.activate(window, cx));
             self.renodx.update(cx, |r, cx| r.activate(window, cx));
-            if cfg!(target_os = "linux") {
-                self.vkbasalt.update(cx, |v, cx| v.activate(window, cx));
+            if let Some(vk) = &self.vkbasalt {
+                vk.update(cx, |v, cx| v.activate(window, cx));
             }
         }
         if section == GameSection::Mods {
@@ -637,8 +637,8 @@ impl GameSettingsView {
         }
         if section == GameSection::Optiscaler {
             self.activate_optiscaler(window, cx);
-            if cfg!(target_os = "linux") {
-                self.frame_gen.update(cx, |f, cx| f.activate(window, cx));
+            if let Some(fg) = &self.frame_gen {
+                fg.update(cx, |f, cx| f.activate(window, cx));
             }
         }
         self.apply_filter(window, cx);

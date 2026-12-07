@@ -183,12 +183,12 @@ impl GameSettingsView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !cfg!(target_os = "linux") {
+        let Some(frame_gen) = &self.frame_gen else {
             return self.form.clone().into_any_element();
-        }
+        };
         let has_optiscaler = self.supports_graphics_mods(cx);
         if !has_optiscaler {
-            return self.frame_gen.clone().into_any_element();
+            return frame_gen.clone().into_any_element();
         }
         let active = self.upscaling_tab;
         let tabs = [
@@ -211,14 +211,16 @@ impl GameSettingsView {
                 selected: active == 1,
                 on_click: Box::new(cx.listener(|this, _, window, cx| {
                     this.upscaling_tab = 1;
-                    this.frame_gen.update(cx, |f, cx| f.activate(window, cx));
+                    if let Some(fg) = &this.frame_gen {
+                        fg.update(cx, |f, cx| f.activate(window, cx));
+                    }
                     cx.notify();
                 })),
             },
         ];
         let switcher = capsule_choice(tabs, false, cx);
         let body: AnyElement = if active == 1 {
-            self.frame_gen.clone().into_any_element()
+            frame_gen.clone().into_any_element()
         } else {
             self.form.clone().into_any_element()
         };
@@ -234,15 +236,17 @@ impl GameSettingsView {
     /// Linux) the `vkBasalt` Vulkan post-processing panel.
     pub(super) fn render_reshade(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let has_reshade = self.supports_graphics_mods(cx);
-        if cfg!(target_os = "linux") && !has_reshade {
-            return self.vkbasalt.clone().into_any_element();
+        if let Some(vkbasalt) = &self.vkbasalt
+            && !has_reshade
+        {
+            return vkbasalt.clone().into_any_element();
         }
-        let active = if cfg!(target_os = "linux") {
+        let active = if self.vkbasalt.is_some() {
             self.postfx_tab
         } else {
             0
         };
-        let switcher = cfg!(target_os = "linux").then(|| {
+        let switcher = self.vkbasalt.is_some().then(|| {
             let tabs = [
                 SegmentedOption {
                     id: ElementId::Name("game-postfx-tab-reshade".into()),
@@ -263,15 +267,19 @@ impl GameSettingsView {
                     selected: active == 1,
                     on_click: Box::new(cx.listener(|this, _, window, cx| {
                         this.postfx_tab = 1;
-                        this.vkbasalt.update(cx, |v, cx| v.activate(window, cx));
+                        if let Some(vk) = &this.vkbasalt {
+                            vk.update(cx, |v, cx| v.activate(window, cx));
+                        }
                         cx.notify();
                     })),
                 },
             ];
             capsule_choice(tabs, false, cx)
         });
-        let content: AnyElement = if cfg!(target_os = "linux") && active == 1 {
-            self.vkbasalt.clone().into_any_element()
+        let content: AnyElement = if let Some(vkbasalt) = &self.vkbasalt
+            && active == 1
+        {
+            vkbasalt.clone().into_any_element()
         } else {
             let viewport_rem = f32::from(irori_ui::style::visible_size(window).width)
                 / f32::from(window.rem_size());

@@ -1825,25 +1825,35 @@ fn game_settings_search_surfaces_non_form_pages(cx: &mut TestAppContext) {
         ("log", "search-game-page-log"),
         ("changed", "search-game-page-changed"),
     ] {
-        vcx.update_window(handle, |_, window, cx| {
-            view.update(cx, |v, cx| v.set_section("wine", window, cx));
-            let search = view.read(cx).search_input();
-            search.read(cx).focus_handle(cx).focus(window, cx);
-            window.refresh();
-            let _ = window.draw(cx);
-        })
-        .unwrap();
+        let focused_before = vcx
+            .update_window(handle, |_, window, cx| {
+                view.update(cx, |v, cx| v.set_section("wine", window, cx));
+                let search = view.read(cx).search_input();
+                search.read(cx).focus_handle(cx).focus(window, cx);
+                window.refresh();
+                window.draw(cx).clear(cx);
+                search.read(cx).focus_handle(cx).is_focused(window)
+            })
+            .unwrap();
         vcx.simulate_input(query);
         vcx.run_until_parked();
-        vcx.update_window(handle, |_, window, cx| {
-            window.refresh();
-            let _ = window.draw(cx);
-        })
-        .unwrap();
-        let actual = vcx.read(|cx| view.read(cx).search_input().read(cx).value().to_string());
+        let (actual, known, section, focused_after) = vcx
+            .update_window(handle, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+                let v = view.read(cx);
+                let search = v.search_input();
+                (
+                    search.read(cx).value().to_string(),
+                    irori_ui::backend(cx).game(v.game_id()).is_some(),
+                    v.section(),
+                    search.read(cx).focus_handle(cx).is_focused(window),
+                )
+            })
+            .unwrap();
         assert!(
             vcx.debug_bounds(selector).is_some(),
-            "expected {selector} in GameSettingsView search for {query:?} (search input={actual:?})"
+            "expected {selector} in GameSettingsView search for {query:?} (search={actual:?}, known={known}, section={section:?}, focused={focused_before}->{focused_after})"
         );
     }
 }
