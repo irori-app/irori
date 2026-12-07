@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "カバーファイルを選択",
   "library.sideload.preview.url_action": "画像 URL またはパスを貼り付け",
   "library.sideload.quick_import": "クイックインポート",
-  "library.sideload.scan_folder_chip": "フォルダーをスキャン"
+  "library.sideload.scan_folder_chip": "フォルダーをスキャン",
+  "library.list.score": "スコア",
+  "library.sort.score_provider.label": "スコア提供元",
+  "library.sort.score_provider.any": "すべて",
+  "library.sort.score_with_provider": "スコア ({provider})",
+  "library.scores.load_banner_one": "未取得の {provider} スコアを読み込む (1 本)",
+  "library.scores.load_banner_other": "未取得の {provider} スコアを読み込む ({count} 本)",
+  "library.scores.load_banner_other_estimated": "未取得の {provider} スコアを読み込む ({count} 本、約 {minutes} 分)",
+  "library.scores.load_button": "スコアを読み込む",
+  "library.scores.loading_progress": "{provider} スコアを読み込み中 ({fetched} / {total})"
 }

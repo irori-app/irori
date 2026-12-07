@@ -95,18 +95,36 @@ pub const COVER_RATIO: f32 = 1.5;
 pub const MIN_TILE_REM: f32 = 7.0;
 pub const MAX_TILE_REM: f32 = 16.0;
 
+/// Indices into [`LIST_COLUMNS`] and the visibility array returned by
+/// [`list_columns_for`].
+pub const COL_STORE: usize = 0;
+pub const COL_SIZE: usize = 1;
+pub const COL_PLAYTIME: usize = 2;
+pub const COL_LAST_PLAYED: usize = 3;
+pub const COL_STATUS: usize = 4;
+pub const COL_COMPAT: usize = 5;
+pub const COL_SCORE: usize = 6;
+pub const COL_ACTIONS: usize = 7;
+
 /// List column widths, in rem (store, size, playtime, last played, status,
-/// compat, actions).
-pub const LIST_COLUMNS: [f32; 7] = [6.0, 5.5, 7.25, 8.0, 7.5, 7.5, 8.25];
+/// compat, score, actions).
+pub const LIST_COLUMNS: [f32; 8] = [6.0, 5.5, 7.25, 8.0, 7.5, 7.5, 5.75, 8.25];
 /// Width of a list row's thumbnail, in rem.
 pub const LIST_THUMB_REM: f32 = 2.25;
 /// Gap between list cells (`gap_4`), in rem.
 const LIST_GAP_REM: f32 = 1.0;
 /// Narrowest the title column gets before a data column is dropped, in rem.
 const LIST_TITLE_MIN_REM: f32 = 12.0;
-/// Data columns in the order narrow lists drop them: size, compat, store,
-/// playtime, last played. Status (if enabled) and the actions always stay.
-const LIST_DROP_ORDER: [usize; 5] = [1, 5, 0, 2, 3];
+/// Data columns in the order narrow lists drop them: size, compat, score,
+/// store, playtime, last played. Status (if enabled) and the actions always stay.
+const LIST_DROP_ORDER: [usize; 6] = [
+    COL_SIZE,
+    COL_COMPAT,
+    COL_SCORE,
+    COL_STORE,
+    COL_PLAYTIME,
+    COL_LAST_PLAYED,
+];
 
 /// Height of one list-layout row for `size` and `density`, in rem.
 pub fn list_row_rem(size: ListRowSize, density: Density) -> f32 {
@@ -140,9 +158,9 @@ pub fn list_columns_for(
     available_rem: f32,
     chosen: ListColumns,
     row_size: ListRowSize,
-) -> [bool; 7] {
+) -> [bool; 8] {
     let thumb = list_thumb_rem(row_size);
-    let needed = |shown: &[bool; 7]| {
+    let needed = |shown: &[bool; 8]| {
         let columns: f32 = LIST_COLUMNS
             .iter()
             .zip(shown)
@@ -158,6 +176,7 @@ pub fn list_columns_for(
         chosen.last_played,
         chosen.status,
         chosen.compat,
+        chosen.score,
         true,
     ];
     for column in LIST_DROP_ORDER {

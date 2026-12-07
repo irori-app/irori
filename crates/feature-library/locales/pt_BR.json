@@ -1419,5 +1419,14 @@
   "library.emulated.add_folder": "Adicionar pasta",
   "library.emulated.get_box_art": "Baixar capas",
   "library.emulated.getting_box_art": "Baixando capas…",
-  "library.emulated.get_box_art_tooltip": "Baixa a lista de jogos do LaunchBox (~110 MB) para puxar capas oficiais de console automaticamente"
+  "library.emulated.get_box_art_tooltip": "Baixa a lista de jogos do LaunchBox (~110 MB) para puxar capas oficiais de console automaticamente",
+  "library.list.score": "Nota",
+  "library.sort.score_provider.label": "Fonte das notas",
+  "library.sort.score_provider.any": "Qualquer",
+  "library.sort.score_with_provider": "Nota ({provider})",
+  "library.scores.load_banner_one": "Carregar notas ausentes do {provider} (1 jogo)",
+  "library.scores.load_banner_other": "Carregar notas ausentes do {provider} ({count} jogos)",
+  "library.scores.load_banner_other_estimated": "Carregar notas ausentes do {provider} ({count} jogos, ~{minutes} min)",
+  "library.scores.load_button": "Carregar notas",
+  "library.scores.loading_progress": "Carregando notas do {provider} ({fetched} / {total})"
 }

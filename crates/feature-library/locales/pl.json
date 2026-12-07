@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Wybierz plik okładki",
   "library.sideload.preview.url_action": "Wklej URL lub ścieżkę obrazu",
   "library.sideload.quick_import": "Szybki import",
-  "library.sideload.scan_folder_chip": "Skanuj folder"
+  "library.sideload.scan_folder_chip": "Skanuj folder",
+  "library.list.score": "Ocena",
+  "library.sort.score_provider.label": "Źródło ocen",
+  "library.sort.score_provider.any": "Dowolne",
+  "library.sort.score_with_provider": "Ocena ({provider})",
+  "library.scores.load_banner_one": "Wczytaj brakujące oceny {provider} (1 gra)",
+  "library.scores.load_banner_other": "Wczytaj brakujące oceny {provider} ({count} gier)",
+  "library.scores.load_banner_other_estimated": "Wczytaj brakujące oceny {provider} ({count} gier, ~{minutes} min)",
+  "library.scores.load_button": "Wczytaj oceny",
+  "library.scores.loading_progress": "Wczytywanie ocen {provider} ({fetched} / {total})"
 }

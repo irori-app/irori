@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "표지 파일 선택",
   "library.sideload.preview.url_action": "이미지 URL 또는 경로 붙여넣기",
   "library.sideload.quick_import": "빠른 가져오기",
-  "library.sideload.scan_folder_chip": "폴더 스캔"
+  "library.sideload.scan_folder_chip": "폴더 스캔",
+  "library.list.score": "점수",
+  "library.sort.score_provider.label": "점수 출처",
+  "library.sort.score_provider.any": "전체",
+  "library.sort.score_with_provider": "점수 ({provider})",
+  "library.scores.load_banner_one": "누락된 {provider} 점수 불러오기 (게임 1개)",
+  "library.scores.load_banner_other": "누락된 {provider} 점수 불러오기 (게임 {count}개)",
+  "library.scores.load_banner_other_estimated": "누락된 {provider} 점수 불러오기 (게임 {count}개, 약 {minutes}분)",
+  "library.scores.load_button": "점수 불러오기",
+  "library.scores.loading_progress": "{provider} 점수 불러오는 중 ({fetched} / {total})"
 }

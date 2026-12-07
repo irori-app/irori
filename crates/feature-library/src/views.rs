@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Task};
 use irori_core::settings::{CoverShape, FocusCoverSize, LibraryLayout, ListRowSize};
 use irori_core::{Paths, json_store};
-use irori_services::{EffectiveStatus, LibrarySort};
+use irori_services::{EffectiveStatus, LibrarySort, ScoreProvider};
 use irori_ui::i18n::t;
 use serde::{Deserialize, Serialize};
 
@@ -209,6 +209,8 @@ pub struct TabViewPrefs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort: Option<LibrarySort>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score_provider: Option<ScoreProvider>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub descending: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<Grouping>,
@@ -222,6 +224,7 @@ impl TabViewPrefs {
             && self.list_row_size.is_none()
             && self.focus_cover_size.is_none()
             && self.sort.is_none()
+            && self.score_provider.is_none()
             && self.descending.is_none()
             && self.group.is_none()
     }

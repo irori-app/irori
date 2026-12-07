@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Vybrat soubor obalu",
   "library.sideload.preview.url_action": "Vložit URL obrázku nebo cestu",
   "library.sideload.quick_import": "Rychlý import",
-  "library.sideload.scan_folder_chip": "Prohledat složku"
+  "library.sideload.scan_folder_chip": "Prohledat složku",
+  "library.list.score": "Hodnocení",
+  "library.sort.score_provider.label": "Zdroj hodnocení",
+  "library.sort.score_provider.any": "Jakýkoli",
+  "library.sort.score_with_provider": "Hodnocení ({provider})",
+  "library.scores.load_banner_one": "Načíst chybějící hodnocení {provider} (1 hra)",
+  "library.scores.load_banner_other": "Načíst chybějící hodnocení {provider} ({count} her)",
+  "library.scores.load_banner_other_estimated": "Načíst chybějící hodnocení {provider} ({count} her, ~{minutes} min)",
+  "library.scores.load_button": "Načíst hodnocení",
+  "library.scores.loading_progress": "Načítání hodnocení {provider} ({fetched} / {total})"
 }

@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Scegli file copertina",
   "library.sideload.preview.url_action": "Incolla URL o percorso immagine",
   "library.sideload.quick_import": "Importazione rapida",
-  "library.sideload.scan_folder_chip": "Scansiona cartella"
+  "library.sideload.scan_folder_chip": "Scansiona cartella",
+  "library.list.score": "Punteggio",
+  "library.sort.score_provider.label": "Fonte punteggi",
+  "library.sort.score_provider.any": "Qualsiasi",
+  "library.sort.score_with_provider": "Punteggio ({provider})",
+  "library.scores.load_banner_one": "Carica punteggi {provider} mancanti (1 gioco)",
+  "library.scores.load_banner_other": "Carica punteggi {provider} mancanti ({count} giochi)",
+  "library.scores.load_banner_other_estimated": "Carica punteggi {provider} mancanti ({count} giochi, ~{minutes} min)",
+  "library.scores.load_button": "Carica punteggi",
+  "library.scores.loading_progress": "Caricamento punteggi {provider} ({fetched} / {total})"
 }

@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Kapak dosyası seç",
   "library.sideload.preview.url_action": "Görsel URL'si veya yolu yapıştır",
   "library.sideload.quick_import": "Hızlı içe aktar",
-  "library.sideload.scan_folder_chip": "Klasörü tara"
+  "library.sideload.scan_folder_chip": "Klasörü tara",
+  "library.list.score": "Puan",
+  "library.sort.score_provider.label": "Puan kaynağı",
+  "library.sort.score_provider.any": "Herhangi biri",
+  "library.sort.score_with_provider": "Puan ({provider})",
+  "library.scores.load_banner_one": "Eksik {provider} puanlarını yükle (1 oyun)",
+  "library.scores.load_banner_other": "Eksik {provider} puanlarını yükle ({count} oyun)",
+  "library.scores.load_banner_other_estimated": "Eksik {provider} puanlarını yükle ({count} oyun, ~{minutes} dk)",
+  "library.scores.load_button": "Puanları yükle",
+  "library.scores.loading_progress": "{provider} puanları yükleniyor ({fetched} / {total})"
 }

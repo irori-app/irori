@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Выбрать файл обложки",
   "library.sideload.preview.url_action": "Вставить URL изображения или путь",
   "library.sideload.quick_import": "Быстрый импорт",
-  "library.sideload.scan_folder_chip": "Сканировать папку"
+  "library.sideload.scan_folder_chip": "Сканировать папку",
+  "library.list.score": "Оценка",
+  "library.sort.score_provider.label": "Источник оценок",
+  "library.sort.score_provider.any": "Любой",
+  "library.sort.score_with_provider": "Оценка ({provider})",
+  "library.scores.load_banner_one": "Загрузить отсутствующие оценки {provider} (1 игра)",
+  "library.scores.load_banner_other": "Загрузить отсутствующие оценки {provider} ({count} игр)",
+  "library.scores.load_banner_other_estimated": "Загрузить отсутствующие оценки {provider} ({count} игр, ~{minutes} мин)",
+  "library.scores.load_button": "Загрузить оценки",
+  "library.scores.loading_progress": "Загрузка оценок {provider} ({fetched} / {total})"
 }

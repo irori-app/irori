@@ -7,14 +7,17 @@
 //! here, and the user's own game modes (`GameOverrides::game_modes`) win
 //! over everything learned.
 
-use std::collections::HashMap;
+mod review_scores;
+pub use review_scores::{ScoreFetchProgress, ScoreFetchReport};
+
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use irori_core::{
-    AgeRating, ControllerSupport, GameId, GameInfo, GameMode, Paths, age_rating, game_mode,
-    json_store,
+    AgeRating, ControllerSupport, GameId, GameInfo, GameMode, Paths, ReviewScores, age_rating,
+    game_mode, json_store,
 };
 use irori_extras::wiki::{self, StoreIds, WikiInfo};
 use parking_lot::RwLock;
@@ -48,6 +51,9 @@ pub struct Learned {
     /// (Steam's Metacritic, IGDB), for games whose store gives none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub score: Option<u8>,
+    /// Provider-specific critic review scores (Metacritic, OpenCritic, IGDB).
+    #[serde(default, skip_serializing_if = "ReviewScores::is_empty")]
+    pub scores: ReviewScores,
     /// How a controller plays it, from the store page.
     #[serde(
         default,
@@ -71,6 +77,8 @@ pub struct StoreFactsService {
     /// The main-story times of `known` alone, so rules read one number per
     /// game instead of a whole wiki entry.
     hltb: RwLock<HltbTimes>,
+    /// Game keys whose local disk caches have already been harvested this session.
+    harvested: RwLock<HashSet<String>>,
 }
 
 fn hltb_of(known: &HashMap<String, Learned>) -> HashMap<String, u32> {
@@ -116,6 +124,7 @@ impl StoreFactsService {
         Self {
             known: RwLock::new(known),
             hltb: RwLock::new(hltb),
+            harvested: RwLock::new(HashSet::new()),
         }
     }
 
@@ -154,6 +163,7 @@ impl StoreFactsService {
         if game.rating.is_none() {
             game.rating = learned.score;
         }
+        game.scores.fill_missing(learned.scores);
         if game.controller_support.is_none() {
             game.controller_support = learned.controller.or(learned.wiki_controller);
         }
@@ -199,8 +209,17 @@ impl StoreFactsService {
     fn learn_store_page(&self, key: String, info: &irori_core::ExtraInfo) -> bool {
         let (ratings, modes) = (&info.age_ratings, &info.game_modes);
         let score = info.score.as_ref().map(|s| s.score);
+        let mut scores = info.scores;
+        if let Some(critic) = &info.score {
+            scores.set_source(&critic.source, critic.score);
+        }
         let controller = info.controller_support;
-        if ratings.is_empty() && modes.is_empty() && score.is_none() && controller.is_none() {
+        if ratings.is_empty()
+            && modes.is_empty()
+            && score.is_none()
+            && scores.is_empty()
+            && controller.is_none()
+        {
             return false;
         }
         self.learn(key, |l| {
@@ -213,6 +232,7 @@ impl StoreFactsService {
             if score.is_some() {
                 l.score = score;
             }
+            l.scores.update_from(scores);
             if controller.is_some() {
                 l.controller = controller;
             }
@@ -230,14 +250,16 @@ impl StoreFactsService {
         self.learn(key, |l| l.hltb_main_hours = hours)
     }
 
-    /// Remember the game modes and controller support PCGamingWiki names.
+    /// Remember the game modes, controller support, and review scores
+    /// PCGamingWiki names.
     fn learn_wiki(
         &self,
         key: String,
         modes: &[GameMode],
         controller: Option<ControllerSupport>,
+        scores: ReviewScores,
     ) -> bool {
-        if modes.is_empty() && controller.is_none() {
+        if modes.is_empty() && controller.is_none() && scores.is_empty() {
             return false;
         }
         self.learn(key, |l| {
@@ -247,7 +269,40 @@ impl StoreFactsService {
             if controller.is_some() {
                 l.wiki_controller = controller;
             }
+            l.scores.update_from(scores);
         })
+    }
+
+    /// Merge a batch of provider scores in a single atomic disk write.
+    /// Returns how many games gained or updated at least one provider score.
+    pub(super) fn learn_scores_batch(&self, updates: Vec<(String, ReviewScores)>) -> usize {
+        if updates.is_empty() {
+            return 0;
+        }
+        let mut changed = 0usize;
+        let snapshot = {
+            let mut known = self.known.write();
+            for (key, scores) in updates {
+                if scores.is_empty() {
+                    continue;
+                }
+                let before = known.get(&key).cloned().unwrap_or_default();
+                let mut after = before.clone();
+                after.scores.update_from(scores);
+                if after != before {
+                    known.insert(key, after);
+                    changed += 1;
+                }
+            }
+            if changed == 0 {
+                return 0;
+            }
+            known.clone()
+        };
+        if let Err(e) = json_store::write(&file(), &snapshot) {
+            tracing::warn!("saving review scores to store facts: {e:#}");
+        }
+        changed
     }
 }
 
@@ -325,9 +380,14 @@ impl Backend {
                 _ => ControllerSupport::Partial,
             })
         });
+        let scores = info
+            .pcgamingwiki
+            .as_ref()
+            .map(review_scores::scores_from_pcgamingwiki)
+            .unwrap_or_default();
         let learned_modes = self
             .store_facts
-            .learn_wiki(game.id().key(), modes, controller);
+            .learn_wiki(game.id().key(), modes, controller, scores);
         let main_story = info.howlongtobeat.as_ref().map(|h| h.main_story);
         let no_match = chosen.trim() == "none";
         let learned_hltb = self
@@ -441,6 +501,7 @@ mod tests {
         StoreFactsService {
             known: RwLock::new(HashMap::new()),
             hltb: RwLock::new(HltbTimes::default()),
+            harvested: RwLock::new(HashSet::new()),
         }
     }
 
@@ -459,7 +520,12 @@ mod tests {
         assert!(!service.learn_hltb(key.clone(), Some(12), false));
         assert_eq!(service.hltb_times().revision, 1);
         // Other facts leave the times' revision alone.
-        assert!(service.learn_wiki(key.clone(), &[GameMode::Single], None));
+        assert!(service.learn_wiki(
+            key.clone(),
+            &[GameMode::Single],
+            None,
+            ReviewScores::default()
+        ));
         assert_eq!(service.hltb_times().revision, 1);
         // Choosing no match forgets the time.
         assert!(service.learn_hltb(key.clone(), None, true));
@@ -485,7 +551,12 @@ mod tests {
             app_name: "7".into(),
             ..Default::default()
         };
-        assert!(service.learn_wiki(key.clone(), &[], Some(ControllerSupport::Partial)));
+        assert!(service.learn_wiki(
+            key.clone(),
+            &[],
+            Some(ControllerSupport::Partial),
+            ReviewScores::default()
+        ));
         let mut g = game();
         service.complete(&mut g);
         assert_eq!(g.controller_support, Some(ControllerSupport::Partial));
@@ -573,8 +644,18 @@ mod tests {
             app_name: "1".into(),
             ..Default::default()
         };
-        assert!(service.learn_wiki(key.clone(), &[GameMode::Online, GameMode::Single], None));
-        assert!(!service.learn_wiki(key.clone(), &[GameMode::Single, GameMode::Online], None));
+        assert!(service.learn_wiki(
+            key.clone(),
+            &[GameMode::Online, GameMode::Single],
+            None,
+            ReviewScores::default()
+        ));
+        assert!(!service.learn_wiki(
+            key.clone(),
+            &[GameMode::Single, GameMode::Online],
+            None,
+            ReviewScores::default()
+        ));
         let mut g = game();
         service.complete(&mut g);
         assert_eq!(g.game_modes, [GameMode::Single, GameMode::Online]);

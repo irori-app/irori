@@ -78,6 +78,9 @@ pub struct GameInfo {
     /// Aggregated review score, 0–100: GOG's GamesDB, else a critics'
     /// score learned from the store page (Steam's Metacritic, IGDB).
     pub rating: Option<u8>,
+    /// Provider-specific critic review scores (Metacritic, OpenCritic, IGDB).
+    #[serde(default, skip_serializing_if = "crate::ReviewScores::is_empty")]
+    pub scores: crate::ReviewScores,
     /// Age ratings the store's library data carries (Amazon, Epic), plus
     /// those services learned from the game's store page.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -429,6 +432,9 @@ pub struct ExtraInfo {
     /// (Steam's Metacritic, IGDB's critics' rating).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub score: Option<CriticScore>,
+    /// Provider-specific critic review scores collected from store pages or IGDB.
+    #[serde(default, skip_serializing_if = "crate::ReviewScores::is_empty")]
+    pub scores: crate::ReviewScores,
 }
 
 /// A critics' score, 0–100, and who gives it.

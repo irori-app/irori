@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "選擇封面檔案",
   "library.sideload.preview.url_action": "貼上圖片網址或路徑",
   "library.sideload.quick_import": "快速匯入",
-  "library.sideload.scan_folder_chip": "掃描資料夾"
+  "library.sideload.scan_folder_chip": "掃描資料夾",
+  "library.list.score": "評分",
+  "library.sort.score_provider.label": "評分來源",
+  "library.sort.score_provider.any": "任意",
+  "library.sort.score_with_provider": "評分 ({provider})",
+  "library.scores.load_banner_one": "載入缺少的 {provider} 評分 (1 款遊戲)",
+  "library.scores.load_banner_other": "載入缺少的 {provider} 評分 ({count} 款遊戲)",
+  "library.scores.load_banner_other_estimated": "載入缺少的 {provider} 評分 ({count} 款遊戲，約 {minutes} 分鐘)",
+  "library.scores.load_button": "載入評分",
+  "library.scores.loading_progress": "正在載入 {provider} 評分 ({fetched} / {total})"
 }

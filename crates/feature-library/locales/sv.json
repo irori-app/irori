@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Välj omslagsfil",
   "library.sideload.preview.url_action": "Klistra in bild-URL eller sökväg",
   "library.sideload.quick_import": "Snabbimport",
-  "library.sideload.scan_folder_chip": "Skanna mapp"
+  "library.sideload.scan_folder_chip": "Skanna mapp",
+  "library.list.score": "Betyg",
+  "library.sort.score_provider.label": "Betygskälla",
+  "library.sort.score_provider.any": "Valfri",
+  "library.sort.score_with_provider": "Betyg ({provider})",
+  "library.scores.load_banner_one": "Hämta saknade {provider}-betyg (1 spel)",
+  "library.scores.load_banner_other": "Hämta saknade {provider}-betyg ({count} spel)",
+  "library.scores.load_banner_other_estimated": "Hämta saknade {provider}-betyg ({count} spel, ~{minutes} min)",
+  "library.scores.load_button": "Hämta betyg",
+  "library.scores.loading_progress": "Hämtar {provider}-betyg ({fetched} / {total})"
 }

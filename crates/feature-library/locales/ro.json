@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Alege fișierul de copertă",
   "library.sideload.preview.url_action": "Lipește URL-ul sau calea imaginii",
   "library.sideload.quick_import": "Import rapid",
-  "library.sideload.scan_folder_chip": "Scanează dosarul"
+  "library.sideload.scan_folder_chip": "Scanează dosarul",
+  "library.list.score": "Scor",
+  "library.sort.score_provider.label": "Sursă scor",
+  "library.sort.score_provider.any": "Oricare",
+  "library.sort.score_with_provider": "Scor ({provider})",
+  "library.scores.load_banner_one": "Încarcă scorurile {provider} lipsă (1 joc)",
+  "library.scores.load_banner_other": "Încarcă scorurile {provider} lipsă ({count} jocuri)",
+  "library.scores.load_banner_other_estimated": "Încarcă scorurile {provider} lipsă ({count} jocuri, ~{minutes} min)",
+  "library.scores.load_button": "Încarcă scoruri",
+  "library.scores.loading_progress": "Se încarcă scorurile {provider} ({fetched} / {total})"
 }

@@ -1385,5 +1385,14 @@
   "library.sideload.preview.upload_cover": "Вибрати файл обкладинки",
   "library.sideload.preview.url_action": "Вставити URL або шлях до зображення",
   "library.sideload.quick_import": "Швидкий імпорт",
-  "library.sideload.scan_folder_chip": "Сканувати теку"
+  "library.sideload.scan_folder_chip": "Сканувати теку",
+  "library.list.score": "Оцінка",
+  "library.sort.score_provider.label": "Джерело оцінок",
+  "library.sort.score_provider.any": "Будь-яке",
+  "library.sort.score_with_provider": "Оцінка ({provider})",
+  "library.scores.load_banner_one": "Завантажити відсутні оцінки {provider} (1 гра)",
+  "library.scores.load_banner_other": "Завантажити відсутні оцінки {provider} ({count} ігор)",
+  "library.scores.load_banner_other_estimated": "Завантажити відсутні оцінки {provider} ({count} ігор, ~{minutes} хв)",
+  "library.scores.load_button": "Завантажити оцінки",
+  "library.scores.loading_progress": "Завантаження оцінок {provider} ({fetched} / {total})"
 }
