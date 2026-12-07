@@ -322,3 +322,80 @@ fn detects_proton_windows_builds_without_platform_override() {
             .windows_build
     );
 }
+
+#[test]
+fn discovers_games_from_config_libraryfolders_and_case_insensitive_manifests() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("C_Steam");
+    let drive_d = dir.path().join("D_SteamLibrary");
+    let drive_e = dir.path().join("E_SteamLibrary");
+    let drive_f = dir.path().join("F_LegacyLibrary");
+    std::fs::create_dir_all(steam.join("config")).unwrap();
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    for lib in [&drive_d, &drive_e, &drive_f] {
+        std::fs::create_dir_all(lib.join("steamapps")).unwrap();
+    }
+
+    let escaped = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+    // Only `config/libraryfolders.vdf` lists D: and E:; `steamapps/libraryfolders.vdf` is absent.
+    std::fs::write(
+        steam.join("config/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\"\n{{\n\t\"0\" {{ \"path\" \"{}\" }}\n\t\"1\" {{ \"path\" \"{}\" }}\n\t\"2\" {{ \"path\" \"{}\" }}\n}}\n",
+            escaped(&steam),
+            escaped(&drive_d),
+            escaped(&drive_e),
+        ),
+    )
+    .unwrap();
+    // Legacy `config/config.vdf` lists F:.
+    std::fs::write(
+        steam.join("config/config.vdf"),
+        format!(
+            "\"InstallConfigStore\" {{ \"Software\" {{ \"Valve\" {{ \"Steam\" {{ \"BaseInstallFolder_1\" \"{}\" }} }} }} }}",
+            escaped(&drive_f),
+        ),
+    )
+    .unwrap();
+
+    // Case-insensitive manifest filename on D:, standard on E: and F:.
+    std::fs::write(
+        drive_d.join("steamapps/AppManifest_620.ACF"),
+        manifest("620", "Portal 2", "Portal 2", 4),
+    )
+    .unwrap();
+    std::fs::write(
+        drive_e.join("steamapps/appmanifest_400.acf"),
+        manifest("400", "Portal", "Portal", 4),
+    )
+    .unwrap();
+    std::fs::write(
+        drive_f.join("steamapps/appmanifest_70.acf"),
+        manifest("70", "Half-Life", "Half-Life", 4),
+    )
+    .unwrap();
+
+    let installs = [steam.clone()];
+    assert_eq!(
+        libraries(&installs),
+        vec![steam, drive_d.clone(), drive_e.clone(), drive_f.clone()]
+    );
+
+    let apps = installed_apps(&installs);
+    let found: Vec<(&str, &Path)> = apps
+        .iter()
+        .map(|a| (a.app_id.as_str(), a.install_path.as_path()))
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            ("400", drive_e.join("steamapps/common/Portal").as_path()),
+            ("620", drive_d.join("steamapps/common/Portal 2").as_path()),
+            ("70", drive_f.join("steamapps/common/Half-Life").as_path()),
+        ]
+    );
+    assert_eq!(
+        apps[1].manifest,
+        drive_d.join("steamapps/AppManifest_620.ACF")
+    );
+}

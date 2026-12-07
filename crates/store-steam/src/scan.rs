@@ -236,31 +236,36 @@ pub(crate) fn steam_installs(steam_dir: &Path, home: &Path) -> Vec<PathBuf> {
         installs.extend(
             irori_core::platform::linux_steam_dirs(home)
                 .into_iter()
-                .filter(|d| d.join("steamapps/libraryfolders.vdf").is_file()),
+                .filter(|d| {
+                    d.join("config/libraryfolders.vdf").is_file()
+                        || d.join("steamapps/libraryfolders.vdf").is_file()
+                }),
         );
     }
     installs
 }
 
 /// Each Steam install of `installs` plus every library in its
-/// `steamapps/libraryfolders.vdf`, in that order, existing ones only,
-/// without duplicates (`~/.steam/steam` is usually a link to
-/// `~/.local/share/Steam`).
+/// `config/libraryfolders.vdf`, `steamapps/libraryfolders.vdf`, and legacy
+/// `config/config.vdf`, in that order, existing ones only, without duplicates
+/// (`~/.steam/steam` is usually a link to `~/.local/share/Steam`).
 pub(crate) fn libraries(installs: &[PathBuf]) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     for steam_dir in installs {
         candidates.push(steam_dir.clone());
-        let list = steam_dir.join("steamapps").join("libraryfolders.vdf");
-        if let Ok(text) = std::fs::read_to_string(&list) {
-            candidates.extend(vdf::library_folders(&vdf::parse(&text)));
-        }
+        candidates.extend(vdf::configured_library_folders(steam_dir));
     }
     let mut seen = HashSet::new();
     candidates
         .into_iter()
         .filter(|p| p.join("steamapps").is_dir())
-        .filter(|p| seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())))
+        .filter(|p| seen.insert(vdf::library_dedup_key(p)))
         .collect()
+}
+
+fn is_app_manifest_filename(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("appmanifest_") && lower.ends_with(".acf")
 }
 
 /// Every game installed in the Steam libraries of `installs`, sorted by app
@@ -276,14 +281,15 @@ pub(crate) fn installed_apps(installs: &[PathBuf]) -> Vec<InstalledApp> {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if !(name.starts_with("appmanifest_") && name.ends_with(".acf")) {
+            if !is_app_manifest_filename(&name) {
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(entry.path()) else {
                 tracing::debug!("unreadable Steam manifest {}", entry.path().display());
                 continue;
             };
-            if let Some(app) = parse_manifest(&text, &library) {
+            if let Some(mut app) = parse_manifest(&text, &library) {
+                app.manifest = entry.path();
                 match apps.get(&app.app_id) {
                     Some(kept) if kept.install_path.is_dir() || !app.install_path.is_dir() => {}
                     _ => {
