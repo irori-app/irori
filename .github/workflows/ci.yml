@@ -27,6 +27,7 @@ jobs:
       packaging_changed: ${{ steps.filter.outputs.packaging_changed }}
       cargo_scope_args: ${{ steps.filter.outputs.cargo_scope_args }}
       has_lib_targets: ${{ steps.filter.outputs.has_lib_targets }}
+      nix_changed: ${{ steps.filter.outputs.nix_changed }}
     steps:
       - name: Checkout git history for path classification
         if: github.event_name == 'pull_request' || github.event_name == 'push'
@@ -45,10 +46,12 @@ jobs:
             echo "packaging_changed=true" >> "$GITHUB_OUTPUT"
             echo "cargo_scope_args=--workspace" >> "$GITHUB_OUTPUT"
             echo "has_lib_targets=true" >> "$GITHUB_OUTPUT"
+            echo "nix_changed=true" >> "$GITHUB_OUTPUT"
             echo "code_changed=true"
             echo "packaging_changed=true"
             echo "cargo_scope_args=--workspace"
             echo "has_lib_targets=true"
+            echo "nix_changed=true"
           else
             python3 .github/scripts/ci_changes.py
           fi
@@ -61,10 +64,21 @@ jobs:
         if: needs.changes.outputs.code_changed != 'true'
         run: |
           echo "Docs/governance-only change: skipping rustfmt and cargo-deny audit."
-      - if: needs.changes.outputs.code_changed == 'true'
+      - if: needs.changes.outputs.code_changed == 'true' || needs.changes.outputs.nix_changed == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - if: needs.changes.outputs.nix_changed == 'true'
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Nix format and lint
+        if: needs.changes.outputs.nix_changed == 'true'
+        run: |
+          nix shell nixpkgs#nixfmt nixpkgs#deadnix nixpkgs#statix -c sh -euc '
+            nixfmt --check flake.nix nix/*.nix
+            deadnix --fail flake.nix nix/
+            statix check flake.nix
+            statix check nix/
+          '
       - if: needs.changes.outputs.code_changed == 'true'
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
@@ -77,6 +91,36 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2
         with:
           command: check advisories licenses bans sources
+
+  nix:
+    needs: [changes]
+    # Builds the flake from source: on PRs only when Nix files or Cargo manifests change.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - name: Skip Nix build when no Nix inputs changed
+        if: needs.changes.outputs.nix_changed != 'true'
+        run: |
+          echo "No flake, nix/ or Cargo manifest change: skipping the Nix build."
+      - if: needs.changes.outputs.nix_changed == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - if: needs.changes.outputs.nix_changed == 'true'
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Evaluate the flake for every system
+        if: needs.changes.outputs.nix_changed == 'true' && matrix.os == 'ubuntu-24.04'
+        run: nix flake check --no-build --all-systems
+      - name: Build the default package
+        if: needs.changes.outputs.nix_changed == 'true'
+        run: nix build --print-build-logs .#default
+      - name: Check the dev shell
+        if: needs.changes.outputs.nix_changed == 'true'
+        run: nix develop --command cargo --version
 
   check:
     needs: [changes]

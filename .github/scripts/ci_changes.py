@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Classify whether a pull request or push requires Rust/packaging CI.
 
-Outputs ``code_changed=true|false`` and ``packaging_changed=true|false`` to
-``$GITHUB_OUTPUT`` (and stdout) so ``.github/workflows/ci.yml`` can skip heavy
-native Rust builds on docs, skills, issue template, PR script, and website-only
-changes while still reporting every required Ruleset check green, and only run
-full archive packaging/install smoke steps on PRs that touch packaging inputs.
+Outputs ``code_changed=true|false``, ``packaging_changed=true|false`` and
+``nix_changed=true|false`` to ``$GITHUB_OUTPUT`` (and stdout) so
+``.github/workflows/ci.yml`` can skip heavy native Rust builds on docs, skills,
+issue template, PR script, website, and Nix-only changes while still reporting
+every required Ruleset check green, only run full archive packaging/install
+smoke steps on PRs that touch packaging inputs, and only build the Nix flake on
+PRs that touch the flake or the Cargo manifests it builds from.
 """
 
 from __future__ import annotations
@@ -61,6 +63,21 @@ PACKAGING_PREFIXES = (
     ".github/actions/",
 )
 
+# Nix flake files: they get the `nix` job instead of the Rust matrix.
+NIX_ONLY_EXACT = frozenset({
+    "flake.nix",
+    "flake.lock",
+    ".github/workflows/update-flake-lock.yml",
+})
+
+NIX_ONLY_PREFIXES = ("nix/",)
+
+# Cargo manifests the flake builds from: they can add system libraries.
+NIX_INPUT_EXACT = frozenset({
+    "Cargo.toml",
+    "Cargo.lock",
+})
+
 
 def _normalize_path(raw_path: str) -> str | None:
     path = raw_path.strip().replace("\\", "/")
@@ -89,13 +106,41 @@ def is_packaging_path(raw_path: str) -> bool:
     return any(path.startswith(prefix) for prefix in PACKAGING_PREFIXES)
 
 
+def is_nix_only_path(raw_path: str) -> bool:
+    """Return True for Nix flake files that only the `nix` job checks."""
+    path = _normalize_path(raw_path)
+    if path is None:
+        return False
+    if path in NIX_ONLY_EXACT:
+        return True
+    return any(path.startswith(prefix) for prefix in NIX_ONLY_PREFIXES)
+
+
+def is_nix_path(raw_path: str) -> bool:
+    """Return True for paths that can break the Nix flake build."""
+    path = _normalize_path(raw_path)
+    if path is None:
+        return True
+    if is_nix_only_path(path) or path in NIX_INPUT_EXACT:
+        return True
+    return path.startswith("crates/") and path.endswith("/Cargo.toml")
+
+
 def needs_code_ci(changed_paths: Iterable[str]) -> bool:
-    """Return True unless every changed path is a verified docs/governance path."""
+    """Return True unless every changed path is a verified docs/governance or Nix-only path."""
     paths = [p.strip() for p in changed_paths if p.strip()]
     if not paths:
         # Fail safe when no file list is available (for example non-PR triggers).
         return True
-    return any(not is_docs_only_path(p) for p in paths)
+    return any(not (is_docs_only_path(p) or is_nix_only_path(p)) for p in paths)
+
+
+def needs_nix_ci(changed_paths: Iterable[str]) -> bool:
+    """Return True when any changed path touches the flake or the Cargo manifests it builds from."""
+    paths = [p.strip() for p in changed_paths if p.strip()]
+    if not paths:
+        return True
+    return any(is_nix_path(p) for p in paths)
 
 
 def needs_packaging_ci(changed_paths: Iterable[str]) -> bool:
@@ -137,11 +182,13 @@ def main(argv: list[str]) -> int:
     ):
         changed = True
         packaging_changed = True
+        nix_changed = True
     else:
         try:
             paths = git_changed_paths(args.base_sha, args.head_sha, event=args.event)
             changed = needs_code_ci(paths)
             packaging_changed = needs_packaging_ci(paths)
+            nix_changed = needs_nix_ci(paths)
             if changed:
                 cargo_scope_args, affected = compute_cargo_scope(
                     args.root.resolve(),
@@ -160,16 +207,19 @@ def main(argv: list[str]) -> int:
             )
             changed = True
             packaging_changed = True
+            nix_changed = True
             cargo_scope_args = "--workspace"
             has_lib_targets = True
 
     code_val = "true" if changed else "false"
     pkg_val = "true" if packaging_changed else "false"
     lib_val = "true" if has_lib_targets else "false"
+    nix_val = "true" if nix_changed else "false"
     print(f"code_changed={code_val}")
     print(f"packaging_changed={pkg_val}")
     print(f"cargo_scope_args={cargo_scope_args}")
     print(f"has_lib_targets={lib_val}")
+    print(f"nix_changed={nix_val}")
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output:
         with open(github_output, "a", encoding="utf-8") as fh:
@@ -177,6 +227,7 @@ def main(argv: list[str]) -> int:
             fh.write(f"packaging_changed={pkg_val}\n")
             fh.write(f"cargo_scope_args={cargo_scope_args}\n")
             fh.write(f"has_lib_targets={lib_val}\n")
+            fh.write(f"nix_changed={nix_val}\n")
     return 0
 
 
