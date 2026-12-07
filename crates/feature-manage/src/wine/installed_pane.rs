@@ -27,9 +27,9 @@ use irori_ui::wine_installs::{cancel_install, release_key, start_install};
 use super::installed::{OriginFilter, WineOrigin, kind_label, shorten_home};
 use super::ui::{
     PillTone, capsule_card, choice_pill, eid, ellipsis_menu, muted_color, muted_xs, pane_shell,
-    pill, section_heading, view_menu_item,
+    pill, render_op, section_heading, view_menu_item,
 };
-use super::{SystemState, WineManagerView, release_is_default, render_op};
+use super::{SystemState, WineManagerView, release_is_default};
 use crate::common::{backend_op, plain_tooltip};
 use crate::format;
 
@@ -55,7 +55,11 @@ impl WineManagerView {
         )
     }
 
-    pub(super) fn render_installed_pane(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_installed_pane(
+        &self,
+        inner_scroll: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (border, bg, radius) = {
             let t = cx.theme();
             (t.border, t.background, t.radius)
@@ -177,6 +181,7 @@ impl WineManagerView {
         pane_shell(
             "wine-installed-pane",
             "wine-installed-scroll",
+            inner_scroll,
             header,
             None,
             self.render_installed_body(&app, cx),
