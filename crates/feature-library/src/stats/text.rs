@@ -52,14 +52,14 @@ pub fn duration(seconds: u64) -> SharedString {
     crate::i18n::playtime(seconds / 60).into()
 }
 
-/// Whole hours, for big figures: "490 h"; under an hour, minutes.
+/// Whole hours, for big figures: "490 h", "1,234 h"; under an hour, minutes.
 pub fn hours(minutes: u64) -> SharedString {
     if minutes < 60 {
         return crate::i18n::playtime(minutes).into();
     }
     t_args(
         "library.playtime.hours",
-        &[("hours", &(minutes / 60).to_string())],
+        &[("hours", &irori_ui::i18n::format_int(minutes / 60))],
     )
 }
 
@@ -213,6 +213,7 @@ mod tests {
             "61 sessions"
         );
         assert_eq!(hours(29_400), "490 h");
+        assert_eq!(hours(1_234 * 60), "1,234 h");
         assert_eq!(duration(5 * 3600 + 120), "5 h 2 min");
     }
 }

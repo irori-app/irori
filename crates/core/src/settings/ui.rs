@@ -218,6 +218,10 @@ pub enum LibraryBackground {
     Picture,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Irori-only presentation preferences.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -332,6 +336,10 @@ pub struct UiPrefs {
     /// The star on favourites' covers (`coverFavourite`, on unless turned
     /// off).
     pub cover_favourite: bool,
+    /// Per-game playtime on library grid cards (`coverPlaytime`, on unless
+    /// turned off).
+    #[serde(default = "default_true")]
+    pub cover_playtime: bool,
     /// Covers to a row in the Focus view's column (`libraryFocusColumns`,
     /// 1 to 3); 0 fits as many as the window allows.
     pub library_focus_columns: u32,
@@ -542,6 +550,7 @@ impl Default for UiPrefs {
             cover_fit: CoverFit::Crop,
             cover_shape: CoverShape::Portrait,
             cover_favourite: true,
+            cover_playtime: true,
             library_focus_columns: 0,
             library_focus_cover_size: FocusCoverSize::Medium,
             library_focus_cover_caption: None,

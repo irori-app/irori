@@ -741,6 +741,25 @@ fn hover_caption_defaults_and_round_trip() {
 }
 
 #[test]
+fn cover_playtime_defaults_true_and_round_trips() {
+    assert!(UiPrefs::default().cover_playtime);
+    let from_empty: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert!(from_empty.cover_playtime);
+
+    let off = UiPrefs {
+        cover_playtime: false,
+        ..UiPrefs::default()
+    };
+    let value = serde_json::to_value(&off).unwrap();
+    assert_eq!(value["coverPlaytime"], Value::Bool(false));
+    let back: UiPrefs = serde_json::from_value(value).unwrap();
+    assert!(!back.cover_playtime);
+
+    let on: UiPrefs = serde_json::from_str(r#"{"coverPlaytime":true}"#).unwrap();
+    assert!(on.cover_playtime);
+}
+
+#[test]
 fn tray_icon_mode_maps_cleanly_to_persisted_flags() {
     use crate::HostPlatform;
 

@@ -1469,5 +1469,6 @@
   "library.look.tab.layout": "Layout",
   "library.look.tab.cards": "Cards",
   "library.look.tab.backdrop": "Backdrop",
-  "library.look.window_glass": "Window glass"
+  "library.look.window_glass": "Window glass",
+  "library.look.playtime": "Playtime"
 }
