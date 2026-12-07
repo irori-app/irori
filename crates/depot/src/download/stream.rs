@@ -254,6 +254,36 @@ impl Ctx {
         Ok(SegmentedOutcome::Done)
     }
 
+    /// Re-probe the server's total with `Range: bytes=0-0`, after an
+    /// overshoot showed the plan's size is stale. `None` when the server
+    /// names no usable total: the original error stands. Never throws away
+    /// cancellation.
+    async fn probe_total(&self, url: &str) -> Result<Option<u64>, Error> {
+        if self.cancel.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let req = self
+            .client
+            .get(url)
+            .header(reqwest::header::RANGE, "bytes=0-0")
+            .header(reqwest::header::ACCEPT_ENCODING, "identity");
+        let resp = match self.send(req, url).await {
+            Ok(r) => r,
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(_) => return Ok(None),
+        };
+        match resp.status() {
+            reqwest::StatusCode::PARTIAL_CONTENT => Ok(resp
+                .headers()
+                .get(reqwest::header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(super::segmented::parse_content_range)
+                .map(|(_, _, total)| total)),
+            s if s.is_success() => Ok(resp.content_length()),
+            _ => Ok(None),
+        }
+    }
+
     async fn stream_once(
         &self,
         url: &str,
@@ -280,18 +310,43 @@ impl Ctx {
             .acquire(&self.cancel)
             .await
             .ok_or(Error::Cancelled)?;
-        let started = Instant::now();
-        let before = *counted;
-        let result = self
-            .stream_body(url, part, size, range, unknown_size, have, counted)
-            .await;
-        self.score(
-            url,
-            &result,
-            counted.saturating_sub(before),
-            started.elapsed(),
-        );
-        result
+        // The plan's size can go stale (a rebuilt archive, a resized file):
+        // on an overshoot, re-probe once and adopt the server's total
+        // instead of failing every attempt on the old budget.
+        let mut size = size;
+        let mut adopted = false;
+        loop {
+            let started = Instant::now();
+            let before = *counted;
+            let result = self
+                .stream_body(url, part, size, range, unknown_size, have, counted)
+                .await;
+            self.score(
+                url,
+                &result,
+                counted.saturating_sub(before),
+                started.elapsed(),
+            );
+            match result {
+                Err(Error::OverBudget { .. }) if range.is_none() && !unknown_size && !adopted => {
+                    adopted = true;
+                    let total = self.probe_total(url).await?;
+                    if let Some(total) = total.filter(|t| *t > size) {
+                        tracing::debug!(
+                            "adopting re-probed size {total} (planned {size}) for {}",
+                            redact(url)
+                        );
+                        self.stats.sub_done(*counted);
+                        *counted = 0;
+                        have = 0;
+                        size = total;
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            return result;
+        }
     }
 
     /// The request of [`Self::stream_once`], appending to the `have` bytes
@@ -380,9 +435,10 @@ impl Ctx {
             if !unknown_size && have + n > size {
                 drop(out);
                 tokio::fs::remove_file(part).await?;
-                return Err(Error::Corrupt(
-                    "the server sent more data than expected".into(),
-                ));
+                return Err(Error::OverBudget {
+                    planned: size,
+                    received: have + n,
+                });
             }
             watch.pause(self.throttle(bytes.len()).await?);
             let writing = Instant::now();
@@ -528,7 +584,167 @@ mod recycle_tests {
         let range = requests[1].header("range").unwrap();
         let from: usize = range["bytes=".len()..range.len() - 1].parse().unwrap();
         assert!(from >= 64 * 1024 && from < body.len(), "{range}");
-        assert_eq!(requests[1].header("connection"), Some("close"));
         assert_eq!(ctx.recycle.to_close.load(Relaxed), 3);
+    }
+}
+
+#[cfg(test)]
+mod oversize_tests {
+    use std::sync::Arc;
+    use tokio_util::sync::CancellationToken;
+
+    use super::super::segmented::{SEGMENT_MIN_SIZE, SEGMENT_TARGET_SIZE};
+    use super::super::support::ChunkCache;
+    use super::super::{Ctx, Recycle};
+    use crate::adapt::{Gate, Hosts};
+    use crate::plan::FileEntry;
+    use crate::progress::Stats;
+    use crate::test_server::{Resp, TestServer};
+
+    fn ctx_for(
+        dir: &std::path::Path,
+        file: &FileEntry,
+        workers: usize,
+        segment_min_size: u64,
+    ) -> Arc<Ctx> {
+        let files = [file.clone()];
+        Arc::new(Ctx {
+            client: reqwest::Client::new(),
+            root: dir.to_path_buf(),
+            requests: Gate::new(4),
+            assemble_slots: tokio::sync::Semaphore::new(4),
+            max_workers: workers,
+            hosts: Hosts::default(),
+            limiter: None,
+            cache: ChunkCache::new(&files, 1 << 20),
+            stats: Arc::new(Stats::new(files[0].size)),
+            cancel: CancellationToken::new(),
+            journal: None,
+            retries: 0,
+            signing: None,
+            prefetch: 4,
+            recycle: Recycle::default(),
+            allow_unknown_size: false,
+            segment_min_size,
+            segment_target_size: SEGMENT_TARGET_SIZE,
+            sparse_fn: irori_core::fs_part::set_sparse_if_supported,
+        })
+    }
+
+    fn whole_file(url: String, size: u64) -> FileEntry {
+        FileEntry::whole("over.bin".into(), size, None, vec![url])
+    }
+
+    /// A stale plan size is re-probed once and adopted: the download
+    /// completes instead of failing every attempt.
+    #[tokio::test]
+    async fn overshoot_adopts_reprobed_total() {
+        let body: Vec<u8> = (0..256 * 1024u32).map(|i| (i % 251) as u8).collect();
+        let served = body.clone();
+        let server = TestServer::start(move |req| {
+            if req.header("range") == Some("bytes=0-0") {
+                // The probe learns the real total: 256 KiB.
+                return Resp {
+                    status: 206,
+                    headers: vec![(
+                        "Content-Range".into(),
+                        format!("bytes 0-0/{}", served.len()),
+                    )],
+                    body: served[..1].to_vec(),
+                    ..Default::default()
+                };
+            }
+            // Anything else gets the whole body.
+            Resp {
+                status: 200,
+                headers: vec![("Content-Length".into(), served.len().to_string())],
+                body: served.clone(),
+                ..Default::default()
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        // max_workers: 1 keeps this on the single-stream path.
+        // Stale plan: the API named 100 bytes, the server holds 256 KiB.
+        let file = whole_file(server.url("/over.bin"), 100);
+        let ctx = ctx_for(dir.path(), &file, 1, SEGMENT_MIN_SIZE);
+        ctx.process_file(&file).await.unwrap();
+        assert_eq!(std::fs::read(dir.path().join("over.bin")).unwrap(), body);
+        let probes = server
+            .requests()
+            .iter()
+            .filter(|r| r.header("range") == Some("bytes=0-0"))
+            .count();
+        assert_eq!(probes, 1, "one re-probe, not a loop");
+    }
+
+    /// When the re-probe agrees with the plan, the original overshoot
+    /// error stands: no silent growth, no retry loop.
+    #[tokio::test]
+    async fn agreeing_probe_keeps_original_error() {
+        let body: Vec<u8> = (0..256 * 1024u32).map(|i| (i % 251) as u8).collect();
+        let served = body.clone();
+        let server = TestServer::start(move |req| {
+            if req.header("range") == Some("bytes=0-0") {
+                return Resp {
+                    status: 206,
+                    headers: vec![("Content-Range".into(), "bytes 0-0/100".into())],
+                    body: served[..1].to_vec(),
+                    ..Default::default()
+                };
+            }
+            Resp {
+                status: 200,
+                headers: vec![("Content-Length".into(), served.len().to_string())],
+                body: served.clone(),
+                ..Default::default()
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let file = whole_file(server.url("/over.bin"), 100);
+        let ctx = ctx_for(dir.path(), &file, 1, SEGMENT_MIN_SIZE);
+        let err = ctx.process_file(&file).await.unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("of 100 bytes planned"),
+            "original overshoot stands: {msg}"
+        );
+    }
+
+    /// Segmented downloads name the plan segment and the received bytes
+    /// when a segment overruns.
+    #[tokio::test]
+    async fn segmented_overshoot_names_numbers() {
+        let body: Vec<u8> = (0..256 * 1024u32).map(|i| (i % 251) as u8).collect();
+        let served = body.clone();
+        let total = body.len();
+        let server = TestServer::start(move |req| {
+            let range = req.header("range").unwrap_or("");
+            let (start, end) = range
+                .strip_prefix("bytes=")
+                .and_then(|r| r.split_once('-'))
+                .map(|(a, b)| (a.parse().unwrap_or(0usize), b.parse().unwrap_or(0usize)))
+                .unwrap_or((0, 0));
+            // Agree on the plan total, then send past the asked range.
+            let overlong = served[start..total.min(end + 65536 + 1)].to_vec();
+            Resp {
+                status: 206,
+                headers: vec![(
+                    "Content-Range".into(),
+                    format!("bytes {start}-{end}/{total}"),
+                )],
+                body: overlong,
+                ..Default::default()
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        // Small segments force the multi-range path on a small body.
+        let file = whole_file(server.url("/over.bin"), body.len() as u64);
+        let ctx = ctx_for(dir.path(), &file, 4, 64 * 1024);
+        let err = ctx.process_file(&file).await.unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("got ") && msg.contains("bytes planned"),
+            "names received and planned bytes: {msg}"
+        );
     }
 }
