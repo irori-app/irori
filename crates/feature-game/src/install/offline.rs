@@ -26,7 +26,7 @@ use irori_ui::i18n::{t, t_args};
 use super::InstallSheet;
 use super::offline_detect::{
     DetectedInstall, OfflineRun, OfflineSnapshot, can_run_offline_installer_for,
-    detect_installed_folders, folder_display, folder_name, is_gog_linux_installer,
+    detect_installed_folders, folder_display, folder_name, native_installer_platform,
     target_exe_value, uses_target_exe_fallback,
 };
 use crate::ops::{notify_error, notify_success, pick_path};
@@ -126,8 +126,9 @@ impl InstallSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if is_gog_linux_installer(self.id.runner, &installer) {
-            self.enqueue_gog_linux_installer(installer, window, cx);
+        if let Some(platform) = native_installer_platform(self.id.runner, self.platform, &installer)
+        {
+            self.enqueue_native_installer(installer, platform, window, cx);
             return;
         }
         if InstallPlatform::Windows.needs_wine() {
@@ -222,9 +223,10 @@ impl InstallSheet {
         .detach();
     }
 
-    fn enqueue_gog_linux_installer(
+    fn enqueue_native_installer(
         &mut self,
         installer: PathBuf,
+        platform: InstallPlatform,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -239,7 +241,7 @@ impl InstallSheet {
         let (b, id, title) = (backend(cx), self.id.clone(), self.game.title.clone());
         let request = InstallRequest {
             path: dir.clone(),
-            platform: InstallPlatform::Linux,
+            platform,
             installer: Some(installer),
             account: self.account.clone(),
             ..Default::default()

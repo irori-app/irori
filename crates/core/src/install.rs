@@ -83,8 +83,8 @@ pub struct InstallRequest {
     pub branch: Option<String>,
     pub build: Option<String>,
     pub dependencies: Vec<String>,
-    /// Install from this offline installer on disk instead of downloading
-    /// (GOG; the installer's own platform applies).
+    /// Install from this offline installer or archive on disk instead of downloading
+    /// (GOG, ZOOM Platform, itch.io, and Recomp; the installer's own platform applies).
     pub installer: Option<PathBuf>,
     /// Account id to install with, when several accounts own the game (see
     /// [`Store::game_owners`](crate::Store::game_owners)); `None` picks the

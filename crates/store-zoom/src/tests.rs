@@ -543,3 +543,80 @@ async fn hides_user_and_games_while_disabled_and_shows_them_when_enabled() {
     assert_eq!(store.games().len(), 1);
     assert!(store.game("1").is_some());
 }
+
+#[tokio::test]
+async fn installs_native_linux_archive_offline_without_deleting_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let games_dir = dir.path().join("Games");
+    let archive_path = dir.path().join("downloads/first_game_linux.tar.gz");
+    std::fs::create_dir_all(archive_path.parent().unwrap()).unwrap();
+    make_tar_gz(
+        &archive_path,
+        &[
+            ("Game/start.sh", b"#!/bin/sh\necho hi\n", 0o644),
+            ("Game/data.pak", b"payload", 0o644),
+        ],
+    );
+
+    let layout = Layout {
+        config_dir: dir.path().join("config"),
+        cache_dir: dir.path().join("cache"),
+    };
+    let cache = LibraryCache {
+        fetched_at: 1,
+        games: vec![ZoomGame {
+            id: "1".into(),
+            slug: "first-game".into(),
+            name: "First Game".into(),
+            poster_url: String::new(),
+            description: String::new(),
+            store_url: String::new(),
+            operating_systems: vec!["linux".into(), "windows".into()],
+            developers: Vec::new(),
+            publishers: Vec::new(),
+        }],
+    };
+    irori_core::json_store::write(&layout.library_cache(), &cache).unwrap();
+
+    let app = Arc::new(AppSettings {
+        default_install_path: games_dir.to_string_lossy().into_owned(),
+        ..Default::default()
+    });
+    let settings: SettingsFn = Arc::new(move || app.clone());
+    let opts = ZoomOptions {
+        // Unreachable endpoint proves zero network calls occur during offline install.
+        api_base: "http://127.0.0.1:1".into(),
+        layout,
+        page_delay: Duration::from_millis(1),
+    };
+    let store = ZoomStore::with_options(EventBus::new(), settings, opts);
+    store.init().await.unwrap();
+
+    let req = InstallRequest {
+        path: games_dir.clone(),
+        platform: InstallPlatform::Linux,
+        installer: Some(archive_path.clone()),
+        ..Default::default()
+    };
+    let outcome = store
+        .install("1", &req, OpContext::detached())
+        .await
+        .unwrap();
+    assert_eq!(outcome, Outcome::Done);
+
+    let g1 = store.game("1").unwrap();
+    assert!(g1.is_installed);
+    let inst = g1.install.as_ref().unwrap();
+    let install_dir = games_dir.join("first-game");
+    assert_eq!(inst.platform, InstallPlatform::Linux);
+    assert_eq!(inst.install_path, install_dir.to_string_lossy());
+    assert_eq!(
+        Path::new(&inst.executable),
+        install_dir.join("Game/start.sh")
+    );
+    assert!(install_dir.join("Game/data.pak").is_file());
+    assert!(
+        archive_path.is_file(),
+        "original offline archive must remain untouched on disk"
+    );
+}

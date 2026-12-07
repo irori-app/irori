@@ -17,6 +17,7 @@ pub mod extract;
 mod install;
 pub mod launch;
 pub mod metadata;
+mod offline;
 pub mod records;
 pub mod rom_index;
 #[cfg(test)]
@@ -540,7 +541,7 @@ impl Store for RecompStore {
             let installed: Vec<(String, InstalledRecord)> = s
                 .installed
                 .iter()
-                .filter(|(_, r)| !r.pinned_version)
+                .filter(|(_, r)| !r.pinned_version && !r.tag.is_empty())
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
             (installed, s.catalog.clone())
@@ -596,7 +597,22 @@ impl Store for RecompStore {
                 .map(irori_core::paths::sanitize)
                 .unwrap_or_else(|| irori_core::paths::sanitize(app_name))
         };
-        let install_dir = request.path.join(folder);
+        let base = if request.path.as_os_str().is_empty() {
+            irori_core::paths::expand_home(&(self.settings)().install_folder(Runner::Recomp))
+        } else {
+            irori_core::paths::expand_home(&request.path.to_string_lossy())
+        };
+        let install_dir = base.join(folder);
+        if let Some(installer) = request.installer.as_deref() {
+            return Box::pin(self.run_offline_install(
+                app_name,
+                installer,
+                install_dir,
+                request.platform,
+                &ctx,
+            ))
+            .await;
+        }
         Box::pin(self.run_pipeline(
             app_name,
             install_dir,

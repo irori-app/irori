@@ -146,11 +146,11 @@ mod offline_tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
-    use irori_core::{GameId, InstallPlatform, Runner};
+    use irori_core::{GameId, HostPlatform, InstallPlatform, Runner};
 
     use super::super::offline_detect::{
         OfflineRun, OfflineSnapshot, can_run_offline_installer_for, detect_installed_folders,
-        folder_display, is_gog_linux_installer, target_exe_value, uses_target_exe_fallback,
+        folder_display, native_installer_platform_on, target_exe_value, uses_target_exe_fallback,
     };
 
     fn write_file(path: &Path, bytes: &[u8]) {
@@ -347,18 +347,214 @@ mod offline_tests {
     }
 
     #[test]
-    fn recognizes_gog_linux_shell_installers_off_windows() {
+    fn recognizes_native_linux_installers_and_leaves_windows_installers_for_wine() {
+        // GOG: Linux `.sh` installers unpack natively on non-Windows hosts; Windows `.exe` still uses Wine.
         assert_eq!(
-            is_gog_linux_installer(Runner::Gog, Path::new("/tmp/bioforge_1_0.sh")),
-            !cfg!(windows)
+            native_installer_platform_on(
+                HostPlatform::Linux,
+                Runner::Gog,
+                InstallPlatform::Windows,
+                Path::new("/tmp/bioforge_1_0.sh"),
+            ),
+            Some(InstallPlatform::Linux)
         );
-        assert!(!is_gog_linux_installer(
-            Runner::Gog,
-            Path::new("/tmp/setup_bioforge.exe")
-        ));
-        assert!(!is_gog_linux_installer(
-            Runner::Zoom,
-            Path::new("/tmp/zoom_game.sh")
-        ));
+        assert_eq!(
+            native_installer_platform_on(
+                HostPlatform::Mac,
+                Runner::Gog,
+                InstallPlatform::Windows,
+                Path::new("/tmp/bioforge_1_0.sh"),
+            ),
+            Some(InstallPlatform::Linux)
+        );
+        assert_eq!(
+            native_installer_platform_on(
+                HostPlatform::Windows,
+                Runner::Gog,
+                InstallPlatform::Linux,
+                Path::new("/tmp/bioforge_1_0.sh"),
+            ),
+            None
+        );
+        assert_eq!(
+            native_installer_platform_on(
+                HostPlatform::Linux,
+                Runner::Gog,
+                InstallPlatform::Linux,
+                Path::new("/tmp/setup_bioforge.exe"),
+            ),
+            None
+        );
+
+        // ZOOM Platform: Linux archives/scripts unpack natively regardless of sheet platform;
+        // `.zip`/`.7z`/`.rar` unpack natively when the sheet platform is Linux, not Windows.
+        for path in [
+            "/tmp/duke.tar.gz",
+            "/tmp/duke.tgz",
+            "/tmp/duke.tar.xz",
+            "/tmp/duke.tar.zst",
+            "/tmp/duke.tar.bz2",
+            "/tmp/duke.sh",
+            "/tmp/duke.run",
+            "/tmp/duke.AppImage",
+        ] {
+            assert_eq!(
+                native_installer_platform_on(
+                    HostPlatform::Linux,
+                    Runner::Zoom,
+                    InstallPlatform::Windows,
+                    Path::new(path),
+                ),
+                Some(InstallPlatform::Linux),
+                "expected Linux native install for {path}"
+            );
+        }
+        assert_eq!(
+            native_installer_platform_on(
+                HostPlatform::Linux,
+                Runner::Zoom,
+                InstallPlatform::Linux,
+                Path::new("/tmp/duke_linux.zip"),
+            ),
+            Some(InstallPlatform::Linux)
+        );
+        assert_eq!(
+            native_installer_platform_on(
+                HostPlatform::Linux,
+                Runner::Zoom,
+                InstallPlatform::Windows,
+                Path::new("/tmp/duke_win.zip"),
+            ),
+            None
+        );
+
+        // itch.io and Recomp: Linux archives, AppImages, and extensionless Linux binaries unpack natively.
+        for runner in [Runner::Itch, Runner::Recomp] {
+            assert_eq!(
+                native_installer_platform_on(
+                    HostPlatform::Linux,
+                    runner,
+                    InstallPlatform::Linux,
+                    Path::new("/tmp/game.zip"),
+                ),
+                Some(InstallPlatform::Linux)
+            );
+            assert_eq!(
+                native_installer_platform_on(
+                    HostPlatform::Linux,
+                    runner,
+                    InstallPlatform::Windows,
+                    Path::new("/tmp/game.tar.gz"),
+                ),
+                Some(InstallPlatform::Linux)
+            );
+            assert_eq!(
+                native_installer_platform_on(
+                    HostPlatform::Linux,
+                    runner,
+                    InstallPlatform::Windows,
+                    Path::new("/tmp/Game-x86_64.AppImage"),
+                ),
+                Some(InstallPlatform::Linux)
+            );
+            assert_eq!(
+                native_installer_platform_on(
+                    HostPlatform::Linux,
+                    runner,
+                    InstallPlatform::Linux,
+                    Path::new("/tmp/game.7z"),
+                ),
+                Some(InstallPlatform::Linux)
+            );
+            assert_eq!(
+                native_installer_platform_on(
+                    HostPlatform::Linux,
+                    runner,
+                    InstallPlatform::Linux,
+                    Path::new("/tmp/game.rar"),
+                ),
+                Some(InstallPlatform::Linux)
+            );
+            assert_eq!(
+                native_installer_platform_on(
+                    HostPlatform::Linux,
+                    runner,
+                    InstallPlatform::Linux,
+                    Path::new("/tmp/game_binary"),
+                ),
+                Some(InstallPlatform::Linux)
+            );
+            assert_eq!(
+                native_installer_platform_on(
+                    HostPlatform::Linux,
+                    runner,
+                    InstallPlatform::Windows,
+                    Path::new("/tmp/game_win.zip"),
+                ),
+                None
+            );
+        }
+
+        // Windows executables and installers always go through the Wine / Windows runner path.
+        for runner in [Runner::Gog, Runner::Zoom, Runner::Itch, Runner::Recomp] {
+            for file in [
+                "/tmp/setup.exe",
+                "/tmp/setup.MSI",
+                "/tmp/install.bat",
+                "/tmp/install.cmd",
+                "/tmp/setup.com",
+            ] {
+                assert_eq!(
+                    native_installer_platform_on(
+                        HostPlatform::Linux,
+                        runner,
+                        InstallPlatform::Linux,
+                        Path::new(file),
+                    ),
+                    None,
+                    "expected Wine path for {runner:?} {file}"
+                );
+            }
+        }
+
+        // macOS host with Mac sheet platform unpacks Mac bundles/archives natively.
+        assert_eq!(
+            native_installer_platform_on(
+                HostPlatform::Mac,
+                Runner::Zoom,
+                InstallPlatform::Mac,
+                Path::new("/tmp/game.dmg"),
+            ),
+            Some(InstallPlatform::Mac)
+        );
+        assert_eq!(
+            native_installer_platform_on(
+                HostPlatform::Mac,
+                Runner::Itch,
+                InstallPlatform::Mac,
+                Path::new("/tmp/game-mac.zip"),
+            ),
+            Some(InstallPlatform::Mac)
+        );
+
+        // Windows hosts and unsupported stores return None.
+        assert_eq!(
+            native_installer_platform_on(
+                HostPlatform::Windows,
+                Runner::Zoom,
+                InstallPlatform::Linux,
+                Path::new("/tmp/game.tar.gz"),
+            ),
+            None
+        );
+        assert_eq!(
+            native_installer_platform_on(
+                HostPlatform::Linux,
+                Runner::Legendary,
+                InstallPlatform::Linux,
+                Path::new("/tmp/game.tar.gz"),
+            ),
+            None
+        );
     }
 }
