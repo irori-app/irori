@@ -117,8 +117,9 @@ impl AccountsView {
     }
 
     pub(super) fn probe_importers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = models(cx).settings.read(cx).app.launcher_paths.clone();
         let task = irori_ui::run(cx, async move {
-            tokio::task::spawn_blocking(importers::probe_all)
+            tokio::task::spawn_blocking(move || importers::probe_all(&paths))
                 .await
                 .map_err(anyhow::Error::from)
         });
@@ -131,6 +132,96 @@ impl AccountsView {
             }
         })
         .detach();
+    }
+
+    /// Pick a custom data folder for an external launcher importer (e.g. a
+    /// portable install or config stored on another disk).
+    pub(super) fn pick_importer_folder(
+        &mut self,
+        launcher: ExternalLauncher,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(t_args(
+                "manage.importers.folder_prompt",
+                &[("launcher", launcher.display_name())],
+            )),
+        });
+        let b = backend(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(folder) = paths.into_iter().next() else {
+                return;
+            };
+            let validated = b
+                .spawn_blocking(move || launcher.validate_custom_folder(&folder))
+                .await
+                .ok()
+                .flatten();
+            let _ = this.update_in(cx, |this, window, cx| match validated {
+                Some(resolved) => {
+                    let id = launcher.id();
+                    let folder_str = resolved.to_string_lossy().into_owned();
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| {
+                            s.launcher_paths.set_for_id(id, Some(folder_str.clone()));
+                        });
+                    });
+                    notify_success(
+                        t_args(
+                            "manage.importers.folder_saved",
+                            &[("launcher", launcher.display_name())],
+                        ),
+                        window,
+                        cx,
+                    );
+                    this.probe_importers(window, cx);
+                }
+                None => {
+                    notify_error(
+                        t_args(
+                            "manage.importers.folder_invalid",
+                            &[("launcher", launcher.display_name())],
+                        ),
+                        &anyhow::anyhow!(""),
+                        window,
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Clear a custom data folder override for an external launcher, returning
+    /// to automatic detection.
+    pub(super) fn reset_importer_folder(
+        &mut self,
+        launcher: ExternalLauncher,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = launcher.id();
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| {
+                s.launcher_paths.set_for_id(id, None);
+            });
+        });
+        notify_success(
+            t_args(
+                "manage.importers.folder_reset",
+                &[("launcher", launcher.display_name())],
+            ),
+            window,
+            cx,
+        );
+        self.probe_importers(window, cx);
     }
 
     fn connected_runners_ordered(&self, priority: &[Runner]) -> Vec<Runner> {

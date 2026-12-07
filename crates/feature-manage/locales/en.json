@@ -1600,5 +1600,14 @@
   "manage.epic.egl.sync_again": "Sync again",
   "manage.epic.egl.synced": "Synced with the Epic Games Launcher",
   "manage.epic.egl.unlink": "Unlink",
-  "manage.epic.egl.unlinked": "Unlinked from the Epic Games Launcher"
+  "manage.epic.egl.unlinked": "Unlinked from the Epic Games Launcher",
+  "manage.onboarding.launcher.locate": "Locate another launcher…",
+  "manage.onboarding.launcher.locate_prompt": "Select another launcher’s data folder",
+  "manage.onboarding.launcher.located": "Found {launcher}. Ready to import.",
+  "manage.onboarding.launcher.locate_not_found": "No supported launcher data was found in that folder.",
+  "manage.importers.folder_prompt": "Select {launcher}’s data folder",
+  "manage.importers.folder_custom_source": "Custom data folder",
+  "manage.importers.folder_saved": "Saved custom folder for {launcher}.",
+  "manage.importers.folder_invalid": "That folder doesn’t look like a {launcher} data folder.",
+  "manage.importers.folder_reset": "Reset {launcher} to automatic detection."
 }

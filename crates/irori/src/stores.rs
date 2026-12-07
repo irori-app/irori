@@ -358,8 +358,12 @@ pub const HEROIC_IMPORTS: [(&str, ImportFn); 5] = [
 fn import_from_heroic(cx: &mut App) -> gpui_kit::Task<anyhow::Result<ImportSummary>> {
     let backend = irori_ui::backend(cx);
     irori_ui::run(cx, async move {
-        let dir = irori_core::paths::heroic_config_dir()
-            .ok_or_else(|| anyhow::anyhow!("No Heroic configuration was found"))?;
+        let custom = backend.settings.app().launcher_paths.heroic_path();
+        let dir = tokio::task::spawn_blocking(move || {
+            irori_core::paths::heroic_config_dir_with(custom.as_deref())
+        })
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("No Heroic configuration was found"))?;
         tracing::info!("importing from Heroic's folder {}", dir.display());
         let mut summary = ImportSummary::default();
         let imports = HEROIC_IMPORTS;

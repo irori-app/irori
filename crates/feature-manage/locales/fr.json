@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "Rétablir l’ordre par défaut des boutiques",
   "manage.accounts.priority.move_up": "Monter",
   "manage.accounts.priority.move_down": "Descendre",
-  "manage.accounts.priority.move_top": "Placer en premier"
+  "manage.accounts.priority.move_top": "Placer en premier",
+  "manage.onboarding.launcher.locate": "Localiser un autre lanceur…",
+  "manage.onboarding.launcher.locate_prompt": "Sélectionner le dossier de données d’un autre lanceur",
+  "manage.onboarding.launcher.located": "{launcher} trouvé. Prêt à importer.",
+  "manage.onboarding.launcher.locate_not_found": "Aucune donnée de lanceur pris en charge n’a été trouvée dans ce dossier.",
+  "manage.importers.folder_prompt": "Sélectionner le dossier de données de {launcher}",
+  "manage.importers.folder_custom_source": "Dossier de données personnalisé",
+  "manage.importers.folder_saved": "Dossier personnalisé enregistré pour {launcher}.",
+  "manage.importers.folder_invalid": "Ce dossier ne semble pas être un dossier de données de {launcher}.",
+  "manage.importers.folder_reset": "Détection automatique rétablie pour {launcher}."
 }

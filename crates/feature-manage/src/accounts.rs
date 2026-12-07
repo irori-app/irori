@@ -66,6 +66,7 @@ pub struct AccountsView {
     cards: Vec<StoreCard>,
     selected: Option<SourceSelection>,
     importers: HashMap<ExternalLauncher, ImporterProbe>,
+    launcher_paths: irori_core::LauncherPaths,
     importing: HashSet<ExternalLauncher>,
     hidden_open: bool,
     online: bool,
@@ -125,8 +126,13 @@ impl AccountsView {
         let mut subscriptions = vec![
             cx.observe(&m.accounts, |this, _, cx| this.rebuild(cx)),
             cx.observe(&m.library, |this, _, cx| this.rebuild(cx)),
-            cx.observe_in(&m.settings, window, |this, _, window, cx| {
+            cx.observe_in(&m.settings, window, |this, settings, window, cx| {
                 this.sync_xbox_market(window, cx);
+                let next_paths = settings.read(cx).app.launcher_paths.clone();
+                if next_paths != this.launcher_paths {
+                    this.launcher_paths = next_paths;
+                    this.probe_importers(window, cx);
+                }
                 this.rebuild(cx);
                 cx.notify();
             }),
@@ -150,6 +156,7 @@ impl AccountsView {
             cards: Vec::new(),
             selected: None,
             importers: HashMap::new(),
+            launcher_paths: m.settings.read(cx).app.launcher_paths.clone(),
             importing: HashSet::new(),
             hidden_open: false,
             online: true,

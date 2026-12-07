@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "Сбросить порядок магазинов по умолчанию",
   "manage.accounts.priority.move_up": "Переместить вверх",
   "manage.accounts.priority.move_down": "Переместить вниз",
-  "manage.accounts.priority.move_top": "Переместить наверх"
+  "manage.accounts.priority.move_top": "Переместить наверх",
+  "manage.onboarding.launcher.locate": "Указать другой лаунчер…",
+  "manage.onboarding.launcher.locate_prompt": "Выберите папку данных другого лаунчера",
+  "manage.onboarding.launcher.located": "Найден {launcher}. Готово к импорту.",
+  "manage.onboarding.launcher.locate_not_found": "В этой папке не найдены данные поддерживаемого лаунчера.",
+  "manage.importers.folder_prompt": "Выберите папку данных {launcher}",
+  "manage.importers.folder_custom_source": "Пользовательская папка данных",
+  "manage.importers.folder_saved": "Пользовательская папка для {launcher} сохранена.",
+  "manage.importers.folder_invalid": "Эта папка не похожа на папку данных {launcher}.",
+  "manage.importers.folder_reset": "Для {launcher} возвращено автоматическое обнаружение."
 }

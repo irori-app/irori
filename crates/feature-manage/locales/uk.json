@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "Скинути до стандартного порядку магазинів",
   "manage.accounts.priority.move_up": "Перемістити вгору",
   "manage.accounts.priority.move_down": "Перемістити вниз",
-  "manage.accounts.priority.move_top": "Перемістити на початок"
+  "manage.accounts.priority.move_top": "Перемістити на початок",
+  "manage.onboarding.launcher.locate": "Вказати інший лаунчер…",
+  "manage.onboarding.launcher.locate_prompt": "Виберіть теку даних іншого лаунчера",
+  "manage.onboarding.launcher.located": "Знайдено {launcher}. Готово до імпорту.",
+  "manage.onboarding.launcher.locate_not_found": "У цій теці не знайдено даних підтримуваного лаунчера.",
+  "manage.importers.folder_prompt": "Виберіть теку даних {launcher}",
+  "manage.importers.folder_custom_source": "Власна тека даних",
+  "manage.importers.folder_saved": "Власну теку для {launcher} збережено.",
+  "manage.importers.folder_invalid": "Ця тека не схожа на теку даних {launcher}.",
+  "manage.importers.folder_reset": "Для {launcher} відновлено автоматичне виявлення."
 }

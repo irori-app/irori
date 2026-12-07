@@ -69,7 +69,6 @@
   "crates/feature-settings/src/view.rs": 1379,
   "crates/gog/src/content.rs": 1165,
   "crates/gog/src/plan.rs": 986,
-  "crates/irori/src/lutris.rs": 852,
   "crates/irori/src/main.rs": 1018,
   "crates/irori/src/palette/mod.rs": 1481,
   "crates/irori/src/palette/view.rs": 1155,

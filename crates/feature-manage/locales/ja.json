@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "既定のストア順に戻す",
   "manage.accounts.priority.move_up": "上へ移動",
   "manage.accounts.priority.move_down": "下へ移動",
-  "manage.accounts.priority.move_top": "先頭へ移動"
+  "manage.accounts.priority.move_top": "先頭へ移動",
+  "manage.onboarding.launcher.locate": "別のランチャーを探す…",
+  "manage.onboarding.launcher.locate_prompt": "別のランチャーのデータフォルダーを選択",
+  "manage.onboarding.launcher.located": "{launcher} が見つかりました。インポートできます。",
+  "manage.onboarding.launcher.locate_not_found": "そのフォルダーに対応しているランチャーのデータが見つかりませんでした。",
+  "manage.importers.folder_prompt": "{launcher} のデータフォルダーを選択",
+  "manage.importers.folder_custom_source": "カスタムデータフォルダー",
+  "manage.importers.folder_saved": "{launcher} のカスタムフォルダーを保存しました。",
+  "manage.importers.folder_invalid": "そのフォルダーは {launcher} のデータフォルダーではないようです。",
+  "manage.importers.folder_reset": "{launcher} を自動検出に戻しました。"
 }

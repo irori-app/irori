@@ -7,7 +7,7 @@ use crate::Runner;
 
 use super::{
     AchievementToastPrefs, BackupPrefs, DEFAULT_ART_CACHE_LIMIT, DEFAULT_STEAM_TAG_LIMIT,
-    GameSettings, OverlayPrefs, ProtonCpuLevel, SunshinePrefs, SyncPrefs, UiPrefs,
+    GameSettings, LauncherPaths, OverlayPrefs, ProtonCpuLevel, SunshinePrefs, SyncPrefs, UiPrefs,
     WebDownloadPrefs,
 };
 
@@ -419,6 +419,9 @@ pub struct AppSettings {
     /// Other launchers whose new games Irori keeps importing. Irori-only.
     #[serde(rename = "iroriLauncherImports")]
     pub launcher_imports: LauncherImports,
+    /// User-selected custom folders for external launchers. Irori-only.
+    #[serde(rename = "iroriLauncherPaths", default)]
+    pub launcher_paths: LauncherPaths,
     /// Shortcuts of a Windows program take the program's own icon, before
     /// the store's art. Irori-only.
     #[serde(rename = "iroriShortcutIconFromExe")]
@@ -510,6 +513,7 @@ impl Default for AppSettings {
             add_start_menu_shortcuts: false,
             add_steam_shortcuts: false,
             launcher_imports: LauncherImports::default(),
+            launcher_paths: LauncherPaths::default(),
             shortcut_icon_from_exe: false,
             auto_update_games: false,
             check_for_updates_on_startup: true,

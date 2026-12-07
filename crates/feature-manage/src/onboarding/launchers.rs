@@ -1,4 +1,4 @@
-//! The other launchers Irori imports from (Lutris, Bottles, Faugus
+//! The other launchers Irori imports from (Heroic, Lutris, Bottles, Faugus
 //! Launcher, Playnite): which have data on this computer, and one import
 //! of each with its state, drawn the same way in onboarding, the empty
 //! library and Getting started. The imports themselves live in the shell
@@ -7,16 +7,25 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Icon, v_flex};
+use gpui_kit::component::tag::Tag;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, v_flex};
 use gpui_kit::{
-    AnyElement, App, IntoElement, ParentElement as _, SharedString, Styled as _, Task, div,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, Task, div,
 };
-use irori_ui::hooks::{self, LutrisSummary};
+use irori_core::LauncherPaths;
+use irori_extras::launchers_detect::{self, ExternalLauncherKind};
+use irori_ui::components::StoreLogo;
+use irori_ui::hooks::{self, ImportSummary, LutrisSummary};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::models;
+
+use super::import_summary_lines;
 
 /// A launcher Irori imports games from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Launcher {
+    Heroic,
     Lutris,
     Bottles,
     Faugus,
@@ -24,45 +33,57 @@ pub enum Launcher {
 }
 
 impl Launcher {
-    pub const ALL: [Launcher; 4] = [
-        Launcher::Lutris,
-        Launcher::Bottles,
-        Launcher::Faugus,
-        Launcher::Playnite,
-    ];
-
-    /// Its own name; never translated.
-    pub fn name(self) -> &'static str {
-        match self {
-            Launcher::Lutris => "Lutris",
-            Launcher::Bottles => "Bottles",
-            Launcher::Faugus => "Faugus Launcher",
-            Launcher::Playnite => "Playnite",
+    pub fn from_kind(kind: ExternalLauncherKind) -> Self {
+        match kind {
+            ExternalLauncherKind::Heroic => Launcher::Heroic,
+            ExternalLauncherKind::Lutris => Launcher::Lutris,
+            ExternalLauncherKind::Bottles => Launcher::Bottles,
+            ExternalLauncherKind::Faugus => Launcher::Faugus,
+            ExternalLauncherKind::Playnite => Launcher::Playnite,
         }
     }
 
-    fn id(self) -> &'static str {
+    pub fn to_kind(self) -> ExternalLauncherKind {
         match self {
-            Launcher::Lutris => "lutris",
-            Launcher::Bottles => "bottles",
-            Launcher::Faugus => "faugus",
-            Launcher::Playnite => "playnite",
+            Launcher::Heroic => ExternalLauncherKind::Heroic,
+            Launcher::Lutris => ExternalLauncherKind::Lutris,
+            Launcher::Bottles => ExternalLauncherKind::Bottles,
+            Launcher::Faugus => ExternalLauncherKind::Faugus,
+            Launcher::Playnite => ExternalLauncherKind::Playnite,
         }
+    }
+
+    /// Its own name; never translated.
+    pub fn name(self) -> &'static str {
+        self.to_kind().display_name()
+    }
+
+    pub(crate) fn id(self) -> &'static str {
+        self.to_kind().id()
     }
 
     /// Its mark where Irori has one, else the import icon.
     pub fn icon(self) -> Icon {
+        StoreLogo::of_importer(self.id())
+            .map(StoreLogo::icon)
+            .unwrap_or_else(|| Icon::new(IconName::Import))
+    }
+
+    /// Heading shown for this launcher in onboarding and Getting started.
+    pub fn title(self) -> SharedString {
         match self {
-            Launcher::Lutris => irori_ui::components::StoreLogo::Lutris.icon(),
-            Launcher::Bottles | Launcher::Faugus | Launcher::Playnite => {
-                Icon::new(IconName::Import)
-            }
+            Launcher::Heroic => t("manage.onboarding.import.title"),
+            _ => t_args(
+                "manage.onboarding.launcher.title",
+                &[("launcher", self.name())],
+            ),
         }
     }
 
     /// What importing brings over, in a sentence.
     pub fn description(self) -> SharedString {
         match self {
+            Launcher::Heroic => t("manage.onboarding.import.description"),
             Launcher::Lutris => t("manage.onboarding.lutris.description"),
             Launcher::Bottles => t("manage.onboarding.bottles.description"),
             Launcher::Faugus => t("manage.onboarding.faugus.description"),
@@ -70,37 +91,64 @@ impl Launcher {
         }
     }
 
-    /// Whether it has data on this computer. Reads the disk (and Windows'
-    /// registry for Playnite): call it off the UI thread.
-    fn detected(self) -> bool {
+    fn import(self, cx: &mut App) -> Task<anyhow::Result<ImportOutcome>> {
         match self {
-            Launcher::Lutris => hooks::lutris_detected(),
-            Launcher::Bottles => hooks::bottles_detected(),
-            Launcher::Faugus => hooks::faugus_detected(),
-            Launcher::Playnite => irori_extras::playnite::is_installed(),
-        }
-    }
-
-    fn import(self, cx: &mut App) -> Task<anyhow::Result<LutrisSummary>> {
-        match self {
-            Launcher::Lutris => hooks::import_from_lutris(cx),
-            Launcher::Bottles => hooks::import_from_bottles(cx),
-            Launcher::Faugus => hooks::import_from_faugus(cx),
-            Launcher::Playnite => hooks::import_from_playnite(cx),
+            Launcher::Heroic => {
+                let task = hooks::import_from_heroic(cx);
+                cx.spawn(async move |_| Ok(ImportOutcome::Heroic(task.await?)))
+            }
+            Launcher::Lutris => {
+                let task = hooks::import_from_lutris(cx);
+                cx.spawn(async move |_| Ok(ImportOutcome::Launcher(task.await?)))
+            }
+            Launcher::Bottles => {
+                let task = hooks::import_from_bottles(cx);
+                cx.spawn(async move |_| Ok(ImportOutcome::Launcher(task.await?)))
+            }
+            Launcher::Faugus => {
+                let task = hooks::import_from_faugus(cx);
+                cx.spawn(async move |_| Ok(ImportOutcome::Launcher(task.await?)))
+            }
+            Launcher::Playnite => {
+                let task = hooks::import_from_playnite(cx);
+                cx.spawn(async move |_| Ok(ImportOutcome::Launcher(task.await?)))
+            }
         }
     }
 }
 
-/// The launchers with data on this computer, in [`Launcher::ALL`]'s order.
-/// Reads the disk: call it off the UI thread.
-pub fn detect() -> Vec<Launcher> {
-    Launcher::ALL.into_iter().filter(|l| l.detected()).collect()
+/// The launchers with data on this computer (honouring user-configured custom
+/// paths), in platform order. Reads the disk: call it off the UI thread.
+pub fn detect_with(paths: &LauncherPaths) -> Vec<Launcher> {
+    launchers_detect::probe_all(paths)
+        .into_iter()
+        .filter(|(_, probe)| probe.detected)
+        .map(|(kind, _)| Launcher::from_kind(kind))
+        .collect()
 }
 
-/// Find the launchers off the UI thread.
+/// Find the launchers off the UI thread using the current `launcher_paths`.
 pub fn detect_in_background(cx: &mut App) -> Task<anyhow::Result<Vec<Launcher>>> {
+    let paths = models(cx).settings.read(cx).app.launcher_paths.clone();
     let b = irori_ui::backend(cx);
-    irori_ui::run(cx, async move { Ok(b.spawn_blocking(detect).await?) })
+    irori_ui::run(cx, async move {
+        Ok(b.spawn_blocking(move || detect_with(&paths)).await?)
+    })
+}
+
+/// Result of a completed import.
+#[derive(Debug, Clone)]
+pub enum ImportOutcome {
+    Heroic(ImportSummary),
+    Launcher(LutrisSummary),
+}
+
+/// Refresh the library and open the summary dialog for launchers that use it.
+pub(crate) fn on_import_ok(outcome: &ImportOutcome, window: &mut gpui_kit::Window, cx: &mut App) {
+    irori_ui::models::refresh_library(false, cx);
+    if let ImportOutcome::Launcher(summary) = outcome {
+        irori_ui::lutris_summary::open_lutris_summary(summary.clone(), window, cx);
+    }
 }
 
 /// Where one import stands.
@@ -109,7 +157,7 @@ pub enum ImportState {
     #[default]
     Idle,
     Running,
-    Done(LutrisSummary),
+    Done(ImportOutcome),
     Failed(SharedString),
 }
 
@@ -126,6 +174,23 @@ impl Imports {
         }
     }
 
+    /// Update the list of detected launchers while preserving any in-progress
+    /// or completed import states.
+    pub fn sync_detected(&mut self, found: &[Launcher]) {
+        self.entries
+            .retain(|(l, state)| found.contains(l) || !matches!(state, ImportState::Idle));
+        for &launcher in found {
+            self.insert_detected(launcher);
+        }
+    }
+
+    /// Ensure `launcher` is present (e.g. after manual folder selection).
+    pub fn insert_detected(&mut self, launcher: Launcher) {
+        if !self.entries.iter().any(|(l, _)| *l == launcher) {
+            self.entries.push((launcher, ImportState::Idle));
+        }
+    }
+
     pub fn state(&self, launcher: Launcher) -> Option<&ImportState> {
         self.entries
             .iter()
@@ -139,7 +204,7 @@ impl Imports {
         &mut self,
         launcher: Launcher,
         cx: &mut App,
-    ) -> Option<Task<anyhow::Result<LutrisSummary>>> {
+    ) -> Option<Task<anyhow::Result<ImportOutcome>>> {
         let (_, state) = self.entries.iter_mut().find(|(l, _)| *l == launcher)?;
         if matches!(state, ImportState::Running) {
             return None;
@@ -149,10 +214,10 @@ impl Imports {
     }
 
     /// Record how the import of `launcher` ended.
-    pub fn finish(&mut self, launcher: Launcher, result: anyhow::Result<LutrisSummary>) {
+    pub fn finish(&mut self, launcher: Launcher, result: anyhow::Result<ImportOutcome>) {
         if let Some((_, state)) = self.entries.iter_mut().find(|(l, _)| *l == launcher) {
             *state = match result {
-                Ok(summary) => ImportState::Done(summary),
+                Ok(outcome) => ImportState::Done(outcome),
                 Err(e) => ImportState::Failed(format!("{e:#}").into()),
             };
         }
@@ -164,23 +229,47 @@ pub fn import_status(
     launcher: Launcher,
     state: &ImportState,
     run: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
+    cx: &App,
 ) -> AnyElement {
     let id = launcher.id();
     let name = launcher.name();
+    let muted = cx.theme().muted_foreground;
     match state {
         ImportState::Idle | ImportState::Running => {
+            let label = match launcher {
+                Launcher::Heroic => t("manage.onboarding.import.run"),
+                _ => t_args("manage.onboarding.launcher.run", &[("launcher", name)]),
+            };
             Button::new(SharedString::from(format!("import-{id}")))
+                .debug_selector(move || format!("import-{id}"))
+                .small()
                 .primary()
                 .icon(IconName::Import)
-                .label(t_args(
-                    "manage.onboarding.launcher.run",
-                    &[("launcher", name)],
-                ))
+                .label(label)
                 .loading(matches!(state, ImportState::Running))
                 .on_click(move |_, window, cx| run(window, cx))
                 .into_any_element()
         }
-        ImportState::Done(summary) => {
+        ImportState::Done(ImportOutcome::Heroic(summary)) => {
+            let lines = import_summary_lines(summary);
+            let text = if lines.is_empty() {
+                t("manage.onboarding.import.nothing").to_string()
+            } else {
+                lines.join(" · ")
+            };
+            v_flex()
+                .gap_1p5()
+                .child(
+                    div().child(
+                        Tag::success()
+                            .xsmall()
+                            .child(t("manage.onboarding.import.done")),
+                    ),
+                )
+                .child(div().text_xs().text_color(muted).child(text))
+                .into_any_element()
+        }
+        ImportState::Done(ImportOutcome::Launcher(summary)) => {
             let summary = summary.clone();
             v_flex()
                 .gap_2()
@@ -197,6 +286,7 @@ pub fn import_status(
                 .child(
                     div().child(
                         Button::new(SharedString::from(format!("import-{id}-details")))
+                            .small()
                             .label(t("manage.onboarding.lutris.details"))
                             .on_click(move |_, window, cx| {
                                 irori_ui::lutris_summary::open_lutris_summary(
@@ -209,26 +299,30 @@ pub fn import_status(
                 )
                 .into_any_element()
         }
-        ImportState::Failed(message) => v_flex()
-            .gap_2()
-            .child(
-                Alert::error(
-                    SharedString::from(format!("import-{id}-failed")),
-                    message.clone(),
+        ImportState::Failed(message) => {
+            let title = match launcher {
+                Launcher::Heroic => t("manage.onboarding.import.failed"),
+                _ => t_args("manage.onboarding.launcher.failed", &[("launcher", name)]),
+            };
+            v_flex()
+                .gap_2()
+                .child(
+                    Alert::error(
+                        SharedString::from(format!("import-{id}-failed")),
+                        message.clone(),
+                    )
+                    .title(title),
                 )
-                .title(t_args(
-                    "manage.onboarding.launcher.failed",
-                    &[("launcher", name)],
-                )),
-            )
-            .child(
-                div().child(
-                    Button::new(SharedString::from(format!("import-{id}-retry")))
-                        .label(t("manage.onboarding.import.retry"))
-                        .on_click(move |_, window, cx| run(window, cx)),
-                ),
-            )
-            .into_any_element(),
+                .child(
+                    div().child(
+                        Button::new(SharedString::from(format!("import-{id}-retry")))
+                            .small()
+                            .label(t("manage.onboarding.import.retry"))
+                            .on_click(move |_, window, cx| run(window, cx)),
+                    ),
+                )
+                .into_any_element()
+        }
     }
 }
 
@@ -238,7 +332,11 @@ mod tests {
 
     #[test]
     fn an_import_runs_once_at_a_time_and_keeps_its_result() {
-        let mut imports = Imports::new(&[Launcher::Bottles, Launcher::Faugus]);
+        let mut imports = Imports::new(&[Launcher::Heroic, Launcher::Bottles, Launcher::Faugus]);
+        assert!(matches!(
+            imports.state(Launcher::Heroic),
+            Some(ImportState::Idle)
+        ));
         assert!(matches!(
             imports.state(Launcher::Bottles),
             Some(ImportState::Idle)
@@ -253,19 +351,27 @@ mod tests {
         }
         imports.finish(
             Launcher::Bottles,
-            Ok(LutrisSummary {
+            Ok(ImportOutcome::Launcher(LutrisSummary {
                 imported: 2,
                 ..Default::default()
-            }),
+            })),
         );
         assert!(matches!(
             imports.state(Launcher::Bottles),
-            Some(ImportState::Done(s)) if s.imported == 2
+            Some(ImportState::Done(ImportOutcome::Launcher(s))) if s.imported == 2
         ));
         imports.finish(Launcher::Faugus, Err(anyhow::anyhow!("no games.json")));
         assert!(matches!(
             imports.state(Launcher::Faugus),
             Some(ImportState::Failed(m)) if m.contains("games.json")
+        ));
+
+        // Syncing newly detected launchers preserves completed states and adds new ones.
+        imports.sync_detected(&[Launcher::Heroic, Launcher::Lutris]);
+        assert!(imports.state(Launcher::Lutris).is_some());
+        assert!(matches!(
+            imports.state(Launcher::Bottles),
+            Some(ImportState::Done(_))
         ));
     }
 }

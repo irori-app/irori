@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "Ripristina l’ordine predefinito dei negozi",
   "manage.accounts.priority.move_up": "Sposta su",
   "manage.accounts.priority.move_down": "Sposta giù",
-  "manage.accounts.priority.move_top": "Sposta in cima"
+  "manage.accounts.priority.move_top": "Sposta in cima",
+  "manage.onboarding.launcher.locate": "Individua un altro launcher…",
+  "manage.onboarding.launcher.locate_prompt": "Seleziona la cartella dati di un altro launcher",
+  "manage.onboarding.launcher.located": "Trovato {launcher}. Pronto per l’importazione.",
+  "manage.onboarding.launcher.locate_not_found": "Nessun dato di un launcher supportato trovato in quella cartella.",
+  "manage.importers.folder_prompt": "Seleziona la cartella dati di {launcher}",
+  "manage.importers.folder_custom_source": "Cartella dati personalizzata",
+  "manage.importers.folder_saved": "Cartella personalizzata salvata per {launcher}.",
+  "manage.importers.folder_invalid": "Quella cartella non sembra una cartella dati di {launcher}.",
+  "manage.importers.folder_reset": "Rilevamento automatico ripristinato per {launcher}."
 }

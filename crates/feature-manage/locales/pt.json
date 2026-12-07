@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "Repor a ordem predefinida das lojas",
   "manage.accounts.priority.move_up": "Mover para cima",
   "manage.accounts.priority.move_down": "Mover para baixo",
-  "manage.accounts.priority.move_top": "Mover para o topo"
+  "manage.accounts.priority.move_top": "Mover para o topo",
+  "manage.onboarding.launcher.locate": "Localizar outro launcher…",
+  "manage.onboarding.launcher.locate_prompt": "Selecionar a pasta de dados de outro launcher",
+  "manage.onboarding.launcher.located": "{launcher} encontrado. Pronto para importar.",
+  "manage.onboarding.launcher.locate_not_found": "Não foram encontrados dados de um launcher suportado nessa pasta.",
+  "manage.importers.folder_prompt": "Selecionar a pasta de dados do {launcher}",
+  "manage.importers.folder_custom_source": "Pasta de dados personalizada",
+  "manage.importers.folder_saved": "Pasta personalizada guardada para {launcher}.",
+  "manage.importers.folder_invalid": "Essa pasta não parece ser uma pasta de dados do {launcher}.",
+  "manage.importers.folder_reset": "Deteção automática reposta para {launcher}."
 }

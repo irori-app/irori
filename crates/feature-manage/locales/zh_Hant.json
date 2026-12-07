@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "還原預設商店順序",
   "manage.accounts.priority.move_up": "上移",
   "manage.accounts.priority.move_down": "下移",
-  "manage.accounts.priority.move_top": "移至頂部"
+  "manage.accounts.priority.move_top": "移至頂部",
+  "manage.onboarding.launcher.locate": "定位其他啟動器…",
+  "manage.onboarding.launcher.locate_prompt": "選擇其他啟動器的資料資料夾",
+  "manage.onboarding.launcher.located": "已找到 {launcher}，可以匯入。",
+  "manage.onboarding.launcher.locate_not_found": "該資料夾中找不到支援的啟動器資料。",
+  "manage.importers.folder_prompt": "選擇 {launcher} 的資料資料夾",
+  "manage.importers.folder_custom_source": "自訂資料資料夾",
+  "manage.importers.folder_saved": "已儲存 {launcher} 的自訂資料夾。",
+  "manage.importers.folder_invalid": "該資料夾看起來不是 {launcher} 的資料資料夾。",
+  "manage.importers.folder_reset": "已將 {launcher} 重設為自動偵測。"
 }

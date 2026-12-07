@@ -1398,5 +1398,14 @@
   "manage.accounts.priority.reset_tip": "Resetează la ordinea implicită a magazinelor",
   "manage.accounts.priority.move_up": "Mută în sus",
   "manage.accounts.priority.move_down": "Mută în jos",
-  "manage.accounts.priority.move_top": "Mută la început"
+  "manage.accounts.priority.move_top": "Mută la început",
+  "manage.onboarding.launcher.locate": "Localizează alt launcher…",
+  "manage.onboarding.launcher.locate_prompt": "Selectează folderul de date al altui launcher",
+  "manage.onboarding.launcher.located": "S-a găsit {launcher}. Gata de import.",
+  "manage.onboarding.launcher.locate_not_found": "Nu s-au găsit date ale unui launcher compatibil în acel folder.",
+  "manage.importers.folder_prompt": "Selectează folderul de date pentru {launcher}",
+  "manage.importers.folder_custom_source": "Folder de date personalizat",
+  "manage.importers.folder_saved": "Folder personalizat salvat pentru {launcher}.",
+  "manage.importers.folder_invalid": "Acel folder nu pare să fie un folder de date pentru {launcher}.",
+  "manage.importers.folder_reset": "S-a revenit la detectarea automată pentru {launcher}."
 }

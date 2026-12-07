@@ -3720,3 +3720,98 @@ fn deals_hide_stores_filters_hidden_store_cards(cx: &mut TestAppContext) {
             .update_app(|s| s.deals_hidden_stores.clear());
     });
 }
+
+#[gpui_kit::test]
+fn onboarding_sources_shows_only_detected_launchers_and_locate_button(cx: &mut TestAppContext) {
+    use crate::onboarding::launchers::Launcher;
+
+    setup_with(cx, || {
+        vec![
+            TestStore::signed_out(Runner::Legendary),
+            TestStore::signed_out(Runner::Gog),
+        ]
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                OnboardingView::with_launchers(
+                    vec![Launcher::Heroic, Launcher::Faugus, Launcher::Lutris],
+                    window,
+                    cx,
+                )
+            })
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    click(&mut vcx, "onboarding-next");
+    assert!(vcx.debug_bounds("onboarding-launcher-heroic").is_some());
+    assert!(vcx.debug_bounds("onboarding-launcher-faugus").is_some());
+    assert!(vcx.debug_bounds("onboarding-launcher-lutris").is_some());
+    assert!(
+        vcx.debug_bounds("onboarding-launcher-bottles").is_none(),
+        "undetected launchers stay hidden so onboarding does not look bloated"
+    );
+    assert!(
+        vcx.debug_bounds("onboarding-locate-launcher").is_some(),
+        "discreet locate button is available for custom/portable installs"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn accounts_importer_detail_exposes_custom_folder_change_and_reset(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let custom_faugus = dir.path().join("disk2/faugus-launcher");
+    std::fs::create_dir_all(&custom_faugus).expect("mkdir");
+    std::fs::write(custom_faugus.join("games.json"), b"[]").expect("write");
+
+    setup_with(cx, || vec![TestStore::signed_out(Runner::Legendary)]);
+    let _settings_guard = write_settings_lock();
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.launcher_paths.faugus = custom_faugus.to_string_lossy().into_owned();
+        });
+    });
+
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Wait for background importer probe to settle on the Tokio blocking pool.
+    for _ in 0..20 {
+        if vcx.debug_bounds("importer-rail-faugus").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+    }
+
+    click(&mut vcx, "importer-rail-faugus");
+    assert!(
+        vcx.debug_bounds("importer-detail-faugus").is_some(),
+        "custom Faugus folder is detected and selectable in the detected importers rail"
+    );
+    assert!(vcx.debug_bounds("importer-folder-change-faugus").is_some());
+    assert!(vcx.debug_bounds("importer-folder-reset-faugus").is_some());
+
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.launcher_paths = Default::default();
+        });
+    });
+}
