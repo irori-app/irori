@@ -329,7 +329,12 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
                 .extension()
                 .map(|e| e.to_string_lossy().to_ascii_lowercase());
             if ext.as_deref() == Some("conf") {
-                args.extend(["--conf".into(), game.path.clone().into_os_string()]);
+                let conf_flag = if manifest.id == "dosbox-x" {
+                    "-conf"
+                } else {
+                    "--conf"
+                };
+                args.extend([conf_flag.into(), game.path.clone().into_os_string()]);
             } else {
                 args.push(game.path.clone().into_os_string());
                 if flag(values, "exit_on_quit") && !game.path.is_dir() {

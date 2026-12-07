@@ -1060,6 +1060,132 @@
         "uzdoom",
         "gzdoom"
       ]
+    },
+    {
+      "id": "win9x",
+      "name": "Windows 9x",
+      "short": "Win9x",
+      "maker": "Microsoft",
+      "year": 1995,
+      "libretro": "",
+      "colors": [
+        "#008080",
+        "#000080"
+      ],
+      "extensions": [
+        "conf",
+        "cfg",
+        "vhd",
+        "bat"
+      ],
+      "folders": [
+        "win9x",
+        "windows 9x",
+        "windows 95",
+        "windows 98",
+        "exowin9x"
+      ],
+      "folderGames": true,
+      "engines": [
+        "dosbox-x",
+        "86box"
+      ]
+    },
+    {
+      "id": "apple2gs",
+      "name": "Apple IIGS",
+      "short": "IIgs",
+      "maker": "Apple",
+      "year": 1986,
+      "libretro": "Apple - IIGS",
+      "colors": [
+        "#5e5e5e",
+        "#61bb46"
+      ],
+      "extensions": [
+        "2mg",
+        "po",
+        "hdv",
+        "dsk",
+        "do"
+      ],
+      "folders": [
+        "apple2gs",
+        "apple iigs",
+        "exoappleiigs",
+        "iigs"
+      ],
+      "engines": [
+        "gsplus"
+      ]
+    },
+    {
+      "id": "dreamm",
+      "name": "DREAMM",
+      "short": "DREAMM",
+      "maker": "LucasArts",
+      "year": 1987,
+      "libretro": "",
+      "colors": [
+        "#1e3a5f",
+        "#d4a843"
+      ],
+      "extensions": [
+        "la0",
+        "lec",
+        "gob",
+        "lab"
+      ],
+      "folders": [
+        "dreamm",
+        "exodreamm",
+        "lucasarts"
+      ],
+      "folderGames": true,
+      "engines": [
+        "dreamm"
+      ]
+    },
+    {
+      "id": "if",
+      "name": "Interactive Fiction",
+      "short": "IF",
+      "maker": "Various",
+      "year": 1977,
+      "libretro": "",
+      "colors": [
+        "#3d2e1e",
+        "#c9a66b"
+      ],
+      "extensions": [
+        "z1",
+        "z2",
+        "z3",
+        "z4",
+        "z5",
+        "z6",
+        "z7",
+        "z8",
+        "zblorb",
+        "gblorb",
+        "ulx",
+        "blb",
+        "t3",
+        "gam",
+        "taf",
+        "a3c",
+        "acd"
+      ],
+      "folders": [
+        "if",
+        "interactive fiction",
+        "exoif",
+        "zmachine",
+        "infocom"
+      ],
+      "engines": [
+        "gargoyle"
+      ]
     }
   ]
 }
