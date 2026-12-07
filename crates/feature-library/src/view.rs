@@ -61,8 +61,8 @@ use crate::{
     ExtendPageDown, ExtendPageUp, ExtendRight, ExtendUp, FocusSearch, GRID_CONTEXT,
     LIBRARY_CONTEXT, LibraryEvent, NextLibraryView, OpenSelected, PickFocused, RemovePicked,
     SelectAllGames, SelectDown, SelectFirst, SelectLast, SelectLeft, SelectPageDown, SelectPageUp,
-    SelectRight, SelectUp, ShowFocus, ShowGrid, ShowList, ToggleDrawer, ToggleModeGroups,
-    ToggleStatusGroups,
+    SelectRight, SelectUp, ShowFocus, ShowGrid, ShowList, ToggleDrawer, ToggleHiddenGames,
+    ToggleModeGroups, ToggleStatusGroups,
 };
 use irori_ui::art::LruImageCache;
 
@@ -1343,6 +1343,9 @@ impl Render for LibraryView {
                 cx.listener(|this, _: &ToggleStatusGroups, _, cx| this.toggle_status_groups(cx)),
             )
             .on_action(cx.listener(|this, _: &ToggleModeGroups, _, cx| this.toggle_mode_groups(cx)))
+            .on_action(cx.listener(|this, _: &ToggleHiddenGames, window, cx| {
+                crate::toggle_hidden_mode(this.filters.clone(), window, cx)
+            }))
             .when(self.ui_prefs.library_quick_controls, |el| {
                 el.on_action(
                     cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, w, cx| {

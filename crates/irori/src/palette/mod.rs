@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use irori_core::settings::LibraryLayout;
 use irori_core::{GameId, GameInfo, Runner};
-use irori_library::{Grouping, InstallFilter};
+use irori_library::{Grouping, HiddenMode, InstallFilter};
 use irori_services::PlayStatus;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::theme::SizeStep;
@@ -134,6 +134,8 @@ pub(crate) enum PaletteTarget {
     Install(InstallFilter),
     /// Show only favourites (`true`) or every game, and show the library.
     FavouritesOnly(bool),
+    /// Show, hide or show only hidden games in the library.
+    Hidden(HiddenMode),
     /// Lock hidden games behind their PIN again.
     LockHidden,
     /// Set, change or remove the hidden games' PIN.
@@ -254,6 +256,9 @@ struct LibraryCommands<'a> {
     install: Option<InstallFilter>,
     /// Whether it shows only favourites, while a library view exists.
     favourites: Option<bool>,
+    /// How it treats hidden games, while a library view exists (`Hide` while
+    /// locked behind a PIN).
+    hidden: Option<HiddenMode>,
     /// While hidden games aren't locked: whether a PIN guards them (it can
     /// be locked again). `None` while locked: nothing about them is offered.
     hidden_pin: Option<bool>,
@@ -284,18 +289,16 @@ impl Palette {
         targets: &mut Vec<PaletteTarget>,
     ) -> Vec<Entry> {
         let LibraryCommands {
-            grouped,
-            grouped_by_mode,
-            grouped_by_genre,
             grouped_by_category,
-            grouping,
             categories,
             views,
             layout,
-            install,
-            favourites,
-            hidden_pin,
-        } = library;
+            ..
+        } = &library;
+        let grouped_by_category = *grouped_by_category;
+        let categories = *categories;
+        let views = *views;
+        let layout = *layout;
         let mut items = Vec::with_capacity(64);
         let mut push = |item: Entry, target: PaletteTarget, targets: &mut Vec<PaletteTarget>| {
             items.push(item.finish());
@@ -563,158 +566,7 @@ impl Palette {
             PaletteTarget::LutrisScript,
             targets,
         );
-        if let Some(grouped) = grouped {
-            let label = if grouped {
-                "shell.palette.ungroup_by_status"
-            } else {
-                "shell.palette.group_by_status"
-            };
-            push(
-                Entry::new()
-                    .label(t(label))
-                    .english_label(english(label))
-                    .keywords([
-                        irori_ui::play_status::title(),
-                        SharedString::new_static("play status"),
-                    ])
-                    .icon(IconName::Rows3)
-                    .window_only(),
-                PaletteTarget::GroupByStatus(!grouped),
-                targets,
-            );
-        }
-        if let Some(install) = install {
-            for (value, label) in [
-                (InstallFilter::Installed, "shell.palette.show_installed"),
-                (InstallFilter::Any, "shell.palette.show_any_install"),
-            ] {
-                if value == install {
-                    continue;
-                }
-                push(
-                    Entry::new()
-                        .label(t(label))
-                        .english_label(english(label))
-                        .keywords(kw("shell.palette.filter_keywords"))
-                        .icon(IconName::HardDrive)
-                        .window_only(),
-                    PaletteTarget::Install(value),
-                    targets,
-                );
-            }
-        }
-        if let Some(favourites) = favourites {
-            let label = if favourites {
-                "shell.palette.show_all_favourites"
-            } else {
-                "shell.palette.show_favourites"
-            };
-            push(
-                Entry::new()
-                    .label(t(label))
-                    .english_label(english(label))
-                    .keywords(kw("shell.palette.filter_keywords"))
-                    .icon(IconName::Star)
-                    .window_only(),
-                PaletteTarget::FavouritesOnly(!favourites),
-                targets,
-            );
-        }
-        if let Some(pin_set) = hidden_pin {
-            if pin_set {
-                push(
-                    Entry::new()
-                        .label(t("shell.palette.lock_hidden"))
-                        .english_label(english("shell.palette.lock_hidden"))
-                        .keywords(kw("shell.palette.hidden_keywords"))
-                        .icon(IconName::Lock),
-                    PaletteTarget::LockHidden,
-                    targets,
-                );
-            }
-            push(
-                Entry::new()
-                    .label(t("shell.palette.hidden_pin"))
-                    .english_label(english("shell.palette.hidden_pin"))
-                    .keywords(kw("shell.palette.hidden_keywords"))
-                    .icon(IconName::Lock),
-                PaletteTarget::HiddenPin,
-                targets,
-            );
-        }
-        if let Some(grouped) = grouped_by_mode {
-            let label = if grouped {
-                "shell.palette.ungroup_by_mode"
-            } else {
-                "shell.palette.group_by_mode"
-            };
-            push(
-                Entry::new()
-                    .label(t(label))
-                    .english_label(english(label))
-                    .keywords([irori_ui::game_mode::title()])
-                    .keywords(kw("shell.palette.game_mode_keywords"))
-                    .icon(IconName::Users)
-                    .window_only(),
-                PaletteTarget::GroupByMode(!grouped),
-                targets,
-            );
-        }
-        if let Some(grouped) = grouped_by_genre {
-            let label = if grouped {
-                "shell.palette.ungroup_by_genre"
-            } else {
-                "shell.palette.group_by_genre"
-            };
-            push(
-                Entry::new()
-                    .label(t(label))
-                    .english_label(english(label))
-                    .keywords(kw("shell.palette.genre_keywords"))
-                    .icon(IconName::Tag)
-                    .window_only(),
-                PaletteTarget::GroupByGenre(!grouped),
-                targets,
-            );
-        }
-        if let Some(grouped) = grouped_by_category {
-            let label = if grouped {
-                "shell.palette.ungroup_by_category"
-            } else {
-                "shell.palette.group_by_category"
-            };
-            push(
-                Entry::new()
-                    .label(t(label))
-                    .english_label(english(label))
-                    .keywords(kw("shell.palette.category_keywords"))
-                    .icon(IconName::Tags)
-                    .window_only(),
-                PaletteTarget::GroupByCategory(!grouped),
-                targets,
-            );
-        }
-        if let Some(current) = grouping {
-            for group in Grouping::BY_FACT {
-                let Some(label) = group.palette_label(current) else {
-                    continue;
-                };
-                let target = if current == group {
-                    Grouping::None
-                } else {
-                    group
-                };
-                push(
-                    Entry::new()
-                        .label(label)
-                        .keywords([group.label()])
-                        .icon(IconName::Rows3)
-                        .window_only(),
-                    PaletteTarget::GroupBy(target),
-                    targets,
-                );
-            }
-        }
+        library::push_items(&library, |item, target| push(item, target, targets));
         push(
             Entry::new()
                 .label(t("shell.palette.manage_categories"))
@@ -797,7 +649,7 @@ impl Palette {
             PaletteTarget::ManageViews,
             targets,
         );
-        if grouped.is_some() {
+        if library.grouped.is_some() {
             push(
                 Entry::new()
                     .label(t("shell.palette.save_view"))
@@ -952,6 +804,7 @@ fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
         layout: irori_library::library_layout(cx),
         install: irori_library::install_filter(cx),
         favourites: irori_library::favourites_only(cx),
+        hidden: irori_library::hidden_mode(cx),
         hidden_pin: (!irori_ui::hidden_lock::locked(cx))
             .then(|| irori_ui::hidden_lock::pin_set(cx)),
     };
@@ -1387,6 +1240,14 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             irori_library::set_favourites_only(on, cx);
             irori_ui::navigate(Route::Library, cx);
         }
+        PaletteTarget::Hidden(mode) => {
+            irori_ui::navigate(Route::Library, cx);
+            // After the palette's own dialog has closed, in case unlocking
+            // hidden games opens the PIN dialog.
+            window.defer(cx, move |window, cx| {
+                irori_library::set_hidden_mode(mode, window, cx);
+            });
+        }
         PaletteTarget::LockHidden => irori_ui::hidden_lock::lock(cx),
         PaletteTarget::HiddenPin => irori_ui::hidden_lock::open_pin_dialog(window, cx),
         PaletteTarget::GroupByMode(on) => {
@@ -1469,6 +1330,7 @@ fn report(
 
 mod entry;
 mod game;
+mod library;
 mod preview;
 mod score;
 mod search;
