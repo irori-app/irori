@@ -1408,7 +1408,10 @@ fn host_path_from_arg(raw: &str) -> Option<PathBuf> {
         let rest = trimmed.get(2..)?.replace('\\', "/");
         return Some(PathBuf::from(rest));
     }
-    if trimmed.starts_with('/') {
+    if trimmed.starts_with('/')
+        && !trimmed.contains('\\')
+        && trimmed.get(1..).is_some_and(|rest| rest.contains('/'))
+    {
         return Some(PathBuf::from(trimmed));
     }
     None
@@ -1471,12 +1474,13 @@ fn compat_mounts_for_args(argv: &[String], extra: &[&Path], home: Option<&Path>)
         push_path(path);
     }
     for arg in argv {
-        if let Some(path) = host_path_from_arg(arg) {
-            push_path(&path);
+        if let Some((_, value)) = arg.split_once('=') {
+            if let Some(path) = host_path_from_arg(value) {
+                push_path(&path);
+            }
+            continue;
         }
-        if let Some((_, value)) = arg.split_once('=')
-            && let Some(path) = host_path_from_arg(value)
-        {
+        if let Some(path) = host_path_from_arg(arg) {
             push_path(&path);
         }
     }
