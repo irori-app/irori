@@ -632,14 +632,14 @@ impl Store for ZoomStore {
             .filter(|f| !f.trim().is_empty())
             .unwrap_or_else(|| game.title.clone());
         let install_path = base.join(irori_core::paths::sanitize(folder.trim()));
-        self.run_pipeline(
+        Box::pin(self.run_pipeline(
             app_name,
             install_path,
             request.platform,
             request.language.clone(),
             Mode::Install,
             &ctx,
-        )
+        ))
         .await
     }
 
@@ -653,14 +653,14 @@ impl Store for ZoomStore {
             .installed_record(app_name)
             .context("This ZOOM Platform game is not installed")?;
         let language = request.language.clone().or(rec.language.clone());
-        self.run_pipeline(
+        Box::pin(self.run_pipeline(
             app_name,
             PathBuf::from(&rec.install_path),
             rec.build_platform,
             language,
             Mode::Update,
             &ctx,
-        )
+        ))
         .await
     }
 
@@ -668,14 +668,14 @@ impl Store for ZoomStore {
         let rec = self
             .installed_record(app_name)
             .context("This ZOOM Platform game is not installed")?;
-        self.run_pipeline(
+        Box::pin(self.run_pipeline(
             app_name,
             PathBuf::from(&rec.install_path),
             rec.build_platform,
             rec.language.clone(),
             Mode::Repair,
             &ctx,
-        )
+        ))
         .await
     }
 

@@ -147,7 +147,7 @@ impl RecompStore {
         mode: Mode,
         ctx: &OpContext,
     ) -> Result<Outcome> {
-        match self.pipeline(app, &install_dir, platform, mode, ctx).await {
+        match Box::pin(self.pipeline(app, &install_dir, platform, mode, ctx)).await {
             Ok(outcome) => Ok(outcome),
             Err(e) => {
                 log_line(ctx, &format!("failed: {e:#}"));

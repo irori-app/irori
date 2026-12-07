@@ -102,7 +102,7 @@ pub fn run(args: &[String]) -> Result<i32> {
         wait_for_stores(&backend).await;
         match args[0].as_str() {
             "accounts" => accounts(&backend),
-            "import-heroic" => import_heroic(&backend).await,
+            "import-heroic" => Box::pin(import_heroic(&backend)).await,
             "import-lutris" => import_lutris(&backend).await,
             "import-bottles" => {
                 let s =
@@ -334,7 +334,12 @@ async fn import_heroic(backend: &Backend) -> Result<i32> {
         store.init().await?;
     }
     let mut summary = irori_ui::hooks::ImportSummary::default();
-    crate::import::apply_launcher_data(backend, &dir, &mut summary).await?;
+    Box::pin(crate::import::apply_launcher_data(
+        backend,
+        &dir,
+        &mut summary,
+    ))
+    .await?;
     println!(
         "Settings for {} games, {} favourites, {} categories",
         summary.games_with_settings, summary.favourites, summary.categories

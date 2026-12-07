@@ -292,10 +292,11 @@ impl Backend {
                         prev.cancel();
                     }
                 }
-                let lease = self
-                    .aria2
-                    .acquire(&app.web_downloads.aria2_path, self.current_aria2_cap())
-                    .await?;
+                let lease = Box::pin(
+                    self.aria2
+                        .acquire(&app.web_downloads.aria2_path, self.current_aria2_cap()),
+                )
+                .await?;
                 let scratch = Paths::get()
                     .cache
                     .join("aria2")

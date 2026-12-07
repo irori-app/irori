@@ -194,7 +194,7 @@ impl ItchStore {
         mode: Mode,
         ctx: &OpContext,
     ) -> Result<Outcome> {
-        match self.pipeline(app, &install_dir, platform, mode, ctx).await {
+        match Box::pin(self.pipeline(app, &install_dir, platform, mode, ctx)).await {
             Ok(o) => Ok(o),
             Err(e) => {
                 let e = session_error(e);
