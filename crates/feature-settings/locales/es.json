@@ -3331,5 +3331,10 @@
   "settings.postfx.vkbasalt.effect.cas": "Nitidez inteligente (CAS)",
   "settings.postfx.vkbasalt.effect.fxaa": "Suavizado rápido de bordes (FXAA)",
   "settings.postfx.vkbasalt.effect.smaa": "Suavizado limpio de bordes (SMAA)",
-  "settings.postfx.vkbasalt.effect.dls": "Nitidez sin ruido (DLS)"
+  "settings.postfx.vkbasalt.effect.dls": "Nitidez sin ruido (DLS)",
+  "settings.game.changed.panels_heading": "Paneles y funciones",
+  "settings.game.changed.open_panel": "Abrir",
+  "settings.game.changed.custom_panel": "Personalizado para este juego",
+  "settings.game.changed.vkbasalt_fx": "{count} shader(s) .fx",
+  "settings.common.on": "Activado"
 }

@@ -3,6 +3,7 @@
 //! while active sections are grouped into `Run`, `Graphics & overlay`,
 //! `Extras`, and `System`.
 
+mod changed;
 mod sidebar;
 mod tools;
 
@@ -877,6 +878,8 @@ impl Render for GameSettingsView {
                     EmptyState::new(IconName::CircleCheck, t("settings.game.changed.none_title"))
                         .description(t("settings.game.changed.none"))
                         .into_any_element()
+                } else if !searching && self.section == GameSection::Changed {
+                    self.render_changed(cx)
                 } else if searching && pages.is_empty() && self.form.read(cx).visible_count() == 0 {
                     EmptyState::new(
                         IconName::Search,

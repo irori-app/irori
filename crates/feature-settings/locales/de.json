@@ -3331,5 +3331,10 @@
   "settings.postfx.vkbasalt.effect.cas": "Sharpening (CAS)",
   "settings.postfx.vkbasalt.effect.fxaa": "Fast edge smoothing (FXAA)",
   "settings.postfx.vkbasalt.effect.smaa": "Clean edge smoothing (SMAA)",
-  "settings.postfx.vkbasalt.effect.dls": "Smooth sharpening (DLS)"
+  "settings.postfx.vkbasalt.effect.dls": "Smooth sharpening (DLS)",
+  "settings.game.changed.panels_heading": "Feature panels",
+  "settings.game.changed.open_panel": "Open",
+  "settings.game.changed.custom_panel": "Customized for this game",
+  "settings.game.changed.vkbasalt_fx": "{count} .fx shader(s)",
+  "settings.common.on": "On"
 }

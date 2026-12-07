@@ -407,6 +407,21 @@ impl SettingsForm {
         self.overridden.len()
     }
 
+    /// Root override keys that differ from defaults but have no visible row in
+    /// the current form (for example panel-managed settings such as FPS
+    /// overlay, Frame Generation on Steam, vkBasalt, or OptiScaler).
+    pub(crate) fn unmatched_overridden_keys(&self) -> Vec<String> {
+        let shown: HashSet<&str> = self.visible_fields().map(|f| f.override_key()).collect();
+        let mut rest: Vec<String> = self
+            .overridden
+            .iter()
+            .filter(|k| !shown.contains(k.as_str()))
+            .cloned()
+            .collect();
+        rest.sort();
+        rest
+    }
+
     /// Reveal `spec` inside the current section/sub-tab and briefly highlight
     /// its row. Returns `false` if the field is currently hidden behind a
     /// disabled parent or unsupported hardware filter in compact mode.
