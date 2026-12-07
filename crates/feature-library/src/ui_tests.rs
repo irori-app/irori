@@ -5173,3 +5173,334 @@ fn ctrl_h_toggles_hidden_games_and_respects_pin_lock(cx: &mut TestAppContext) {
     assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Hide));
     assert!(!titles(cx).contains(&"Hades".to_string()));
 }
+
+#[gpui_kit::test]
+fn art_picker_enter_in_search_keeps_dialog_open_and_searches(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::{Context, IntoElement, ParentElement as _, Render, Window, div};
+    use irori_extras::launchbox::{BoxArt, IndexState, LaunchBoxGame, SystemIndex, table_key};
+    use irori_ui::art_picker::ArtSlot;
+
+    use crate::dialogs::steamgrid::{ArtKind, ArtPicker, open_art_picker_dialog};
+
+    struct EmptyHost;
+    impl Render for EmptyHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    let backend = start(cx);
+    cx.update(crate::init);
+
+    // Offline LaunchBox index so Enter in the search box executes a real
+    // search without touching the network.
+    let dir = Paths::get().cache.join("ui-art-picker-enter");
+    let rom = dir.join("roms/Super Mario Bros. 3 (USA).nes");
+    std::fs::create_dir_all(rom.parent().unwrap()).unwrap();
+    std::fs::write(&rom, b"NES\x1a").unwrap();
+    let settings = backend.settings.clone();
+    let emu_store = irori_emulation::EmulationStore::with_dirs(
+        backend.bus.clone(),
+        Arc::new(move || settings.app()),
+        dir.join("config"),
+        dir.join("cache"),
+    );
+    let index = dir.join("cache/launchbox");
+    irori_core::json_store::write(
+        &index.join("systems/nes.json"),
+        &SystemIndex {
+            games: vec![
+                LaunchBoxGame {
+                    id: 10,
+                    name: "Super Mario Bros. 3".into(),
+                    alternate: Vec::new(),
+                    boxes: vec![BoxArt {
+                        file: "smb3.jpg".into(),
+                        region: Some("North America".into()),
+                        reconstructed: false,
+                    }],
+                },
+                LaunchBoxGame {
+                    id: 11,
+                    name: "Metroid".into(),
+                    alternate: Vec::new(),
+                    boxes: vec![BoxArt {
+                        file: "metroid.jpg".into(),
+                        region: Some("North America".into()),
+                        reconstructed: false,
+                    }],
+                },
+            ],
+        },
+    )
+    .unwrap();
+    irori_core::json_store::write(
+        &index.join("state.json"),
+        &IndexState {
+            updated_at: irori_extras::launchbox::now(),
+            systems: vec!["nes".into()],
+            table: table_key(&irori_emulation::launchbox::platforms()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let rt = backend.runtime();
+    rt.block_on(emu_store.init()).unwrap();
+    let rom_id = rt.block_on(emu_store.add_game(&rom, None, None)).unwrap();
+    cx.update(|cx| crate::install_emulation_store(emu_store, cx));
+
+    let (window, _) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |_, cx| cx.new(|_| EmptyHost),
+            )
+        })
+        .expect("window opens");
+
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let has_dialog = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
+            .unwrap()
+    };
+
+    // Part 1: standalone `open_art_picker_dialog`.
+    let picked = Arc::new(parking_lot::Mutex::new(None::<String>));
+    let sink = picked.clone();
+    cx.update_window(window, |_, window, cx| {
+        open_art_picker_dialog(
+            ArtSlot::Cover,
+            "Super Mario Bros. 3",
+            Some(&rom_id),
+            std::rc::Rc::new(move |url, _, _| {
+                *sink.lock() = Some(url);
+            }),
+            window,
+            cx,
+        );
+    })
+    .unwrap();
+    draw(cx);
+    assert!(has_dialog(cx), "art picker dialog should open");
+
+    // Type a new query in the focused search input and press Enter.
+    cx.simulate_keystrokes(window, "ctrl-a");
+    cx.simulate_input(window, "Metroid");
+    draw(cx);
+    cx.simulate_keystrokes(window, "enter");
+    draw(cx);
+    assert!(
+        has_dialog(cx),
+        "pressing Enter in the search box must not close the artwork dialog"
+    );
+
+    // Wait for the offline LaunchBox search to load Metroid's box art, then
+    // pick it via Down + Enter and confirm picking DOES close the dialog.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while picked.lock().is_none() && Instant::now() < deadline {
+        cx.simulate_keystrokes(window, "down");
+        draw(cx);
+        cx.simulate_keystrokes(window, "enter");
+        draw(cx);
+        if picked.lock().is_none() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let chosen = picked.lock().clone();
+    assert!(
+        chosen
+            .as_deref()
+            .is_some_and(|u| u.ends_with("metroid.jpg")),
+        "expected Enter in search box to search for Metroid, picked={chosen:?}"
+    );
+    assert!(
+        !has_dialog(cx),
+        "picking an artwork image should close the dialog"
+    );
+
+    // Part 2: embedded `ArtPicker` in a plain host dialog (without `.on_ok(|_, _, _| false)`,
+    // matching EditGameDialog / SideloadDialog / AddFolderDialog).
+    let embedded = cx
+        .update_window(window, |_, window, cx| {
+            let picker = cx.new(|cx| {
+                ArtPicker::for_game(
+                    ArtKind::Cover,
+                    Some(&rom_id),
+                    "Super Mario Bros. 3",
+                    window,
+                    cx,
+                )
+            });
+            let p = picker.clone();
+            window.open_dialog(cx, move |dialog, _, _| dialog.child(p.clone()));
+            picker
+        })
+        .unwrap();
+    draw(cx);
+    assert!(has_dialog(cx));
+
+    // Enter while focused in the search input must keep the host dialog open.
+    cx.update_window(window, |_, window, cx| {
+        embedded.read(cx).query_focus(cx).focus(window, cx);
+    })
+    .unwrap();
+    draw(cx);
+    cx.simulate_keystrokes(window, "enter");
+    draw(cx);
+    assert!(
+        has_dialog(cx),
+        "pressing Enter in embedded ArtPicker search box must not close host dialog"
+    );
+
+    // Enter while the picker grid is focused with no cursor selected must also
+    // keep the host dialog open.
+    cx.update_window(window, |_, window, cx| {
+        embedded.read(cx).grid_focus().focus(window, cx);
+    })
+    .unwrap();
+    draw(cx);
+    assert_eq!(cx.read(|cx| embedded.read(cx).cursor()), None);
+    cx.simulate_keystrokes(window, "enter");
+    draw(cx);
+    assert!(
+        has_dialog(cx),
+        "pressing Enter on ArtPicker grid without a cursor must not close host dialog"
+    );
+
+    // Escape still closes the dialog cleanly.
+    cx.simulate_keystrokes(window, "escape");
+    draw(cx);
+    assert!(!has_dialog(cx), "Escape should still close the dialog");
+}
+
+#[gpui_kit::test]
+fn sideload_dialog_syncs_artwork_bidirectionally_with_userdata_overrides(cx: &mut TestAppContext) {
+    use irori_core::GameOverrides;
+
+    let backend = start(cx);
+    let settings = backend.settings.clone();
+    let store = SideloadStore::new(backend.bus.clone(), Arc::new(move || settings.app()));
+    cx.update(|cx| crate::install_sideload_store(store.clone(), cx));
+    let id = backend
+        .runtime()
+        .block_on(store.add_app(SideloadApp {
+            title: "Sync Art App".into(),
+            platform: SideloadPlatform::Browser,
+            browser_url: Some("https://example.com/game".into()),
+            cover_art: Some("https://example.invalid/store-cover.png".into()),
+            background_art: Some("https://example.invalid/store-bg.png".into()),
+            ..Default::default()
+        }))
+        .expect("app added");
+
+    // Simulate Game Settings (ArtworkPanel) overriding cover, wide, and logo.
+    backend.userdata.set_overrides(
+        &id,
+        GameOverrides {
+            art_cover: Some("/local/override-cover.png".into()),
+            art_wide: Some("/local/override-wide.png".into()),
+            art_logo: Some("/local/override-logo.png".into()),
+            ..Default::default()
+        },
+    );
+
+    // Opening "Edit app" must show the effective cover override from UserData,
+    // while falling back to SideloadStore for background.
+    let app_name = id.app_name.to_string();
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| SideloadDialog::with_app(Some(app_name.clone()), None, window, cx))
+            })
+        })
+        .expect("window opens");
+    cx.run_until_parked();
+
+    let loaded = cx.read(|cx| dialog.read(cx).collect(cx));
+    assert_eq!(
+        loaded.cover_art.as_deref(),
+        Some("/local/override-cover.png")
+    );
+    assert_eq!(
+        loaded.background_art.as_deref(),
+        Some("https://example.invalid/store-bg.png")
+    );
+
+    // Updating Cover and clearing Background in "Edit app" must persist to
+    // SideloadStore AND clear stale art_cover/art_background overrides while
+    // keeping unrelated overrides (art_wide, art_logo) intact.
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.set_art_for_test(
+                Some("https://example.invalid/edited-cover.png"),
+                Some(""),
+                window,
+                cx,
+            );
+            d.save_for_test(window, cx);
+        });
+    })
+    .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        cx.run_until_parked();
+        let saved = store.app(&app_name);
+        if saved.as_ref().and_then(|a| a.cover_art.as_deref())
+            == Some("https://example.invalid/edited-cover.png")
+            && backend
+                .userdata
+                .snapshot()
+                .overrides
+                .get(&id.key())
+                .is_none_or(|o| o.art_cover.is_none() && o.art_background.is_none())
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "sideload save did not sync store and overrides"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let stored = store.app(&app_name).expect("stored app");
+    assert_eq!(
+        stored.cover_art.as_deref(),
+        Some("https://example.invalid/edited-cover.png")
+    );
+    assert_eq!(stored.background_art, None);
+
+    let remaining = backend
+        .userdata
+        .snapshot()
+        .overrides
+        .get(&id.key())
+        .cloned()
+        .expect("unrelated overrides stay");
+    assert_eq!(remaining.art_cover, None);
+    assert_eq!(remaining.art_background, None);
+    assert_eq!(
+        remaining.art_wide.as_deref(),
+        Some("/local/override-wide.png")
+    );
+    assert_eq!(
+        remaining.art_logo.as_deref(),
+        Some("/local/override-logo.png")
+    );
+}

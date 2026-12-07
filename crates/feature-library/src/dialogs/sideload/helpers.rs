@@ -7,10 +7,10 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Hsla, SharedString};
-use irori_core::EnvVar;
 use irori_core::process::CancellationToken;
-use irori_sideload::SideloadPlatform;
+use irori_core::{EnvVar, GameMode, GameOverrides};
 use irori_sideload::scan::{InstalledCandidate, PrefixSnapshot};
+use irori_sideload::{SideloadApp, SideloadPlatform};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
 
@@ -214,4 +214,49 @@ pub fn save_mode(editing: Option<&str>, provisional: Option<&str>) -> SaveMode {
         (None, Some(name)) => SaveMode::Finish(name.to_string()),
         (None, None) => SaveMode::Add,
     }
+}
+
+/// Effective cover and background art when editing an existing sideloaded app:
+/// per-game overrides (written by Game Settings) take precedence over the
+/// values stored in `SideloadStore`.
+pub(super) fn effective_sideload_art(
+    existing: &SideloadApp,
+    overrides: Option<&GameOverrides>,
+) -> (Option<String>, Option<String>) {
+    let non_empty = |value: Option<&str>| {
+        value
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let cover = overrides
+        .and_then(|o| non_empty(o.art_cover.as_deref()))
+        .or_else(|| non_empty(existing.cover_art.as_deref()));
+    let background = overrides
+        .and_then(|o| non_empty(o.art_background.as_deref()))
+        .or_else(|| non_empty(existing.background_art.as_deref()));
+    (cover, background)
+}
+
+/// Reconcile `UserData::overrides` after saving a sideloaded app in "Edit app":
+/// apply `modes` and clear `art_cover` and `art_background` so the freshly
+/// saved `SideloadStore` artwork takes effect immediately without being
+/// shadowed by stale overrides. Keeps unrelated overrides (`art_wide`,
+/// `art_logo`, etc.) intact. Returns `true` if `overrides` changed.
+pub(super) fn sync_saved_sideload_overrides(
+    overrides: &mut GameOverrides,
+    modes: Option<Vec<GameMode>>,
+) -> bool {
+    let mut changed = false;
+    if overrides.game_modes != modes {
+        overrides.game_modes = modes;
+        changed = true;
+    }
+    if overrides.art_cover.take().is_some() {
+        changed = true;
+    }
+    if overrides.art_background.take().is_some() {
+        changed = true;
+    }
+    changed
 }

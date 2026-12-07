@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use irori_core::{EnvVar, GameInfo, Runner};
-use irori_sideload::SideloadPlatform;
+use irori_core::{EnvVar, GameInfo, GameMode, GameOverrides, Runner};
+use irori_sideload::{SideloadApp, SideloadPlatform};
 
 use super::helpers::*;
 use super::openers::{dropped_app, rom_as_app};
@@ -157,4 +157,61 @@ fn double_flash_curve_peaks_twice_and_settles_at_zero() {
     assert!(double_flash_strength(0.5) < 0.01);
     assert!((double_flash_strength(0.75) - 1.0).abs() < 1e-5);
     assert!(double_flash_strength(1.0) < 0.01);
+}
+
+#[test]
+fn effective_sideload_art_prefers_overrides_over_store_values() {
+    let existing = SideloadApp {
+        cover_art: Some("/store/cover.png".into()),
+        background_art: Some("/store/bg.png".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        effective_sideload_art(&existing, None),
+        (
+            Some("/store/cover.png".into()),
+            Some("/store/bg.png".into())
+        )
+    );
+
+    let overrides = GameOverrides {
+        art_cover: Some("https://cdn.example/new-cover.png".into()),
+        art_background: Some("   ".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        effective_sideload_art(&existing, Some(&overrides)),
+        (
+            Some("https://cdn.example/new-cover.png".into()),
+            Some("/store/bg.png".into())
+        )
+    );
+}
+
+#[test]
+fn saving_sideload_clears_cover_and_background_overrides_but_keeps_other_overrides() {
+    let mut overrides = GameOverrides {
+        art_cover: Some("/old/override-cover.png".into()),
+        art_background: Some("/old/override-bg.png".into()),
+        art_wide: Some("/keep/wide.png".into()),
+        art_logo: Some("/keep/logo.png".into()),
+        game_modes: Some(vec![GameMode::Single]),
+        ..Default::default()
+    };
+
+    assert!(sync_saved_sideload_overrides(
+        &mut overrides,
+        Some(vec![GameMode::Single])
+    ));
+    assert_eq!(overrides.art_cover, None);
+    assert_eq!(overrides.art_background, None);
+    assert_eq!(overrides.art_wide.as_deref(), Some("/keep/wide.png"));
+    assert_eq!(overrides.art_logo.as_deref(), Some("/keep/logo.png"));
+    assert_eq!(overrides.game_modes, Some(vec![GameMode::Single]));
+
+    // Calling again with identical state reports no changes.
+    assert!(!sync_saved_sideload_overrides(
+        &mut overrides,
+        Some(vec![GameMode::Single])
+    ));
 }
