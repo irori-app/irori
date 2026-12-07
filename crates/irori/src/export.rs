@@ -310,15 +310,10 @@ fn build_path(wine: &WineInstallation) -> Option<PathBuf> {
     }
 }
 
-/// The command that starts Irori from outside: inside its Flatpak the
-/// program's own path means nothing to the host, so `flatpak run`.
+/// The command that starts Irori from outside (Flatpak, AppImage,
+/// `IRORI_LAUNCHER`, `irori` on NixOS or `PATH`, else the current executable).
 fn launcher() -> Vec<String> {
-    if irori_core::host::is_flatpak() {
-        let app = std::env::var("FLATPAK_ID").unwrap_or_else(|_| "app.irori.Irori".into());
-        return vec!["flatpak".into(), "run".into(), app];
-    }
-    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("irori"));
-    vec![exe.display().to_string()]
+    irori_core::host::ExternalCommand::detect_or_default().to_argv()
 }
 
 /// Every installed game in the export, with its Wine build resolved as a

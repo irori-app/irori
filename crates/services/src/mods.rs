@@ -1019,8 +1019,8 @@ impl Backend {
     /// Make Irori the program that opens `nxm://` links (the site's "Mod
     /// manager download" button), for this user.
     pub async fn handle_nxm_links(&self) -> Result<()> {
-        let exe = std::env::current_exe().context("Irori's program was not found")?;
-        register_nxm(&exe).await
+        let cmd = irori_core::host::external_command().context("Irori's program was not found")?;
+        register_nxm(&cmd).await
     }
 
     /// Before the game starts: apply its enabled mods. Returns whether
@@ -1411,20 +1411,17 @@ pub fn can_handle_nxm_links() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-async fn register_nxm(exe: &Path) -> Result<()> {
+async fn register_nxm(cmd: &irori_core::host::ExternalCommand) -> Result<()> {
     use irori_core::process::{CommandSpec, RunOptions, run};
+    use irori_extras::shortcuts::desktop::{NXM_HANDLER_FILE, nxm_handler_entry};
+
     let apps = irori_core::host::host_applications_dir();
-    let quoted = match std::env::var("FLATPAK_ID").ok().filter(|s| !s.is_empty()) {
-        Some(id) => format!("flatpak run {}", irori_core::process::shell_quote(&id)),
-        None => irori_core::process::shell_quote(&exe.to_string_lossy()),
-    };
-    let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=Irori (Nexus Mods links)\nExec={quoted} %u\n\
-         NoDisplay=true\nTerminal=false\nMimeType=x-scheme-handler/nxm;\n"
-    );
-    irori_core::json_store::write_bytes(&apps.join("irori-nxm.desktop"), entry.as_bytes())?;
+    tokio::fs::create_dir_all(&apps).await?;
+    let launcher = irori_extras::shortcuts::LauncherCommand::from(cmd.clone());
+    let entry = nxm_handler_entry(&launcher);
+    irori_core::json_store::write_bytes(&apps.join(NXM_HANDLER_FILE), entry.as_bytes())?;
     let spec =
-        CommandSpec::new("xdg-mime").args(["default", "irori-nxm.desktop", "x-scheme-handler/nxm"]);
+        CommandSpec::new("xdg-mime").args(["default", NXM_HANDLER_FILE, "x-scheme-handler/nxm"]);
     run(&irori_core::host::command(spec), RunOptions::default())
         .await?
         .check()
@@ -1432,37 +1429,27 @@ async fn register_nxm(exe: &Path) -> Result<()> {
         .context("the desktop did not accept Irori as the Nexus Mods link handler")
 }
 
+#[cfg(any(windows, test))]
+fn nxm_windows_command(cmd: &irori_core::host::ExternalCommand) -> String {
+    cmd.to_argv()
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once("%1"))
+        .map(irori_core::process::windows_arg)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(windows)]
-async fn register_nxm(exe: &Path) -> Result<()> {
+async fn register_nxm(cmd: &irori_core::host::ExternalCommand) -> Result<()> {
     use irori_core::process::{CommandSpec, RunOptions, run};
     let key = r"HKCU\Software\Classes\nxm";
-    let command = format!("\"{}\" \"%1\"", exe.display());
-    let steps: [Vec<String>; 3] = [
-        vec![
-            "add".into(),
-            key.into(),
-            "/ve".into(),
-            "/d".into(),
-            "URL:Nexus Mods".into(),
-            "/f".into(),
-        ],
-        vec![
-            "add".into(),
-            key.into(),
-            "/v".into(),
-            "URL Protocol".into(),
-            "/d".into(),
-            String::new(),
-            "/f".into(),
-        ],
-        vec![
-            "add".into(),
-            format!(r"{key}\shell\open\command"),
-            "/ve".into(),
-            "/d".into(),
-            command,
-            "/f".into(),
-        ],
+    let open_key = format!(r"{key}\shell\open\command");
+    let command = nxm_windows_command(cmd);
+    let steps: [[&str; 6]; 3] = [
+        ["add", key, "/ve", "/d", "URL:Nexus Mods", "/f"],
+        ["add", key, "/v", "URL Protocol", "/d", "", "/f"],
+        ["add", &open_key, "/ve", "/d", &command, "/f"],
     ];
     for args in steps {
         run(&CommandSpec::new("reg").args(args), RunOptions::default())
@@ -1474,7 +1461,7 @@ async fn register_nxm(exe: &Path) -> Result<()> {
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
-async fn register_nxm(_exe: &Path) -> Result<()> {
+async fn register_nxm(_cmd: &irori_core::host::ExternalCommand) -> Result<()> {
     bail!("on macOS, Nexus Mods links open only in apps that declare them")
 }
 

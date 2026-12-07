@@ -65,3 +65,37 @@ fn archive_names_drop_nexus_suffixes() {
     assert_eq!(name_from_archive("Better-Bags-1.2.zip"), "Better-Bags-1.2");
     assert_eq!(name_from_archive(".zip"), "Mod");
 }
+
+#[test]
+fn nxm_registration_avoids_nix_store_paths_and_quotes_windows_commands() {
+    let nix = irori_core::host::resolve_external_command(
+        None,
+        None,
+        None,
+        Some(Path::new(
+            "/nix/store/abc-irori-unwrapped/bin/.irori-wrapped",
+        )),
+        None,
+        Some(Path::new("/home/u")),
+        true,
+    )
+    .unwrap();
+    #[cfg(target_os = "linux")]
+    {
+        let entry = irori_extras::shortcuts::desktop::nxm_handler_entry(&nix.into());
+        assert!(entry.contains("Exec=irori %u\n"), "{entry}");
+        assert!(!entry.contains("/nix/store/"), "{entry}");
+    }
+    #[cfg(not(target_os = "linux"))]
+    assert_eq!(nix.program, "irori");
+
+    let win = irori_core::host::ExternalCommand {
+        program: r"C:\Program Files\Irori\irori.exe".into(),
+        args: vec![],
+        working_dir: None,
+    };
+    assert_eq!(
+        nxm_windows_command(&win),
+        r#""C:\Program Files\Irori\irori.exe" "%1""#
+    );
+}
