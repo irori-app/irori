@@ -24,6 +24,11 @@ use sha2::{Digest as _, Sha256};
 const XGAMERUNTIME: &str = "files/lib/wine/x86_64-windows/xgameruntime.dll";
 /// The build's description of its patches and features.
 const PATCH_FILE: &str = "XODUS_NEXUS_PATCH.json";
+/// The helper that registers an installed package with a prefix, as Nexus
+/// Launcher runs it before an Xbox game.
+const PACKAGE_REGISTRATION: &str = "files/share/xodus-nexus/compat/package-registration.exe";
+/// The build's Wine loader, which runs the registration helper.
+const WINE_LOADER: &str = "files/bin/wine";
 /// The build's Wine DLLs, one folder per Windows architecture.
 const WINE_DLLS: &str = "files/lib/wine";
 /// The Windows architecture folder whose checksums the patch file's
@@ -48,6 +53,18 @@ pub struct XboxRuntime {
     /// `xodus-tcp-bridge-v1`, `xuser-offline-identity-v2`, …); empty when it
     /// has none.
     pub features: Vec<String>,
+    /// `packageRegistration.schema` parsed from the build's patch file once
+    /// during [`XboxRuntime::at`], avoiding repeated JSON reads per launch.
+    pub package_registration_schema: Option<u64>,
+}
+
+/// The programs that register an installed package with a prefix.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageRegistration {
+    /// `package-registration.exe`.
+    pub helper: PathBuf,
+    /// The build's Wine loader that runs it.
+    pub wine: PathBuf,
 }
 
 impl XboxRuntime {
@@ -66,7 +83,9 @@ impl XboxRuntime {
         if !root.join(XGAMERUNTIME).is_file() || !root.join("proton").is_file() {
             return None;
         }
-        let features = read_patch(root)
+        let patch = read_patch(root);
+        let features = patch
+            .as_ref()
             .and_then(|patch| {
                 patch["features"].as_array().map(|list| {
                     list.iter()
@@ -77,9 +96,13 @@ impl XboxRuntime {
                 })
             })
             .unwrap_or_default();
+        let package_registration_schema = patch
+            .as_ref()
+            .and_then(|patch| patch["packageRegistration"]["schema"].as_u64());
         Some(Self {
             root: root.to_path_buf(),
             features,
+            package_registration_schema,
         })
     }
 
@@ -98,6 +121,20 @@ impl XboxRuntime {
     /// offline launch.
     pub fn supports_offline(&self) -> bool {
         self.has("xuser-offline-identity-v2")
+    }
+
+    /// The helper that registers an installed Xbox package with the prefix,
+    /// when the build ships it: GDK games ask `windows.applicationmodel.dll`
+    /// for their package identity, which reads
+    /// `Software\Wine\Appx\RegisteredPackages` from the prefix. The patch
+    /// file's `packageRegistration` contract (schema 1) names the helper.
+    pub fn package_registration(&self) -> Option<PackageRegistration> {
+        if self.package_registration_schema != Some(1) {
+            return None;
+        }
+        let helper = self.root.join(PACKAGE_REGISTRATION);
+        let wine = self.root.join(WINE_LOADER);
+        (helper.is_file() && wine.is_file()).then_some(PackageRegistration { helper, wine })
     }
 
     /// Put the build's components that must be files in the prefix's
@@ -310,10 +347,47 @@ mod tests {
     }
 
     #[test]
+    fn package_registration_needs_its_contract_and_programs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        build(root, true, Some(r#"{"packageRegistration":{"schema":1}}"#));
+        std::fs::create_dir_all(root.join("files/share/xodus-nexus/compat")).unwrap();
+        std::fs::create_dir_all(root.join("files/bin")).unwrap();
+        std::fs::write(root.join(PACKAGE_REGISTRATION), b"MZ").unwrap();
+        std::fs::write(root.join(WINE_LOADER), b"\x7fELF").unwrap();
+        let runtime = || XboxRuntime::at(root).unwrap();
+        let registration = runtime().package_registration().unwrap();
+        assert_eq!(registration.helper, root.join(PACKAGE_REGISTRATION));
+        assert_eq!(registration.wine, root.join(WINE_LOADER));
+        // A contract this code does not know.
+        std::fs::write(
+            root.join(PATCH_FILE),
+            r#"{"packageRegistration":{"schema":2}}"#,
+        )
+        .unwrap();
+        assert!(runtime().package_registration().is_none());
+        // No contract at all.
+        std::fs::write(root.join(PATCH_FILE), r#"{"features":[]}"#).unwrap();
+        assert!(runtime().package_registration().is_none());
+        // The contract is there but the build lacks the programs.
+        std::fs::write(
+            root.join(PATCH_FILE),
+            r#"{"packageRegistration":{"schema":1}}"#,
+        )
+        .unwrap();
+        std::fs::remove_file(root.join(PACKAGE_REGISTRATION)).unwrap();
+        assert!(runtime().package_registration().is_none());
+        std::fs::write(root.join(PACKAGE_REGISTRATION), b"MZ").unwrap();
+        std::fs::remove_file(root.join(WINE_LOADER)).unwrap();
+        assert!(runtime().package_registration().is_none());
+    }
+
+    #[test]
     fn launch_env_pins_the_plain_wine_route() {
         let runtime = XboxRuntime {
             root: "/rt".into(),
             features: vec![],
+            package_registration_schema: None,
         };
         let env = runtime.launch_env(Path::new("/pfx"));
         assert_eq!(env["UMU_USE_STEAM"], "0");

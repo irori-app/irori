@@ -1,17 +1,29 @@
 //! Real Store receipt issuance. No locally generated JWTs or entitlement grants.
 use crate::service::context::SimpleContext;
+use crate::service::http::read_bounded_body;
+use chrono::{DateTime, Utc};
 use irori_msstore_api::models::licensing::{
     LicenseTokenRequest, LicenseTokenResponse, LicenseUserIdentity,
 };
 use irori_msstore_api::models::xgameruntime::xuser::{
-    StoreLicenseTokenRequest, StoreLicenseTokenResponse,
+    StoreCollectionItem, StoreCollectionMetadata, StoreLicenseTokenRequest,
+    StoreLicenseTokenResponse,
 };
 use irori_msstore_api::models::{live::ExchangeUserTokenOutcome, secrets::Token, soap};
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 const FAIL: u32 = 0x80004005;
 const INVALID: u32 = 0x80070057;
 const DENIED: u32 = 0x80070005;
+
+const COLLECTION_URL: &str = "https://collections.md.mp.microsoft.com/v7.0/collections/sdkQuery";
+const COLLECTION_MAX_BYTES: usize = 2 * 1024 * 1024;
+const COLLECTION_MAX_ITEMS: usize = 128;
+const COLLECTION_TIMEOUT: Duration = Duration::from_secs(45);
+const COLLECTION_BUDGET: Duration = Duration::from_secs(85);
+const LICENSE_MAX_BYTES: usize = 60_000;
+const LICENSE_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn plain_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 32 && id.bytes().all(|c| c.is_ascii_alphanumeric())
@@ -28,13 +40,50 @@ fn product_id(id: &str) -> bool {
     }
 }
 
-fn valid(req: &StoreLicenseTokenRequest) -> bool {
-    plain_id(&req.parent_product_id)
+fn collection_products(ids: &[String]) -> Option<Vec<(String, Option<String>)>> {
+    let mut out: Vec<(String, Option<String>)> = Vec::with_capacity(ids.len());
+    for id in ids {
+        let (product, sku) = match id.split_once('/') {
+            Some((product, sku)) => (product, Some(sku)),
+            None => (id.as_str(), None),
+        };
+        if product.len() != 12
+            || !plain_id(product)
+            || sku.is_some_and(|s| s.len() != 4 || !plain_id(s))
+        {
+            return None;
+        }
+        if out.iter().any(|(known, known_sku)| {
+            known.as_str() == product
+                && (known_sku.is_none() || sku.is_none() || known_sku.as_deref() == sku)
+        }) {
+            return None;
+        }
+        out.push((product.to_string(), sku.map(str::to_string)));
+    }
+    Some(out)
+}
+
+fn validate_request(req: &StoreLicenseTokenRequest) -> Option<Vec<(String, Option<String>)>> {
+    let base_ok = plain_id(&req.parent_product_id)
         && !req.product_ids.is_empty()
         && req.product_ids.len() <= 64
         && req.product_ids.iter().all(|id| product_id(id))
         && !req.custom_developer_string.is_empty()
-        && req.custom_developer_string.len() <= 4096
+        && req.custom_developer_string.len() <= 4096;
+    if !base_ok {
+        return None;
+    }
+    if req.include_collection_data {
+        collection_products(&req.product_ids)
+    } else {
+        Some(Vec::new())
+    }
+}
+
+#[cfg(test)]
+fn valid(req: &StoreLicenseTokenRequest) -> bool {
+    validate_request(req).is_some()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -96,31 +145,241 @@ fn license_request(
     }
 }
 
-pub async fn handle(context: &SimpleContext, body: &[u8]) -> StoreLicenseTokenResponse {
-    let request = std::str::from_utf8(body)
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CollectionQueryRequest<'a> {
+    validity_type: &'static str,
+    beneficiaries: [CollectionBeneficiary<'a>; 1],
+    product_sku_ids: Vec<CollectionProductSku<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CollectionBeneficiary<'a> {
+    identity_type: &'static str,
+    identity_value: &'a str,
+    local_ticket_reference: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CollectionProductSku<'a> {
+    product_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sku_id: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+struct CollectionResponse {
+    #[serde(default)]
+    items: Vec<CollectionRow>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CollectionRow {
+    product_id: String,
+    sku_id: String,
+    acquired_date: Option<String>,
+    start_date: Option<String>,
+    end_date: Option<String>,
+    local_ticket_reference: Option<String>,
+    status: Option<String>,
+}
+
+fn rfc3339_seconds(text: &str) -> Option<i64> {
+    DateTime::parse_from_rfc3339(text)
         .ok()
-        .and_then(|text| quick_xml::de::from_str::<StoreLicenseTokenRequest>(text).ok());
-    let result = match request {
-        Some(req) if valid(&req) => {
-            tokio::time::timeout(Duration::from_secs(90), issue(context, req))
-                .await
-                .unwrap_or(Err(FAIL))
+        .map(|v| v.timestamp())
+}
+
+fn normalize_collection(
+    rows: Vec<CollectionRow>,
+    requested: &[(String, Option<String>)],
+    puid: &str,
+    now: i64,
+) -> Result<Vec<StoreCollectionItem>, u32> {
+    if rows.len() > COLLECTION_MAX_ITEMS {
+        return Err(FAIL);
+    }
+    let mut out: Vec<StoreCollectionItem> = Vec::new();
+    for row in rows {
+        if !requested
+            .iter()
+            .any(|(product, _)| product == &row.product_id)
+        {
+            continue;
         }
-        _ => Err(INVALID),
+        if row.product_id.len() != 12
+            || row.sku_id.len() != 4
+            || !plain_id(&row.product_id)
+            || !plain_id(&row.sku_id)
+        {
+            return Err(FAIL);
+        }
+        if !requested.iter().any(|(product, sku)| {
+            product == &row.product_id
+                && sku.as_deref().is_none_or(|sku| sku == row.sku_id.as_str())
+        }) {
+            return Err(FAIL);
+        }
+        if row.status.as_deref() != Some("Active") {
+            return Err(FAIL);
+        }
+        if row.local_ticket_reference.as_deref() != Some(puid) {
+            return Err(FAIL);
+        }
+        let acquired_date = row
+            .acquired_date
+            .as_deref()
+            .and_then(rfc3339_seconds)
+            .filter(|&ts| ts > 0 && ts <= now)
+            .ok_or(FAIL)?;
+        let end_date = row
+            .end_date
+            .as_deref()
+            .and_then(rfc3339_seconds)
+            .filter(|&ts| ts > now)
+            .ok_or(FAIL)?;
+        let start_date = match row.start_date.as_deref() {
+            Some(text) => rfc3339_seconds(text)
+                .filter(|&ts| ts > 0 && ts <= now)
+                .ok_or(FAIL)?,
+            None => 0,
+        };
+        if out
+            .iter()
+            .any(|item| item.product_id == row.product_id && item.sku_id == row.sku_id)
+        {
+            return Err(FAIL);
+        }
+        out.push(StoreCollectionItem {
+            product_id: row.product_id,
+            sku_id: row.sku_id,
+            acquired_date,
+            start_date,
+            end_date,
+        });
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)] // Explicit dependencies keep sdk_query offline-testable without a mock context.
+async fn sdk_query(
+    client: &reqwest::Client,
+    collection_url: &str,
+    device_token: &str,
+    user_token: &str,
+    puid: &str,
+    requested: &[(String, Option<String>)],
+    deadline: tokio::time::Instant,
+    now: i64,
+) -> Result<Vec<StoreCollectionItem>, u32> {
+    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+    if remaining.is_zero() {
+        return Err(FAIL);
+    }
+    let body = CollectionQueryRequest {
+        validity_type: "Valid",
+        beneficiaries: [CollectionBeneficiary {
+            identity_type: "Msa",
+            identity_value: user_token,
+            local_ticket_reference: puid,
+        }],
+        product_sku_ids: requested
+            .iter()
+            .map(|(product_id, sku_id)| CollectionProductSku {
+                product_id: product_id.as_str(),
+                sku_id: sku_id.as_deref(),
+            })
+            .collect(),
     };
-    match result {
-        Ok(token) => StoreLicenseTokenResponse { hresult: 0, token },
+    let response = client
+        .post(collection_url)
+        .timeout(remaining.min(COLLECTION_TIMEOUT))
+        .header("Authorization", device_token)
+        .header("User-Agent", "XboxGameRuntime")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| FAIL)?;
+    if !response.status().is_success() {
+        return Err(if matches!(response.status().as_u16(), 401 | 403) {
+            DENIED
+        } else {
+            FAIL
+        });
+    }
+    let bytes = read_bounded_body(
+        response,
+        COLLECTION_MAX_BYTES,
+        COLLECTION_TIMEOUT,
+        deadline,
+        FAIL,
+    )
+    .await?;
+    let parsed: CollectionResponse = serde_json::from_slice(&bytes).map_err(|_| FAIL)?;
+    normalize_collection(parsed.items, requested, puid, now)
+}
+
+/// Serialize `response` once, dropping `collection_metadata` only when the
+/// XML frame would exceed the `u16` (`0xffff`) bridge ceiling.
+fn serialize_fitting_bridge_frame(
+    response: &mut StoreLicenseTokenResponse,
+) -> Result<Vec<u8>, quick_xml::SeError> {
+    let xml = quick_xml::se::to_string(response)?;
+    if response.collection_metadata.is_some() && xml.len() > u16::MAX as usize {
+        response.collection_metadata = None;
+        return quick_xml::se::to_string(response).map(String::into_bytes);
+    }
+    Ok(xml.into_bytes())
+}
+
+pub async fn handle_xml(
+    context: &SimpleContext,
+    body: &[u8],
+) -> Result<Vec<u8>, quick_xml::SeError> {
+    let parsed = std::str::from_utf8(body)
+        .ok()
+        .and_then(|text| quick_xml::de::from_str::<StoreLicenseTokenRequest>(text).ok())
+        .and_then(|req| {
+            let products = validate_request(&req)?;
+            Some((req, products))
+        });
+    let result = match parsed {
+        Some((req, products)) => tokio::time::timeout(
+            Duration::from_secs(90),
+            Box::pin(issue(context, req, products)),
+        )
+        .await
+        .unwrap_or(Err(FAIL)),
+        None => Err(INVALID),
+    };
+    let mut response = match result {
+        Ok((token, collection_metadata)) => StoreLicenseTokenResponse {
+            hresult: 0,
+            token,
+            collection_metadata,
+        },
         Err(hresult) => {
             tracing::warn!(hresult, "Store license token request failed");
             StoreLicenseTokenResponse {
                 hresult,
                 token: String::new(),
+                collection_metadata: None,
             }
         }
-    }
+    };
+    serialize_fitting_bridge_frame(&mut response)
 }
 
-async fn issue(context: &SimpleContext, request: StoreLicenseTokenRequest) -> Result<String, u32> {
+async fn issue(
+    context: &SimpleContext,
+    request: StoreLicenseTokenRequest,
+    requested_products: Vec<(String, Option<String>)>,
+) -> Result<(String, Option<StoreCollectionMetadata>), u32> {
+    let deadline = tokio::time::Instant::now() + COLLECTION_BUDGET;
+    let include_collection_data = request.include_collection_data;
     let device = context.device_token.as_ref().ok_or(DENIED)?.clone();
     let snapshot = context
         .tokens()
@@ -177,23 +436,28 @@ async fn issue(context: &SimpleContext, request: StoreLicenseTokenRequest) -> Re
         return Err(FAIL);
     };
     let user_token = irori_msstore_api::models::secrets::licensing_ticket(user_token);
+    let puid = account.puid;
     context
         .tokens()
         .validate_user_token_snapshot(&snapshot)
         .map_err(|_| DENIED)?;
-    let mut response = context
+    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+    if remaining.is_zero() {
+        return Err(FAIL);
+    }
+    let response = context
         .client
         .post("https://licensing.mp.microsoft.com/v8.0/licenseToken")
-        .timeout(Duration::from_secs(60))
+        .timeout(remaining.min(LICENSE_TIMEOUT))
         .header("from", "XboxLicenseManager")
-        .header("Authorization", device_token)
+        .header("Authorization", &device_token)
         .header("User-Agent", "XboxGameRuntime")
         .json(&license_request(
             request,
             vec![LicenseUserIdentity {
                 identity_type: "Msa".into(),
-                identity_value: user_token,
-                local_ticket_reference: account.puid,
+                identity_value: user_token.clone(),
+                local_ticket_reference: puid.clone(),
             }],
         ))
         .send()
@@ -206,16 +470,8 @@ async fn issue(context: &SimpleContext, request: StoreLicenseTokenRequest) -> Re
             FAIL
         });
     }
-    if response.content_length().is_some_and(|n| n > 60000) {
-        return Err(FAIL);
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| FAIL)? {
-        if body.len() + chunk.len() > 60000 {
-            return Err(FAIL);
-        }
-        body.extend_from_slice(&chunk);
-    }
+    let body =
+        read_bounded_body(response, LICENSE_MAX_BYTES, LICENSE_TIMEOUT, deadline, FAIL).await?;
     let response: LicenseTokenResponse = serde_json::from_slice(&body).map_err(|_| FAIL)?;
     if response.license_token.is_empty() || response.license_token.len() > 48000 {
         return Err(FAIL);
@@ -224,7 +480,34 @@ async fn issue(context: &SimpleContext, request: StoreLicenseTokenRequest) -> Re
         .tokens()
         .validate_user_token_snapshot(&snapshot)
         .map_err(|_| DENIED)?;
-    Ok(response.license_token)
+    let collection_metadata = if include_collection_data {
+        let query = Box::pin(sdk_query(
+            &context.client,
+            COLLECTION_URL,
+            &device_token,
+            &user_token,
+            &puid,
+            &requested_products,
+            deadline,
+            Utc::now().timestamp(),
+        ))
+        .await;
+        context
+            .tokens()
+            .validate_user_token_snapshot(&snapshot)
+            .map_err(|_| DENIED)?;
+        match query {
+            Ok(items) if !items.is_empty() => Some(StoreCollectionMetadata { items }),
+            Ok(_) => None,
+            Err(hresult) => {
+                tracing::warn!(hresult, "Store collection metadata request failed");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    Ok((response.license_token, collection_metadata))
 }
 
 fn user_ticket_type(token_type: &str) -> bool {
@@ -235,275 +518,4 @@ fn user_ticket_type(token_type: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SYNTHETIC_DEVICE_JWE: &str =
-        "eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0..aXY.Y2lwaGVy_dGV4dA.dGFn";
-
-    fn device_response(kind: &str, value: Option<&str>) -> soap::RequestSecurityTokenResponse {
-        soap::RequestSecurityTokenResponse {
-            token_type: kind.into(),
-            applies_to: soap::AppliesTo {
-                endpoint_reference: soap::EndpointReference {
-                    address: "synthetic.invalid".into(),
-                },
-            },
-            lifetime: soap::Timestamp {
-                id: None,
-                created: "2000-01-01T00:00:00Z".into(),
-                expires: "2099-01-01T00:00:00Z".into(),
-            },
-            requested_security_token: soap::RequestedSecurityToken {
-                encrypted_data: None,
-                binary_security_token: value.map(|value| soap::BinarySecurityTokenRes {
-                    id: "synthetic".into(),
-                    value: value.into(),
-                    value_type: None,
-                }),
-            },
-            requested_proof_token: None,
-        }
-    }
-
-    #[test]
-    fn device_compact_tickets_are_used_unchanged() {
-        for value in ["opaque-device-ticket", SYNTHETIC_DEVICE_JWE] {
-            assert_eq!(
-                device_license_ticket(device_response("urn:passport:compact", Some(value))),
-                Ok(value.to_string())
-            );
-        }
-    }
-
-    #[test]
-    fn device_delegation_tickets_use_the_licensing_wire_form() {
-        assert_eq!(
-            device_license_ticket(device_response(
-                "urn:passport:delegationcompact",
-                Some(SYNTHETIC_DEVICE_JWE)
-            )),
-            Ok(SYNTHETIC_DEVICE_JWE.to_string())
-        );
-        assert_eq!(
-            device_license_ticket(device_response(
-                "urn:passport:delegationcompact",
-                Some("opaque-device-ticket")
-            )),
-            Ok("t=opaque-device-ticket".to_string())
-        );
-    }
-
-    #[test]
-    fn device_unknown_legacy_missing_and_empty_payloads_fail_closed() {
-        assert_eq!(
-            device_license_ticket(device_response(
-                "urn:passport:legacy",
-                Some(SYNTHETIC_DEVICE_JWE)
-            )),
-            Err(FAIL)
-        );
-        assert_eq!(
-            device_license_ticket(device_response(
-                "urn:passport:unknown",
-                Some(SYNTHETIC_DEVICE_JWE)
-            )),
-            Err(FAIL)
-        );
-        assert_eq!(
-            device_license_ticket(device_response("urn:passport:compact", None)),
-            Err(FAIL)
-        );
-        assert_eq!(
-            device_license_ticket(device_response("urn:passport:delegationcompact", None)),
-            Err(FAIL)
-        );
-        assert_eq!(
-            device_license_ticket(device_response("urn:passport:compact", Some(""))),
-            Err(FAIL)
-        );
-        assert_eq!(
-            device_license_ticket(device_response("urn:passport:delegationcompact", Some(""))),
-            Err(FAIL)
-        );
-    }
-
-    #[test]
-    fn store_license_accepts_delegation_compact_user_tickets() {
-        assert!(user_ticket_type("urn:passport:compact"));
-        assert!(user_ticket_type("urn:passport:delegationcompact"));
-        assert!(!user_ticket_type("urn:passport:legacy"));
-        assert_eq!(
-            irori_msstore_api::models::secrets::store_ticket("d=abc".into()),
-            "t=abc"
-        );
-        assert_eq!(
-            irori_msstore_api::models::secrets::store_ticket("t=abc&p=".into()),
-            "t=abc&p="
-        );
-    }
-
-    #[test]
-    fn store_license_jwe_keeps_existing_request_and_opaque_ticket_behavior() {
-        let raw = "eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4Q0JDLUhTMjU2In0..aXY.Y2lwaGVy_dGV4dA.dGFn";
-        for (input, expected) in [
-            (format!("d={raw}"), raw),
-            ("d=opaque".into(), "t=opaque"),
-            ("t=compact&p=proof".into(), "t=compact&p=proof"),
-        ] {
-            let value = license_request(
-                request(&["9N4PT8HGCDHQ/0010"]),
-                vec![LicenseUserIdentity {
-                    identity_type: "Msa".into(),
-                    identity_value: irori_msstore_api::models::secrets::licensing_ticket(input),
-                    local_ticket_reference: "reference-unchanged".into(),
-                }],
-            );
-            let value = serde_json::to_value(value).unwrap();
-            assert_eq!(value["beneficiaries"][0]["identityValue"], expected);
-            assert_eq!(
-                value["beneficiaries"][0]["localTicketReference"],
-                "reference-unchanged"
-            );
-            assert_eq!(value["parentProductId"], "9N4PT8HGCDHQ");
-            assert_eq!(
-                value["relatedProductIds"],
-                serde_json::json!(["9N4PT8HGCDHQ/0010"])
-            );
-            assert_eq!(value["enforceSellableBy"], true);
-            assert_eq!(value["customDeveloperString"], "nonce<&>");
-        }
-    }
-
-    fn request(ids: &[&str]) -> StoreLicenseTokenRequest {
-        StoreLicenseTokenRequest {
-            parent_product_id: "9N4PT8HGCDHQ".into(),
-            product_ids: ids.iter().map(|s| s.to_string()).collect(),
-            custom_developer_string: "nonce<&>".into(),
-        }
-    }
-
-    #[test]
-    fn accepts_plain_and_sku_selectors_without_changing_them() {
-        for id in [
-            "9N4PT8HGCDHQ",
-            "9N4PT8HGCDHQ/0010",
-            "9n4pt8hgcdhq/00aB",
-            "A",
-            &"A".repeat(32),
-        ] {
-            let req = request(&[id]);
-            assert!(valid(&req), "rejected {id}");
-            let json = serde_json::to_value(license_request(
-                req,
-                vec![LicenseUserIdentity {
-                    identity_type: "Msa".into(),
-                    identity_value: "synthetic-user".into(),
-                    local_ticket_reference: "synthetic-reference".into(),
-                }],
-            ))
-            .unwrap();
-            assert_eq!(
-                json,
-                serde_json::json!({
-                    "parentProductId": "9N4PT8HGCDHQ", "enforceSellableBy": true,
-                    "relatedProductIds": [id], "customDeveloperString": "nonce<&>",
-                    "beneficiaries": [{"identityType":"Msa", "identityValue":"synthetic-user",
-                        "localTicketReference":"synthetic-reference"}],
-                })
-            );
-        }
-    }
-
-    #[test]
-    fn rejects_malformed_sku_selectors() {
-        for id in [
-            "",
-            "/0010",
-            "9N4PT8HGCDHQ/",
-            "bad/id",
-            "9N4PT8HGCDH/0010",
-            "9N4PT8HGCDHQQ/0010",
-            "9N4PT8HGCDHQ/001",
-            "9N4PT8HGCDHQ/00100",
-            "9N4PT8HGCDHQ//0010",
-            "9N4PT8HGCDHQ/00/0",
-            "9N4PT8HGCDHQ/0010/ABCDEFGHIJKL",
-            "../0010",
-            "9N4PT8HGCDHQ/00.0",
-            "9N4PT8HGCDHQ/00-0",
-            "9N4PT8HGCDHQ/00é",
-            "9N4PT8HGCDHQ/00 0",
-            "9N4PT8HGCDHQ/00\n0",
-            "9N4PT8HGCDHQ/00\x000",
-            "9N4PT8HGCDHQ%2F0010",
-            "9N4PT8HGCDHQ\\0010",
-            &"A".repeat(33),
-        ] {
-            assert!(!valid(&request(&[id])), "accepted {id:?}");
-            assert!(
-                !valid(&request(&["9N4PT8HGCDHQ", id])),
-                "accepted mixed {id:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn keeps_parent_count_and_nonce_bounds() {
-        let mut req = request(&["9N4PT8HGCDHQ/0010"]);
-        for parent in ["", "9N4PT8HGCDHQ/0010", "bad-id", &"A".repeat(33)] {
-            req.parent_product_id = parent.into();
-            assert!(!valid(&req));
-        }
-        req.parent_product_id = "9N4PT8HGCDHQ".into();
-        req.product_ids.clear();
-        assert!(!valid(&req));
-        req.product_ids = vec!["9N4PT8HGCDHQ/0010".into(); 64];
-        assert!(valid(&req));
-        req.product_ids.push("9N4PT8HGCDHQ".into());
-        assert!(!valid(&req));
-        req.product_ids.pop();
-        req.custom_developer_string.clear();
-        assert!(!valid(&req));
-        req.custom_developer_string = "é".repeat(2048);
-        assert!(valid(&req));
-        req.custom_developer_string.push('x');
-        assert!(!valid(&req));
-    }
-
-    #[test]
-    fn xml_to_json_keeps_mixed_sku_ids_nonce_order_and_duplicates() {
-        let xml = "<StoreLicenseTokenRequest><ParentProductId>9N4PT8HGCDHQ</ParentProductId><ProductId>9N4PT8HGCDHQ/0010</ProductId><ProductId>OTHER</ProductId><ProductId>9N4PT8HGCDHQ/0010</ProductId><CustomDeveloperString>  nonce&lt;&amp;&gt;é  </CustomDeveloperString></StoreLicenseTokenRequest>";
-        let req: StoreLicenseTokenRequest = quick_xml::de::from_str(xml).unwrap();
-        assert!(valid(&req));
-        let json = serde_json::to_value(license_request(req, Vec::new())).unwrap();
-        assert_eq!(
-            json["relatedProductIds"],
-            serde_json::json!(["9N4PT8HGCDHQ/0010", "OTHER", "9N4PT8HGCDHQ/0010"])
-        );
-        assert_eq!(json["customDeveloperString"], "  nonce<&>é  ");
-        assert_eq!(json["parentProductId"], "9N4PT8HGCDHQ");
-        assert_eq!(json["enforceSellableBy"], true);
-    }
-    #[test]
-    fn rejects_empty_or_invalid_request() {
-        let mut req = StoreLicenseTokenRequest {
-            parent_product_id: "9N4PT8HGCDHQ".into(),
-            product_ids: vec!["9N4PT8HGCDHQ".into()],
-            custom_developer_string: "probe<&>".into(),
-        };
-        assert!(valid(&req));
-        req.custom_developer_string.clear();
-        assert!(!valid(&req));
-        req.custom_developer_string = "nonce".into();
-        req.product_ids[0] = "bad/id".into();
-        assert!(!valid(&req));
-    }
-    #[test]
-    fn xml_preserves_exact_nonce_and_multiple_ids() {
-        let req: StoreLicenseTokenRequest = quick_xml::de::from_str(
-            "<StoreLicenseTokenRequest><ParentProductId>9N4PT8HGCDHQ</ParentProductId><ProductId>9N4PT8HGCDHQ</ProductId><ProductId>OTHER</ProductId><CustomDeveloperString>probe&lt;&amp;&gt;</CustomDeveloperString></StoreLicenseTokenRequest>").unwrap();
-        assert_eq!(req.product_ids.len(), 2);
-        assert_eq!(req.custom_developer_string, "probe<&>");
-    }
-}
+mod tests;

@@ -13,6 +13,7 @@
 
 mod account_metadata;
 mod context;
+mod http;
 mod router;
 mod store_license;
 mod store_updates;
