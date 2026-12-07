@@ -1413,11 +1413,11 @@ pub fn can_handle_nxm_links() -> bool {
 #[cfg(target_os = "linux")]
 async fn register_nxm(exe: &Path) -> Result<()> {
     use irori_core::process::{CommandSpec, RunOptions, run};
-    let apps = dirs::data_dir()
-        .context("the applications folder was not found")?
-        .join("applications");
-    tokio::fs::create_dir_all(&apps).await?;
-    let quoted = irori_core::process::shell_quote(&exe.to_string_lossy());
+    let apps = irori_core::host::host_applications_dir();
+    let quoted = match std::env::var("FLATPAK_ID").ok().filter(|s| !s.is_empty()) {
+        Some(id) => format!("flatpak run {}", irori_core::process::shell_quote(&id)),
+        None => irori_core::process::shell_quote(&exe.to_string_lossy()),
+    };
     let entry = format!(
         "[Desktop Entry]\nType=Application\nName=Irori (Nexus Mods links)\nExec={quoted} %u\n\
          NoDisplay=true\nTerminal=false\nMimeType=x-scheme-handler/nxm;\n"
@@ -1425,11 +1425,11 @@ async fn register_nxm(exe: &Path) -> Result<()> {
     irori_core::json_store::write_bytes(&apps.join("irori-nxm.desktop"), entry.as_bytes())?;
     let spec =
         CommandSpec::new("xdg-mime").args(["default", "irori-nxm.desktop", "x-scheme-handler/nxm"]);
-    run(&spec, RunOptions::default())
+    run(&irori_core::host::command(spec), RunOptions::default())
         .await?
         .check()
-        .context("the desktop did not accept Irori as the Nexus Mods link handler")?;
-    Ok(())
+        .map(|_| ())
+        .context("the desktop did not accept Irori as the Nexus Mods link handler")
 }
 
 #[cfg(windows)]

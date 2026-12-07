@@ -74,6 +74,7 @@
   "shell.notice.updated": "{title} güncellendi",
   "shell.notice.updates_available": "{count} oyun için güncelleme var",
   "shell.notice.download_failed": "{title} indirilemedi",
+  "shell.notice.install_failed": "{title} yüklenemedi",
   "shell.notice.uninstalled": "{title} kaldırıldı",
   "shell.notice.uninstalled_with_problems": "{title} kaldırıldı, ancak her şey temizlenemedi",
   "shell.notice.move_leftover": "{title} taşındı ancak eski klasörü hâlâ {path} konumunda",

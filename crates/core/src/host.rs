@@ -19,6 +19,67 @@ pub fn is_flatpak() -> bool {
     std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists()
 }
 
+/// Resolve the host's XDG `applications` directory (`~/.local/share/applications`).
+///
+/// Inside a Flatpak sandbox, `XDG_DATA_HOME` points at
+/// `~/.var/app/<app-id>/data`, so writing `.desktop` entries there hides them
+/// from the host desktop environment's application menu. Using `home_dir`
+/// resolves to the host's `~/.local/share/applications` (exposed via
+/// `--filesystem=xdg-data/applications`).
+pub fn resolve_host_applications_dir(
+    is_flatpak: bool,
+    data_dir: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> PathBuf {
+    if is_flatpak && let Some(home) = home_dir {
+        return home.join(".local/share/applications");
+    }
+    data_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| {
+            home_dir
+                .unwrap_or_else(|| Path::new("/"))
+                .join(".local/share")
+        })
+        .join("applications")
+}
+
+/// Resolve the host's XDG `autostart` directory (`~/.config/autostart`).
+///
+/// Inside a Flatpak sandbox, `XDG_CONFIG_HOME` points at
+/// `~/.var/app/<app-id>/config`, which the host session manager does not scan
+/// on login. Using `home_dir` resolves to the host's `~/.config/autostart`.
+pub fn resolve_host_autostart_dir(
+    is_flatpak: bool,
+    config_dir: Option<&Path>,
+    home_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if is_flatpak {
+        return home_dir.map(|h| h.join(".config/autostart"));
+    }
+    config_dir.map(|c| c.join("autostart"))
+}
+
+/// Host `~/.local/share/applications` directory, escaping Flatpak's sandboxed
+/// `XDG_DATA_HOME`.
+pub fn host_applications_dir() -> PathBuf {
+    resolve_host_applications_dir(
+        is_flatpak(),
+        dirs::data_dir().as_deref(),
+        dirs::home_dir().as_deref(),
+    )
+}
+
+/// Host `~/.config/autostart` directory, escaping Flatpak's sandboxed
+/// `XDG_CONFIG_HOME`.
+pub fn host_autostart_dir() -> Option<PathBuf> {
+    resolve_host_autostart_dir(
+        is_flatpak(),
+        dirs::config_dir().as_deref(),
+        dirs::home_dir().as_deref(),
+    )
+}
+
 /// `spec` as it runs on the host: through `flatpak-spawn --host` inside a
 /// Flatpak, unchanged otherwise. The host program outlives Irori, as a
 /// client it starts (Steam) must.
@@ -225,6 +286,51 @@ mod tests {
                 "SteamLaunch",
                 "AppId=440"
             ]
+        );
+    }
+
+    #[test]
+    fn resolves_host_applications_dir_for_flatpak_and_native() {
+        let sandbox_data = Path::new("/home/u/.var/app/app.irori.Irori/data");
+        let xdg_data = Path::new("/custom/data");
+        let home = Path::new("/home/u");
+
+        assert_eq!(
+            resolve_host_applications_dir(true, Some(sandbox_data), Some(home)),
+            PathBuf::from("/home/u/.local/share/applications")
+        );
+        assert_eq!(
+            resolve_host_applications_dir(false, Some(xdg_data), Some(home)),
+            PathBuf::from("/custom/data/applications")
+        );
+        assert_eq!(
+            resolve_host_applications_dir(false, None, Some(home)),
+            PathBuf::from("/home/u/.local/share/applications")
+        );
+        assert_eq!(
+            resolve_host_applications_dir(true, Some(sandbox_data), None),
+            PathBuf::from("/home/u/.var/app/app.irori.Irori/data/applications")
+        );
+    }
+
+    #[test]
+    fn resolves_host_autostart_dir_for_flatpak_and_native() {
+        let sandbox_cfg = Path::new("/home/u/.var/app/app.irori.Irori/config");
+        let xdg_cfg = Path::new("/custom/config");
+        let home = Path::new("/home/u");
+
+        assert_eq!(
+            resolve_host_autostart_dir(true, Some(sandbox_cfg), Some(home)),
+            Some(PathBuf::from("/home/u/.config/autostart"))
+        );
+        assert_eq!(
+            resolve_host_autostart_dir(false, Some(xdg_cfg), Some(home)),
+            Some(PathBuf::from("/custom/config/autostart"))
+        );
+        assert_eq!(resolve_host_autostart_dir(false, None, Some(home)), None);
+        assert_eq!(
+            resolve_host_autostart_dir(true, Some(sandbox_cfg), None),
+            None
         );
     }
 }
