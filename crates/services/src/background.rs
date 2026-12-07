@@ -4,7 +4,7 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use irori_core::{Event, Notice, NoticeLevel, Runner};
+use irori_core::{Event, Runner};
 use tokio::sync::broadcast;
 
 use crate::{Backend, CONNECTIVITY_INTERVAL, gpu_hide, gpu_preference, launchers_rescan_due};
