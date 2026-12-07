@@ -61,7 +61,7 @@ pub use discovery::{DiscoveredWine, WineSource, recommended};
 pub use download::{Cancelled, is_cancelled};
 pub use hooks::{LaunchHooks, set_hooks};
 pub use manager::{Release, ReleaseKind, available_releases};
-pub use prefix::{CreatedPrefix, WineContext};
+pub use prefix::{CreatedPrefix, WineContext, create_wine_prefix};
 pub use tools::{DxTool, PrefixProfileReport, VerbOutcome};
 
 use env::HostEnv;
@@ -2041,45 +2041,6 @@ pub fn open_prefix_folder(
     let prefix = prefix_path(app, settings, game);
     let wc = WineContext::new(settings.wine_version.clone(), prefix, false, PathBuf::new());
     tools::open_prefix_folder(&wc)
-}
-
-/// Create and initialize a Wine prefix ahead of launch (without requiring a
-/// saved game or executable yet), ensuring `drive_c` and
-/// `<drive_c>/Games/<sanitized_title>` exist.
-pub async fn create_wine_prefix(
-    app: &AppSettings,
-    settings: &GameSettings,
-    title: &str,
-    ctx: &OpContext,
-) -> Result<CreatedPrefix> {
-    anyhow::ensure!(
-        !cfg!(windows),
-        "Wine prefixes are only used on Linux and macOS"
-    );
-    let _folder = prefix::sanitized_game_folder_name(title)?;
-    let game = GameInfo {
-        title: title.trim().to_string(),
-        ..Default::default()
-    };
-    let mut validated_settings = settings.clone();
-    if !validated_settings.wine_prefix.trim().is_empty() {
-        let validated = prefix::validate_prefix_path(&validated_settings.wine_prefix)?;
-        validated_settings.wine_prefix = validated.to_string_lossy().into_owned();
-    } else {
-        prefix::validate_resolved_prefix_path(&default_prefix(app, &game))?;
-    }
-    let wc = wine_context(app, &validated_settings, &game, ctx, false).await?;
-    prefix::validate_resolved_prefix_path(&wc.prefix)?;
-    let effective = with_wine(&validated_settings, &wc.wine);
-    let newly_initialized = Box::pin(prefix::verify_prefix(app, &effective, &wc, ctx)).await?;
-    let (drive_c, games_dir) =
-        prefix::ensure_prefix_games_dir(&wc.wine_prefix_dir(), title).await?;
-    Ok(CreatedPrefix {
-        prefix: wc.prefix,
-        drive_c,
-        games_dir,
-        newly_initialized,
-    })
 }
 
 #[cfg(test)]

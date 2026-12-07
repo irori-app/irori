@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "Загрузить отсутствующие оценки {provider} ({count} игр)",
   "library.scores.load_banner_other_estimated": "Загрузить отсутствующие оценки {provider} ({count} игр, ~{minutes} мин)",
   "library.scores.load_button": "Загрузить оценки",
-  "library.scores.loading_progress": "Загрузка оценок {provider} ({fetched} / {total})"
+  "library.scores.loading_progress": "Загрузка оценок {provider} ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Префикс готов",
+  "library.sideload.prefix.hint": "Портативная игра без установщика? Сначала создайте её префикс Wine и папку игры.",
+  "library.sideload.prefix.create": "Создать префикс",
+  "library.sideload.prefix.creating": "Создание префикса Wine…",
+  "library.sideload.prefix.ready_title": "Префикс Wine готов",
+  "library.sideload.prefix.ready_body": "Распакуйте или скопируйте файлы игры в {folder}, затем нажмите «Найти исполняемый файл».",
+  "library.sideload.prefix.open_folder": "Открыть папку",
+  "library.sideload.prefix.find_executable": "Найти исполняемый файл",
+  "library.sideload.prefix.finding_executable": "Сканирование папки…",
+  "library.sideload.prefix.found_executable": "Выбрано: {program}.",
+  "library.sideload.prefix.error_title_first": "Сначала введите название, чтобы Irori мог назвать префикс Wine и папку игры.",
+  "library.sideload.prefix.error_create": "Не удалось создать префикс Wine: {error}"
 }

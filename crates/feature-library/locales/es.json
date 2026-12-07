@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "Cargar puntuaciones faltantes de {provider} ({count} juegos)",
   "library.scores.load_banner_other_estimated": "Cargar puntuaciones faltantes de {provider} ({count} juegos, ~{minutes} min)",
   "library.scores.load_button": "Cargar puntuaciones",
-  "library.scores.loading_progress": "Cargando puntuaciones de {provider} ({fetched} / {total})"
+  "library.scores.loading_progress": "Cargando puntuaciones de {provider} ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Prefijo listo",
+  "library.sideload.prefix.hint": "¿Juego portable sin instalador? Crea primero su prefijo de Wine y carpeta del juego.",
+  "library.sideload.prefix.create": "Crear prefijo",
+  "library.sideload.prefix.creating": "Creando prefijo de Wine…",
+  "library.sideload.prefix.ready_title": "Prefijo de Wine listo",
+  "library.sideload.prefix.ready_body": "Extrae o copia los archivos del juego en {folder} y luego haz clic en Buscar ejecutable.",
+  "library.sideload.prefix.open_folder": "Abrir carpeta",
+  "library.sideload.prefix.find_executable": "Buscar ejecutable",
+  "library.sideload.prefix.finding_executable": "Escaneando carpeta…",
+  "library.sideload.prefix.found_executable": "Seleccionado: {program}.",
+  "library.sideload.prefix.error_title_first": "Introduce primero un título para que Irori pueda nombrar el prefijo de Wine y la carpeta del juego.",
+  "library.sideload.prefix.error_create": "No se pudo crear el prefijo de Wine: {error}"
 }

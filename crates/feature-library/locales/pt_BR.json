@@ -1429,5 +1429,17 @@
   "library.scores.load_banner_other": "Carregar notas ausentes do {provider} ({count} jogos)",
   "library.scores.load_banner_other_estimated": "Carregar notas ausentes do {provider} ({count} jogos, ~{minutes} min)",
   "library.scores.load_button": "Carregar notas",
-  "library.scores.loading_progress": "Carregando notas do {provider} ({fetched} / {total})"
+  "library.scores.loading_progress": "Carregando notas do {provider} ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Prefixo pronto",
+  "library.sideload.prefix.hint": "Jogo portátil sem instalador? Crie primeiro o prefixo Wine e a pasta do jogo.",
+  "library.sideload.prefix.create": "Criar prefixo",
+  "library.sideload.prefix.creating": "Criando prefixo Wine…",
+  "library.sideload.prefix.ready_title": "Prefixo Wine pronto",
+  "library.sideload.prefix.ready_body": "Extraia ou copie os arquivos do jogo para {folder} e depois clique em Localizar executável.",
+  "library.sideload.prefix.open_folder": "Abrir pasta",
+  "library.sideload.prefix.find_executable": "Localizar executável",
+  "library.sideload.prefix.finding_executable": "Verificando pasta…",
+  "library.sideload.prefix.found_executable": "Selecionado: {program}.",
+  "library.sideload.prefix.error_title_first": "Digite um título primeiro para que o Irori possa nomear o prefixo Wine e a pasta do jogo.",
+  "library.sideload.prefix.error_create": "Não foi possível criar o prefixo Wine: {error}"
 }

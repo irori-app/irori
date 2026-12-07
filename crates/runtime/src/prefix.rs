@@ -759,5 +759,9 @@ pub async fn ensure_prefix_games_dir(
     Ok((drive_c, games_dir))
 }
 
+mod create;
+
+pub use create::create_wine_prefix;
+
 #[cfg(test)]
 mod tests;

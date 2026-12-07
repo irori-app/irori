@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "Eksik {provider} puanlarını yükle ({count} oyun)",
   "library.scores.load_banner_other_estimated": "Eksik {provider} puanlarını yükle ({count} oyun, ~{minutes} dk)",
   "library.scores.load_button": "Puanları yükle",
-  "library.scores.loading_progress": "{provider} puanları yükleniyor ({fetched} / {total})"
+  "library.scores.loading_progress": "{provider} puanları yükleniyor ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Önek hazır",
+  "library.sideload.prefix.hint": "Yükleyicisi olmayan taşınabilir bir oyun mu? Önce Wine öneğini ve oyun klasörünü oluşturun.",
+  "library.sideload.prefix.create": "Önek oluştur",
+  "library.sideload.prefix.creating": "Wine öneki oluşturuluyor…",
+  "library.sideload.prefix.ready_title": "Wine öneki hazır",
+  "library.sideload.prefix.ready_body": "Oyun dosyalarını {folder} klasörüne çıkarın veya kopyalayın, ardından Çalıştırılabilir dosya bul'a tıklayın.",
+  "library.sideload.prefix.open_folder": "Klasörü aç",
+  "library.sideload.prefix.find_executable": "Çalıştırılabilir dosya bul",
+  "library.sideload.prefix.finding_executable": "Klasör taranıyor…",
+  "library.sideload.prefix.found_executable": "{program} seçildi.",
+  "library.sideload.prefix.error_title_first": "Irori'nin Wine öneğini ve oyun klasörünü adlandırabilmesi için önce bir başlık girin.",
+  "library.sideload.prefix.error_create": "Wine öneki oluşturulamadı: {error}"
 }

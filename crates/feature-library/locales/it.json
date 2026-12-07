@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "Carica punteggi {provider} mancanti ({count} giochi)",
   "library.scores.load_banner_other_estimated": "Carica punteggi {provider} mancanti ({count} giochi, ~{minutes} min)",
   "library.scores.load_button": "Carica punteggi",
-  "library.scores.loading_progress": "Caricamento punteggi {provider} ({fetched} / {total})"
+  "library.scores.loading_progress": "Caricamento punteggi {provider} ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Prefisso pronto",
+  "library.sideload.prefix.hint": "Gioco portatile senza programma di installazione? Crea prima il prefisso Wine e la cartella del gioco.",
+  "library.sideload.prefix.create": "Crea prefisso",
+  "library.sideload.prefix.creating": "Creazione del prefisso Wine…",
+  "library.sideload.prefix.ready_title": "Prefisso Wine pronto",
+  "library.sideload.prefix.ready_body": "Estrai o copia i file del gioco in {folder}, poi fai clic su Trova eseguibile.",
+  "library.sideload.prefix.open_folder": "Apri cartella",
+  "library.sideload.prefix.find_executable": "Trova eseguibile",
+  "library.sideload.prefix.finding_executable": "Scansione cartella…",
+  "library.sideload.prefix.found_executable": "Selezionato: {program}.",
+  "library.sideload.prefix.error_title_first": "Inserisci prima un titolo affinché Irori possa nominare il prefisso Wine e la cartella del gioco.",
+  "library.sideload.prefix.error_create": "Impossibile creare il prefisso Wine: {error}"
 }

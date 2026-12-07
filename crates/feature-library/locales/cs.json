@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "Načíst chybějící hodnocení {provider} ({count} her)",
   "library.scores.load_banner_other_estimated": "Načíst chybějící hodnocení {provider} ({count} her, ~{minutes} min)",
   "library.scores.load_button": "Načíst hodnocení",
-  "library.scores.loading_progress": "Načítání hodnocení {provider} ({fetched} / {total})"
+  "library.scores.loading_progress": "Načítání hodnocení {provider} ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Prefix je připraven",
+  "library.sideload.prefix.hint": "Přenosná hra bez instalátoru? Nejprve vytvořte její Wine prefix a složku hry.",
+  "library.sideload.prefix.create": "Vytvořit prefix",
+  "library.sideload.prefix.creating": "Vytváření Wine prefixu…",
+  "library.sideload.prefix.ready_title": "Wine prefix je připraven",
+  "library.sideload.prefix.ready_body": "Rozbalte nebo zkopírujte soubory hry do {folder} a poté klikněte na Najít spustitelný soubor.",
+  "library.sideload.prefix.open_folder": "Otevřít složku",
+  "library.sideload.prefix.find_executable": "Najít spustitelný soubor",
+  "library.sideload.prefix.finding_executable": "Prohledávání složky…",
+  "library.sideload.prefix.found_executable": "Vybráno: {program}.",
+  "library.sideload.prefix.error_title_first": "Nejprve zadejte název, aby Irori mohl pojmenovat Wine prefix a složku hry.",
+  "library.sideload.prefix.error_create": "Nepodařilo se vytvořit Wine prefix: {error}"
 }

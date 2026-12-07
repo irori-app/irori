@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "Fehlende {provider}-Bewertungen laden ({count} Spiele)",
   "library.scores.load_banner_other_estimated": "Fehlende {provider}-Bewertungen laden ({count} Spiele, ~{minutes} Min.)",
   "library.scores.load_button": "Bewertungen laden",
-  "library.scores.loading_progress": "{provider}-Bewertungen werden geladen ({fetched} / {total})"
+  "library.scores.loading_progress": "{provider}-Bewertungen werden geladen ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Prefix bereit",
+  "library.sideload.prefix.hint": "Portables Spiel ohne Installationsprogramm? Erstelle zuerst den Wine-Prefix und Spielordner.",
+  "library.sideload.prefix.create": "Prefix erstellen",
+  "library.sideload.prefix.creating": "Wine-Prefix wird erstellt…",
+  "library.sideload.prefix.ready_title": "Wine-Prefix bereit",
+  "library.sideload.prefix.ready_body": "Entpacke oder kopiere die Spieldateien nach {folder} und klicke dann auf Ausführbare Datei suchen.",
+  "library.sideload.prefix.open_folder": "Ordner öffnen",
+  "library.sideload.prefix.find_executable": "Ausführbare Datei suchen",
+  "library.sideload.prefix.finding_executable": "Ordner wird durchsucht…",
+  "library.sideload.prefix.found_executable": "{program} ausgewählt.",
+  "library.sideload.prefix.error_title_first": "Gib zuerst einen Titel ein, damit Irori den Wine-Prefix und Spielordner benennen kann.",
+  "library.sideload.prefix.error_create": "Wine-Prefix konnte nicht erstellt werden: {error}"
 }
