@@ -9,21 +9,23 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window, div,
+    AnyElement, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Subscription, Window, div,
 };
 use irori_core::GameId;
 use irori_services::{Recorder, RecorderInfo, ShortcutState};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
-use crate::widgets::muted;
+use crate::widgets::{CAPSULE_RADIUS, muted};
 
 /// Where gpu-screen-recorder is published.
 const FLATHUB_URL: &str = "https://flathub.org/apps/com.dec05eba.gpu_screen_recorder";
@@ -34,6 +36,12 @@ pub(crate) struct ReplayPanel {
     /// `None` until looked for; then the recorder, if any, and what it said
     /// about this system.
     recorder: Option<Option<(Recorder, RecorderInfo)>>,
+    /// Whether 1-click user-scope Flatpak install is available on this host.
+    can_install_flatpak: Option<bool>,
+    /// True while 1-click Flatpak installation of `gpu-screen-recorder` is running.
+    installing: bool,
+    /// Last 1-click installation failure, if any.
+    install_error: Option<SharedString>,
     shortcut: ShortcutState,
     asking: bool,
     /// The binding's lines were just copied.
@@ -47,6 +55,9 @@ impl ReplayPanel {
         let mut this = Self {
             game,
             recorder: None,
+            can_install_flatpak: None,
+            installing: false,
+            install_error: None,
             shortcut: backend(cx).clip_shortcut(),
             asking: false,
             copied: false,
@@ -64,13 +75,56 @@ impl ReplayPanel {
         self.recorder = None;
         cx.notify();
         let b = backend(cx);
-        let task =
-            irori_ui::state::run_infallible(cx, async move { b.replay_recorder_info().await });
+        let task = irori_ui::state::run_infallible(cx, async move {
+            let found = b.replay_recorder_info().await;
+            let can_flatpak = tokio::task::spawn_blocking(move || b.can_install_replay_flatpak())
+                .await
+                .unwrap_or(false);
+            (found, can_flatpak)
+        });
         cx.spawn(async move |this, cx| {
-            let found = task.await.flatten();
+            let (found, can_flatpak) = task.await.unwrap_or((None, false));
             let _ = this.update(cx, |this, cx| {
                 this.recorder = Some(found);
+                this.can_install_flatpak = Some(can_flatpak);
                 cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn install_recorder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.installing {
+            return;
+        }
+        self.installing = true;
+        self.install_error = None;
+        cx.notify();
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move { b.install_replay_recorder().await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.installing = false;
+                match result {
+                    Ok(()) => {
+                        this.install_error = None;
+                        window.push_notification(
+                            Notification::success(t("settings.replay.installed_notice")),
+                            cx,
+                        );
+                        this.detect(cx);
+                    }
+                    Err(e) => {
+                        let detail: SharedString = format!("{e:#}").into();
+                        this.install_error = Some(detail.clone());
+                        window.push_notification(
+                            Notification::error(detail).title(t("settings.replay.install_failed")),
+                            cx,
+                        );
+                        cx.notify();
+                    }
+                }
             });
         })
         .detach();
@@ -191,6 +245,7 @@ impl ReplayPanel {
                         Button::new("replay-copy-binding")
                             .outline()
                             .xsmall()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(if self.copied {
                                 IconName::Check
                             } else {
@@ -218,6 +273,7 @@ impl ReplayPanel {
                     Button::new("replay-shortcut")
                         .outline()
                         .xsmall()
+                        .rounded(CAPSULE_RADIUS)
                         .icon(IconName::Keyboard)
                         .label(t("settings.replay.set_up_shortcuts"))
                         .loading(self.asking)
@@ -230,12 +286,19 @@ impl ReplayPanel {
 
     fn render_recorder(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let (muted_fg, success, warning) = (theme.muted_foreground, theme.success, theme.warning);
+        let (muted_fg, success, warning, danger) = (
+            theme.muted_foreground,
+            theme.success,
+            theme.warning,
+            theme.danger,
+        );
         let refresh = Button::new("replay-recorder-refresh")
             .ghost()
             .xsmall()
+            .rounded(CAPSULE_RADIUS)
             .icon(IconName::RefreshCw)
             .label(t("settings.common.refresh"))
+            .disabled(self.installing)
             .on_click(cx.listener(|this, _, _, cx| this.detect(cx)));
         let row = h_flex().gap_3().items_start();
         match &self.recorder {
@@ -303,37 +366,185 @@ impl ReplayPanel {
                 .child(refresh)
                 .into_any_element()
             }
-            Some(None) => row
-                .child(
+            Some(None) => {
+                let can_install = self.can_install_flatpak == Some(true);
+                let install_error = self.install_error.clone();
+                row.child(
                     Icon::new(IconName::TriangleAlert)
                         .small()
-                        .text_color(warning),
+                        .text_color(warning)
+                        .mt_0p5(),
                 )
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .gap_1()
-                        .child(div().text_sm().child(t("settings.replay.missing")))
-                        .child(muted(t("settings.replay.missing_help"), cx))
                         .child(
                             h_flex()
                                 .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_semibold()
+                                        .child(t("settings.replay.missing")),
+                                )
+                                .when(can_install, |r| {
+                                    r.child(
+                                        Tag::info()
+                                            .xsmall()
+                                            .child(t("settings.replay.one_click_badge")),
+                                    )
+                                }),
+                        )
+                        .child(muted(t("settings.replay.missing_help"), cx))
+                        .when_some(install_error, |col, err| {
+                            col.child(
+                                h_flex()
+                                    .gap_1()
+                                    .items_center()
+                                    .text_xs()
+                                    .text_color(danger)
+                                    .child(Icon::new(IconName::CircleAlert).xsmall())
+                                    .child(err),
+                            )
+                        })
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .items_center()
                                 .gap_2()
                                 .pt_1()
-                                .child(
-                                    Button::new("replay-flathub")
-                                        .outline()
-                                        .xsmall()
-                                        .icon(IconName::ExternalLink)
-                                        .label(t("settings.replay.open_flathub"))
-                                        .on_click(|_, _, cx| cx.open_url(FLATHUB_URL)),
-                                )
+                                .when(can_install, |actions| {
+                                    actions.child(
+                                        Button::new("replay-install")
+                                            .debug_selector(|| "replay-install".into())
+                                            .primary()
+                                            .small()
+                                            .rounded(CAPSULE_RADIUS)
+                                            .icon(IconName::Download)
+                                            .label(if self.installing {
+                                                t("settings.replay.installing")
+                                            } else {
+                                                t("settings.replay.install_button")
+                                            })
+                                            .loading(self.installing)
+                                            .disabled(self.installing)
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.install_recorder(window, cx)
+                                            })),
+                                    )
+                                })
+                                .when(!can_install || self.install_error.is_some(), |actions| {
+                                    actions.child(
+                                        Button::new("replay-flathub")
+                                            .outline()
+                                            .xsmall()
+                                            .rounded(CAPSULE_RADIUS)
+                                            .icon(IconName::ExternalLink)
+                                            .label(t("settings.replay.open_flathub"))
+                                            .on_click(|_, _, cx| cx.open_url(FLATHUB_URL)),
+                                    )
+                                })
                                 .child(refresh),
                         ),
                 )
-                .into_any_element(),
+                .into_any_element()
+            }
         }
+    }
+
+    fn select_monitor(&self, monitor: String, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        match &self.game {
+            Some(id) => {
+                let mut replay = b.settings.game(id).replay;
+                replay.monitor = monitor;
+                if let Ok(val) = serde_json::to_value(&replay) {
+                    b.settings.set_game_value(id, "iroriReplay", Some(val));
+                }
+            }
+            None => {
+                b.settings.update_app(|a| {
+                    a.game.replay.monitor = monitor;
+                });
+            }
+        }
+    }
+
+    fn open_clips_folder(&self, folder: std::path::PathBuf, cx: &mut Context<Self>) {
+        let task = irori_ui::state::run_infallible(cx, async move {
+            let _ = tokio::fs::create_dir_all(&folder).await;
+            folder
+        });
+        cx.spawn(async move |_, cx| {
+            if let Some(dir) = task.await {
+                cx.update(|cx| cx.open_with_system(&dir));
+            }
+        })
+        .detach();
+    }
+
+    fn render_monitor_picker(
+        &self,
+        current_monitor: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let Some(Some((_, info))) = &self.recorder else {
+            return None;
+        };
+        if info.monitors.is_empty() {
+            return None;
+        }
+        let selected = current_monitor.trim();
+        let mut chips = h_flex().gap_1p5().flex_wrap().child({
+            let active = selected.is_empty();
+            let btn = if active {
+                Button::new("replay-mon-auto").primary()
+            } else {
+                Button::new("replay-mon-auto").outline()
+            };
+            btn.xsmall()
+                .rounded(CAPSULE_RADIUS)
+                .label(t("settings.field.replay_monitor.placeholder"))
+                .on_click(cx.listener(|this, _, _, cx| this.select_monitor(String::new(), cx)))
+        });
+        for (ix, (name, size)) in info.monitors.iter().enumerate() {
+            let active = selected == name;
+            let mon_name = name.clone();
+            let btn = if active {
+                Button::new(gpui_kit::ElementId::Name(format!("replay-mon-{ix}").into())).primary()
+            } else {
+                Button::new(gpui_kit::ElementId::Name(format!("replay-mon-{ix}").into())).outline()
+            };
+            chips = chips.child(
+                btn.xsmall()
+                    .rounded(CAPSULE_RADIUS)
+                    .label(format!("{name} ({size})"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_monitor(mon_name.clone(), cx);
+                    })),
+            );
+        }
+        Some(
+            v_flex()
+                .w_full()
+                .gap_1p5()
+                .pt_2()
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .child(
+                    div()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(t("settings.replay.pick_monitor")),
+                )
+                .child(chips)
+                .into_any_element(),
+        )
     }
 
     fn render_ways(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -392,11 +603,15 @@ impl Render for ReplayPanel {
         let recorder_ready = matches!(self.recorder, Some(Some(_)));
         let show_details =
             settings.enabled || recorder_ready || !matches!(self.shortcut, ShortcutState::Off);
+        let monitor_picker = self.render_monitor_picker(&settings.monitor, cx);
         v_flex()
             .w_full()
             .gap_3()
             .child(self.render_recorder(cx))
+            .children(monitor_picker)
             .when(show_details, |d| {
+                let folder = irori_services::replay::clips_root(&settings);
+                let folder_for_btn = folder.clone();
                 d.child(self.render_ways(cx))
                     .children(recording.map(|text| muted(text, cx)))
                     .child(muted(
@@ -406,15 +621,33 @@ impl Render for ReplayPanel {
                         ),
                         cx,
                     ))
-                    .when(settings.enabled, |d| {
-                        let folder = irori_services::replay::clips_root(&settings);
-                        d.child(muted(
-                            t_args(
-                                "settings.replay.clips_in",
-                                &[("folder", &folder.display().to_string())],
-                            ),
-                            cx,
-                        ))
+                    .when(settings.enabled || recorder_ready, |d| {
+                        d.child(
+                            h_flex()
+                                .w_full()
+                                .flex_wrap()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(muted(
+                                    t_args(
+                                        "settings.replay.clips_in",
+                                        &[("folder", &folder.display().to_string())],
+                                    ),
+                                    cx,
+                                ))
+                                .child(
+                                    Button::new("replay-open-clips")
+                                        .outline()
+                                        .xsmall()
+                                        .rounded(CAPSULE_RADIUS)
+                                        .icon(IconName::FolderOpen)
+                                        .label(t("settings.replay.open_clips_folder"))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.open_clips_folder(folder_for_btn.clone(), cx);
+                                        })),
+                                ),
+                        )
                     })
             })
     }

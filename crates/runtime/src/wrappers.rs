@@ -62,10 +62,14 @@ pub fn gamescope_args(gs: &GamescopeSettings, show_mangohud: bool, new_cli: bool
     if gs.enable_force_grab_cursor {
         args.push("--force-grab-cursor".into());
     }
+    let extra = split_args(&gs.additional_options);
+    if gs.enable_hdr && !extra.iter().any(|a| a == "--hdr-enabled") {
+        args.push("--hdr-enabled".into());
+    }
     if show_mangohud {
         args.push("--mangoapp".into());
     }
-    args.extend(split_args(&gs.additional_options));
+    args.extend(extra);
     args.push("--".into());
     args
 }
@@ -217,6 +221,7 @@ mod tests {
             enable_upscaling: true,
             enable_limiter: true,
             enable_force_grab_cursor: true,
+            enable_hdr: false,
             window_type: "borderless".into(),
             game_width: "1280".into(),
             game_height: "720".into(),
@@ -434,5 +439,32 @@ mod tests {
             "".into(),
         ];
         assert_eq!(shell_join(&argv), r#"strace -o '/tmp/a b' 'it'"'"'s' ''"#);
+    }
+
+    #[test]
+    fn gamescope_hdr_toggle_emits_flag_once() {
+        let mut gs = GamescopeSettings {
+            enable_hdr: true,
+            ..Default::default()
+        };
+        assert!(gs.is_enabled());
+        let args = gamescope_args(&gs, false, true);
+        assert_eq!(
+            args.iter()
+                .filter(|a| a.as_str() == "--hdr-enabled")
+                .count(),
+            1
+        );
+
+        gs.additional_options = "--hdr-enabled --adaptive-sync".into();
+        let dedup = gamescope_args(&gs, false, true);
+        assert_eq!(
+            dedup
+                .iter()
+                .filter(|a| a.as_str() == "--hdr-enabled")
+                .count(),
+            1
+        );
+        assert!(dedup.contains(&"--adaptive-sync".to_string()));
     }
 }

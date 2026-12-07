@@ -1477,3 +1477,21 @@ async fn overwrite_proxy_replaces_existing_dll_and_syncs_global_shortcut() {
     assert!(game.path().join("OptiScaler.ini").exists());
     assert!(report.removed >= 1);
 }
+
+#[test]
+fn patch_optiscaler_ini_writes_reflex_latencyflex_fsr4_and_mlfg() {
+    let cfg = OptiscalerConfig {
+        force_reflex: 2,
+        force_latency_flex: true,
+        latency_flex_mode: 1,
+        force_fsr4_i8: true,
+        force_mlfg_rdna3: true,
+        ..Default::default()
+    };
+    let out = patch_optiscaler_ini("[Menu]\r\nShortcutKey=auto\r\n", &cfg);
+    assert!(out.contains("ForceReflex=2"), "{out}");
+    assert!(out.contains("ForceLatencyFlex=true"), "{out}");
+    assert!(out.contains("LatencyFlexMode=1"), "{out}");
+    assert!(out.contains("Fsr4Update=true"), "{out}");
+    assert!(out.contains("ForceMLFG=true"), "{out}");
+}

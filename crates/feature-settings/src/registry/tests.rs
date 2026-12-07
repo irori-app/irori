@@ -679,3 +679,15 @@ fn broken_anticheat_is_linux_only_and_saves_heading_matches_page() {
     assert_eq!(field.supported_on_host(), cfg!(target_os = "linux"));
     assert_eq!(FieldSection::Saves.label_key(), "settings.page.backup");
 }
+
+#[test]
+fn disable_umu_is_inverted_and_gamescope_hdr_is_registered() {
+    let umu = find("disableUMU").expect("disableUMU");
+    assert!(
+        umu.inverted,
+        "disableUMU should be presented as a positive toggle"
+    );
+    let hdr = find("gamescope.enableHdr").expect("gamescope.enableHdr");
+    assert_eq!(hdr.section, FieldSection::Performance);
+    assert_eq!(hdr.supported_on_host(), cfg!(target_os = "linux"));
+}

@@ -413,7 +413,7 @@ impl AddDownloadDialog {
             }
             let src = source.clone();
             let worker = b.clone();
-            let req = b.spawn(async move { worker.preview_torrent_source(&src).await });
+            let req = b.spawn(async move { Box::pin(worker.preview_torrent_source(&src)).await });
             let result = match req.await {
                 Ok(res) => res,
                 Err(err) => Err(anyhow::anyhow!("preview failed: {err}")),

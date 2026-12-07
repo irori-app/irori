@@ -26,6 +26,10 @@ use crate::common::card;
 
 use super::{CatalogLoad, ModStoreSection};
 
+/// Fixed height for every catalog card so `uniform_list` measures a stable row
+/// height instead of collapsing cards with `overflow_hidden()`.
+const MOD_CARD_HEIGHT_REM: f32 = 19.5;
+
 impl ModStoreSection {
     pub(super) fn render_catalog(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
@@ -80,6 +84,7 @@ impl ModStoreSection {
 
         let controls_row = h_flex()
             .w_full()
+            .flex_shrink_0()
             .flex_wrap()
             .items_center()
             .justify_between()
@@ -265,6 +270,7 @@ impl ModStoreSection {
                                     div()
                                         .w_full()
                                         .pb_3p5()
+                                        .pr_1()
                                         .grid()
                                         .grid_cols(cols)
                                         .gap_3p5()
@@ -274,27 +280,30 @@ impl ModStoreSection {
                                 .collect()
                         }),
                     )
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
+                    .size_full()
                     .track_scroll(&self.catalog_scroll);
-                    col = col.child(list);
+                    col = col.child(div().flex_1().min_h_0().w_full().child(list));
                 }
 
                 if page.has_more {
                     let next_page = self.page + 1;
                     col = col.child(
-                        h_flex().w_full().justify_center().pt_1().child(
-                            Button::new("mod-store-load-more")
-                                .outline()
-                                .small()
-                                .loading(self.loading_more)
-                                .disabled(self.loading_more)
-                                .label(t("manage.mod_store.load_more"))
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.load_catalog(next_page, true, w, cx);
-                                })),
-                        ),
+                        h_flex()
+                            .w_full()
+                            .flex_shrink_0()
+                            .justify_center()
+                            .pt_1()
+                            .child(
+                                Button::new("mod-store-load-more")
+                                    .outline()
+                                    .small()
+                                    .loading(self.loading_more)
+                                    .disabled(self.loading_more)
+                                    .label(t("manage.mod_store.load_more"))
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.load_catalog(next_page, true, w, cx);
+                                    })),
+                            ),
                     );
                 }
             }
@@ -399,6 +408,7 @@ impl ModStoreSection {
 
         let banner = div()
             .relative()
+            .flex_shrink_0()
             .w_full()
             .h(rems(9.0))
             .rounded(radius)
@@ -457,6 +467,7 @@ impl ModStoreSection {
         card(cx)
             .id(ElementId::Name(format!("mod-card-{ix}").into()))
             .w_full()
+            .h(rems(MOD_CARD_HEIGHT_REM))
             .min_w_0()
             .p_3()
             .gap_2p5()
@@ -469,6 +480,7 @@ impl ModStoreSection {
             .child(
                 v_flex()
                     .w_full()
+                    .flex_shrink_0()
                     .min_w_0()
                     .gap_0p5()
                     .child(
@@ -519,6 +531,7 @@ impl ModStoreSection {
             .child(
                 h_flex()
                     .w_full()
+                    .flex_shrink_0()
                     .items_center()
                     .justify_between()
                     .gap_2()

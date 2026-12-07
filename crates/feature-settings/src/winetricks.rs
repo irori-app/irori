@@ -18,8 +18,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, WindowExt as _,
-    h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
+    WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -32,7 +32,17 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
 use crate::i18n::LanguageStamp;
-use crate::widgets::{muted, panel};
+use crate::widgets::{CAPSULE_RADIUS, muted, panel};
+
+/// Most frequently needed game runtimes surfaced as 1-click capsule chips above
+/// the full winetricks search list.
+const QUICK_VERBS: [(&str, &str); 5] = [
+    ("vcrun2022", "settings.winetricks.quick.vcrun2022"),
+    ("d3dcompiler_47", "settings.winetricks.quick.d3dcompiler_47"),
+    ("d3dx9", "settings.winetricks.quick.d3dx9"),
+    ("corefonts", "settings.winetricks.quick.corefonts"),
+    ("faudio", "settings.winetricks.quick.faudio"),
+];
 
 /// Most rows rendered at once; the search narrows the rest.
 const MAX_ROWS: usize = 50;
@@ -428,6 +438,7 @@ impl WinetricksPanel {
                     Button::new(ElementId::Name(format!("winetricks-install-{name}").into()))
                         .xsmall()
                         .outline()
+                        .rounded(CAPSULE_RADIUS)
                         .label(t("settings.common.install"))
                         .loading(installing)
                         .disabled(busy)
@@ -484,6 +495,46 @@ impl Render for WinetricksPanel {
                     .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
             });
         }
+        let busy = self.busy(cx);
+        let installed_set: HashSet<&str> = self.installed.iter().map(String::as_str).collect();
+        let quick_runtimes = v_flex()
+            .w_full()
+            .gap_1p5()
+            .child(
+                div()
+                    .text_xs()
+                    .font_medium()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(t("settings.winetricks.quick.label")),
+            )
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .flex_wrap()
+                    .debug_selector(|| "winetricks-quick-runtimes".into())
+                    .children(QUICK_VERBS.into_iter().map(|(verb, label_key)| {
+                        let is_installed = installed_set.contains(verb);
+                        let is_installing = self.installing.as_deref() == Some(verb);
+                        let verb_owned = verb.to_string();
+                        let btn = if is_installed && !is_installing {
+                            Button::new(ElementId::Name(format!("winetricks-quick-{verb}").into()))
+                                .primary()
+                                .icon(IconName::Check)
+                                .disabled(true)
+                        } else {
+                            Button::new(ElementId::Name(format!("winetricks-quick-{verb}").into()))
+                                .outline()
+                                .loading(is_installing)
+                                .disabled(busy)
+                        };
+                        btn.xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .label(t(label_key))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.install(verb_owned.clone(), window, cx);
+                            }))
+                    })),
+            );
         let categories = h_flex()
             .gap_1()
             .flex_wrap()
@@ -491,6 +542,7 @@ impl Render for WinetricksPanel {
                 Button::new("winetricks-cat-all")
                     .ghost()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .label(t("settings.common.all"))
                     .selected(self.category.is_none())
                     .on_click(cx.listener(|this, _, _, cx| this.set_category(None, cx))),
@@ -499,6 +551,7 @@ impl Render for WinetricksPanel {
                 Button::new(ElementId::Name(format!("winetricks-cat-{c:?}").into()))
                     .ghost()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .label(c.label())
                     .selected(self.category == Some(c))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_category(Some(c), cx)))
@@ -549,6 +602,7 @@ impl Render for WinetricksPanel {
                     Button::new("winetricks-retry")
                         .small()
                         .outline()
+                        .rounded(CAPSULE_RADIUS)
                         .icon(IconName::RefreshCw)
                         .label(t("settings.common.try_again"))
                         .on_click(cx.listener(|this, _, window, cx| this.load_catalog(window, cx))),
@@ -580,6 +634,7 @@ impl Render for WinetricksPanel {
         v_flex()
             .w_full()
             .gap_3()
+            .child(quick_runtimes)
             .child(muted(installed_line, cx).text_xs())
             .children(progress)
             .child(

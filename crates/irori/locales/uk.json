@@ -229,8 +229,6 @@
   "shell.palette.add_folder_keywords": "тека пошук імпорт додати програми",
   "shell.palette.manage_fields": "Керувати жанрами й компаніями",
   "shell.palette.manage_fields_keywords": "жанри компанії розробники видавці перейменувати об’єднати прибрати дублікати поля",
-  "shell.palette.steam_play": "Інструмент Steam Play для {title}",
-  "shell.palette.steam_play_keywords": "proton інструмент сумісності steam play ge-proton",
   "shell.palette.add_to_steam": "Додати {title} до Steam",
   "shell.palette.remove_from_steam": "Вилучити {title} зі Steam",
   "shell.palette.steam_shortcut_keywords": "steam ярлик стороння гра",

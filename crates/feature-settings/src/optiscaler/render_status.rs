@@ -19,6 +19,7 @@ impl OptiscalerPanel {
         };
         let cancel = Button::new("optiscaler-cancel")
             .outline()
+            .rounded(CAPSULE_RADIUS)
             .label(self.labels.cancel.clone())
             .disabled(self.cancel.as_ref().is_none_or(|c| c.is_cancelled()))
             .on_click(cx.listener(|this, _, _, cx| {
@@ -116,6 +117,7 @@ impl OptiscalerPanel {
                                 Button::new("optiscaler-apply")
                                     .primary()
                                     .small()
+                                    .rounded(CAPSULE_RADIUS)
                                     .label(self.labels.apply.clone())
                                     .disabled(busy)
                                     .on_click(cx.listener(|this, _, window, cx| {
@@ -128,6 +130,7 @@ impl OptiscalerPanel {
                                 Button::new("optiscaler-update")
                                     .outline()
                                     .small()
+                                    .rounded(CAPSULE_RADIUS)
                                     .label(t_args(
                                         "settings.optiscaler.update",
                                         &[("version", &latest)],
@@ -142,6 +145,7 @@ impl OptiscalerPanel {
                             Button::new("optiscaler-remove")
                                 .ghost()
                                 .small()
+                                .rounded(CAPSULE_RADIUS)
                                 .label(self.labels.remove.clone())
                                 .loading(self.busy == Some(Busy::Removing))
                                 .disabled(busy)
@@ -208,6 +212,7 @@ impl OptiscalerPanel {
                 let install_btn = Button::new("optiscaler-install")
                     .primary()
                     .small()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Download)
                     .label(self.labels.install.clone())
                     .disabled(busy)

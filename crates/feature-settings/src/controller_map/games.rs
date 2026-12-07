@@ -19,13 +19,10 @@ use gpui_kit::{
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_bigpicture::gamepad::ControllerInfo;
+use irori_core::Paths;
 use irori_core::controller_prefs::{
-    ControllerPrefs, DEFAULT_GAME_PROFILE_ID, combine_steam_launch_options,
-    steam_env_prefix_for_profile_file,
+    ControllerPrefs, DEFAULT_GAME_PROFILE_ID, steam_env_prefix_for_profile_file,
 };
-use irori_core::hud::{GameHudSettings, resolve_effective_hud};
-use irori_core::{HudBackend, Paths};
-use irori_runtime::hud::launch_env::steam_launch_snippet;
 use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
@@ -325,39 +322,34 @@ impl ButtonMapPanel {
         let profile_file = paths.controller_profile_file(&active_id);
         let ctrl_prefix = steam_env_prefix_for_profile_file(&profile_file);
 
-        // Combine automatically with global MangoHud / Metal HUD when enabled so
-        // Steam users get one single Launch Options command with both active.
-        let app = models(cx).settings.read(cx).app.clone();
-        let hud_backend = HudBackend::current();
-        let hud_snippet = if hud_backend.is_supported() {
-            let resolved = resolve_effective_hud(
-                &app.hud,
-                &GameHudSettings::default(),
-                app.game.show_mangohud,
-                app.game.show_fps,
-                hud_backend,
-            );
-            steam_launch_snippet(
-                hud_backend,
-                &resolved,
-                &paths.mangohud_config_file("global"),
-                &paths.mangohud_presets_file("global"),
-                self.has_mangohud_bin,
-            )
-        } else {
-            None
-        };
-        let hud_badge = hud_snippet.as_ref().map(|_| {
-            let hud_name = match hud_backend {
-                HudBackend::MetalHud => "Metal HUD",
-                _ => "MangoHud",
-            };
-            t_args(
-                "settings.controller_map.games.steam_combined_hud",
-                &[("hud", hud_name)],
-            )
-        });
-        let snippet = combine_steam_launch_options(Some(&ctrl_prefix), hud_snippet.as_deref())
+        // Use the single canonical Steam Launch Options composer so Controller,
+        // MangoHud / Metal HUD, MAKO / lsfg-vk / Smooth Motion, and vkBasalt
+        // all combine identically across every screen in Irori.
+        let mut app = (*models(cx).settings.read(cx).app).clone();
+        app.controller = prefs.clone();
+        let comp = irori_services::steam_launch_compose::compose_steam_launch_for_settings(
+            &app,
+            &app.game,
+            &irori_services::steam_launch_compose::SteamLaunchScope::Global,
+            self.has_mangohud_bin,
+            crate::steam_launch_bar::cached_mako_bin(),
+            &[],
+        );
+        let extra_badges: Vec<SharedString> = comp
+            .features
+            .iter()
+            .filter(|f| {
+                !matches!(
+                    f,
+                    irori_services::steam_launch_compose::SteamLaunchFeature::Controller(_)
+                )
+            })
+            .map(crate::steam_launch_bar::feature_badge_label)
+            .collect();
+        let hud_badge =
+            (!extra_badges.is_empty()).then(|| SharedString::from(extra_badges.join(" · ")));
+        let snippet = comp
+            .command
             .unwrap_or_else(|| format!("{ctrl_prefix} %command%"));
 
         let badge_label = format!("{} · {}", profile_name, pad.name);
@@ -398,6 +390,12 @@ impl ButtonMapPanel {
                             .font_semibold()
                             .text_color(fg)
                             .child(t("settings.controller_map.games.steam_title")),
+                    )
+                    .child(
+                        Tag::secondary()
+                            .xsmall()
+                            .outline()
+                            .child(t("settings.steam_bar.scope_global")),
                     )
                     .child(Tag::secondary().xsmall().outline().child(t_args(
                         "settings.controller_map.games.profile_for",
@@ -484,6 +482,12 @@ impl ButtonMapPanel {
             .border_1()
             .border_color(border)
             .child(header)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted_fg)
+                    .child(t("settings.steam_bar.scope_global_note")),
+            )
             .child(body)
             .into_any_element()
     }

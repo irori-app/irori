@@ -355,6 +355,8 @@ fn facts(wine: Option<WineContext>) -> LaunchFacts {
         without_wine: false,
         appimage: None,
         metalfx: metalfx::Applied::default(),
+        vkbasalt_config: None,
+        auto_proxy_dlls: Vec::new(),
     }
 }
 

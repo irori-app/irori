@@ -191,8 +191,6 @@ pub(crate) enum PaletteTarget {
     UserAction(GameId, usize),
     /// Edit the actions of a game.
     EditActions(GameId),
-    /// Show a Steam game's Steam Play choice (Linux).
-    SteamPlay(GameId),
     /// Link a game of another store to its Steam app.
     SteamLink(GameId),
     /// Edit a game's own links.
@@ -1352,7 +1350,6 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         PaletteTarget::AppUpdateTerminal => {
             irori_ui::app_update::run_update_in_terminal(window, cx);
         }
-        PaletteTarget::SteamPlay(id) => irori_game::ops::open_steam_play(&id, cx),
         // After the palette's own dialog has closed.
         PaletteTarget::SteamLink(id) => window.defer(cx, move |window, cx| {
             irori_game::open_steam_link_dialog(id, window, cx)

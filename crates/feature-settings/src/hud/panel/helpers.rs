@@ -1,3 +1,4 @@
+mod chips;
 mod colors;
 
 use gpui_kit::assets::IconName;
@@ -5,22 +6,20 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::select::SelectItem;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Entity, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rgb,
+    AnyElement, App, Entity, Hsla, IntoElement as _, ParentElement as _, SharedString, Styled as _,
+    Window, div, rgb,
 };
 use irori_core::hud::{DEFAULT_TOGGLE_HUD, resolve_effective_hud, sanitize_hex6};
 use irori_core::{
     GameHudMode, GameHudSettings, GlobalHudMode, GlobalHudSettings, GpuSelection, HudBackend,
-    HudColorPalette, MangoHudProfile, MetalHudSettings, Paths, ResolvedHud, ThemeHudColors,
+    HudColorPalette, MangoHudProfile, MetalHudSettings, ResolvedHud, ThemeHudColors,
 };
 use irori_runtime::hud::hardware_linux::{LinuxHudEnv, default_gpu_vendor};
-use irori_runtime::hud::launch_env::steam_launch_snippet;
 use irori_runtime::hud::mangohud_conf::{ConfRenderContext, resolve_effective_colors};
 use irori_ui::backend;
 use irori_ui::i18n::t_args;
@@ -70,6 +69,7 @@ pub(super) const FPS_PRESETS: [(u32, &str, &str); 7] = [
     (240, "hud-fps-240", "240"),
 ];
 
+pub(super) use chips::{choice_button, info_button, locked_metric_chip, metric_chip, palette_dots};
 pub(super) use colors::COLOR_SLOTS;
 pub(crate) use colors::ColorSlot;
 
@@ -110,90 +110,6 @@ pub(super) struct CachedDisplay {
     pub(super) palette_dots: [[Hsla; 3]; 4],
     /// Formatted display path for benchmark CSV logging folder.
     pub(super) log_output_display: SharedString,
-}
-
-pub(super) fn choice_button(
-    id: &'static str,
-    label: SharedString,
-    active: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
-) -> Button {
-    let btn = if active {
-        Button::new(id).primary()
-    } else {
-        Button::new(id).outline()
-    };
-    btn.small().label(label).on_click(on_click)
-}
-
-pub(super) fn metric_chip(
-    id: &'static str,
-    label: SharedString,
-    help: SharedString,
-    active: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
-) -> Button {
-    let btn = if active {
-        Button::new(id).primary().icon(IconName::Check)
-    } else {
-        Button::new(id).outline()
-    };
-    btn.small().label(label).tooltip(help).on_click(on_click)
-}
-
-pub(super) fn locked_metric_chip(
-    id: &'static str,
-    label: SharedString,
-    reason: SharedString,
-    cx: &App,
-) -> AnyElement {
-    let (primary, fg, radius) = {
-        let theme = cx.theme();
-        (theme.primary, theme.foreground, theme.radius)
-    };
-    h_flex()
-        .id(id)
-        .max_w_full()
-        .h_7()
-        .px_2p5()
-        .gap_1p5()
-        .items_center()
-        .rounded(radius)
-        .border_1()
-        .border_color(primary)
-        .bg(primary.opacity(0.16))
-        .text_xs()
-        .font_medium()
-        .text_color(fg)
-        .cursor_default()
-        .tooltip(move |window, cx| Tooltip::new(reason.clone()).build(window, cx))
-        .child(Icon::new(IconName::Lock).xsmall().flex_shrink_0())
-        .child(div().min_w_0().truncate().child(label))
-        .into_any_element()
-}
-
-/// Focusable info icon that shows `help` in its tooltip.
-pub(super) fn info_button(id: &'static str, help: SharedString) -> Button {
-    Button::new(id)
-        .ghost()
-        .xsmall()
-        .icon(IconName::Info)
-        .accessibility_label(help.clone())
-        .tooltip(help)
-}
-
-/// Three small color samples (GPU, CPU, RAM) shown inside a palette button.
-pub(super) fn palette_dots(colors: [Hsla; 3], border: Hsla) -> gpui_kit::Div {
-    h_flex()
-        .gap(px(2.))
-        .children(colors.into_iter().map(|color| {
-            div()
-                .size(px(8.))
-                .rounded_full()
-                .bg(color)
-                .border_1()
-                .border_color(border)
-        }))
 }
 
 /// Text for the custom FPS field: empty when the limit matches a shortcut chip.
@@ -371,11 +287,11 @@ pub(super) fn effective_mangohud_profile(
     game: &GameHudSettings,
 ) -> MangoHudProfile {
     let mut profile = match scope {
-        HudPanelScope::Global => global.mangohud.clone(),
-        HudPanelScope::PerGame { .. } => game
+        HudPanelScope::PerGame { .. } if game.mode == GameHudMode::Custom => game
             .custom_mangohud
             .clone()
             .unwrap_or_else(|| global.mangohud.clone()),
+        _ => global.mangohud.clone(),
     };
     global.hydrate_profile(&mut profile);
     profile
@@ -387,11 +303,11 @@ pub(super) fn effective_metal_settings(
     game: &GameHudSettings,
 ) -> MetalHudSettings {
     match scope {
-        HudPanelScope::Global => global.metal.clone(),
-        HudPanelScope::PerGame { .. } => game
+        HudPanelScope::PerGame { .. } if game.mode == GameHudMode::Custom => game
             .custom_metal
             .clone()
             .unwrap_or_else(|| global.metal.clone()),
+        _ => global.metal.clone(),
     }
 }
 
@@ -422,17 +338,6 @@ pub(super) fn hud_conf_name(scope: &HudPanelScope, game: &GameHudSettings) -> St
         }
         _ => "global".to_string(),
     }
-}
-
-pub(super) fn steam_conf_path(scope: &HudPanelScope, game: &GameHudSettings) -> std::path::PathBuf {
-    Paths::get().mangohud_config_file(&hud_conf_name(scope, game))
-}
-
-pub(super) fn steam_presets_path(
-    scope: &HudPanelScope,
-    game: &GameHudSettings,
-) -> std::path::PathBuf {
-    Paths::get().mangohud_presets_file(&hud_conf_name(scope, game))
 }
 
 pub(super) fn build_gpu_options(
@@ -557,55 +462,37 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
         scope,
         HudPanelScope::Global | HudPanelScope::PerGame { is_steam: true, .. }
     ) {
-        let resolved = resolve_hud_for_scope(scope, hud_backend, global, game, cx);
-        let conf_path = steam_conf_path(scope, game);
-        let presets_path = steam_presets_path(scope, game);
-        let has_mangohud_bin = env.mangohud_bin_path.is_some();
-        let base_hud = steam_launch_snippet(
-            hud_backend,
-            &resolved,
-            &conf_path,
-            &presets_path,
-            has_mangohud_bin,
-        );
-        let composed = irori_services::steam_launch_compose::compose_steam_launch_line(
-            base_hud.as_deref(),
-            &[],
-            extra_steam_args,
-        );
-        // When the user also has an active in-game controller remap profile,
-        // include its SDL_GAMECONTROLLERCONFIG_FILE prefix so Steam users get
-        // one combined Launch Options command instead of choosing one or the other.
-        let controller_prefix = {
-            let app_ctrl = backend(cx).settings.app().controller.clone();
-            let game_override = match scope {
-                HudPanelScope::PerGame { id, .. } => {
-                    let v = backend(cx).settings.game(id).controller_profile;
-                    (!v.trim().is_empty()).then_some(v)
-                }
-                HudPanelScope::Global => None,
-            };
-            app_ctrl
-                .resolved_profile_id_for_override(game_override.as_deref())
-                .filter(|profile_id| {
-                    app_ctrl
-                        .sdl_gamecontrollerconfig_for_profile(profile_id, None)
-                        .is_some()
-                })
-                .map(|profile_id| {
-                    let path = Paths::get().controller_profile_file(profile_id);
-                    let _ = app_ctrl.write_profile_file(profile_id, &path);
-                    irori_core::controller_prefs::steam_env_prefix_for_profile_file(&path)
-                })
+        let steam_scope = match scope {
+            HudPanelScope::PerGame { id, .. } => {
+                irori_services::steam_launch_compose::SteamLaunchScope::PerGame(id.clone())
+            }
+            HudPanelScope::Global => irori_services::steam_launch_compose::SteamLaunchScope::Global,
         };
-        composed
-            .and_then(|hud| {
-                irori_core::controller_prefs::combine_steam_launch_options(
-                    controller_prefix.as_deref(),
-                    Some(&hud),
-                )
-            })
-            .map(SharedString::from)
+        let has_mangohud_bin = env.mangohud_bin_path.is_some();
+        let app_for_compose = {
+            let mut a = (*backend(cx).settings.app()).clone();
+            a.hud = global.clone();
+            a
+        };
+        let game_for_compose = match scope {
+            HudPanelScope::PerGame { id, .. } => {
+                let mut g = backend(cx).settings.game(id);
+                g.game_hud = game.clone();
+                g
+            }
+            HudPanelScope::Global => app_for_compose.game.clone(),
+        };
+        let comp =
+            irori_services::steam_launch_compose::compose_steam_launch_for_settings_with_backend(
+                &app_for_compose,
+                &game_for_compose,
+                &steam_scope,
+                hud_backend,
+                has_mangohud_bin,
+                crate::steam_launch_bar::cached_mako_bin(),
+                extra_steam_args,
+            );
+        comp.command.map(SharedString::from)
     } else {
         None
     };

@@ -578,10 +578,7 @@ impl XboxStore {
         let size = remote.size();
         (ctx.step)("Downloading");
         let parallel = ((self.settings)().max_workers as usize).clamp(1, 16);
-        match remote
-            .install(key, parallel, &ctx.progress, &ctx.cancel)
-            .await
-        {
+        match Box::pin(remote.install(key, parallel, &ctx.progress, &ctx.cancel)).await {
             Ok(()) => {}
             Err(install::InstallError::Cancelled) => return Ok(Outcome::Abort),
             Err(e) => return Ok(Outcome::Error(e.to_string())),

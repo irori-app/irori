@@ -229,8 +229,6 @@
   "shell.palette.add_folder_keywords": "carpeta buscar importar añadir programas",
   "shell.palette.manage_fields": "Gestionar géneros y compañías",
   "shell.palette.manage_fields_keywords": "géneros compañías desarrolladores editores renombrar fusionar quitar duplicados campos",
-  "shell.palette.steam_play": "Herramienta de Steam Play para {title}",
-  "shell.palette.steam_play_keywords": "proton herramienta compatibilidad steam play ge-proton",
   "shell.palette.add_to_steam": "Añadir {title} a Steam",
   "shell.palette.remove_from_steam": "Quitar {title} de Steam",
   "shell.palette.steam_shortcut_keywords": "steam acceso directo juego no de steam",

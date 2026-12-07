@@ -597,13 +597,13 @@ impl Store for RecompStore {
                 .unwrap_or_else(|| irori_core::paths::sanitize(app_name))
         };
         let install_dir = request.path.join(folder);
-        self.run_pipeline(
+        Box::pin(self.run_pipeline(
             app_name,
             install_dir,
             request.platform,
             install::Mode::Install,
             &ctx,
-        )
+        ))
         .await
     }
 
@@ -616,13 +616,13 @@ impl Store for RecompStore {
         let rec = self
             .record(app_name)
             .with_context(|| format!("{app_name} is not installed"))?;
-        self.run_pipeline(
+        Box::pin(self.run_pipeline(
             app_name,
             PathBuf::from(rec.install_path),
             rec.platform,
             install::Mode::Update,
             &ctx,
-        )
+        ))
         .await
     }
 

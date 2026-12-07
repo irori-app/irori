@@ -1,0 +1,143 @@
+//! One-click user-scope Flatpak installation for `gpu-screen-recorder`.
+//!
+//! Installs `com.dec05eba.gpu_screen_recorder` from Flathub under `--user`
+//! scope (no root password, no external browser), automatically ensuring the
+//! `flathub` user remote exists first. Works both on native Linux and inside
+//! Irori's Flatpak sandbox via `irori_core::host::command`.
+
+use std::sync::OnceLock;
+
+use anyhow::{Result, bail};
+
+use crate::Backend;
+use crate::replay::FLATPAK_ID;
+
+/// Official Flathub `.flatpakrepo` descriptor (domain already documented in `SECURITY.md`).
+pub const FLATHUB_REPO_URL: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
+
+static CAN_INSTALL_FLATPAK: OnceLock<bool> = OnceLock::new();
+
+/// Whether `flatpak` is available on this Linux host for 1-click user-scope
+/// installation of `gpu-screen-recorder`. Cached after the first probe.
+pub fn can_install_flatpak() -> bool {
+    *CAN_INSTALL_FLATPAK.get_or_init(detect_flatpak_available)
+}
+
+#[cfg(target_os = "linux")]
+fn detect_flatpak_available() -> bool {
+    if irori_core::host::is_flatpak() {
+        return true;
+    }
+    which::which("flatpak").is_ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn detect_flatpak_available() -> bool {
+    false
+}
+
+/// Install `com.dec05eba.gpu_screen_recorder` in `--user` Flatpak scope without
+/// prompting or requiring elevated privileges.
+pub async fn install_recorder_flatpak() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        use anyhow::Context as _;
+        use irori_core::process::{self, CommandSpec, RunOptions};
+
+        let add_remote = irori_core::host::command(CommandSpec::new("flatpak").args([
+            "remote-add",
+            "--user",
+            "--if-not-exists",
+            "flathub",
+            FLATHUB_REPO_URL,
+        ]));
+        let remote_out = process::run(&add_remote, RunOptions::default())
+            .await
+            .context("Could not run flatpak remote-add")?;
+        if !remote_out.success() {
+            bail!(
+                "{}",
+                last_output_line(&remote_out.stderr, &remote_out.stdout)
+                    .unwrap_or("flatpak remote-add failed")
+            );
+        }
+
+        let install = irori_core::host::command(CommandSpec::new("flatpak").args([
+            "install",
+            "--user",
+            "--noninteractive",
+            "--assumeyes",
+            "flathub",
+            FLATPAK_ID,
+        ]));
+        let install_out = process::run(&install, RunOptions::default())
+            .await
+            .context("Could not run flatpak install")?;
+        if install_out.success() {
+            return Ok(());
+        }
+        bail!(
+            "{}",
+            last_output_line(&install_out.stderr, &install_out.stdout)
+                .unwrap_or("flatpak install failed")
+        );
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (FLATPAK_ID, FLATHUB_REPO_URL);
+        bail!("gpu-screen-recorder Flatpak installation is only supported on Linux");
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn last_output_line<'a>(stderr: &'a str, stdout: &'a str) -> Option<&'a str> {
+    stderr
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .or_else(|| {
+            stdout
+                .lines()
+                .rev()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+        })
+}
+
+impl Backend {
+    /// Whether this host can install `gpu-screen-recorder` via Flatpak in one click.
+    pub fn can_install_replay_flatpak(&self) -> bool {
+        can_install_flatpak()
+    }
+
+    /// Install `gpu-screen-recorder` from Flathub in user scope.
+    pub async fn install_replay_recorder(&self) -> Result<()> {
+        install_recorder_flatpak().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flathub_repo_url_uses_https_flathub() {
+        assert_eq!(
+            FLATHUB_REPO_URL,
+            "https://dl.flathub.org/repo/flathub.flatpakrepo"
+        );
+        assert_eq!(FLATPAK_ID, "com.dec05eba.gpu_screen_recorder");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn picks_last_non_empty_stderr_line_before_stdout() {
+        assert_eq!(
+            last_output_line("warn\nerror: network unreachable\n  \n", "ok"),
+            Some("error: network unreachable")
+        );
+        assert_eq!(last_output_line("   \n", "fallback\n"), Some("fallback"));
+        assert_eq!(last_output_line("", ""), None);
+    }
+}

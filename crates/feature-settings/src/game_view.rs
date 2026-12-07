@@ -1,42 +1,48 @@
-//! Settings of one game (`Route::GameSettings`). Its first section,
-//! "Changed", lists only what the game changes from the game defaults, each
-//! with its own reset.
+//! Settings of one game (`Route::GameSettings`). Overridden fields are
+//! collected in `Changed` (hidden from the sidebar when zero overrides exist),
+//! while active sections are grouped into `Run`, `Graphics & overlay`,
+//! `Extras`, and `System`.
+
+mod changed;
+mod sidebar;
+mod tools;
 
 use std::collections::HashSet;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
-    div, rems,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
-use irori_core::{GameId, InstallPlatform, OpContext, Runner};
-use irori_runtime::{DxTool, Target};
+use irori_core::{GameId, InstallPlatform, Runner};
 use irori_ui::components::EmptyState;
 use irori_ui::hooks::CloseFn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models};
 
 use crate::form::{FormTarget, SettingsForm, info_alert};
+use crate::frame_gen::FrameGenPanel;
 use crate::graphics_mods::GraphicsModsChanged;
+use crate::hex_patches::HexPatchesPanel;
 use crate::i18n::{LanguageStamp, english};
 use crate::logs::{LogViewer, LogViewerOptions};
 use crate::mods_quick::ModsQuickPanel;
 use crate::registry::FieldSection;
 use crate::renodx::RenodxPanel;
 use crate::reshade::ReshadePanel;
-use crate::steam_compat::SteamCompatPanel;
-use crate::widgets::{RowState, field_row, group_heading, muted, nav_button};
+use crate::vkbasalt_panel::VkBasaltPanel;
+use crate::widgets::{CAPSULE_RADIUS, group_heading, muted};
 use crate::winetricks::WinetricksPanel;
+
+use self::tools::Tool;
 
 /// Sections of a game's settings page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -44,32 +50,36 @@ pub enum GameSection {
     /// What the game changes from the defaults, from every section.
     Changed,
     Wine,
-    PerformanceHud,
-    Optiscaler,
-    Replay,
+    Launch,
     Performance,
     Gpu,
-    Launch,
+    PerformanceHud,
+    Optiscaler,
+    Reshade,
+    Replay,
+    Mods,
+    HexPatches,
     CloudSaves,
     Artwork,
-    Mods,
     Tools,
     Log,
 }
 
 impl GameSection {
-    pub const ALL: [GameSection; 13] = [
+    pub const ALL: [GameSection; 15] = [
         GameSection::Changed,
         GameSection::Wine,
-        GameSection::PerformanceHud,
-        GameSection::Optiscaler,
-        GameSection::Replay,
+        GameSection::Launch,
         GameSection::Performance,
         GameSection::Gpu,
-        GameSection::Launch,
+        GameSection::PerformanceHud,
+        GameSection::Optiscaler,
+        GameSection::Reshade,
+        GameSection::Replay,
+        GameSection::Mods,
+        GameSection::HexPatches,
         GameSection::CloudSaves,
         GameSection::Artwork,
-        GameSection::Mods,
         GameSection::Tools,
         GameSection::Log,
     ];
@@ -79,15 +89,17 @@ impl GameSection {
         match self {
             GameSection::Changed => "changed",
             GameSection::Wine => "wine",
-            GameSection::PerformanceHud => "hud",
-            GameSection::Optiscaler => "optiscaler",
-            GameSection::Replay => "replay",
+            GameSection::Launch => "launch",
             GameSection::Performance => "performance",
             GameSection::Gpu => "gpu",
-            GameSection::Launch => "launch",
+            GameSection::PerformanceHud => "hud",
+            GameSection::Optiscaler => "optiscaler",
+            GameSection::Reshade => "reshade",
+            GameSection::Replay => "replay",
+            GameSection::Mods => "mods",
+            GameSection::HexPatches => "hex-patches",
             GameSection::CloudSaves => "saves",
             GameSection::Artwork => "art",
-            GameSection::Mods => "mods",
             GameSection::Tools => "tools",
             GameSection::Log => "log",
         }
@@ -98,16 +110,20 @@ impl GameSection {
         Some(match id {
             "changed" | "overrides" => GameSection::Changed,
             "wine" | "proton" => GameSection::Wine,
-            "hud" | "in-game-stats" | "mangohud" => GameSection::PerformanceHud,
-            "optiscaler" => GameSection::Optiscaler,
-            "replay" => GameSection::Replay,
+            "launch" | "advanced" | "actions" => GameSection::Launch,
             "performance" | "other" => GameSection::Performance,
             "gpu" | "graphics" | "frame-generation" => GameSection::Gpu,
-            "art" | "artwork" | "metadata" => GameSection::Artwork,
+            "hud" | "in-game-stats" | "fps-overlay" | "mangohud" => GameSection::PerformanceHud,
+            "optiscaler" | "upscaling" | "frame-interpolation" | "mako" | "lsfg" | "afmf" => {
+                GameSection::Optiscaler
+            }
+            "reshade" | "renodx" | "hdr" | "vkbasalt" | "post-processing" => GameSection::Reshade,
+            "replay" | "clips" => GameSection::Replay,
             "mods" | "mod-store" | "profiles" => GameSection::Mods,
-            "launch" | "advanced" | "actions" => GameSection::Launch,
+            "hex-patches" | "hex" | "hex-editor" | "ultrawide" => GameSection::HexPatches,
             "saves" | "sync" | "cloud" => GameSection::CloudSaves,
-            "tools" | "reshade" | "renodx" | "hdr" => GameSection::Tools,
+            "art" | "artwork" | "metadata" => GameSection::Artwork,
+            "tools" => GameSection::Tools,
             "log" | "logs" => GameSection::Log,
             _ => return None,
         })
@@ -117,15 +133,17 @@ impl GameSection {
         match self {
             GameSection::Changed => "settings.game.section.changed",
             GameSection::Wine => "settings.game.section.wine",
-            GameSection::PerformanceHud => "settings.page.performance_hud",
-            GameSection::Optiscaler => "settings.group.optiscaler",
-            GameSection::Replay => "settings.subtab.defaults.replay",
+            GameSection::Launch => "settings.game.section.launch",
             GameSection::Performance => "settings.game.section.performance",
             GameSection::Gpu => "settings.game.section.gpu",
-            GameSection::Artwork => "settings.game.section.artwork",
+            GameSection::PerformanceHud => "settings.page.performance_hud",
+            GameSection::Optiscaler => "settings.game.section.upscaling",
+            GameSection::Reshade => "settings.game.section.reshade",
+            GameSection::Replay => "settings.game.section.clips",
             GameSection::Mods => "settings.game.section.mods",
-            GameSection::Launch => "settings.game.section.launch",
+            GameSection::HexPatches => "settings.game.section.hex_patches",
             GameSection::CloudSaves => "settings.game.section.saves",
+            GameSection::Artwork => "settings.game.section.artwork",
             GameSection::Tools => "settings.game.section.tools",
             GameSection::Log => "settings.game.section.log",
         }
@@ -136,37 +154,44 @@ impl GameSection {
         t(self.label_key())
     }
 
-    fn search_keywords(self, steam_compat: bool) -> &'static str {
+    fn search_keywords(self) -> &'static str {
         match self {
             GameSection::Changed => "changed overrides modified custom reset default",
-            GameSection::Wine if steam_compat => "steam play proton compatibility tool runtime",
-            GameSection::PerformanceHud => "hud mangohud metal overlay fps frametime stats vsync",
+            GameSection::PerformanceHud => {
+                "hud mangohud metal overlay fps frametime stats vsync in-game stats"
+            }
             GameSection::Optiscaler => {
-                "optiscaler dlss xess fsr upscaler frame generation fakenvapi optipatcher"
+                "optiscaler upscaling dlss xess fsr upscaler frame generation interpolation lsfg mako afmf smooth motion fakenvapi optipatcher reflex latencyflex"
             }
-            GameSection::Replay => "replay clip record video capture shadowplay buffer",
+            GameSection::Reshade => {
+                "reshade renodx hdr shaders presets post-processing hotkey effects vkbasalt cas fxaa smaa dls sweetfx quint"
+            }
+            GameSection::Replay => "clips replay clip record video capture shadowplay buffer",
             GameSection::Mods => "mods thunderstore nexus gamebanana profiles vanilla",
-            GameSection::Tools => {
-                "tools prefix winecfg winetricks run exe kill dxvk vkd3d reshade renodx hdr"
+            GameSection::HexPatches => {
+                "hex patch editor binary exe ultrawide 21:9 32:9 aspect ratio fov black bars backup restore"
             }
+            GameSection::Tools => "tools prefix winecfg winetricks run exe kill dxvk vkd3d",
             GameSection::Log => "log logs output launcher debug crash",
             _ => "",
         }
     }
 
-    fn icon(self) -> IconName {
+    pub(super) fn icon(self) -> IconName {
         match self {
             GameSection::Changed => IconName::RotateCcw,
             GameSection::Wine => IconName::Wine,
-            GameSection::PerformanceHud => IconName::Activity,
-            GameSection::Optiscaler => IconName::Scaling,
-            GameSection::Replay => IconName::Video,
+            GameSection::Launch => IconName::Rocket,
             GameSection::Performance => IconName::Gauge,
             GameSection::Gpu => IconName::Gpu,
-            GameSection::Artwork => IconName::Images,
+            GameSection::PerformanceHud => IconName::Activity,
+            GameSection::Optiscaler => IconName::Scaling,
+            GameSection::Reshade => IconName::Sparkles,
+            GameSection::Replay => IconName::Video,
             GameSection::Mods => IconName::Puzzle,
-            GameSection::Launch => IconName::Rocket,
+            GameSection::HexPatches => IconName::FileBraces,
             GameSection::CloudSaves => IconName::Cloud,
+            GameSection::Artwork => IconName::Images,
             GameSection::Tools => IconName::Hammer,
             GameSection::Log => IconName::ScrollText,
         }
@@ -198,33 +223,24 @@ impl GameSection {
     }
 }
 
-/// Prefix tools offered for Windows games.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Tool {
-    Winecfg,
-    Winetricks,
-    RunExe,
-    KillPrefix,
-    /// Install (`true`) or remove a DLL tool in the prefix.
-    Dx(DxTool, bool),
-}
-
 /// Settings of one game: the shared form bound to the game's overrides,
-/// prefix tools and the game's log.
+/// ReShade/RenoDX panel, prefix tools and the game's log.
 pub struct GameSettingsView {
-    id: GameId,
-    section: GameSection,
-    search: Entity<InputState>,
+    pub(super) id: GameId,
+    pub(super) section: GameSection,
+    pub(super) search: Entity<InputState>,
     query: String,
     form: Entity<SettingsForm>,
     log: Entity<LogViewer>,
-    winetricks: Entity<WinetricksPanel>,
-    reshade: Entity<ReshadePanel>,
-    renodx: Entity<RenodxPanel>,
+    pub(super) winetricks: Entity<WinetricksPanel>,
+    pub(super) reshade: Entity<ReshadePanel>,
+    pub(super) renodx: Entity<RenodxPanel>,
+    pub(super) frame_gen: Option<Entity<FrameGenPanel>>,
+    pub(super) vkbasalt: Option<Entity<VkBasaltPanel>>,
+    pub(super) upscaling_tab: usize,
+    pub(super) postfx_tab: usize,
+    pub(super) hex_patches: Entity<HexPatchesPanel>,
     mods_quick: Entity<ModsQuickPanel>,
-    /// The compatibility tool choice of a Steam game, on Linux: Steam runs
-    /// it, so Irori's Wine settings don't apply.
-    steam_compat: Option<Entity<SteamCompatPanel>>,
     running: HashSet<Tool>,
     language: LanguageStamp,
     /// Set when another screen shows the view in place: Back calls it, and
@@ -286,12 +302,23 @@ impl GameSettingsView {
         };
         let reshade = {
             let id = id.clone();
-            cx.new(|cx| ReshadePanel::new(id, cx))
+            cx.new(|cx| ReshadePanel::new(id, window, cx))
         };
         let renodx = {
             let id = id.clone();
             cx.new(|cx| RenodxPanel::new(id, window, cx))
         };
+        let has_optiscaler_tab = backend(cx)
+            .game(&id)
+            .is_some_and(|g| irori_services::supports_reshade(&g));
+        let frame_gen = cfg!(target_os = "linux").then(|| {
+            let id = id.clone();
+            cx.new(|_| FrameGenPanel::new(id).with_inline_header(has_optiscaler_tab))
+        });
+        let vkbasalt = cfg!(target_os = "linux").then(|| {
+            let id = id.clone();
+            cx.new(|cx| VkBasaltPanel::new(id, window, cx))
+        });
         // RenoDX installs ReShade's build with add-on support, removing ReShade
         // removes RenoDX, and graphics mods may share or release proxy DLL slots:
         // each panel reads the others' changes.
@@ -319,6 +346,9 @@ impl GameSettingsView {
                 },
             ),
         ];
+        if let Some(fg) = &frame_gen {
+            mods_changed.push(cx.observe(fg, |_, _, cx| cx.notify()));
+        }
         if let Some(opti) = optiscaler {
             mods_changed.push(cx.subscribe_in(
                 &opti,
@@ -329,14 +359,6 @@ impl GameSettingsView {
                 },
             ));
         }
-        // Steam Play exists on Linux only.
-        let steam_compat = (cfg!(target_os = "linux") && id.runner == Runner::Steam)
-            .then(|| crate::stores::steam(cx))
-            .flatten()
-            .map(|steam| {
-                let id = id.clone();
-                cx.new(|cx| SteamCompatPanel::new(id, steam, window, cx))
-            });
         let library = models(cx).library.clone();
         let observe = cx.observe_in(&library, window, |this, _, window, cx| {
             let valid = this.sections(cx);
@@ -351,9 +373,13 @@ impl GameSettingsView {
             let id = id.clone();
             cx.new(|_| ModsQuickPanel::new(id, false))
         };
+        let hex_patches = {
+            let id = id.clone();
+            cx.new(|cx| HexPatchesPanel::new(id, window, cx))
+        };
         let mut this = Self {
             id,
-            section: GameSection::Wine,
+            section: GameSection::Launch,
             search,
             query: String::new(),
             form,
@@ -361,8 +387,12 @@ impl GameSettingsView {
             winetricks,
             reshade,
             renodx,
+            frame_gen,
+            vkbasalt,
+            upscaling_tab: 0,
+            postfx_tab: 0,
+            hex_patches,
             mods_quick,
-            steam_compat,
             running: HashSet::new(),
             language: LanguageStamp::new(),
             on_close: None,
@@ -414,7 +444,14 @@ impl GameSettingsView {
         if !self.query.trim().is_empty() {
             return;
         }
-        let sections = self.sections(cx);
+        let overridden = self.form.read(cx).overridden_count();
+        let sections: Vec<GameSection> = self
+            .sections(cx)
+            .into_iter()
+            .filter(|&s| {
+                s != GameSection::Changed || overridden > 0 || self.section == GameSection::Changed
+            })
+            .collect();
         if sections.len() <= 1 {
             return;
         }
@@ -439,11 +476,16 @@ impl GameSettingsView {
             .and_then(|g| g.installed_platform())
     }
 
-    fn uses_wine(&self, cx: &Context<Self>) -> bool {
+    pub(super) fn uses_wine(&self, cx: &Context<Self>) -> bool {
         self.platform(cx).is_none_or(InstallPlatform::needs_wine)
     }
 
-    /// The sections that apply to the game. Steam starts its games itself,
+    pub(super) fn supports_graphics_mods(&self, cx: &Context<Self>) -> bool {
+        backend(cx)
+            .game(&self.id)
+            .is_some_and(|g| irori_services::supports_reshade(&g))
+    }
+
     fn has_subtab_fields(&self, subtab: &'static str) -> bool {
         let is_steam = self.id.runner == Runner::Steam;
         crate::registry::FIELDS.iter().any(|f| {
@@ -455,18 +497,21 @@ impl GameSettingsView {
     }
 
     /// Sections that apply to this game. Steam starts its own games,
-    /// so a Steam game has no Wine, graphics or prefix settings, and no game
-    /// log; Wine & Proton becomes its Steam Play choice (Linux), In-game stats
-    /// (Linux and macOS), OptiScaler (Windows builds), Replay (Linux), and
-    /// Tools (ReShade and RenoDX for Windows builds) appear as dedicated
-    /// sidebar items.
-    fn sections(&self, cx: &Context<Self>) -> Vec<GameSection> {
+    /// so a Steam game has no Wine, graphics, prefix tools or game log;
+    /// `Launch`, `FPS overlay` (Linux and macOS), `Upscaling` and `ReShade`
+    /// (Windows builds), `Clips` (Linux), `Mods`, `Saves`, and `Artwork`
+    /// appear when applicable.
+    pub(super) fn sections(&self, cx: &Context<Self>) -> Vec<GameSection> {
         let supports_mods = backend(cx)
             .game(&self.id)
             .is_some_and(|g| irori_services::supports_mods(&g));
-        let graphics_mods = backend(cx)
+        let graphics_mods = self.supports_graphics_mods(cx);
+        let linux_graphics = graphics_mods
+            || (cfg!(target_os = "linux")
+                && backend(cx).game(&self.id).is_some_and(|g| g.is_installed));
+        let supports_hex = backend(cx)
             .game(&self.id)
-            .is_some_and(|g| irori_services::supports_reshade(&g));
+            .is_some_and(|g| irori_services::hex_patch::supports_hex_patches(&g));
         let has_hud = self.has_subtab_fields("hud");
         let has_replay = self.has_subtab_fields("replay");
         let has_perf = self.has_subtab_fields("performance");
@@ -476,10 +521,11 @@ impl GameSettingsView {
                 .into_iter()
                 .filter(|s| match s {
                     GameSection::PerformanceHud => has_hud,
-                    GameSection::Optiscaler => graphics_mods,
+                    GameSection::Optiscaler | GameSection::Reshade => linux_graphics,
                     GameSection::Replay => has_replay,
                     GameSection::Performance => has_perf,
                     GameSection::Mods => supports_mods,
+                    GameSection::HexPatches => supports_hex,
                     _ => true,
                 })
                 .collect();
@@ -488,33 +534,18 @@ impl GameSettingsView {
             .into_iter()
             .filter(|s| match s {
                 GameSection::Changed => true,
-                GameSection::Wine => self.steam_compat.is_some(),
+                GameSection::Launch | GameSection::CloudSaves | GameSection::Artwork => true,
                 GameSection::PerformanceHud => has_hud,
-                GameSection::Optiscaler => graphics_mods,
+                GameSection::Optiscaler | GameSection::Reshade => linux_graphics,
                 GameSection::Replay => has_replay,
                 GameSection::Performance => has_perf,
-                GameSection::Launch | GameSection::CloudSaves | GameSection::Artwork => true,
                 GameSection::Mods => supports_mods,
-                GameSection::Tools => graphics_mods,
-                GameSection::Gpu | GameSection::Log => false,
+                GameSection::HexPatches => supports_hex,
+                GameSection::Wine | GameSection::Gpu | GameSection::Tools | GameSection::Log => {
+                    false
+                }
             })
             .collect()
-    }
-
-    fn label_of(&self, section: GameSection) -> SharedString {
-        if section == GameSection::Wine && self.steam_compat.is_some() {
-            t("settings.steam_compat.heading")
-        } else {
-            section.label()
-        }
-    }
-
-    fn english_label_of(&self, section: GameSection) -> &'static str {
-        if section == GameSection::Wine && self.steam_compat.is_some() {
-            english("settings.steam_compat.heading")
-        } else {
-            english(section.label_key())
-        }
     }
 
     fn matching_pages(&self, cx: &Context<Self>) -> Vec<GameSection> {
@@ -522,18 +553,17 @@ impl GameSettingsView {
         if q.is_empty() {
             return Vec::new();
         }
-        let steam_compat = self.steam_compat.is_some();
         self.sections(cx)
             .into_iter()
             .filter(|&s| {
-                let keywords = s.search_keywords(steam_compat);
+                let keywords = s.search_keywords();
                 if keywords.is_empty() {
                     return false;
                 }
                 let hay = irori_services::search::fold(&format!(
                     "{} {} {}",
-                    self.label_of(s),
-                    self.english_label_of(s),
+                    s.label(),
+                    english(s.label_key()),
                     keywords
                 ));
                 q.split(' ').all(|tok| hay.contains(tok))
@@ -549,15 +579,16 @@ impl GameSettingsView {
     fn default_section(&self, cx: &Context<Self>) -> GameSection {
         let sections = self.sections(cx);
         if self.id.runner == Runner::Steam {
-            // The first section after "Changed".
-            return sections.get(1).copied().unwrap_or(GameSection::Changed);
+            return if sections.contains(&GameSection::Launch) {
+                GameSection::Launch
+            } else {
+                sections.get(1).copied().unwrap_or(GameSection::Changed)
+            };
         }
         if self.uses_wine(cx) && sections.contains(&GameSection::Wine) {
             GameSection::Wine
-        } else if sections.contains(&GameSection::PerformanceHud) {
-            GameSection::PerformanceHud
-        } else if sections.contains(&GameSection::Performance) {
-            GameSection::Performance
+        } else if sections.contains(&GameSection::Launch) {
+            GameSection::Launch
         } else {
             sections.get(1).copied().unwrap_or(GameSection::Changed)
         }
@@ -568,7 +599,12 @@ impl GameSettingsView {
         self.section
     }
 
-    fn open(&mut self, section: GameSection, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open(
+        &mut self,
+        section: GameSection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let valid = self.sections(cx);
         let section = if valid.contains(&section) {
             section
@@ -593,15 +629,24 @@ impl GameSettingsView {
         if section == GameSection::Tools && self.id.runner != Runner::Steam && self.uses_wine(cx) {
             self.winetricks.update(cx, |w, cx| w.activate(window, cx));
         }
-        if section == GameSection::Tools {
+        if section == GameSection::Reshade {
             self.reshade.update(cx, |r, cx| r.activate(window, cx));
             self.renodx.update(cx, |r, cx| r.activate(window, cx));
+            if let Some(vk) = &self.vkbasalt {
+                vk.update(cx, |v, cx| v.activate(window, cx));
+            }
         }
         if section == GameSection::Mods {
             self.mods_quick.update(cx, |m, cx| m.activate(window, cx));
         }
+        if section == GameSection::HexPatches {
+            self.hex_patches.update(cx, |h, cx| h.activate(window, cx));
+        }
         if section == GameSection::Optiscaler {
             self.activate_optiscaler(window, cx);
+            if let Some(fg) = &self.frame_gen {
+                fg.update(cx, |f, cx| f.activate(window, cx));
+            }
         }
         self.apply_filter(window, cx);
     }
@@ -657,240 +702,6 @@ impl GameSettingsView {
             .map(|g| SharedString::from(g.title.clone()))
             .unwrap_or_else(|| SharedString::from(self.id.app_name.to_string()))
     }
-
-    fn run_tool(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
-        if tool == Tool::RunExe {
-            let rx = cx.prompt_for_paths(PathPromptOptions {
-                files: true,
-                directories: false,
-                multiple: false,
-                prompt: Some(t("settings.tools.run_exe.prompt")),
-            });
-            cx.spawn_in(window, async move |this, cx| {
-                if let Ok(Ok(Some(paths))) = rx.await
-                    && let Some(exe) = paths.into_iter().next()
-                {
-                    this.update_in(cx, |this, window, cx| {
-                        this.start_tool(
-                            Tool::RunExe,
-                            vec![exe.to_string_lossy().into_owned()],
-                            window,
-                            cx,
-                        )
-                    })
-                    .ok();
-                }
-            })
-            .detach();
-            return;
-        }
-        let argv = match tool {
-            Tool::Winecfg => vec!["winecfg".to_string()],
-            _ => Vec::new(),
-        };
-        self.start_tool(tool, argv, window, cx);
-    }
-
-    fn start_tool(
-        &mut self,
-        tool: Tool,
-        argv: Vec<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.running.insert(tool) {
-            return;
-        }
-        let done: Option<SharedString> = match tool {
-            Tool::Dx(dx, true) => Some(t_args(
-                "settings.tools.dx.installed",
-                &[("tool", dx.label())],
-            )),
-            Tool::Dx(dx, false) => {
-                Some(t_args("settings.tools.dx.removed", &[("tool", dx.label())]))
-            }
-            _ => None,
-        };
-        let b = backend(cx);
-        let id = self.id.clone();
-        let missing = t("settings.error.game_missing");
-        let task = irori_ui::run(cx, async move {
-            match tool {
-                Tool::Winetricks => b.winetricks(&id, Vec::new()).await.map(|_| ()),
-                Tool::KillPrefix => irori_runtime::kill_prefix(&b.settings.game(&id)).await,
-                Tool::Dx(dx, enable) => {
-                    let game = b.game(&id).ok_or_else(|| anyhow::anyhow!("{missing}"))?;
-                    let target = Target {
-                        id: &id,
-                        game: &game,
-                        platform: game
-                            .installed_platform()
-                            .unwrap_or(InstallPlatform::Windows),
-                    };
-                    Box::pin(irori_runtime::set_dx_tool(
-                        &b.settings.app(),
-                        &b.settings.game(&id),
-                        target,
-                        dx,
-                        enable,
-                        OpContext::detached(),
-                    ))
-                    .await
-                }
-                _ => b.run_in_prefix(&id, argv).await.map(|_| ()),
-            }
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.running.remove(&tool);
-                match result {
-                    Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("settings.tools.failed")),
-                        cx,
-                    ),
-                    Ok(()) => {
-                        if let Some(done) = done {
-                            window.push_notification(Notification::success(done), cx);
-                        }
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn render_tools(&self, cx: &mut Context<Self>) -> AnyElement {
-        if self.id.runner == Runner::Steam {
-            // Steam runs the game, so only what goes into its folder applies.
-            return v_flex()
-                .w_full()
-                .child(crate::widgets::group_heading(
-                    t("settings.tools.group.reshade"),
-                    cx,
-                ))
-                .child(self.reshade.clone())
-                .child(crate::widgets::group_heading(
-                    t("settings.tools.group.renodx"),
-                    cx,
-                ))
-                .child(self.renodx.clone())
-                .into_any_element();
-        }
-        let enabled = self.uses_wine(cx);
-        let reason = (!enabled).then(|| t("settings.tools.windows_only"));
-        let tools = [
-            (
-                Tool::Winecfg,
-                "settings.tools.winecfg.label",
-                "settings.tools.winecfg.help",
-                "settings.tools.winecfg.action",
-            ),
-            (
-                Tool::Winetricks,
-                "settings.tools.winetricks.label",
-                "settings.tools.winetricks.help",
-                "settings.tools.winetricks.action",
-            ),
-            (
-                Tool::RunExe,
-                "settings.tools.run_exe.label",
-                "settings.tools.run_exe.help",
-                "settings.tools.run_exe.action",
-            ),
-            (
-                Tool::KillPrefix,
-                "settings.tools.kill_prefix.label",
-                "settings.tools.kill_prefix.help",
-                "settings.tools.kill_prefix.action",
-            ),
-        ];
-        let rows = tools.into_iter().map(|(tool, label, help, action)| {
-            let row = RowState {
-                label: t(label),
-                help: t(help),
-                disabled_reason: reason.clone(),
-                ..Default::default()
-            };
-            let button = Button::new(ElementId::Name(format!("tool-{tool:?}").into()))
-                .label(t(action))
-                .loading(self.running.contains(&tool))
-                .disabled(!enabled || self.running.contains(&tool))
-                .on_click(cx.listener(move |this, _, window, cx| this.run_tool(tool, window, cx)))
-                .into_any_element();
-            field_row(row, button, cx)
-        });
-        let dx_rows = DxTool::ALL.into_iter().map(|dx| {
-            let row = RowState {
-                label: dx.label().into(),
-                help: t("settings.tools.dx.help"),
-                disabled_reason: reason.clone(),
-                ..Default::default()
-            };
-            let busy = self.running.contains(&Tool::Dx(dx, true))
-                || self.running.contains(&Tool::Dx(dx, false));
-            let buttons = h_flex()
-                .gap_2()
-                .child(
-                    Button::new(ElementId::Name(format!("dx-install-{}", dx.id()).into()))
-                        .label(t("settings.common.install"))
-                        .loading(self.running.contains(&Tool::Dx(dx, true)))
-                        .disabled(!enabled || busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.run_tool(Tool::Dx(dx, true), window, cx)
-                        })),
-                )
-                .child(
-                    Button::new(ElementId::Name(format!("dx-remove-{}", dx.id()).into()))
-                        .ghost()
-                        .label(t("settings.common.remove"))
-                        .loading(self.running.contains(&Tool::Dx(dx, false)))
-                        .disabled(!enabled || busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.run_tool(Tool::Dx(dx, false), window, cx)
-                        })),
-                )
-                .into_any_element();
-            field_row(row, buttons, cx)
-        });
-        v_flex()
-            .w_full()
-            .child(crate::widgets::group_heading(
-                t("settings.tools.group.prefix"),
-                cx,
-            ))
-            .children(rows)
-            .child(crate::widgets::group_heading(
-                t("settings.tools.group.translation_layers"),
-                cx,
-            ))
-            .children(dx_rows)
-            .child(crate::widgets::group_heading(
-                t("settings.tools.group.reshade"),
-                cx,
-            ))
-            .child(self.reshade.clone())
-            .child(crate::widgets::group_heading(
-                t("settings.tools.group.renodx"),
-                cx,
-            ))
-            .child(self.renodx.clone())
-            .child(crate::widgets::group_heading(
-                t("settings.tools.group.winetricks"),
-                cx,
-            ))
-            .child(if enabled {
-                div().pt_2().child(self.winetricks.clone())
-            } else {
-                div()
-                    .py_3()
-                    .child(muted(t("settings.tools.windows_only"), cx))
-            })
-            .into_any_element()
-    }
 }
 
 impl Render for GameSettingsView {
@@ -907,38 +718,7 @@ impl Render for GameSettingsView {
         let overridden = self.form.read(cx).overridden_count();
         let known = backend(cx).game(&self.id).is_some();
         let id = self.id.clone();
-        let nav = v_flex()
-            .w(rems(15.))
-            .flex_shrink_0()
-            .gap_1()
-            .p_3()
-            .border_r_1()
-            .border_color(cx.theme().border)
-            .child(
-                Input::new(&self.search)
-                    .id("game-settings-search")
-                    .aria_label(t("settings.common.search_settings"))
-                    .prefix(Icon::new(IconName::Search).small())
-                    .cleanable(true)
-                    .mb_2(),
-            )
-            .children(self.sections(cx).into_iter().map(|s| {
-                let label = if s == GameSection::Changed {
-                    t_args(
-                        "settings.game.section.changed_count",
-                        &[("count", &overridden.to_string())],
-                    )
-                } else {
-                    self.label_of(s)
-                };
-                nav_button(
-                    ElementId::Name(format!("game-settings-nav-{}", s.id()).into()),
-                    s.icon(),
-                    label,
-                    !searching && s == self.section,
-                    cx.listener(move |this, _, window, cx| this.open(s, window, cx)),
-                )
-            }));
+        let nav = self.render_sidebar(searching, overridden, cx);
 
         let description = match overridden {
             0 => t("settings.game.overridden_none"),
@@ -949,8 +729,8 @@ impl Render for GameSettingsView {
             ),
         };
         let on_close = self.on_close.clone();
-        let show_desc_inline =
-            overridden > 0 && (window.viewport_size().width / window.rem_size()) >= 64.0;
+        let show_desc_inline = overridden > 0
+            && (irori_ui::style::visible_size(window).width / window.rem_size()) >= 64.0;
         let muted_fg = cx.theme().muted_foreground;
         let border = cx.theme().border;
         let header_bar = div()
@@ -1020,6 +800,7 @@ impl Render for GameSettingsView {
                                     Button::new("game-settings-defaults")
                                         .ghost()
                                         .small()
+                                        .rounded(CAPSULE_RADIUS)
                                         .label(t("settings.game.open_defaults"))
                                         .on_click(|_, _, cx| {
                                             irori_ui::navigate(
@@ -1033,6 +814,7 @@ impl Render for GameSettingsView {
                                 Button::new("game-settings-reset-all")
                                     .outline()
                                     .small()
+                                    .rounded(CAPSULE_RADIUS)
                                     .icon(IconName::RotateCcw)
                                     .label(t("settings.game.reset_all.action"))
                                     .disabled(overridden == 0)
@@ -1062,17 +844,11 @@ impl Render for GameSettingsView {
                 .child(div().flex_1().min_h_0().p_5().child(self.log.clone()))
                 .into_any_element()
         } else {
-            let steam_compat = self
-                .steam_compat
-                .clone()
-                .filter(|_| !searching && self.section == GameSection::Wine);
-            let wine_note = (!searching
-                && self.section == GameSection::Wine
-                && !self.uses_wine(cx)
-                && steam_compat.is_none())
-            .then(|| info_alert("native-note", t("settings.game.native_note")));
+            let wine_note =
+                (!searching && self.section == GameSection::Wine && !self.uses_wine(cx))
+                    .then(|| info_alert("native-note", t("settings.game.native_note")));
             // Steam starts its games itself: say why most sections are gone.
-            // On Performance, HudPanel handles Steam's launch snippet directly
+            // On FPS overlay, HudPanel handles Steam's launch snippet directly
             // beside the Live preview whenever the HUD is supported.
             let steam_note = (!searching
                 && show_steam_note(
@@ -1094,16 +870,22 @@ impl Render for GameSettingsView {
                 Vec::new()
             };
             let body: AnyElement =
-                if let Some(panel) = steam_compat {
-                    panel.into_any_element()
-                } else if !searching && self.section == GameSection::Mods {
+                if !searching && self.section == GameSection::Mods {
                     self.mods_quick.clone().into_any_element()
+                } else if !searching && self.section == GameSection::HexPatches {
+                    self.hex_patches.clone().into_any_element()
+                } else if !searching && self.section == GameSection::Optiscaler {
+                    self.render_upscaling(window, cx)
+                } else if !searching && self.section == GameSection::Reshade {
+                    self.render_reshade(window, cx)
                 } else if !searching && self.section == GameSection::Tools {
-                    self.render_tools(cx)
+                    self.render_tools(window, cx)
                 } else if !searching && self.section == GameSection::Changed && overridden == 0 {
                     EmptyState::new(IconName::CircleCheck, t("settings.game.changed.none_title"))
                         .description(t("settings.game.changed.none"))
                         .into_any_element()
+                } else if !searching && self.section == GameSection::Changed {
+                    self.render_changed(cx)
                 } else if searching && pages.is_empty() && self.form.read(cx).visible_count() == 0 {
                     EmptyState::new(
                         IconName::Search,
@@ -1124,8 +906,9 @@ impl Render for GameSettingsView {
                                     ))
                                     .debug_selector(move || format!("search-game-page-{}", s.id()))
                                     .outline()
+                                    .rounded(CAPSULE_RADIUS)
                                     .icon(s.icon())
-                                    .label(self.label_of(s))
+                                    .label(s.label())
                                     .on_click(cx.listener(
                                         move |this, _, window, cx| this.open(s, window, cx),
                                     ))
@@ -1136,12 +919,15 @@ impl Render for GameSettingsView {
                 } else {
                     self.form.clone().into_any_element()
                 };
-            let wide_panel = !searching
-                && matches!(
-                    self.section,
-                    GameSection::PerformanceHud | GameSection::Optiscaler
-                );
-            let max_w = if wide_panel { rems(104.) } else { rems(48.) };
+            let viewport_rem = f32::from(irori_ui::style::visible_size(window).width)
+                / f32::from(window.rem_size());
+            let max_w = if searching {
+                rems(56.)
+            } else if viewport_rem >= 132.0 {
+                rems(136.)
+            } else {
+                rems(112.)
+            };
             v_flex()
                 .flex_1()
                 .min_w_0()

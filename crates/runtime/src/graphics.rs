@@ -22,6 +22,8 @@ const INTEL: u16 = 0x8086;
 
 /// Smooth Motion's Vulkan layer, shipped with NVIDIA's driver from 575.
 const SMOOTH_MOTION_LAYER: &str = "VK_LAYER_NV_present";
+/// `afmf-linux` implicit Vulkan layer name.
+const AFMF_LAYER: &str = "VK_LAYER_AFMF";
 /// The first NVIDIA driver with Smooth Motion on Linux.
 pub const SMOOTH_MOTION_DRIVER: u32 = 575;
 /// lsfg-vk 2's layer manifest. Version 1 used [`LSFG_V1_MANIFEST`] and
@@ -36,8 +38,6 @@ const LOSSLESS_DLLS: [&str; 2] = ["lsfg-vk.dll", "Lossless.dll"];
 /// MAKO only runs in a game started through one: it enables its layer from a
 /// folder of its own and keeps lsfg-vk's layers out of the game.
 const MAKO_LAUNCHERS: [&str; 2] = ["mako-launch", "mako-run"];
-/// MAKO's frame multipliers, total frames per rendered one.
-const MAKO_MULTIPLIERS: (u8, u8) = (2, 5);
 
 /// One graphics card.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -139,6 +139,8 @@ pub struct HostGraphics {
     pub lsfg: Option<LsfgVk>,
     /// MAKO Renderer's launcher (`mako-launch` or `mako-run`).
     pub mako: Option<PathBuf>,
+    /// `afmf-linux` implicit Vulkan layer (`VK_LAYER_AFMF`) is installed.
+    pub afmf: bool,
 }
 
 impl HostGraphics {
@@ -153,7 +155,7 @@ impl HostGraphics {
             app,
             host,
             !settings.gpu.trim().is_empty(),
-            settings.lsfg.enabled,
+            settings.lsfg.enabled || settings.afmf.enabled,
         )
     }
 
@@ -177,6 +179,7 @@ impl HostGraphics {
             let libraries = crate::vdf::steam_libraries(&crate::locations::steam_path(app));
             found.lsfg = find_lsfg(&dirs, &libraries, host);
             found.mako = find_mako(host, &crate::locations::home());
+            found.afmf = has_layer(&dirs, AFMF_LAYER);
         }
         found
     }
@@ -491,24 +494,13 @@ pub fn graphics_env(settings: &GameSettings, graphics: &HostGraphics) -> EnvMap 
     if settings.smooth_motion {
         env.insert("NVPRESENT_ENABLE_SMOOTH_MOTION".into(), "1".into());
     }
+    if settings.afmf.enabled {
+        crate::afmf_env::apply_afmf_env(&settings.afmf, &mut env);
+    }
     let lsfg = &settings.lsfg;
     let flow_scale = (f64::from(lsfg.flow_scale.clamp(25, 100)) / 100.0).to_string();
     if lsfg.active_layer() == Some(FrameGenLayer::Mako) {
-        // MAKO's environment-only profile, as with lsfg-vk: its own
-        // profiles in `conf.toml` stay the user's. Its default model is its
-        // own (MAKO FG); "performance" lightens that one and Lossless
-        // Scaling's alike.
-        let (low, high) = MAKO_MULTIPLIERS;
-        env.insert("MAKO_ENV".into(), "1".into());
-        env.insert(
-            "MAKO_MULTIPLIER".into(),
-            lsfg.multiplier.clamp(low, high).to_string(),
-        );
-        env.insert("MAKO_FLOW_SCALE".into(), flow_scale.clone());
-        if lsfg.performance_mode {
-            env.insert("MAKO_FG_MODE".into(), "performance".into());
-            env.insert("MAKO_PERFORMANCE_MODE".into(), "1".into());
-        }
+        crate::mako_env::apply_mako_env(lsfg, &mut env);
     } else if lsfg.active_layer() == Some(FrameGenLayer::LsfgVk) {
         // An environment profile: lsfg-vk ignores its configuration file's
         // profiles for this game.

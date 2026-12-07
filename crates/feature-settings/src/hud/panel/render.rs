@@ -24,7 +24,7 @@ impl Render for HudPanel {
             && self.display.steam_snippet.is_some()
             && self.game.mode != GameHudMode::Disabled;
 
-        let viewport_rem = window.viewport_size().width / window.rem_size();
+        let viewport_rem = irori_ui::style::visible_size(window).width / window.rem_size();
         let split_studio = viewport_rem >= 84.0;
         let bento_wide = viewport_rem >= 104.0;
         let left_studio_w = if viewport_rem >= 108.0 {

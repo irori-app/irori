@@ -2,6 +2,7 @@
 //! and persists edits through the settings service.
 
 mod actions;
+mod bento;
 mod control_helpers;
 mod controls;
 mod loaders;
@@ -181,6 +182,8 @@ pub struct SettingsForm {
     /// Game target: the prefixes it could use instead of its own, once
     /// looked for.
     prefix_choices: Option<Arc<Vec<irori_services::PrefixChoice>>>,
+    /// Game target: local proxy DLLs detected inside the game's folder.
+    detected_proxy_dlls: Option<Vec<String>>,
     /// Release tags offered by each version picker, once loaded.
     tool_versions: HashMap<&'static str, Vec<String>>,
     tool_versions_requested: bool,
@@ -258,6 +261,7 @@ impl SettingsForm {
             hideable_gpus: None,
             displays: None,
             prefix_choices: None,
+            detected_proxy_dlls: None,
             tool_versions: HashMap::new(),
             tool_versions_requested: false,
             errors: HashMap::new(),
@@ -286,6 +290,9 @@ impl SettingsForm {
         }
         if this.fields.iter().any(|f| f.path == "winePrefix") {
             this.load_prefix_choices(window, cx);
+        }
+        if this.fields.iter().any(|f| f.path == "iroriDllOverrides") {
+            this.load_detected_proxy_dlls(window, cx);
         }
         if this.fields.iter().any(|f| f.path == "iroriHideGpu") {
             this.load_hideable_gpus(window, cx);
@@ -398,6 +405,21 @@ impl SettingsForm {
     /// Number of fields that differ from the global defaults (game target).
     pub fn overridden_count(&self) -> usize {
         self.overridden.len()
+    }
+
+    /// Root override keys that differ from defaults but have no visible row in
+    /// the current form (for example panel-managed settings such as FPS
+    /// overlay, Frame Generation on Steam, vkBasalt, or OptiScaler).
+    pub(crate) fn unmatched_overridden_keys(&self) -> Vec<String> {
+        let shown: HashSet<&str> = self.visible_fields().map(|f| f.override_key()).collect();
+        let mut rest: Vec<String> = self
+            .overridden
+            .iter()
+            .filter(|k| !shown.contains(k.as_str()))
+            .cloned()
+            .collect();
+        rest.sort();
+        rest
     }
 
     /// Reveal `spec` inside the current section/sub-tab and briefly highlight

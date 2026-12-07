@@ -600,16 +600,38 @@ impl ExecResult {
         self.code == Some(0) && !self.aborted
     }
 
-    /// Last non-empty stderr line, for error messages.
+    /// Last non-empty stderr line (or up to 3 lines when the final line is a
+    /// short continuation like `-y`), for error messages.
     pub fn error_summary(&self) -> String {
-        self.stderr
+        fn is_noise(line: &str) -> bool {
+            line.contains(":fixme:")
+                || line.contains("[MANGOHUD]")
+                || line.starts_with("WARNING: radv")
+        }
+        let source = if self.stderr.lines().any(|l| !l.trim().is_empty()) {
+            self.stderr.as_str()
+        } else {
+            self.stdout.as_str()
+        };
+        let all_lines: Vec<&str> = source
             .lines()
-            .rev()
-            .chain(self.stdout.lines().rev())
             .map(str::trim)
-            .find(|l| !l.is_empty())
-            .unwrap_or("process failed")
-            .to_string()
+            .filter(|l| !l.is_empty())
+            .collect();
+        let meaningful: Vec<&str> = all_lines.iter().copied().filter(|l| !is_noise(l)).collect();
+        let lines = if meaningful.is_empty() {
+            &all_lines
+        } else {
+            &meaningful
+        };
+        let Some(&last) = lines.last() else {
+            return "process failed".to_string();
+        };
+        if last.len() <= 32 || last.starts_with('-') {
+            let start = lines.len().saturating_sub(3);
+            return lines[start..].join(" ");
+        }
+        last.to_string()
     }
 
     /// Turn a failed run into an error carrying the summary.

@@ -375,7 +375,12 @@ fn import_from_heroic(cx: &mut App) -> gpui_kit::Task<anyhow::Result<ImportSumma
                 tracing::warn!("re-initialising {}: {e:#}", store.runner().store_name());
             }
         }
-        crate::import::apply_launcher_data(&backend, &dir, &mut summary).await?;
+        Box::pin(crate::import::apply_launcher_data(
+            &backend,
+            &dir,
+            &mut summary,
+        ))
+        .await?;
         backend.refresh_all(false).await;
         Ok(summary)
     })

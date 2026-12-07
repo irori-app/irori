@@ -186,6 +186,14 @@ impl Backend {
         }
 
         ctx.step.as_ref()("Preparing");
+        if cfg!(target_os = "linux")
+            && settings.vkbasalt.is_active()
+            && let Err(e) = self
+                .sync_vkbasalt_config(Some(id), settings.vkbasalt.clone())
+                .await
+        {
+            tracing::warn!("Could not write vkBasalt.conf for {}: {e:#}", id.key());
+        }
         // Another launcher starts its games with its own settings; Irori's
         // Wine, wrappers and variables would only apply to the opener.
         let mut environment = if id.runner.manages_installs() {

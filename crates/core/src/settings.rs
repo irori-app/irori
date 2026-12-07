@@ -10,20 +10,24 @@
 use serde::{Deserialize, Deserializer, Serializer};
 use serde_json::Value;
 
+mod afmf;
 mod app;
 mod game;
 mod overrides;
 mod prefs;
 mod ui;
+mod vkbasalt;
 
 #[cfg(test)]
 mod tests;
 
+pub use afmf::*;
 pub use app::*;
 pub use game::*;
 pub use overrides::*;
 pub use prefs::*;
 pub use ui::*;
+pub use vkbasalt::*;
 
 fn ser_false_or_string<S: Serializer>(v: &Option<String>, s: S) -> Result<S::Ok, S::Error> {
     match v {

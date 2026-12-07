@@ -1,19 +1,22 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, div, px,
 };
 use irori_core::{FpsLimitMethod, GameHudMode, GlobalHudMode, HudPreset, HudVsync};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 
-use crate::widgets::{RowState, field_row, group_heading, group_panel, muted};
+use crate::widgets::{
+    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, field_row, group_heading,
+    group_panel, muted,
+};
 
 use super::helpers::{
     FPS_PRESETS, choice_button, info_button, metric_switch_row, render_divided_group,
@@ -22,63 +25,75 @@ use super::position_grid::render_metal_position_grid;
 use super::{HudPanel, HudPanelScope, HudTab};
 
 impl HudPanel {
-    fn render_mode_group(&self, id: &'static str, cx: &mut Context<Self>) -> AnyElement {
+    fn render_mode_group(&self, _id: &'static str, cx: &mut Context<Self>) -> AnyElement {
         match &self.scope {
             HudPanelScope::Global => {
                 let on = self.global_on();
-                ButtonGroup::new(id)
-                    .outline()
-                    .small()
-                    .child(
-                        Button::new("hud-mode-off")
-                            .label(self.labels.mode_off.clone())
-                            .selected(!on),
-                    )
-                    .child(
-                        Button::new("hud-mode-irori")
-                            .label(self.labels.mode_irori_profile.clone())
-                            .selected(on),
-                    )
-                    .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
-                        match clicked.first().copied() {
-                            Some(0) => this.set_global_mode(GlobalHudMode::Off, window, cx),
-                            Some(1) => {
-                                this.set_global_mode(GlobalHudMode::IroriProfile, window, cx)
-                            }
-                            _ => {}
-                        }
-                    }))
-                    .into_any_element()
+                capsule_choice(
+                    [
+                        SegmentedOption {
+                            id: ElementId::Name("hud-mode-off".into()),
+                            debug_id: "hud-mode-off".into(),
+                            label: self.labels.mode_off.clone(),
+                            tooltip: None,
+                            selected: !on,
+                            on_click: Box::new(cx.listener(|this, _, window, cx| {
+                                this.set_global_mode(GlobalHudMode::Off, window, cx);
+                            })),
+                        },
+                        SegmentedOption {
+                            id: ElementId::Name("hud-mode-irori".into()),
+                            debug_id: "hud-mode-irori".into(),
+                            label: self.labels.mode_irori_profile.clone(),
+                            tooltip: None,
+                            selected: on,
+                            on_click: Box::new(cx.listener(|this, _, window, cx| {
+                                this.set_global_mode(GlobalHudMode::IroriProfile, window, cx);
+                            })),
+                        },
+                    ],
+                    false,
+                    cx,
+                )
             }
             HudPanelScope::PerGame { .. } => {
                 let current = self.game.mode;
-                ButtonGroup::new(id)
-                    .outline()
-                    .small()
-                    .child(
-                        Button::new("hud-game-mode-inherit")
-                            .label(self.labels.mode_inherit_global.clone())
-                            .selected(current == GameHudMode::InheritGlobal),
-                    )
-                    .child(
-                        Button::new("hud-game-mode-custom")
-                            .label(self.labels.mode_custom.clone())
-                            .selected(current == GameHudMode::Custom),
-                    )
-                    .child(
-                        Button::new("hud-game-mode-disabled")
-                            .label(self.labels.mode_disabled.clone())
-                            .selected(current == GameHudMode::Disabled),
-                    )
-                    .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
-                        match clicked.first().copied() {
-                            Some(0) => this.set_game_mode(GameHudMode::InheritGlobal, window, cx),
-                            Some(1) => this.set_game_mode(GameHudMode::Custom, window, cx),
-                            Some(2) => this.set_game_mode(GameHudMode::Disabled, window, cx),
-                            _ => {}
-                        }
-                    }))
-                    .into_any_element()
+                capsule_choice(
+                    [
+                        SegmentedOption {
+                            id: ElementId::Name("hud-game-mode-inherit".into()),
+                            debug_id: "hud-game-mode-inherit".into(),
+                            label: self.labels.mode_inherit_global.clone(),
+                            tooltip: None,
+                            selected: current == GameHudMode::InheritGlobal,
+                            on_click: Box::new(cx.listener(|this, _, window, cx| {
+                                this.set_game_mode(GameHudMode::InheritGlobal, window, cx);
+                            })),
+                        },
+                        SegmentedOption {
+                            id: ElementId::Name("hud-game-mode-custom".into()),
+                            debug_id: "hud-game-mode-custom".into(),
+                            label: self.labels.mode_custom.clone(),
+                            tooltip: None,
+                            selected: current == GameHudMode::Custom,
+                            on_click: Box::new(cx.listener(|this, _, window, cx| {
+                                this.set_game_mode(GameHudMode::Custom, window, cx);
+                            })),
+                        },
+                        SegmentedOption {
+                            id: ElementId::Name("hud-game-mode-disabled".into()),
+                            debug_id: "hud-game-mode-disabled".into(),
+                            label: self.labels.mode_disabled.clone(),
+                            tooltip: None,
+                            selected: current == GameHudMode::Disabled,
+                            on_click: Box::new(cx.listener(|this, _, window, cx| {
+                                this.set_game_mode(GameHudMode::Disabled, window, cx);
+                            })),
+                        },
+                    ],
+                    false,
+                    cx,
+                )
             }
         }
     }
@@ -130,6 +145,7 @@ impl HudPanel {
             let restore_btn = Button::new("hud-restore-from-global")
                 .outline()
                 .small()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
                 .label(self.labels.restore_from_global.clone())
                 .on_click(cx.listener(|this, _, window, cx| {
@@ -168,66 +184,87 @@ impl HudPanel {
 
         // Row 1: Mode segmented ButtonGroup (+ inline Restore button when PerGame::Custom)
         let mode_group = self.render_mode_group("hud-mode-quick-group", cx);
-        let mode_row = h_flex()
+        let inheriting_per_game = matches!(self.scope, HudPanelScope::PerGame { .. })
+            && self.game.mode == GameHudMode::InheritGlobal;
+        let mode_row = v_flex()
             .w_full()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2()
+            .gap_1p5()
             .px_4()
             .py_2p5()
             .child(
                 h_flex()
+                    .w_full()
                     .flex_wrap()
                     .items_center()
-                    .gap_2p5()
+                    .justify_between()
+                    .gap_2()
                     .child(
                         h_flex()
+                            .flex_wrap()
                             .items_center()
-                            .gap_1()
+                            .gap_2p5()
                             .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .child(self.labels.mode_label.clone()),
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .child(self.labels.mode_label.clone()),
+                                    )
+                                    .child(info_button(
+                                        "hud-mode-info",
+                                        match &self.scope {
+                                            HudPanelScope::Global => {
+                                                self.labels.mode_global_help.clone()
+                                            }
+                                            HudPanelScope::PerGame { .. } => {
+                                                self.labels.mode_game_help.clone()
+                                            }
+                                        },
+                                    )),
                             )
-                            .child(info_button(
-                                "hud-mode-info",
-                                match &self.scope {
-                                    HudPanelScope::Global => self.labels.mode_global_help.clone(),
-                                    HudPanelScope::PerGame { .. } => {
-                                        self.labels.mode_game_help.clone()
-                                    }
-                                },
-                            )),
+                            .child(mode_group),
                     )
-                    .child(mode_group),
+                    .when(matches!(self.scope, HudPanelScope::Global), |row| {
+                        row.child(
+                            div()
+                                .text_xs()
+                                .text_color(muted_fg)
+                                .child(self.labels.mode_global_per_game_hint.clone()),
+                        )
+                    })
+                    .when(
+                        matches!(self.scope, HudPanelScope::PerGame { .. })
+                            && self.game.mode == GameHudMode::Custom,
+                        |row| {
+                            row.child(
+                                Button::new("hud-restore-from-global")
+                                    .ghost()
+                                    .small()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .icon(IconName::RotateCcw)
+                                    .tooltip(self.labels.restore_from_global_help.clone())
+                                    .label(self.labels.restore_from_global.clone())
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.restore_game_from_global(window, cx);
+                                    })),
+                            )
+                        },
+                    ),
             )
-            .when(matches!(self.scope, HudPanelScope::Global), |row| {
-                row.child(
-                    div()
+            .when(inheriting_per_game, |col| {
+                col.child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_x_1()
                         .text_xs()
                         .text_color(muted_fg)
-                        .child(self.labels.mode_global_per_game_hint.clone()),
+                        .child(self.display.inherit_summary.clone())
+                        .child(self.labels.mode_inherit_edit_hint.clone()),
                 )
-            })
-            .when(
-                matches!(self.scope, HudPanelScope::PerGame { .. })
-                    && self.game.mode == GameHudMode::Custom,
-                |row| {
-                    row.child(
-                        Button::new("hud-restore-from-global")
-                            .ghost()
-                            .small()
-                            .icon(IconName::RotateCcw)
-                            .tooltip(self.labels.restore_from_global_help.clone())
-                            .label(self.labels.restore_from_global.clone())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.restore_game_from_global(window, cx);
-                            })),
-                    )
-                },
-            );
+            });
 
         // Row 2: 6 Quick Presets with semantic Lucide icons + saved-slot indicator dot
         let current_preset = p.preset;
@@ -248,6 +285,7 @@ impl HudPanel {
             };
             btn.small()
                 .compact()
+                .rounded(CAPSULE_RADIUS)
                 .icon(icon)
                 .label(label)
                 .when(saved_dot, |b| {
@@ -374,32 +412,36 @@ impl HudPanel {
         }
         fps_values = fps_values.child(Input::new(&self.fps_limit_input).small().w_20());
 
-        let fps_method_group = ButtonGroup::new("hud-fps-method-group")
-            .outline()
-            .small()
-            .child(
-                Button::new("hud-fps-method-late")
-                    .label(self.labels.fps_limit_method_late_short.clone())
-                    .tooltip(self.labels.fps_limit_method_late.clone())
-                    .selected(p.fps_limit_method == FpsLimitMethod::Late),
-            )
-            .child(
-                Button::new("hud-fps-method-early")
-                    .label(self.labels.fps_limit_method_early_short.clone())
-                    .tooltip(self.labels.fps_limit_method_early.clone())
-                    .selected(p.fps_limit_method == FpsLimitMethod::Early),
-            )
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
-                match clicked.first().copied() {
-                    Some(0) => this.edit_mangohud(window, cx, |p| {
-                        p.fps_limit_method = FpsLimitMethod::Late;
-                    }),
-                    Some(1) => this.edit_mangohud(window, cx, |p| {
-                        p.fps_limit_method = FpsLimitMethod::Early;
-                    }),
-                    _ => {}
-                }
-            }));
+        let fps_method_group = capsule_choice(
+            [
+                SegmentedOption {
+                    id: ElementId::Name("hud-fps-method-late".into()),
+                    debug_id: "hud-fps-method-late".into(),
+                    label: self.labels.fps_limit_method_late_short.clone(),
+                    tooltip: Some(self.labels.fps_limit_method_late.clone()),
+                    selected: p.fps_limit_method == FpsLimitMethod::Late,
+                    on_click: Box::new(cx.listener(|this, _, window, cx| {
+                        this.edit_mangohud(window, cx, |p| {
+                            p.fps_limit_method = FpsLimitMethod::Late;
+                        });
+                    })),
+                },
+                SegmentedOption {
+                    id: ElementId::Name("hud-fps-method-early".into()),
+                    debug_id: "hud-fps-method-early".into(),
+                    label: self.labels.fps_limit_method_early_short.clone(),
+                    tooltip: Some(self.labels.fps_limit_method_early.clone()),
+                    selected: p.fps_limit_method == FpsLimitMethod::Early,
+                    on_click: Box::new(cx.listener(|this, _, window, cx| {
+                        this.edit_mangohud(window, cx, |p| {
+                            p.fps_limit_method = FpsLimitMethod::Early;
+                        });
+                    })),
+                },
+            ],
+            false,
+            cx,
+        );
 
         let fps_section = h_flex()
             .w_full()
@@ -573,7 +615,7 @@ impl HudPanel {
         if !self.show_opengl_compat() {
             return None;
         }
-        if self.game.mode != GameHudMode::Custom {
+        if self.game.mode == GameHudMode::Disabled {
             return None;
         }
         let border = cx.theme().border;
