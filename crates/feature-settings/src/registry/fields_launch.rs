@@ -2,44 +2,13 @@ use super::options::{LUDUSAVI_INTERVAL, STEAM_RUNTIME};
 use super::types::{
     CustomKind,
     FieldKind::{Choice, Custom, Panel, Text, Toggle},
-    FieldSection::{Artwork, CloudSaves, Gpu, Launch},
+    FieldSection::{Artwork, CloudSaves, Launch},
     FieldSpec,
     Label::{Key, Verbatim},
     PanelKind, TextKind, game, game_only,
 };
 
 pub(super) const FIELDS: &[FieldSpec] = &[
-    // ---- GPU (continued from fields_runtime) ----
-    game(
-        "iroriFsr4Upgrade",
-        "settings.field.fsr4_upgrade.label",
-        Gpu,
-        "settings.group.upscalers",
-        Toggle,
-    )
-    .tooltip("settings.field.fsr4_upgrade.tip")
-    .tag(Verbatim("Proton"))
-    .keywords(&["fsr", "fsr4", "proton_fsr4_upgrade", "amd"]),
-    game(
-        "iroriXessUpgrade",
-        "settings.field.xess_upgrade.label",
-        Gpu,
-        "settings.group.upscalers",
-        Toggle,
-    )
-    .tooltip("settings.field.xess_upgrade.tip")
-    .tag(Verbatim("Proton"))
-    .keywords(&["xess", "proton_xess_upgrade", "intel"]),
-    game(
-        "iroriShaderCacheSize",
-        "settings.field.shader_cache_size.label",
-        Gpu,
-        "settings.group.shader_cache",
-        Text(TextKind::Number { min: 0, max: 1024 }),
-    )
-    .help("settings.field.shader_cache_size.help")
-    .tooltip("settings.field.shader_cache_size.tip")
-    .keywords(&["shader", "cache", "stutter", "nvidia", "mesa", "gl"]),
     // ---- Launch ----
     game(
         "panel.launchPresets",
