@@ -345,5 +345,6 @@
   "shell.crash_toast.title": "{title} 意外关闭",
   "shell.crash_toast.unknown": "游戏意外退出。点击查看日志。",
   "shell.crash_toast.unknown_code": "以退出代码 {code} 退出。点击查看日志。",
-  "shell.crash_toast.wineserver": "此前缀中仍有另一版本 Wine 的 wineserver 正在运行。"
+  "shell.crash_toast.wineserver": "此前缀中仍有另一版本 Wine 的 wineserver 正在运行。",
+  "shell.crash_toast.action_gaming_profile": "应用 Gaming 配置文件"
 }

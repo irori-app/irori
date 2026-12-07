@@ -1119,5 +1119,6 @@
   "game.launch_problem.fix.protontricks": "protontricks kurulum komutunu kopyala",
   "game.launch_problem.fix.redist_url": "{name} indir",
   "game.launch_problem.hint.missing_native_libs": "Eksik sistem kitaplıkları: {libs}",
-  "game.mods.browse_store": "Mod Mağazasına Göz At"
+  "game.mods.browse_store": "Mod Mağazasına Göz At",
+  "game.launch_problem.fix.apply_gaming_profile": "Gaming profilini uygula"
 }

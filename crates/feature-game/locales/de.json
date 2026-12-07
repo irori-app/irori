@@ -1119,5 +1119,6 @@
   "game.launch_problem.fix.protontricks": "protontricks-Installationsbefehl kopieren",
   "game.launch_problem.fix.redist_url": "{name} herunterladen",
   "game.launch_problem.hint.missing_native_libs": "Fehlende Systembibliotheken: {libs}",
-  "game.mods.browse_store": "Mod-Store durchsuchen"
+  "game.mods.browse_store": "Mod-Store durchsuchen",
+  "game.launch_problem.fix.apply_gaming_profile": "Gaming-Profil anwenden"
 }

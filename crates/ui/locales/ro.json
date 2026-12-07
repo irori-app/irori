@@ -533,5 +533,6 @@
   "ui.steam_switch.open_steam": "Deschide Steam",
   "ui.steam_switch.remember_body": "Conectează-te o dată la acest cont în Steam cu «Ține minte parola» bifat pentru a comuta automat conturile.",
   "ui.steam_switch.remember_body_named": "«{name}» nu are bifat «Ține minte parola» în Steam. Deschide Steam și conectează-te cu «Ține minte parola» bifat pentru a comuta automat conturile.",
-  "ui.steam_switch.title": "Nu s-a putut comuta contul Steam"
+  "ui.steam_switch.title": "Nu s-a putut comuta contul Steam",
+  "ui.logs.fix_apply_gaming_profile": "Aplică profilul Gaming"
 }

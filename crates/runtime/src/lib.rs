@@ -871,40 +871,15 @@ async fn set_up_prefix(
             outcome: PrepareStepOutcome::Installed,
             interactive: false,
         });
-        match Box::pin(tools::apply_configured_prefix_profile(
+        tools::apply_configured_prefix_profile_steps(
             app,
             &effective,
             wc,
             &target.id.app_name,
             ctx,
-        ))
-        .await
-        {
-            Ok(Some(report)) => {
-                if report.has_failures() {
-                    note(
-                        ctx,
-                        &format!(
-                            "Some {} profile components failed: {}",
-                            report.profile_name,
-                            report.failed_verbs().join(", ")
-                        ),
-                    );
-                }
-                steps.extend(report.to_prepare_steps());
-            }
-            Ok(None) => {}
-            Err(e) if is_cancelled(&e) => return Err(e),
-            Err(e) => {
-                let reason = format!("{e:#}");
-                note(ctx, &format!("Could not apply prefix profile: {reason}"));
-                steps.push(PrepareStep {
-                    label: "Prefix profile".into(),
-                    outcome: PrepareStepOutcome::Failed { reason },
-                    interactive: false,
-                });
-            }
-        }
+            &mut steps,
+        )
+        .await?;
     }
     if cfg!(target_os = "macos")
         && let Err(e) =

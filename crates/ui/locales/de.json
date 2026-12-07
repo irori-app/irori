@@ -533,5 +533,6 @@
   "ui.steam_switch.open_steam": "Steam öffnen",
   "ui.steam_switch.remember_body": "Melde dich einmal in Steam mit aktivierter Option „Passwort merken“ bei diesem Konto an, um Konten automatisch zu wechseln.",
   "ui.steam_switch.remember_body_named": "Für „{name}“ ist in Steam „Passwort merken“ nicht aktiviert. Öffne Steam und melde dich mit „Passwort merken“ an, um Konten automatisch zu wechseln.",
-  "ui.steam_switch.title": "Steam-Konten konnten nicht gewechselt werden"
+  "ui.steam_switch.title": "Steam-Konten konnten nicht gewechselt werden",
+  "ui.logs.fix_apply_gaming_profile": "Gaming-Profil anwenden"
 }

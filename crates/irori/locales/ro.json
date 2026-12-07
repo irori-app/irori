@@ -345,5 +345,6 @@
   "shell.crash_toast.title": "{title} s-a închis neașteptat",
   "shell.crash_toast.unknown": "Jocul s-a închis neașteptat. Fă clic pentru a inspecta jurnalul.",
   "shell.crash_toast.unknown_code": "S-a închis cu codul {code}. Fă clic pentru a inspecta jurnalul.",
-  "shell.crash_toast.wineserver": "Un wineserver dintr-o altă versiune Wine încă rulează pentru acest prefix."
+  "shell.crash_toast.wineserver": "Un wineserver dintr-o altă versiune Wine încă rulează pentru acest prefix.",
+  "shell.crash_toast.action_gaming_profile": "Aplică profilul Gaming"
 }

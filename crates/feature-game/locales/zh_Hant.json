@@ -1119,5 +1119,6 @@
   "game.launch_problem.fix.protontricks": "複製 protontricks 安裝指令",
   "game.launch_problem.fix.redist_url": "下載 {name}",
   "game.launch_problem.hint.missing_native_libs": "缺少系統函式庫：{libs}",
-  "game.mods.browse_store": "瀏覽模組商店"
+  "game.mods.browse_store": "瀏覽模組商店",
+  "game.launch_problem.fix.apply_gaming_profile": "套用 Gaming 設定檔"
 }

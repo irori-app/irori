@@ -345,5 +345,6 @@
   "shell.crash_toast.title": "{title} zamknęła się nieoczekiwanie",
   "shell.crash_toast.unknown": "Gra zakończyła działanie nieoczekiwanie. Kliknij, aby sprawdzić dziennik.",
   "shell.crash_toast.unknown_code": "Zakończono z kodem {code}. Kliknij, aby sprawdzić dziennik.",
-  "shell.crash_toast.wineserver": "Dla tego prefiksu nadal działa wineserver z innej wersji Wine."
+  "shell.crash_toast.wineserver": "Dla tego prefiksu nadal działa wineserver z innej wersji Wine.",
+  "shell.crash_toast.action_gaming_profile": "Zastosuj profil Gaming"
 }

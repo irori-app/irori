@@ -1119,5 +1119,6 @@
   "game.launch_problem.fix.protontricks": "Copiază comanda de instalare protontricks",
   "game.launch_problem.fix.redist_url": "Descarcă {name}",
   "game.launch_problem.hint.missing_native_libs": "Biblioteci de sistem lipsă: {libs}",
-  "game.mods.browse_store": "Răsfoiește magazinul de moduri"
+  "game.mods.browse_store": "Răsfoiește magazinul de moduri",
+  "game.launch_problem.fix.apply_gaming_profile": "Aplică profilul Gaming"
 }

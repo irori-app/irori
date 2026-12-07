@@ -4,8 +4,7 @@ use super::options::{
     REPLAY_QUALITY, REPLAY_RESOLUTION, REPLAY_SECONDS, UPSCALE_METHOD, WINDOW_TYPE,
 };
 use super::types::{
-    CustomKind,
-    FieldKind::{Choice, Custom, Panel, Text, Toggle},
+    FieldKind::{Choice, Panel, Text, Toggle},
     FieldSection::Performance,
     FieldSpec,
     Label::{Key, Verbatim},

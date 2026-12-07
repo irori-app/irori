@@ -341,6 +341,51 @@ pub async fn apply_configured_prefix_profile(
     Ok(Some(report))
 }
 
+/// Apply the configured prefix profile during prefix setup and record prepare
+/// steps, propagating cancellation errors while turning other failures into a
+/// failed prepare step.
+pub(crate) async fn apply_configured_prefix_profile_steps(
+    app: &AppSettings,
+    settings: &GameSettings,
+    wc: &WineContext,
+    game_id: &str,
+    ctx: &OpContext,
+    steps: &mut Vec<PrepareStep>,
+) -> Result<()> {
+    match Box::pin(apply_configured_prefix_profile(
+        app, settings, wc, game_id, ctx,
+    ))
+    .await
+    {
+        Ok(Some(report)) => {
+            if report.has_failures() {
+                let msg = format!(
+                    "Some {} profile components failed: {}",
+                    report.profile_name,
+                    report.failed_verbs().join(", ")
+                );
+                tracing::info!("{msg}");
+                (ctx.step)(&msg);
+            }
+            steps.extend(report.to_prepare_steps());
+        }
+        Ok(None) => {}
+        Err(e) if crate::download::is_cancelled(&e) => return Err(e),
+        Err(e) => {
+            let reason = format!("{e:#}");
+            let msg = format!("Could not apply prefix profile: {reason}");
+            tracing::info!("{msg}");
+            (ctx.step)(&msg);
+            steps.push(PrepareStep {
+                label: "Prefix profile".into(),
+                outcome: PrepareStepOutcome::Failed { reason },
+                interactive: false,
+            });
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

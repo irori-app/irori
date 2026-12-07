@@ -1119,5 +1119,6 @@
   "game.launch_problem.fix.protontricks": "复制 protontricks 安装命令",
   "game.launch_problem.fix.redist_url": "下载 {name}",
   "game.launch_problem.hint.missing_native_libs": "缺少系统库：{libs}",
-  "game.mods.browse_store": "浏览模组商店"
+  "game.mods.browse_store": "浏览模组商店",
+  "game.launch_problem.fix.apply_gaming_profile": "应用 Gaming 配置文件"
 }

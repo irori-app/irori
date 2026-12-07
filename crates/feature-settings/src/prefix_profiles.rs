@@ -559,6 +559,7 @@ impl Render for PrefixProfilePicker {
             id: ElementId::Name("prefix-profile-none".into()),
             debug_id: "prefix-profile-none".into(),
             label: t("settings.prefix_profile.none"),
+            tooltip: None,
             selected: !self.custom_open && resolved.id == PROFILE_NONE_ID,
             on_click: Box::new(cx.listener(|this, _, _, cx| {
                 this.select_profile(PROFILE_NONE_ID.to_string(), cx);
@@ -568,6 +569,7 @@ impl Render for PrefixProfilePicker {
             id: ElementId::Name("prefix-profile-gaming".into()),
             debug_id: "prefix-profile-gaming".into(),
             label: t("settings.prefix_profile.gaming"),
+            tooltip: None,
             selected: !self.custom_open && resolved.id == PROFILE_GAMING_ID,
             on_click: Box::new(cx.listener(|this, _, _, cx| {
                 this.select_profile(PROFILE_GAMING_ID.to_string(), cx);
@@ -585,6 +587,7 @@ impl Render for PrefixProfilePicker {
                 id: ElementId::Name(debug_id.clone().into()),
                 debug_id,
                 label,
+                tooltip: None,
                 selected: !self.custom_open && resolved.id == custom.id,
                 on_click: Box::new(cx.listener(move |this, _, _, cx| {
                     this.select_profile(cid.clone(), cx);
@@ -595,6 +598,7 @@ impl Render for PrefixProfilePicker {
             id: ElementId::Name("prefix-profile-custom".into()),
             debug_id: "prefix-profile-custom".into(),
             label: t("settings.prefix_profile.custom"),
+            tooltip: None,
             selected: self.custom_open,
             on_click: Box::new(cx.listener(|this, _, window, cx| {
                 this.open_custom_new(window, cx);

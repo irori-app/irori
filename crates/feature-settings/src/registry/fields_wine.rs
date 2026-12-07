@@ -1,11 +1,11 @@
 use super::options::{NEEDS_DXMT, NEEDS_DXVK, NEEDS_VKD3D};
 use super::types::{
     CustomKind,
-    FieldKind::{Choice, Custom, Panel, Text, Toggle},
+    FieldKind::{Custom, Panel, Text, Toggle},
     FieldSection::Wine,
     FieldSpec,
     Label::{Key, Verbatim},
-    Need, PanelKind, TextKind, game, game_only,
+    PanelKind, TextKind, game, game_only,
 };
 use irori_runtime::DxTool;
 

@@ -533,5 +533,6 @@
   "ui.steam_switch.open_steam": "Otevřít Steam",
   "ui.steam_switch.remember_body": "Přihlaste se k tomuto účtu jednou ve Steamu se zaškrtnutou volbou „Zapamatovat heslo“, aby bylo možné účty přepínat automaticky.",
   "ui.steam_switch.remember_body_named": "Účet „{name}“ nemá ve Steamu zaškrtnutou volbu „Zapamatovat heslo“. Otevřete Steam a přihlaste se se zaškrtnutou volbou „Zapamatovat heslo“, aby bylo možné účty přepínat automaticky.",
-  "ui.steam_switch.title": "Nepodařilo se přepnout účty Steam"
+  "ui.steam_switch.title": "Nepodařilo se přepnout účty Steam",
+  "ui.logs.fix_apply_gaming_profile": "Použít herní profil"
 }

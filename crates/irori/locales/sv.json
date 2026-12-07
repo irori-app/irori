@@ -345,5 +345,6 @@
   "shell.crash_toast.title": "{title} stängdes oväntat",
   "shell.crash_toast.unknown": "Spelet avslutades oväntat. Klicka för att granska loggen.",
   "shell.crash_toast.unknown_code": "Avslutades med kod {code}. Klicka för att granska loggen.",
-  "shell.crash_toast.wineserver": "En annan Wine-versions wineserver körs fortfarande för det här prefixet."
+  "shell.crash_toast.wineserver": "En annan Wine-versions wineserver körs fortfarande för det här prefixet.",
+  "shell.crash_toast.action_gaming_profile": "Tillämpa Gaming-profil"
 }

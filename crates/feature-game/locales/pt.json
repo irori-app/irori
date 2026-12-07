@@ -1119,5 +1119,6 @@
   "game.launch_problem.fix.protontricks": "Copiar comando de instalação do protontricks",
   "game.launch_problem.fix.redist_url": "Transferir {name}",
   "game.launch_problem.hint.missing_native_libs": "Bibliotecas do sistema em falta: {libs}",
-  "game.mods.browse_store": "Explorar Loja de Mods"
+  "game.mods.browse_store": "Explorar Loja de Mods",
+  "game.launch_problem.fix.apply_gaming_profile": "Aplicar perfil Gaming"
 }
