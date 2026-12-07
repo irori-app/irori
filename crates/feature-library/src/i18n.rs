@@ -82,6 +82,7 @@ pub(crate) fn sort_label(sort: LibrarySort) -> String {
         LibrarySort::Score => "library.sort.score",
         LibrarySort::TimesPlayed => "library.sort.times_played",
         LibrarySort::Rating => "library.sort.rating",
+        LibrarySort::RecentActivity => "library.sort.recent_activity",
     };
     t(key).to_string()
 }

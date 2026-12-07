@@ -488,6 +488,7 @@
   "library.sort.playtime": "Playtime",
   "library.sort.release_date": "Release date",
   "library.sort.rating": "Your rating",
+  "library.sort.recent_activity": "Recent activity",
   "library.sort.score": "Score",
   "library.sort.title": "Title",
   "library.sort.times_played": "Times played",

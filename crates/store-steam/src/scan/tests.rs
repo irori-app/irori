@@ -209,24 +209,54 @@ fn reads_playtime_of_the_latest_user() {
 				"Apps"
 				{
 					"620" { "LastPlayed" "1700000000" "Playtime" "95" "Playtime2wks" "3" }
-					"400" { "LastPlayed" "1" }
+					"400" { "LastPlayed" "86400" "Playtime" "10" }
 					"70" { "Playtime" "0" }
+					"10" { "LastPlayed" "1700000000" }
 				}
 			}
 		}
 	}
 }"#;
-    let minutes = parse_playtime(text);
-    assert_eq!(minutes.len(), 1);
-    assert_eq!(minutes["620"], 95);
-    assert!(parse_playtime("garbage {").is_empty());
+    let parsed = parse_local_config(text, plausibility_horizon());
+    assert_eq!(parsed.playtime_minutes.len(), 2);
+    assert_eq!(parsed.playtime_minutes["620"], 95);
+    assert_eq!(parsed.playtime_minutes["400"], 10);
+    assert_eq!(
+        parsed.last_played,
+        HashMap::from([("620".to_string(), 1_700_000_000)])
+    );
+    // An install or a first launch is activity, though not play.
+    assert_eq!(
+        parsed.last_activity,
+        HashMap::from([
+            ("620".to_string(), 1_700_000_000),
+            ("10".to_string(), 1_700_000_000),
+        ])
+    );
+    assert!(
+        parse_local_config("garbage {", plausibility_horizon())
+            .playtime_minutes
+            .is_empty()
+    );
 
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("userdata/1234/config");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(config.join("localconfig.vdf"), text).unwrap();
-    assert_eq!(playtime_minutes(dir.path(), None)["620"], 95);
-    assert!(playtime_minutes(&dir.path().join("none"), None).is_empty());
+    let cache = Mutex::new(LocalConfigCache::default());
+    let latest = read_cached_for_accounts(&cache, dir.path(), &[]);
+    assert_eq!(latest.playtime_minutes["620"], 95);
+    assert_eq!(latest.last_activity["10"], 1_700_000_000);
+    assert_eq!(cache.lock().parse_count(), 1);
+    // Repeated reads of an unchanged file hit the cache without re-parsing.
+    let again = read_cached_for_accounts(&cache, dir.path(), &[]);
+    assert_eq!(again, latest);
+    assert_eq!(cache.lock().parse_count(), 1);
+    assert!(
+        read_cached_for_accounts(&cache, &dir.path().join("none"), &[])
+            .playtime_minutes
+            .is_empty()
+    );
     // The signed-in account's own file wins over the latest one.
     let own = dir.path().join("userdata/7/config");
     std::fs::create_dir_all(&own).unwrap();
@@ -236,7 +266,28 @@ fn reads_playtime_of_the_latest_user() {
     )
     .unwrap();
     let steamid = (STEAMID64_BASE + 7).to_string();
-    assert_eq!(playtime_minutes(dir.path(), Some(&steamid))["620"], 5);
+    assert_eq!(
+        read_cached_for_accounts(&cache, dir.path(), std::slice::from_ref(&steamid))
+            .playtime_minutes["620"],
+        5
+    );
+    // Updating the file invalidates the cache entry.
+    std::fs::write(
+        own.join("localconfig.vdf"),
+        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"620\" { \"Playtime\" \"123\" } } } } } }",
+    )
+    .unwrap();
+    assert_eq!(
+        read_cached_for_accounts(&cache, dir.path(), &[steamid]).playtime_minutes["620"],
+        123
+    );
+    // Another user's file is never read for a signed-in account.
+    let stranger = (STEAMID64_BASE + 8).to_string();
+    assert!(
+        read_cached_for_accounts(&cache, dir.path(), &[stranger])
+            .playtime_minutes
+            .is_empty()
+    );
 }
 
 #[test]

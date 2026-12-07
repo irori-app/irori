@@ -484,6 +484,7 @@
   "library.sort.playtime": "Temps de jeu",
   "library.sort.release_date": "Date de sortie",
   "library.sort.rating": "Votre note",
+  "library.sort.recent_activity": "Activité récente",
   "library.sort.score": "Note",
   "library.sort.title": "Titre",
   "library.sort.times_played": "Nombre de parties",

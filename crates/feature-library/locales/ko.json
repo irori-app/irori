@@ -484,6 +484,7 @@
   "library.sort.playtime": "플레이 시간",
   "library.sort.release_date": "출시일 순",
   "library.sort.rating": "내 평점",
+  "library.sort.recent_activity": "최근 활동",
   "library.sort.score": "점수 순",
   "library.sort.title": "제목",
   "library.sort.times_played": "플레이 횟수",

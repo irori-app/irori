@@ -484,6 +484,7 @@
   "library.sort.playtime": "Время в игре",
   "library.sort.release_date": "Дата выхода",
   "library.sort.rating": "Ваша оценка",
+  "library.sort.recent_activity": "Недавняя активность",
   "library.sort.score": "Оценка",
   "library.sort.title": "Название",
   "library.sort.times_played": "Сколько раз запускали",

@@ -174,6 +174,41 @@ pub fn parse_rfc3339(s: &str) -> Option<i64> {
         .map(|t| t.unix_timestamp())
 }
 
+/// Parse an RFC 3339 timestamp or a bare `YYYY-MM-DD` date (midnight UTC) to
+/// unix seconds without heap allocations.
+pub fn parse_date_time(s: &str) -> Option<i64> {
+    if s.len() > 10
+        && let Some(ts) = parse_rfc3339(s)
+    {
+        return Some(ts);
+    }
+    parse_bare_date_utc(s)
+}
+
+fn parse_bare_date_utc(s: &str) -> Option<i64> {
+    let bytes = s.as_bytes().get(..10)?;
+    if bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let year = i32::try_from(parse_ascii_digits(&bytes[0..4])?).ok()?;
+    let month = u8::try_from(parse_ascii_digits(&bytes[5..7])?).ok()?;
+    let day = u8::try_from(parse_ascii_digits(&bytes[8..10])?).ok()?;
+    let month = time::Month::try_from(month).ok()?;
+    let date = time::Date::from_calendar_date(year, month, day).ok()?;
+    Some(date.midnight().assume_utc().unix_timestamp())
+}
+
+fn parse_ascii_digits(bytes: &[u8]) -> Option<u32> {
+    let mut value = 0u32;
+    for &b in bytes {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        value = value * 10 + u32::from(b - b'0');
+    }
+    Some(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,6 +235,18 @@ mod tests {
         assert_eq!(format_grouped(999, ","), "999");
         assert_eq!(format_grouped(1_234_567, "."), "1.234.567");
         assert_eq!(format_grouped(1_000, ""), "1000");
+    }
+
+    #[test]
+    fn parses_rfc3339_and_bare_dates_without_allocating() {
+        let midnight = parse_rfc3339("2026-03-01T00:00:00Z");
+        assert_eq!(parse_date_time("2026-03-01T00:00:00Z"), midnight);
+        assert_eq!(parse_date_time("2026-03-01T00:00:00+00:00"), midnight);
+        assert_eq!(parse_date_time("2026-03-01"), midnight);
+        assert_eq!(parse_date_time("2026-03-01 extra"), midnight);
+        assert_eq!(parse_date_time("2026-02-29"), None);
+        assert_eq!(parse_date_time("soon"), None);
+        assert_eq!(parse_date_time("+202-01-01"), None);
     }
 
     #[test]

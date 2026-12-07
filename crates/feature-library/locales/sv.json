@@ -484,6 +484,7 @@
   "library.sort.playtime": "Speltid",
   "library.sort.release_date": "Utgivningsdatum",
   "library.sort.rating": "Ditt betyg",
+  "library.sort.recent_activity": "Senaste aktivitet",
   "library.sort.score": "Betyg",
   "library.sort.title": "Titel",
   "library.sort.times_played": "Antal gånger spelat",

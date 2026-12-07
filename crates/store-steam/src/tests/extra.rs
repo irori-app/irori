@@ -214,17 +214,45 @@ async fn client_links_go_through_the_opener() {
 }
 
 #[tokio::test]
-async fn playtime_follows_the_sync_setting() {
+async fn an_unplayed_install_is_activity_but_not_play() {
+    let dir = tempfile::tempdir().unwrap();
+    write_manifest(dir.path(), "400", "Portal");
+    let config = dir.path().join("userdata/42/config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("localconfig.vdf"),
+        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"400\" { \"LastPlayed\" \"1700000000\" } } } } } }",
+    )
+    .unwrap();
+    let s = store(dir.path(), AppSettings::default());
+    s.init().await.unwrap();
+    assert_eq!(
+        s.game("400").unwrap().last_activity.as_deref(),
+        Some("2023-11-14T22:13:20Z")
+    );
+    assert!(s.remote_last_played().await.unwrap().is_empty());
+    // `init()` (scan) and `remote_last_played()` share one single-pass VDF parse.
+    assert_eq!(s.local_config_cache.lock().parse_count(), 1);
+}
+
+#[tokio::test]
+async fn playtime_and_last_played_follow_the_sync_setting() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("userdata/42/config");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
         config.join("localconfig.vdf"),
-        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"400\" { \"Playtime\" \"61\" } } } } } }",
+        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"400\" { \"Playtime\" \"61\" \"LastPlayed\" \"1700000000\" } \"10\" { \"Playtime\" \"5\" \"LastPlayed\" \"86400\" } \"20\" { \"Playtime\" \"5\" \"LastPlayed\" \"4102444800\" } } } } } }",
     )
     .unwrap();
     let s = store(dir.path(), AppSettings::default());
     assert_eq!(s.remote_playtime().await.unwrap()["400"], 61);
+    let last_played = s.remote_last_played().await.unwrap();
+    assert_eq!(
+        last_played,
+        HashMap::from([("400".to_string(), "2023-11-14T22:13:20Z".to_string())])
+    );
+    assert_eq!(s.local_config_cache.lock().parse_count(), 1);
     let off = store(
         dir.path(),
         AppSettings {
@@ -233,6 +261,20 @@ async fn playtime_follows_the_sync_setting() {
         },
     );
     assert!(off.remote_playtime().await.unwrap().is_empty());
+    assert!(off.remote_last_played().await.unwrap().is_empty());
+
+    // Disabling steam_local skips reading localconfig.vdf altogether.
+    let no_local = store(
+        dir.path(),
+        AppSettings {
+            steam_local: false,
+            ..Default::default()
+        },
+    );
+    no_local.init().await.unwrap();
+    assert!(no_local.remote_playtime().await.unwrap().is_empty());
+    assert!(no_local.remote_last_played().await.unwrap().is_empty());
+    assert_eq!(no_local.local_config_cache.lock().parse_count(), 0);
 }
 
 #[tokio::test]
@@ -437,4 +479,83 @@ async fn multi_account_login_dedup_persistence_and_resolution() {
     reloaded.account_logout("2").await.unwrap();
     assert_eq!(reloaded.accounts().len(), 1);
     assert_eq!(reloaded.accounts()[0].account_id, alice_id.to_string());
+}
+
+#[tokio::test]
+async fn a_game_bought_after_sign_in_is_recent_activity() {
+    use irori_depot::test_server::{Resp, TestServer};
+    let bought = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let has_bought = bought.clone();
+    let blank = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let answers_blank = blank.clone();
+    let key = "0123456789ABCDEF0123456789ABCDEF";
+    let server = TestServer::start(move |req| {
+        if req.path.starts_with("/IPlayerService/GetOwnedGames/") {
+            if answers_blank.load(std::sync::atomic::Ordering::SeqCst) {
+                return Resp::json(serde_json::json!({"response": {}}));
+            }
+            let mut games = vec![serde_json::json!({"appid": 620, "name": "Portal 2"})];
+            if has_bought.load(std::sync::atomic::Ordering::SeqCst) {
+                games.push(serde_json::json!({"appid": 400, "name": "Portal"}));
+            }
+            Resp::json(serde_json::json!({"response": {"games": games}}))
+        } else {
+            Resp::json(serde_json::json!({"response": {"players": []}}))
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    let endpoints = Endpoints {
+        api: server.base(),
+        store: server.base(),
+        login: server.base(),
+        assets: server.base(),
+    };
+    let s = store_at(&steam, AppSettings::default(), endpoints.clone());
+    s.init().await.unwrap();
+    s.login(&account::api_key_login_input(76561197960265729, key))
+        .await
+        .unwrap();
+    assert_eq!(
+        s.game("620").unwrap().last_activity,
+        None,
+        "had it all along"
+    );
+
+    bought.store(true, std::sync::atomic::Ordering::SeqCst);
+    let before = irori_core::util::unix_now();
+    s.refresh(true).await.unwrap();
+    let at = |id: &str| {
+        s.game(id)
+            .unwrap()
+            .last_activity
+            .as_deref()
+            .and_then(irori_core::util::parse_rfc3339)
+    };
+    assert!(at("400").is_some_and(|t| t >= before as i64));
+    assert_eq!(at("620"), None);
+
+    let stamped = s.game("400").unwrap().last_activity.clone();
+
+    // Kept across a restart and the next refresh.
+    let again = store_at(&steam, AppSettings::default(), endpoints);
+    again.init().await.unwrap();
+    again.refresh(true).await.unwrap();
+    assert_eq!(again.game("400").unwrap().last_activity, stamped);
+
+    blank.store(true, std::sync::atomic::Ordering::SeqCst);
+    again.refresh(true).await.unwrap();
+    blank.store(false, std::sync::atomic::Ordering::SeqCst);
+    again.refresh(true).await.unwrap();
+    assert_eq!(again.game("400").unwrap().last_activity, stamped);
+
+    again
+        .account_login(
+            Some(MAIN_ACCOUNT),
+            &account::api_key_login_input(76561197960265729, key),
+        )
+        .await
+        .unwrap();
+    assert_eq!(again.game("400").unwrap().last_activity, stamped);
 }

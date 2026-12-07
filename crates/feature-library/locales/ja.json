@@ -484,6 +484,7 @@
   "library.sort.playtime": "プレイ時間",
   "library.sort.release_date": "発売日順",
   "library.sort.rating": "自分の評価",
+  "library.sort.recent_activity": "最近のアクティビティ",
   "library.sort.score": "スコア順",
   "library.sort.title": "タイトル",
   "library.sort.times_played": "プレイ回数",

@@ -587,14 +587,17 @@ impl LibraryView {
         let card_meta = if caption_kind == CoverCaption::Full {
             let lib = models(cx).library.read(cx);
             let minutes = lib.playtime_minutes(&id);
-            let added = game
-                .date_added
-                .as_deref()
-                .or_else(|| lib.user.first_seen.get(&key).map(String::as_str));
             let (sort, score_provider) = {
                 let f = self.filters.read(cx).filter();
                 (f.sort, f.score_provider)
             };
+            let added = (sort == irori_services::LibrarySort::DateAdded)
+                .then(|| {
+                    game.date_added
+                        .as_deref()
+                        .or_else(|| lib.user.first_seen.get(&key).map(String::as_str))
+                })
+                .flatten();
             let backlog_grouped =
                 self.frame.groups.first().is_some_and(|g| {
                     matches!(g.kind, GroupKind::Status(_) | GroupKind::Playtime(_))

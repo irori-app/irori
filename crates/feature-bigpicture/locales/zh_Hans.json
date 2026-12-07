@@ -165,6 +165,7 @@
   "bigpicture.search.placeholder": "搜索游戏库",
   "bigpicture.sort.title": "按名称",
   "bigpicture.sort.most_played": "按游戏时长",
+  "bigpicture.sort.recent_activity": "最近活动",
   "bigpicture.status_filter.any": "全部状态",
   "bigpicture.tab.home": "主页",
   "bigpicture.toggle.on": "开",
