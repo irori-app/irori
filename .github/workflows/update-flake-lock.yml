@@ -1,0 +1,45 @@
+name: Update flake.lock
+
+on:
+  schedule:
+    # Run every Monday at 06:00 UTC.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-flake-lock
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: DeterminateSystems/update-flake-lock@da03c0f078bc4b2c37ee4f7e072d34bf8f188bb3 # v29
+        with:
+          # PRs opened with GITHUB_TOKEN don't start CI; set FLAKE_LOCK_TOKEN to a token that does.
+          token: ${{ secrets.FLAKE_LOCK_TOKEN || secrets.GITHUB_TOKEN }}
+          branch: build/update-flake-lock
+          commit-msg: 'build(nix): update flake.lock'
+          pr-title: 'build(nix): update flake.lock'
+          pr-labels: dependencies
+          pr-body: |
+            ## Plain-language summary
+
+            This updates the pinned flake inputs (nixpkgs and rust-overlay) that the Nix flake uses to build Irori.
+
+            ## Technical details
+
+            Automated `nix flake update` from `.github/workflows/update-flake-lock.yml`. The `nix` job in CI builds the flake with the new lock.
+
+            ```
+            {{ env.GIT_COMMIT_MESSAGE }}
+            ```

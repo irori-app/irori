@@ -194,6 +194,7 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
 | Offline tests | `xvfb-run -a cargo test --locked --workspace --no-fail-fast --profile ci` (omit `xvfb-run -a` outside headless Linux; CI runs `cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci` + `cargo test --doc --locked --workspace --profile ci`) |
 | Local binaries | `cargo build --locked --profile quick -p irori -p irori-sign-in` (`--profile profiling` for `perf`; add `--no-default-features` on `-p irori` for `heaptrack` to bypass `mimalloc`) |
 | Supply chain | `cargo deny check` |
+| Nix flake | `nix build .#irori-unwrapped` when changing `flake.nix`, `nix/`, Cargo manifests, system libraries, or files the build reads |
 | Packaging tests | `python3 -m unittest discover -s packaging -p "test_*.py"` |
 | Guardrail tests | `python3 -m unittest discover -s .github/scripts -p "test_*.py"` |
 | Docs & DAG sync | `python3 .github/scripts/check_agent_docs.py` |
