@@ -327,7 +327,7 @@ export const en = {
     compare: {
       tag: 'Compare',
       title: 'How Irori compares',
-      body: 'An honest look at Heroic Games Launcher, Playnite and Lutris: what each does well, and where Irori differs.',
+      body: 'An honest look at Heroic Games Launcher, Playnite, Lutris, LaunchBox and OpenBoxGL: what each does well, and where Irori differs.',
       link: 'Read the comparisons',
     },
     guides: {
@@ -481,10 +481,11 @@ export const en = {
     lede: 'Short, practical walk-throughs. Each one starts from a fresh install.',
   },
   compare: {
-    title: 'Compare game launchers: Irori, Heroic, Playnite and Lutris',
-    description: 'An honest comparison of Irori with Heroic Games Launcher, Playnite and Lutris: systems, stores, mods, Wine, emulators, accounts, languages and memory.',
+    title: 'Compare game launchers: Irori, Heroic, Playnite, Lutris, LaunchBox and OpenBoxGL',
+    description:
+      'An honest comparison of Irori with Heroic, Playnite, Lutris, LaunchBox and OpenBoxGL: systems, stores, mods, Wine, emulators, accounts and licences.',
     h1: 'Irori and the other launchers',
-    lede: 'Every launcher here is free and good at something. This is what each one does, checked against its own documentation, so you can pick the one that fits.',
+    lede: 'Each launcher here is built for a different priority. This is what each one does, checked against its own documentation, so you can pick the one that fits.',
     tableTitle: 'At a glance',
     feature: 'Feature',
     yes: 'Yes',
@@ -493,20 +494,28 @@ export const en = {
     checked: 'Checked against each project’s documentation in December 2026. Spotted something out of date?',
     report: 'Tell us on GitHub',
     whenOthersFit: {
-      title: 'When Heroic, Lutris, or Playnite might still fit better today',
-      intro: 'Irori focuses on a fast, unified native library, while mature launchers each have areas where they remain stronger today:',
+      title: 'When another launcher might still fit better today',
+      intro: 'Irori focuses on a fast, unified native library, while each of these launchers has areas where it remains stronger today:',
       items: [
         {
           name: 'Heroic Games Launcher',
-          body: 'Battle-tested across Linux and macOS, with established Flathub packaging and direct wrapper tooling around legendary, gogdl, and nile.',
+          body: 'Battle-tested across Linux and macOS, with established Flathub packaging, roughly 40 translations and direct wrapper tooling around legendary, gogdl and nile.',
         },
         {
           name: 'Lutris',
-          body: 'Backed by a large historical catalog of community install scripts, runner presets, and legacy Windows / disc-era game workarounds.',
+          body: 'Backed by a large historical catalog of community install scripts, runner presets and legacy Windows or disc-era game workarounds.',
         },
         {
           name: 'Playnite',
           body: 'Unmatched Windows plugin and theme ecosystem with deep third-party metadata extensions for Windows-first setups.',
+        },
+        {
+          name: 'LaunchBox',
+          body: 'Deep retro database of 180,000+ titles, 150+ platforms, 3D box models, arcade cabinet features and a native Linux release planned for 2027.',
+        },
+        {
+          name: 'OpenBoxGL',
+          body: 'Local-first JSON catalog tested up to 50,000 games, a 417-route REST API, Plugin API v2, LaunchBox XML import and built-in RetroAchievements tools.',
         },
       ],
     },
