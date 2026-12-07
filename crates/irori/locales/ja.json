@@ -74,6 +74,7 @@
   "shell.notice.updated": "{title} を更新しました",
   "shell.notice.updates_available": "{count} 本のゲームにアップデートがあります",
   "shell.notice.download_failed": "{title} のダウンロードに失敗しました",
+  "shell.notice.install_failed": "{title} のインストールに失敗しました",
   "shell.notice.uninstalled": "{title} をアンインストールしました",
   "shell.notice.uninstalled_with_problems": "{title} をアンインストールしましたが、一部を片付けられませんでした",
   "shell.notice.move_leftover": "{title} を移動しましたが、古いフォルダーが {path} に残っています",

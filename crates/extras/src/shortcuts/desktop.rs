@@ -33,15 +33,10 @@ pub const WINDOWS_FILE_TYPES: &[&str] = &[
     "text/x-ms-regedit",
 ];
 
-/// `~/.local/share/applications`.
+/// Host `~/.local/share/applications` (escapes Flatpak's sandboxed
+/// `XDG_DATA_HOME` so entries appear in the desktop application menu).
 pub fn applications_dir() -> PathBuf {
-    dirs::data_dir()
-        .unwrap_or_else(|| {
-            dirs::home_dir()
-                .unwrap_or_else(|| PathBuf::from("/"))
-                .join(".local/share")
-        })
-        .join("applications")
+    irori_core::host::host_applications_dir()
 }
 
 /// The XDG desktop directory, when the user has one.
@@ -219,6 +214,17 @@ pub struct CreatedEntries {
     pub menu: Option<PathBuf>,
 }
 
+/// Opportunistically refresh the desktop entry cache in `dir` on the host.
+async fn refresh_desktop_database(dir: &Path) {
+    let spec =
+        irori_core::host::command(CommandSpec::new("update-desktop-database").arg(dir.as_os_str()));
+    match irori_core::process::run(&spec, RunOptions::default()).await {
+        Ok(r) if r.success() => {}
+        Ok(r) => tracing::debug!("{spec} failed: {}", r.error_summary()),
+        Err(e) => tracing::debug!("{spec} unavailable: {e:#}"),
+    }
+}
+
 /// Write the requested entries for a game and record them.
 pub async fn create(
     game: &GameInfo,
@@ -243,15 +249,20 @@ pub async fn create(
         write_entry(&path, &content, true).await?;
         created.desktop = Some(path);
     }
-    let _guard = MANIFEST_LOCK.lock().await;
-    let mut manifest = read_manifest().await;
-    let files = manifest.games.entry(game.id().key()).or_default();
-    for p in [&created.desktop, &created.menu].into_iter().flatten() {
-        if !files.contains(p) {
-            files.push(p.clone());
+    {
+        let _guard = MANIFEST_LOCK.lock().await;
+        let mut manifest = read_manifest().await;
+        let files = manifest.games.entry(game.id().key()).or_default();
+        for p in [&created.desktop, &created.menu].into_iter().flatten() {
+            if !files.contains(p) {
+                files.push(p.clone());
+            }
         }
+        write_manifest(&manifest).await?;
     }
-    write_manifest(&manifest).await?;
+    if created.menu.is_some() {
+        refresh_desktop_database(&applications_dir()).await;
+    }
     Ok(created)
 }
 
@@ -261,27 +272,34 @@ pub async fn create(
 pub async fn remove(game: &GameInfo) -> Result<Vec<PathBuf>> {
     let id = game.id();
     let target = super::launch_target(&id);
-    let _guard = MANIFEST_LOCK.lock().await;
-    let mut manifest = read_manifest().await;
-    let mut candidates = manifest.games.remove(&id.key()).unwrap_or_default();
-    candidates.push(menu_file(&id));
-    if let Some(dir) = desktop_dir() {
-        candidates.push(desktop_target(&dir, game).await);
-    }
-    let mut removed = Vec::new();
-    for path in candidates {
-        let Ok(content) = tokio::fs::read_to_string(&path).await else {
-            continue;
-        };
-        if entry_game(&content) != Some(target.as_str()) {
-            continue;
+    let apps_dir = applications_dir();
+    let removed = {
+        let _guard = MANIFEST_LOCK.lock().await;
+        let mut manifest = read_manifest().await;
+        let mut candidates = manifest.games.remove(&id.key()).unwrap_or_default();
+        candidates.push(menu_file(&id));
+        if let Some(dir) = desktop_dir() {
+            candidates.push(desktop_target(&dir, game).await);
         }
-        match tokio::fs::remove_file(&path).await {
-            Ok(()) => removed.push(path),
-            Err(e) => tracing::warn!("removing {}: {e}", path.display()),
+        let mut removed = Vec::new();
+        for path in candidates {
+            let Ok(content) = tokio::fs::read_to_string(&path).await else {
+                continue;
+            };
+            if entry_game(&content) != Some(target.as_str()) {
+                continue;
+            }
+            match tokio::fs::remove_file(&path).await {
+                Ok(()) => removed.push(path),
+                Err(e) => tracing::warn!("removing {}: {e}", path.display()),
+            }
         }
+        write_manifest(&manifest).await?;
+        removed
+    };
+    if removed.iter().any(|p| p.starts_with(&apps_dir)) {
+        refresh_desktop_database(&apps_dir).await;
     }
-    write_manifest(&manifest).await?;
     Ok(removed)
 }
 
@@ -310,17 +328,17 @@ pub async fn register_url_scheme(launcher: &LauncherCommand) -> Result<()> {
         return Ok(());
     }
     write_entry(&path, &content, false).await?;
-    let tools = [
-        CommandSpec::new("xdg-mime").args(["default", URL_HANDLER_FILE, "x-scheme-handler/irori"]),
-        CommandSpec::new("update-desktop-database").arg(dir.as_os_str()),
-    ];
-    for spec in &tools {
-        match irori_core::process::run(spec, RunOptions::default()).await {
-            Ok(r) if r.success() => {}
-            Ok(r) => tracing::debug!("{spec} failed: {}", r.error_summary()),
-            Err(e) => tracing::debug!("{spec} unavailable: {e:#}"),
-        }
+    let xdg_mime = irori_core::host::command(CommandSpec::new("xdg-mime").args([
+        "default",
+        URL_HANDLER_FILE,
+        "x-scheme-handler/irori",
+    ]));
+    match irori_core::process::run(&xdg_mime, RunOptions::default()).await {
+        Ok(r) if r.success() => {}
+        Ok(r) => tracing::debug!("{xdg_mime} failed: {}", r.error_summary()),
+        Err(e) => tracing::debug!("{xdg_mime} unavailable: {e:#}"),
     }
+    refresh_desktop_database(&dir).await;
     Ok(())
 }
 
@@ -332,20 +350,17 @@ pub async fn register_windows_files(launcher: &LauncherCommand) -> Result<()> {
     let dir = applications_dir();
     let path = dir.join(WINDOWS_FILES_HANDLER_FILE);
     write_entry(&path, &windows_files_entry(launcher), false).await?;
-    let default = CommandSpec::new("xdg-mime")
-        .args(["default", WINDOWS_FILES_HANDLER_FILE])
-        .args(WINDOWS_FILE_TYPES.iter().copied());
+    let default = irori_core::host::command(
+        CommandSpec::new("xdg-mime")
+            .args(["default", WINDOWS_FILES_HANDLER_FILE])
+            .args(WINDOWS_FILE_TYPES.iter().copied()),
+    );
     irori_core::process::run(&default, RunOptions::default())
         .await
         .context("xdg-mime was not found")?
         .check()
         .context("the desktop did not accept Irori as the program for Windows files")?;
-    let database = CommandSpec::new("update-desktop-database").arg(dir.as_os_str());
-    match irori_core::process::run(&database, RunOptions::default()).await {
-        Ok(r) if r.success() => {}
-        Ok(r) => tracing::debug!("{database} failed: {}", r.error_summary()),
-        Err(e) => tracing::debug!("{database} unavailable: {e:#}"),
-    }
+    refresh_desktop_database(&dir).await;
     Ok(())
 }
 

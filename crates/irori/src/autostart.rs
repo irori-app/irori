@@ -169,7 +169,7 @@ fn entry_path() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         Some(dirs::home_dir()?.join(format!("Library/LaunchAgents/{LABEL}.plist")))
     } else {
-        Some(dirs::config_dir()?.join("autostart/irori.desktop"))
+        Some(irori_core::host::host_autostart_dir()?.join("irori.desktop"))
     }
 }
 

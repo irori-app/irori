@@ -518,3 +518,76 @@ fn settings_lookup_uses_recorded_prefix() {
     assert_eq!(w, wine);
     assert_eq!(p, PathBuf::from("/pfx/a"));
 }
+
+#[test]
+fn build_prefix_command_adds_external_paths_to_steam_compat_mounts() {
+    let id = GameId::new(Runner::Zoom, "ubersoldier");
+    let g = GameInfo {
+        app_name: "ubersoldier".into(),
+        title: "UberSoldier".into(),
+        ..Default::default()
+    };
+    let target = Target {
+        id: &id,
+        game: &g,
+        platform: InstallPlatform::Windows,
+    };
+    let proton = WineInstallation {
+        bin: "/opt/proton/proton".into(),
+        name: "GE-Proton".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+    let wc = WineContext::new(
+        proton,
+        PathBuf::from("/home/u/Games/Prefixes/UberSoldier"),
+        true,
+        PathBuf::from("/usr/bin/umu-run"),
+    );
+    let argv = vec![
+        "/mnt/games/.zoom-download/1/setup_ubersoldier.exe".into(),
+        "/VERYSILENT".into(),
+        r"/DIR=Z:\mnt\games\UberSoldier".into(),
+        r"/LOADINF=Z:\mnt\games\.zoom-download\1\zoom_installer.inf".into(),
+        r"/LOG=Z:\mnt\games\.zoom-download\1\installer.log".into(),
+        r"/EXTRA=Z:\home\u\Games\InsideHome".into(),
+    ];
+    let cmd = build_prefix_command_with_home(target, argv, true, &wc, Some(Path::new("/home/u")));
+    assert_eq!(
+        cmd.env.get("STEAM_COMPAT_MOUNTS").map(String::as_str),
+        Some("/mnt/games/.zoom-download/1:/mnt/games/UberSoldier")
+    );
+
+    // Paths inside $HOME do not need STEAM_COMPAT_MOUNTS.
+    let home_only = vec![
+        "/home/u/Games/.zoom-download/1/setup.exe".into(),
+        r"/DIR=Z:\home\u\Games\UberSoldier".into(),
+    ];
+    let cmd_home =
+        build_prefix_command_with_home(target, home_only, true, &wc, Some(Path::new("/home/u")));
+    assert!(!cmd_home.env.contains_key("STEAM_COMPAT_MOUNTS"));
+
+    // Plain Wine without umu does not set STEAM_COMPAT_MOUNTS.
+    let plain_wine = WineContext::new(
+        WineInstallation {
+            bin: "/usr/bin/wine".into(),
+            name: "Wine".into(),
+            kind: WineKind::Wine,
+            ..Default::default()
+        },
+        PathBuf::from("/home/u/Games/Prefixes/UberSoldier"),
+        false,
+        PathBuf::new(),
+    );
+    let cmd_wine = build_prefix_command_with_home(
+        target,
+        vec![
+            "/mnt/games/setup.exe".into(),
+            r"/DIR=Z:\mnt\games\Out".into(),
+        ],
+        true,
+        &plain_wine,
+        Some(Path::new("/home/u")),
+    );
+    assert!(!cmd_wine.env.contains_key("STEAM_COMPAT_MOUNTS"));
+}

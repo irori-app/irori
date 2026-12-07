@@ -24,6 +24,7 @@ mod offline;
 mod records;
 #[cfg(test)]
 mod test_server;
+mod windows_install;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

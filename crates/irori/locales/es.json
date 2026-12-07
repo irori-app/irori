@@ -74,6 +74,7 @@
   "shell.notice.updated": "{title} actualizado",
   "shell.notice.updates_available": "Actualizaciones disponibles para {count} juegos",
   "shell.notice.download_failed": "Error al descargar {title}",
+  "shell.notice.install_failed": "Error al instalar {title}",
   "shell.notice.uninstalled": "{title} desinstalado",
   "shell.notice.uninstalled_with_problems": "{title} se ha desinstalado, pero no se ha podido limpiar todo",
   "shell.notice.move_leftover": "{title} movido, pero su carpeta antigua sigue en {path}",

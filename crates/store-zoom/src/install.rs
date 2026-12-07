@@ -14,15 +14,13 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::{self, CommandSpec, RunOptions};
-use irori_core::settings::GameSettingsOverrides;
 use irori_core::{
-    AppSettings, GameId, GameInfo, GameSettings, InstallPlatform, InstallProgress, OpContext,
-    Outcome, Paths, Runner, Store as _, json_store, util,
+    GameInfo, InstallPlatform, InstallProgress, OpContext, Outcome, Runner, Store as _, util,
 };
 
 use crate::ZoomStore;
 use crate::api::{ZoomApi, ZoomFile};
-use crate::detect::{self, DosboxGame, InstallerKind};
+use crate::detect::{self, DosboxGame};
 use crate::extract::{self, ArchiveKind};
 use crate::mapping;
 use crate::records::{self, InstalledRecord, PendingInstall};
@@ -140,52 +138,6 @@ fn make_executable(path: &Path) {
         let mode = meta.permissions().mode() | 0o755;
         let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
     }
-}
-
-/// `Z:\path\in\wine` for a host path.
-fn wine_path(p: &Path) -> String {
-    if cfg!(windows) {
-        return p.to_string_lossy().replace('/', "\\");
-    }
-    format!("Z:{}", p.to_string_lossy().replace('/', "\\"))
-}
-
-/// Silent-install command line for a Windows installer.
-pub(crate) fn installer_argv(
-    kind: InstallerKind,
-    exe: &Path,
-    install_path: &Path,
-    inf: &Path,
-    log: &Path,
-) -> Vec<String> {
-    let exe = exe.to_string_lossy().into_owned();
-    match kind {
-        InstallerKind::Nsis => vec![exe, "/S".into(), format!("/D={}", wine_path(install_path))],
-        InstallerKind::InnoSetup | InstallerKind::Unknown => vec![
-            exe,
-            "/VERYSILENT".into(),
-            "/SUPPRESSMSGBOXES".into(),
-            "/NORESTART".into(),
-            "/NOICONS".into(),
-            "/SP-".into(),
-            format!("/DIR={}", wine_path(install_path)),
-            format!("/LOADINF={}", wine_path(inf)),
-            format!("/LOG={}", wine_path(log)),
-        ],
-    }
-}
-
-const INNO_INF: &str = "[Setup]\nLang=english\nDisableWelcomePage=yes\nDisableDirPage=yes\nDisableProgramGroupPage=yes\nDisableReadyPage=yes\n";
-
-/// Effective settings of a game: the caller's resolved settings, or the
-/// global defaults plus saved overrides when the caller had none.
-fn game_settings(id: &GameId, app: &AppSettings, ctx: &OpContext) -> GameSettings {
-    if let Some(settings) = &ctx.settings {
-        return (**settings).clone();
-    }
-    let overrides: GameSettingsOverrides =
-        json_store::read_or_default(&Paths::get().game_settings_file(id));
-    overrides.apply(&app.game)
 }
 
 pub(crate) fn log_line(ctx: &OpContext, line: &str) {
@@ -571,7 +523,7 @@ impl ZoomStore {
             .with_context(|| format!("creating {}", staging.display()))
     }
 
-    async fn extract_native(
+    pub(crate) async fn extract_native(
         &self,
         archive: &Path,
         kind: ArchiveKind,
@@ -835,186 +787,11 @@ impl ZoomStore {
         }
         Ok(Phase::Done(()))
     }
-
-    pub(crate) async fn install_windows(
-        &self,
-        game: &GameInfo,
-        local: &[PathBuf],
-        staging: &Path,
-        install_path: &Path,
-        ctx: &OpContext,
-    ) -> Result<Phase<Detected>> {
-        tokio::fs::create_dir_all(install_path)
-            .await
-            .with_context(|| format!("creating {}", install_path.display()))?;
-        let root = install_path.to_path_buf();
-        let confs_before = tokio::task::spawn_blocking(move || detect::conf_files(&root))
-            .await
-            .context("scanning the install folder")?;
-
-        let mut installers = Vec::new();
-        let mut extracted_any = false;
-        for file in local {
-            let f = file.clone();
-            let kind = tokio::task::spawn_blocking(move || extract::classify(&f))
-                .await
-                .context("inspecting download")?;
-            match kind {
-                ArchiveKind::WindowsExe => installers.push(file.clone()),
-                ArchiveKind::Zip
-                | ArchiveKind::Tar
-                | ArchiveKind::TarGz
-                | ArchiveKind::TarXz
-                | ArchiveKind::TarZst => {
-                    if let Phase::Aborted =
-                        self.extract_native(file, kind, install_path, ctx).await?
-                    {
-                        return Ok(Phase::Aborted);
-                    }
-                    extracted_any = true;
-                }
-                // Installer data parts (`setup-1.bin`) stay next to the exe.
-                _ => {}
-            }
-        }
-
-        if let Some(exe) = installers.first() {
-            let e = exe.clone();
-            let kind = tokio::task::spawn_blocking(move || detect::installer_kind(&e))
-                .await
-                .unwrap_or(InstallerKind::Unknown);
-            let inf = staging.join("zoom_installer.inf");
-            let installer_log = staging.join("installer.log");
-            tokio::fs::write(&inf, INNO_INF)
-                .await
-                .with_context(|| format!("writing {}", inf.display()))?;
-            let _ = tokio::fs::remove_file(&installer_log).await;
-            let argv = installer_argv(kind, exe, install_path, &inf, &installer_log);
-            (ctx.step)("Running installer");
-            (ctx.progress)(InstallProgress::default());
-            log_line(
-                ctx,
-                &format!("running {kind:?} installer: {}", argv.join(" ")),
-            );
-
-            let app_settings = (self.settings)();
-            let id = GameId::new(Runner::Zoom, game.app_name.as_str());
-            let settings = game_settings(&id, &app_settings, ctx);
-            let target = irori_runtime::Target {
-                id: &id,
-                game,
-                platform: InstallPlatform::Windows,
-            };
-            let res = if cfg!(windows) {
-                let spec = irori_core::process::CommandSpec::new(&argv[0])
-                    .args(&argv[1..])
-                    .cwd(staging);
-                irori_core::process::run(
-                    &spec,
-                    irori_core::process::RunOptions::default()
-                        .cancel(ctx.cancel.clone())
-                        .log_file(&installer_log),
-                )
-                .await
-            } else {
-                irori_runtime::run_in_prefix(
-                    &app_settings,
-                    &settings,
-                    target,
-                    argv,
-                    true,
-                    ctx.clone(),
-                )
-                .await
-            }
-            .context("Could not run the game installer")?;
-            if let Ok(text) = tokio::fs::read(&installer_log).await {
-                log_line(ctx, &String::from_utf8_lossy(&text));
-            }
-            if res.aborted || ctx.cancel.is_cancelled() {
-                return Ok(Phase::Aborted);
-            }
-            if !res.success() {
-                bail!(
-                    "The installer failed (exit code {}): {}",
-                    res.code
-                        .map(|c| c.to_string())
-                        .unwrap_or_else(|| "none".into()),
-                    res.error_summary()
-                );
-            }
-        } else if !extracted_any {
-            bail!("No Windows installer was found among the downloaded files");
-        }
-
-        (ctx.step)("Finishing");
-        let root = install_path.to_path_buf();
-        let title = game.title.clone();
-        let detected = tokio::task::spawn_blocking(move || {
-            detect_installed(&root, &title, InstallPlatform::Windows, &confs_before)
-        })
-        .await
-        .context("scanning the installed game")?;
-        Ok(Phase::Done(detected))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn inno_setup_arguments() {
-        let argv = installer_argv(
-            InstallerKind::InnoSetup,
-            Path::new("/g/.zoom-download/1/setup.exe"),
-            Path::new("/g/My Game"),
-            Path::new("/g/.zoom-download/1/zoom_installer.inf"),
-            Path::new("/g/.zoom-download/1/installer.log"),
-        );
-        assert_eq!(argv[0], "/g/.zoom-download/1/setup.exe");
-        assert!(argv.contains(&"/VERYSILENT".to_string()));
-        assert!(argv.contains(&"/SP-".to_string()));
-        assert!(
-            argv.contains(
-                &(if cfg!(windows) {
-                    r"/DIR=\g\My Game"
-                } else {
-                    r"/DIR=Z:\g\My Game"
-                })
-                .to_string()
-            )
-        );
-        assert!(
-            argv.contains(
-                &(if cfg!(windows) {
-                    r"/LOADINF=\g\.zoom-download\1\zoom_installer.inf"
-                } else {
-                    r"/LOADINF=Z:\g\.zoom-download\1\zoom_installer.inf"
-                })
-                .to_string()
-            )
-        );
-        let nsis = installer_argv(
-            InstallerKind::Nsis,
-            Path::new("/s.exe"),
-            Path::new("/g/x"),
-            Path::new("/i"),
-            Path::new("/l"),
-        );
-        assert_eq!(
-            nsis,
-            vec![
-                "/s.exe",
-                "/S",
-                if cfg!(windows) {
-                    r"/D=\g\x"
-                } else {
-                    r"/D=Z:\g\x"
-                }
-            ]
-        );
-    }
 
     #[test]
     fn detects_new_dosbox_configs_only() {

@@ -1390,15 +1390,120 @@ pub struct PreparedPrefixCommand {
     pub prefix: PathBuf,
 }
 
+const SYSTEM_MOUNT_ROOTS: &[&str] = &[
+    "/bin", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/proc", "/sbin", "/sys", "/usr",
+];
+
+fn host_path_from_arg(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 3
+        && matches!(bytes.first(), Some(b'Z' | b'z'))
+        && bytes.get(1) == Some(&b':')
+        && matches!(bytes.get(2), Some(b'\\' | b'/'))
+    {
+        let rest = trimmed.get(2..)?.replace('\\', "/");
+        return Some(PathBuf::from(rest));
+    }
+    if trimmed.starts_with('/') {
+        return Some(PathBuf::from(trimmed));
+    }
+    None
+}
+
+fn mount_dir_for_candidate(p: &Path) -> Option<PathBuf> {
+    let text = p.to_string_lossy();
+    if !text.starts_with('/') {
+        return None;
+    }
+    let trimmed = text.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let p = Path::new(trimmed);
+    let dir = if p.is_dir() {
+        p.to_path_buf()
+    } else if p.is_file() {
+        p.parent()?.to_path_buf()
+    } else if let Some(parent) = p.parent().filter(|parent| parent.is_dir()) {
+        parent.to_path_buf()
+    } else if p.extension().is_some() {
+        p.parent()?.to_path_buf()
+    } else {
+        p.to_path_buf()
+    };
+    let dir_str = dir.to_string_lossy();
+    let dir_clean = dir_str.trim_end_matches('/');
+    if dir_clean.is_empty()
+        || SYSTEM_MOUNT_ROOTS
+            .iter()
+            .any(|root| dir_clean == *root || dir_clean.starts_with(&format!("{root}/")))
+    {
+        return None;
+    }
+    Some(PathBuf::from(dir_clean))
+}
+
+/// Collect host directories referenced by `argv` (both Unix paths and Wine
+/// `Z:\...` arguments such as `/DIR=Z:\mnt\games\Foo` or
+/// `/LOADINF=Z:\mnt\games\setup.inf`) plus `extra` paths, deduplicated and
+/// colon-separated for `STEAM_COMPAT_MOUNTS`, omitting paths already inside
+/// `home`.
+fn compat_mounts_for_args(argv: &[String], extra: &[&Path], home: Option<&Path>) -> Option<String> {
+    let mut mounts: Vec<String> = Vec::new();
+    let mut push_path = |candidate: &Path| {
+        let Some(dir) = mount_dir_for_candidate(candidate) else {
+            return;
+        };
+        if home.is_some_and(|h| !h.as_os_str().is_empty() && dir.starts_with(h)) {
+            return;
+        }
+        let s = dir.to_string_lossy().into_owned();
+        if !mounts.contains(&s) {
+            mounts.push(s);
+        }
+    };
+
+    for path in extra {
+        push_path(path);
+    }
+    for arg in argv {
+        if let Some(path) = host_path_from_arg(arg) {
+            push_path(&path);
+        }
+        if let Some((_, value)) = arg.split_once('=')
+            && let Some(path) = host_path_from_arg(value)
+        {
+            push_path(&path);
+        }
+    }
+
+    (!mounts.is_empty()).then(|| mounts.join(":"))
+}
+
 fn build_prefix_command(
     target: Target<'_>,
     argv: Vec<String>,
     wait: bool,
     wc: &WineContext,
 ) -> WineCommand {
+    build_prefix_command_with_home(target, argv, wait, wc, dirs::home_dir().as_deref())
+}
+
+fn build_prefix_command_with_home(
+    target: Target<'_>,
+    argv: Vec<String>,
+    wait: bool,
+    wc: &WineContext,
+    home: Option<&Path>,
+) -> WineCommand {
+    let original_install = target.game.install_path();
     let mut cmd = WineCommand::new(argv);
     cmd.env = env::wrapper_env(target.id);
-    cmd.install_path = target.game.install_path();
+    cmd.install_path = original_install.clone();
     cmd.game_id = target.folder_id();
     if let Some(file) = cmd.argv.iter().find_map(|arg| {
         let p = Path::new(arg);
@@ -1419,6 +1524,18 @@ fn build_prefix_command(
         cmd.env.insert("STEAM_COMPAT_LIBRARY_PATHS".into(), dc);
     } else {
         cmd.detach = true;
+    }
+    if wc.is_proton() || wc.uses_umu {
+        let mut extra: Vec<&Path> = Vec::new();
+        if let Some(dir) = cmd.cwd.as_deref() {
+            extra.push(dir);
+        }
+        if let Some(dir) = original_install.as_deref() {
+            extra.push(dir);
+        }
+        if let Some(mounts) = compat_mounts_for_args(&cmd.argv, &extra, home) {
+            cmd.env.insert("STEAM_COMPAT_MOUNTS".into(), mounts);
+        }
     }
     cmd
 }

@@ -74,6 +74,7 @@
   "shell.notice.updated": "{title}: обновлено",
   "shell.notice.updates_available": "Доступны обновления игр: {count}",
   "shell.notice.download_failed": "Не удалось загрузить {title}",
+  "shell.notice.install_failed": "Не удалось установить {title}",
   "shell.notice.uninstalled": "{title}: удалено",
   "shell.notice.uninstalled_with_problems": "{title}: игра удалена, но очистить всё не удалось",
   "shell.notice.move_leftover": "{title} перемещено, но старая папка осталась в {path}",

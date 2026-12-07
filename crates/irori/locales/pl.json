@@ -74,6 +74,7 @@
   "shell.notice.updated": "Zaktualizowano {title}",
   "shell.notice.updates_available": "Dostępne aktualizacje gier: {count}",
   "shell.notice.download_failed": "Nie udało się pobrać {title}",
+  "shell.notice.install_failed": "Nie udało się zainstalować {title}",
   "shell.notice.uninstalled": "Odinstalowano {title}",
   "shell.notice.uninstalled_with_problems": "Odinstalowano {title}, ale nie wszystko udało się uprzątnąć",
   "shell.notice.move_leftover": "Przeniesiono {title}, ale stary folder nadal jest w {path}",
