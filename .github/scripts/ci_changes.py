@@ -72,10 +72,11 @@ NIX_ONLY_EXACT = frozenset({
 
 NIX_ONLY_PREFIXES = ("nix/",)
 
-# Cargo manifests the flake builds from: they can add system libraries.
+# Cargo manifests and the toolchain pin the flake builds from
 NIX_INPUT_EXACT = frozenset({
     "Cargo.toml",
     "Cargo.lock",
+    "rust-toolchain.toml",
 })
 
 

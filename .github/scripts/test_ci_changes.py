@@ -107,6 +107,7 @@ class CiChangesTests(unittest.TestCase):
         for path in [
             "Cargo.toml",
             "Cargo.lock",
+            "rust-toolchain.toml",
             "crates/irori/Cargo.toml",
             "crates/store-zoom/Cargo.toml",
         ]:
