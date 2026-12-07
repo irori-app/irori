@@ -2741,3 +2741,328 @@ fn drain_library_burst_preserves_unrelated_events_and_coalesces_library_changes(
     assert!(should_rebuild);
     assert!(pending.is_empty());
 }
+
+struct FakeStartupStore {
+    runner: Runner,
+    bus: Option<irori_core::EventBus>,
+    init_started: Option<Arc<tokio::sync::Notify>>,
+    init_release: Option<Arc<tokio::sync::Notify>>,
+    init_error: Option<String>,
+    pending_user: Option<UserInfo>,
+    pending_games: Vec<Arc<GameInfo>>,
+    user: parking_lot::Mutex<Option<UserInfo>>,
+    games: parking_lot::Mutex<Vec<Arc<GameInfo>>>,
+}
+
+impl FakeStartupStore {
+    fn new(runner: Runner) -> Self {
+        Self {
+            runner,
+            bus: None,
+            init_started: None,
+            init_release: None,
+            init_error: None,
+            pending_user: None,
+            pending_games: Vec::new(),
+            user: parking_lot::Mutex::new(None),
+            games: parking_lot::Mutex::new(Vec::new()),
+        }
+    }
+}
+
+#[async_trait]
+impl Store for FakeStartupStore {
+    fn runner(&self) -> Runner {
+        self.runner
+    }
+    async fn init(&self) -> Result<()> {
+        if let Some(started) = &self.init_started {
+            started.notify_one();
+        }
+        if let Some(release) = &self.init_release {
+            release.notified().await;
+        }
+        if let Some(err) = &self.init_error {
+            bail!("{err}");
+        }
+        *self.user.lock() = self.pending_user.clone();
+        *self.games.lock() = self.pending_games.clone();
+        if let Some(bus) = &self.bus {
+            bus.emit(Event::LibraryChanged(self.runner));
+        }
+        Ok(())
+    }
+    fn user(&self) -> Option<UserInfo> {
+        self.user.lock().clone()
+    }
+    fn login_flow(&self) -> LoginFlow {
+        LoginFlow::None
+    }
+    async fn login(&self, _: &str) -> Result<UserInfo> {
+        bail!("not supported")
+    }
+    async fn logout(&self) -> Result<()> {
+        Ok(())
+    }
+    async fn refresh(&self, _: bool) -> Result<()> {
+        Ok(())
+    }
+    fn games(&self) -> Vec<Arc<GameInfo>> {
+        self.games.lock().clone()
+    }
+    fn game(&self, app: &str) -> Option<Arc<GameInfo>> {
+        self.games
+            .lock()
+            .iter()
+            .find(|g| g.app_name == app)
+            .cloned()
+    }
+    async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
+        Ok(ExtraInfo::default())
+    }
+    async fn install_info(
+        &self,
+        _: &str,
+        _: InstallPlatform,
+        _: &InstallInfoQuery,
+    ) -> Result<InstallInfo> {
+        bail!("not supported")
+    }
+    async fn updatable_games(&self) -> Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    async fn install(&self, _: &str, _: &InstallRequest, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn repair(&self, _: &str, _: OpContext) -> Result<Outcome> {
+        bail!("not supported")
+    }
+    async fn uninstall(&self, _: &str, _: RemoveArgs) -> Result<()> {
+        Ok(())
+    }
+    async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> Result<()> {
+        bail!("not supported")
+    }
+    async fn set_install_path(&self, _: &str, _: &Path) -> Result<()> {
+        bail!("not supported")
+    }
+    async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
+        bail!("not supported")
+    }
+}
+
+fn fake_game(runner: Runner, app: &str, title: &str, installed: bool) -> Arc<GameInfo> {
+    Arc::new(GameInfo {
+        runner: Some(runner),
+        app_name: app.into(),
+        title: title.into(),
+        is_installed: installed,
+        ..Default::default()
+    })
+}
+
+#[test]
+fn wait_until_stores_ready_waits_past_early_library_revision() {
+    isolate_paths();
+    let slow_started = Arc::new(tokio::sync::Notify::new());
+    let slow_release = Arc::new(tokio::sync::Notify::new());
+    let fast_id = irori_core::GameId::new(Runner::Sideload, "fast-game");
+    let slow_id = irori_core::GameId::new(Runner::Legendary, "slow-game");
+
+    let mut bus_rx = None;
+    let b = Backend::start_headless(|bus, _| {
+        bus_rx = Some(bus.subscribe());
+        let mut fast = FakeStartupStore::new(Runner::Sideload);
+        fast.bus = Some(bus);
+        fast.pending_games = vec![fake_game(Runner::Sideload, "fast-game", "Fast Game", true)];
+
+        let mut slow = FakeStartupStore::new(Runner::Legendary);
+        slow.init_started = Some(slow_started.clone());
+        slow.init_release = Some(slow_release.clone());
+        slow.pending_games = vec![fake_game(
+            Runner::Legendary,
+            "slow-game",
+            "Slow Epic Game",
+            true,
+        )];
+
+        vec![Arc::new(fast), Arc::new(slow)]
+    })
+    .unwrap();
+    let mut rx = bus_rx.unwrap();
+
+    b.runtime().block_on(async {
+        // Wait until the slow store is inside init() and the fast store's
+        // LibraryChanged event has already produced a non-zero library revision.
+        tokio::time::timeout(std::time::Duration::from_secs(5), slow_started.notified())
+            .await
+            .expect("slow store started init");
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while b.library().revision == 0 {
+                if let Ok(Event::LibraryUpdated(rev)) = rx.recv().await
+                    && rev > 0
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("fast store triggered early library rebuild");
+
+        assert!(b.library().revision > 0);
+        assert!(!b.stores_ready());
+        assert!(b.library().get(&fast_id).is_some());
+        assert!(
+            b.library().get(&slow_id).is_none(),
+            "slow store game is absent while its init is still pending"
+        );
+        assert!(
+            !b.wait_until_stores_ready(std::time::Duration::from_millis(25))
+                .await,
+            "wait_until_stores_ready must not return early on revision > 0"
+        );
+
+        slow_release.notify_one();
+        assert!(
+            b.wait_until_stores_ready(std::time::Duration::from_secs(5))
+                .await
+        );
+        assert!(b.stores_ready());
+        assert!(b.library().get(&fast_id).is_some());
+        assert!(b.library().get(&slow_id).is_some());
+        assert!(b.store_init_errors().is_empty());
+        assert!(
+            b.wait_until_stores_ready(std::time::Duration::ZERO).await,
+            "already-ready backend returns immediately"
+        );
+    });
+}
+
+#[test]
+fn wait_until_stores_ready_completes_and_records_store_init_errors() {
+    isolate_paths();
+    let healthy_id = irori_core::GameId::new(Runner::Gog, "healthy-game");
+    let b = Backend::start_headless(|_, _| {
+        let mut failing = FakeStartupStore::new(Runner::Legendary);
+        failing.init_error = Some("keyring locked".to_string());
+
+        let mut healthy = FakeStartupStore::new(Runner::Gog);
+        healthy.pending_games = vec![fake_game(Runner::Gog, "healthy-game", "Healthy GOG", true)];
+
+        vec![Arc::new(failing), Arc::new(healthy)]
+    })
+    .unwrap();
+
+    b.runtime().block_on(async {
+        assert!(
+            b.wait_until_stores_ready(std::time::Duration::from_secs(5))
+                .await
+        );
+        assert!(b.stores_ready());
+        assert!(b.library().get(&healthy_id).is_some());
+        assert_eq!(
+            b.store_init_errors(),
+            vec![(Runner::Legendary, "keyring locked".to_string())]
+        );
+    });
+}
+
+#[test]
+fn multi_account_store_reports_signed_in_after_wait_until_stores_ready() {
+    isolate_paths();
+    let tmp = tempfile::tempdir().unwrap();
+    let config_root = tmp.path().join("epic-config");
+    let cache_root = tmp.path().join("epic-cache");
+    std::fs::create_dir_all(&config_root).unwrap();
+    std::fs::create_dir_all(&cache_root).unwrap();
+    // Pre-populate accounts.json as an existing signed-in setup does on disk.
+    std::fs::write(
+        config_root.join("accounts.json"),
+        r#"{"accounts":{"main":{"accountId":"epic-1","displayName":"Alice","installed":0}}}"#,
+    )
+    .unwrap();
+
+    let inner_started = Arc::new(tokio::sync::Notify::new());
+    let inner_release = Arc::new(tokio::sync::Notify::new());
+    let epic_game_id = irori_core::GameId::new(Runner::Legendary, "epic-installed");
+
+    let mut bus_rx = None;
+    let mut multi_store = None;
+    let b = Backend::start_headless(|bus, _| {
+        bus_rx = Some(bus.subscribe());
+        let mut fast = FakeStartupStore::new(Runner::Sideload);
+        fast.bus = Some(bus.clone());
+        fast.pending_games = vec![fake_game(Runner::Sideload, "local-1", "Local Game", true)];
+
+        let mut inner = FakeStartupStore::new(Runner::Legendary);
+        inner.init_started = Some(inner_started.clone());
+        inner.init_release = Some(inner_release.clone());
+        inner.pending_user = Some(UserInfo {
+            account_id: "epic-1".into(),
+            display_name: "Alice".into(),
+        });
+        inner.pending_games = vec![fake_game(
+            Runner::Legendary,
+            "epic-installed",
+            "Epic Installed",
+            true,
+        )];
+
+        let make_slot: crate::MakeSlot<FakeStartupStore> =
+            Arc::new(|_| Arc::new(FakeStartupStore::new(Runner::Legendary)));
+        let multi = crate::MultiAccountStore::with_roots(
+            Arc::new(inner),
+            bus,
+            make_slot,
+            config_root.clone(),
+            cache_root.clone(),
+        );
+        multi_store = Some(multi.clone());
+        vec![Arc::new(fast), multi]
+    })
+    .unwrap();
+    let mut rx = bus_rx.unwrap();
+    let multi = multi_store.unwrap();
+
+    b.runtime().block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(5), inner_started.notified())
+            .await
+            .expect("inner multi-account store entered init");
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while b.library().revision == 0 {
+                if let Ok(Event::LibraryUpdated(rev)) = rx.recv().await
+                    && rev > 0
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("fast store bumped library revision");
+
+        // Before wait_until_stores_ready finishes, MultiAccountStore has read
+        // accounts.json while its inner store is still loading, so accounts()
+        // would falsely look logged out with 0 installed.
+        let early = multi.accounts();
+        assert_eq!(early.len(), 1);
+        assert!(!early[0].signed_in);
+        assert_eq!(early[0].installed, 0);
+
+        inner_release.notify_one();
+        assert!(
+            b.wait_until_stores_ready(std::time::Duration::from_secs(5))
+                .await
+        );
+        let ready = multi.accounts();
+        assert_eq!(ready.len(), 1);
+        assert!(ready[0].signed_in);
+        assert_eq!(ready[0].account_id, "epic-1");
+        assert_eq!(ready[0].display_name, "Alice");
+        assert_eq!(ready[0].games, 1);
+        assert_eq!(ready[0].installed, 1);
+        assert!(b.library().get(&epic_game_id).is_some());
+    });
+}

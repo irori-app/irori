@@ -28,6 +28,9 @@ impl Backend {
             self.spawn(async move { b.back_up_before_update().await });
         }
 
+        // Subscribe before spawning store init so early startup events are never missed.
+        let library_rx = self.subscribe();
+
         // Initialise stores from disk, then build the library.
         let b = self.clone();
         self.spawn(async move {
@@ -37,22 +40,40 @@ impl Backend {
             let inits = b.stores.values().map(|s| {
                 let s = s.clone();
                 async move {
-                    if let Err(e) = s.init().await {
-                        tracing::error!("initialising {}: {e:#}", s.runner().store_name());
+                    let runner = s.runner();
+                    match s.init().await {
+                        Ok(()) => None,
+                        Err(e) => {
+                            let msg = format!("{e:#}");
+                            tracing::warn!("initialising {}: {msg}", runner.store_name());
+                            Some((runner, msg))
+                        }
                     }
                 }
             });
-            futures::future::join_all(inits).await;
-            let _ = plays.await;
+            let init_errors: Vec<(Runner, String)> = futures::future::join_all(inits)
+                .await
+                .into_iter()
+                .flatten()
+                .collect();
+            if !init_errors.is_empty() {
+                *b.store_init_errors.lock() = init_errors;
+            }
+            if let Err(e) = plays.await {
+                tracing::warn!("loading session stats: {e}");
+            }
             // Before anything that may wait on the network: the first screen
             // depends on this.
             b.rebuild_library();
-            b.stores_ready.store(true, Ordering::Relaxed);
-            b.bus.emit(Event::LibraryUpdated(b.library().revision));
             // Items restored from the persisted queue are waiting again.
             for item in b.downloads().active {
-                b.statuses.set(&item.id, irori_core::StatusKind::Queued);
+                if item.state != crate::DownloadState::Running {
+                    b.statuses.set(&item.id, irori_core::StatusKind::Queued);
+                }
             }
+            b.stores_ready.store(true, Ordering::Release);
+            b.stores_ready_tx.send_replace(true);
+            b.bus.emit(Event::LibraryUpdated(b.library().revision));
             if !b.isolated {
                 b.check_connectivity().await;
                 b.rebuild_library();
@@ -113,7 +134,7 @@ impl Backend {
         // copies / program icons change.
         let b = self.clone();
         self.spawn(async move {
-            let mut rx = b.subscribe();
+            let mut rx = library_rx;
             let mut steam_local = b.settings.app().steam_local;
             let mut steam_path = b.settings.app().default_steam_path.clone();
             // Opt-in stores show their account and games only while on.

@@ -299,8 +299,13 @@ pub struct Inner {
     expired_logins: RwLock<BTreeMap<Runner, String>>,
     /// The update check ran at least once this session.
     updates_checked: AtomicBool,
-    /// Every store has read its state from disk.
+    /// Every store has read its state from disk and the initial library snapshot
+    /// has been built.
     stores_ready: AtomicBool,
+    /// Event-driven wakeup paired with `stores_ready` so callers never poll.
+    stores_ready_tx: tokio::sync::watch::Sender<bool>,
+    /// Stores whose initial `init()` failed, recorded in runner order.
+    store_init_errors: Mutex<Vec<(Runner, String)>>,
     /// New versions of Irori itself.
     app_update: app_update::AppUpdater,
     /// Every game's achievements, summed up.
@@ -454,6 +459,8 @@ impl Backend {
             expired_logins: RwLock::new(BTreeMap::new()),
             updates_checked: AtomicBool::new(false),
             stores_ready: AtomicBool::new(false),
+            stores_ready_tx: tokio::sync::watch::Sender::new(false),
+            store_init_errors: Mutex::new(Vec::new()),
             app_update: app_update::AppUpdater::load(interactive),
             achievement_store: achievements::AchievementStore::default(),
             backups: backup_schedule::BackupScheduler::load(),
@@ -506,7 +513,29 @@ impl Backend {
     /// what the user really has. An [`Event::LibraryUpdated`] follows it, so
     /// the UI can wait for that one.
     pub fn stores_ready(&self) -> bool {
-        self.stores_ready.load(Ordering::Relaxed)
+        self.stores_ready.load(Ordering::Acquire)
+    }
+
+    /// Wait until every store has finished its initial load from disk and the
+    /// initial library snapshot is built, or until `timeout` elapses.
+    /// Returns `true` when ready and `false` on timeout.
+    pub async fn wait_until_stores_ready(&self, timeout: Duration) -> bool {
+        if self.stores_ready.load(Ordering::Acquire) {
+            return true;
+        }
+        let mut rx = self.stores_ready_tx.subscribe();
+        if *rx.borrow() {
+            return true;
+        }
+        tokio::time::timeout(timeout, rx.wait_for(|&ready| ready))
+            .await
+            .is_ok_and(|res| res.is_ok())
+    }
+
+    /// Stores whose initial load from disk returned an error, with each error
+    /// message.
+    pub fn store_init_errors(&self) -> Vec<(Runner, String)> {
+        self.store_init_errors.lock().clone()
     }
 
     pub fn store(&self, runner: Runner) -> Option<DynStore> {
