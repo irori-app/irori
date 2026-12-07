@@ -55,7 +55,11 @@ impl WineManagerView {
         )
     }
 
-    pub(super) fn render_installed_pane(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_installed_pane(
+        &self,
+        inner_scroll: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (border, bg, radius) = {
             let t = cx.theme();
             (t.border, t.background, t.radius)
@@ -177,6 +181,7 @@ impl WineManagerView {
         pane_shell(
             "wine-installed-pane",
             "wine-installed-scroll",
+            inner_scroll,
             header,
             None,
             self.render_installed_body(&app, cx),

@@ -225,6 +225,7 @@ pub(super) fn choice_pill(
 pub(super) fn pane_shell(
     id: &'static str,
     scroll: &'static str,
+    inner_scroll: bool,
     header: Div,
     pinned: Option<AnyElement>,
     body: AnyElement,
@@ -237,12 +238,50 @@ pub(super) fn pane_shell(
     } else {
         gpui_kit::white().opacity(0.45)
     };
+    let scroll_content = v_flex()
+        .w_full()
+        .when_some(pinned, |col, top| {
+            col.child(
+                div()
+                    .w_full()
+                    .px_3p5()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(border)
+                    .bg(t.background.opacity(0.35))
+                    .child(top),
+            )
+        })
+        .child(body);
+    let body_region: AnyElement = if inner_scroll {
+        div()
+            .debug_selector(move || scroll.into())
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(
+                div()
+                    .id(scroll)
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .id(scroll)
+                    .child(scroll_content),
+            )
+            .into_any_element()
+    } else {
+        div()
+            .id(scroll)
+            .debug_selector(move || scroll.into())
+            .w_full()
+            .child(scroll_content)
+            .into_any_element()
+    };
     v_flex()
         .id(id)
         .debug_selector(move || id.into())
         .relative()
-        .size_full()
-        .min_h_0()
+        .w_full()
+        .when(inner_scroll, |shell| shell.h_full().min_h_0())
         .rounded(gpui_kit::rems(0.9))
         .border_1()
         .border_color(border)
@@ -261,30 +300,29 @@ pub(super) fn pane_shell(
         .child(
             header
                 .w_full()
+                .flex_shrink_0()
                 .p_4()
                 .gap_3()
                 .border_b_1()
                 .border_color(border),
         )
-        .when_some(pinned, |shell, top| {
-            shell.child(
-                div()
-                    .w_full()
-                    .px_3p5()
-                    .py_3()
-                    .border_b_1()
-                    .border_color(border)
-                    .bg(t.background.opacity(0.35))
-                    .child(top),
-            )
-        })
+        .child(body_region)
+        .into_any_element()
+}
+
+pub(super) fn page_scroll_wrap(id: &'static str, content: impl IntoElement) -> AnyElement {
+    div()
+        .debug_selector(move || id.into())
+        .w_full()
+        .flex_1()
+        .min_h_0()
         .child(
             div()
-                .id(scroll)
-                .flex_1()
-                .min_h_0()
+                .id(id)
+                .size_full()
                 .overflow_y_scrollbar()
-                .child(body),
+                .id(id)
+                .child(content),
         )
         .into_any_element()
 }

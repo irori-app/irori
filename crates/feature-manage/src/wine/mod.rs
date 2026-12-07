@@ -33,7 +33,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Pixels, Render, SharedString,
+    IntoElement, ParentElement as _, PathPromptOptions, Pixels, Render, SharedString, Size,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas, div, px,
     rems,
 };
@@ -51,12 +51,15 @@ use irori_ui::wine_installs::{
     OpLive, WineOps, cancel_install, release_key, start_install, wine_ops,
 };
 use ui::{
-    PillTone, capsule_card, capsule_grid, choice_pill, control_switch_capsule, eid, icon_tile,
-    muted_color, muted_xs, pane_shell, pill, seg_button, seg_group,
+    PillTone, capsule_card, capsule_columns, capsule_grid, choice_pill, control_switch_capsule,
+    eid, icon_tile, muted_color, muted_xs, page_scroll_wrap, pane_shell, pill, seg_button,
+    seg_group,
 };
 
 const PROGRESS_TICK: Duration = Duration::from_millis(300);
 const SPLIT_MIN_WIDTH_REM: f32 = 58.;
+const SPLIT_MIN_HEIGHT_REM: f32 = 34.;
+const CONTROL_CAPSULE_MIN_REM: f32 = 16.;
 const CATALOG_CAPSULE_MIN_REM: f32 = 19.5;
 const CATALOG_CAPSULE_MAX_COLS: u16 = 5;
 
@@ -144,7 +147,7 @@ pub struct WineManagerView {
     pub(super) collapsed_origins: HashSet<WineOrigin>,
     prefix_filter: prefixes::PrefixFilter,
     default_select: Entity<SelectState<Vec<DefaultBuildChoice>>>,
-    viewport_width: Rc<Cell<Pixels>>,
+    viewport_size: Rc<Cell<Size<Pixels>>>,
     catalog_grid_width: Rc<Cell<Pixels>>,
     pub(super) system: Option<SystemState>,
     prefixes: Option<prefixes::PrefixState>,
@@ -239,7 +242,7 @@ impl WineManagerView {
             collapsed_origins: HashSet::new(),
             prefix_filter: prefixes::PrefixFilter::All,
             default_select,
-            viewport_width: Rc::new(Cell::new(px(0.))),
+            viewport_size: Rc::new(Cell::new(Size::default())),
             catalog_grid_width: Rc::new(Cell::new(px(0.))),
             system: None,
             prefixes: None,
@@ -1024,6 +1027,7 @@ impl WineManagerView {
     fn render_source(
         &self,
         kind: ReleaseKind,
+        inner_scroll: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1222,7 +1226,6 @@ impl WineManagerView {
                     ),
             )
             .child(source_bar)
-            .child(summary)
             .when(!matched_sources.is_empty(), |col| {
                 col.child(
                     h_flex()
@@ -1272,11 +1275,18 @@ impl WineManagerView {
                     )
                 },
             );
+        let intro = v_flex()
+            .w_full()
+            .gap_3()
+            .child(summary)
+            .when_some(pinned_latest, |col, latest| col.child(latest))
+            .into_any_element();
         pane_shell(
             "wine-catalog-pane",
             "wine-catalog-scroll",
+            inner_scroll,
             header,
-            pinned_latest,
+            Some(intro),
             body,
             cx,
         )
@@ -1300,7 +1310,8 @@ impl WineManagerView {
     fn render_controls_strip(
         &self,
         irori_protons: usize,
-        is_narrow: bool,
+        width: Pixels,
+        width_rem: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (group_box, border, radius_lg) = {
@@ -1399,13 +1410,18 @@ impl WineManagerView {
             );
         }
         let cols = u16::try_from(capsules.len().max(1)).unwrap_or(1);
-        let strip = if is_narrow {
+        let grid_cols = if width > px(0.) {
+            capsule_columns((width_rem - 3.).max(0.), CONTROL_CAPSULE_MIN_REM, cols)
+        } else {
+            cols
+        };
+        let strip = if grid_cols <= 1 {
             v_flex().w_full().gap_2p5().children(capsules)
         } else {
             div()
                 .w_full()
                 .grid()
-                .grid_cols(cols)
+                .grid_cols(grid_cols)
                 .gap_3()
                 .children(capsules)
         };
@@ -1417,14 +1433,24 @@ impl WineManagerView {
 
     fn render_builds(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let (total_installed, irori_protons) = self.build_counts();
-        let measured = self.viewport_width.get();
-        let width = if measured > px(0.) {
-            measured
+        let measured = self.viewport_size.get();
+        let fallback = irori_ui::style::visible_size(window);
+        let width = if measured.width > px(0.) {
+            measured.width
         } else {
-            window.viewport_size().width
+            fallback.width
         };
-        let width_rem = width / window.rem_size();
+        let height = if measured.height > px(0.) {
+            measured.height
+        } else {
+            fallback.height
+        };
+        let rem = window.rem_size();
+        let width_rem = width / rem;
+        let height_rem = height / rem;
         let is_narrow = width > px(0.) && width_rem < SPLIT_MIN_WIDTH_REM;
+        let page_scroll = is_narrow || (height > px(0.) && height_rem < SPLIT_MIN_HEIGHT_REM);
+        let inner_scroll = !page_scroll;
         let installed_width = if width_rem >= 96. {
             rems(29.)
         } else if width_rem >= 74. {
@@ -1432,43 +1458,39 @@ impl WineManagerView {
         } else {
             rems(24.)
         };
-        let controls = self.render_controls_strip(irori_protons, is_narrow, cx);
+        let controls = self.render_controls_strip(irori_protons, width, width_rem, cx);
 
         let workbench: AnyElement = match (self.selected_source, is_narrow) {
             (None, _) => div()
-                .flex_1()
-                .min_h_0()
                 .w_full()
-                .child(self.render_installed_pane(cx))
+                .when(inner_scroll, |d| d.flex_1().min_h_0())
+                .child(self.render_installed_pane(inner_scroll, cx))
                 .into_any_element(),
             (Some(kind), false) => h_flex()
-                .flex_1()
-                .min_h_0()
                 .w_full()
                 .gap_4()
-                .items_stretch()
+                .when(inner_scroll, |r| r.flex_1().min_h_0().items_stretch())
+                .when(!inner_scroll, |r| r.items_start())
                 .child(
                     div()
                         .w(installed_width)
                         .min_w(rems(22.))
-                        .h_full()
-                        .min_h_0()
                         .flex_shrink_0()
-                        .child(self.render_installed_pane(cx)),
+                        .when(inner_scroll, |d| d.h_full().min_h_0())
+                        .child(self.render_installed_pane(inner_scroll, cx)),
                 )
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .h_full()
-                        .min_h_0()
-                        .child(self.render_source(kind, window, cx)),
+                        .when(inner_scroll, |d| d.h_full().min_h_0())
+                        .child(self.render_source(kind, inner_scroll, window, cx)),
                 )
                 .into_any_element(),
             (Some(kind), true) => {
                 let pane_el = match self.narrow_pane {
-                    NarrowPane::Installed => self.render_installed_pane(cx),
-                    NarrowPane::Download => self.render_source(kind, window, cx),
+                    NarrowPane::Installed => self.render_installed_pane(false, cx),
+                    NarrowPane::Download => self.render_source(kind, false, window, cx),
                 };
                 let bar = seg_group(cx)
                     .w_full()
@@ -1504,28 +1526,40 @@ impl WineManagerView {
                         .child(t("manage.wine.pane.download")),
                     );
                 v_flex()
-                    .flex_1()
-                    .min_h_0()
                     .w_full()
                     .gap_3()
                     .child(bar)
-                    .child(div().flex_1().min_h_0().w_full().child(pane_el))
+                    .child(div().w_full().child(pane_el))
                     .into_any_element()
             }
         };
 
-        v_flex()
+        let content = v_flex()
             .id("wine-content")
             .debug_selector(|| "wine-content".into())
             .w_full()
-            .flex_1()
-            .min_h_0()
             .px_6()
             .py_4()
             .gap_4()
             .child(controls)
-            .child(workbench)
-            .into_any_element()
+            .child(workbench);
+        if page_scroll {
+            page_scroll_wrap("wine-content-scroll", content)
+        } else {
+            content.flex_1().min_h_0().into_any_element()
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_releases_for_test(
+        &mut self,
+        kind: ReleaseKind,
+        releases: Vec<Release>,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_source = Some(kind);
+        self.lists.insert(kind, ListState::Loaded(releases));
+        cx.notify();
     }
 }
 
@@ -1661,10 +1695,10 @@ impl Render for WineManagerView {
             WineTab::Builds => self.render_builds(window, cx),
             WineTab::Prefixes => self.render_prefixes(cx),
         };
-        let width_cell = self.viewport_width.clone();
+        let size_cell = self.viewport_size.clone();
         let measure = canvas(
             move |bounds, window, _| {
-                if width_cell.replace(bounds.size.width) != bounds.size.width {
+                if size_cell.replace(bounds.size) != bounds.size {
                     window.refresh();
                 }
             },
@@ -1685,6 +1719,7 @@ impl Render for WineManagerView {
                     .id("wine-header")
                     .debug_selector(|| "wine-header".into())
                     .w_full()
+                    .flex_shrink_0()
                     .px_6()
                     .pt_6()
                     .pb_4()

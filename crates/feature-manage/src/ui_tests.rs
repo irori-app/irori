@@ -2312,6 +2312,241 @@ fn wine_manager_switches_panes_on_narrow_viewport(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("wine-installed-pane").is_some());
 }
 
+fn sample_proton_releases(
+    kind: irori_runtime::manager::ReleaseKind,
+) -> Vec<irori_runtime::manager::Release> {
+    let type_str = kind.type_str();
+    let mut list = vec![irori_runtime::manager::Release {
+        version: format!("{type_str}-latest"),
+        kind: type_str.to_string(),
+        date: "2026-12-01".into(),
+        download: "https://example.invalid/latest.tar.gz".into(),
+        downsize: 571 * 1024 * 1024,
+        disksize: 0,
+        checksum: String::new(),
+        release_notes_link: String::new(),
+        install_dir: None,
+        is_installed: None,
+        has_update: None,
+        previous_dir: None,
+        download_v3: None,
+        checksum_v3: None,
+        prerelease: false,
+    }];
+    for minor in (1..=10).rev() {
+        list.push(irori_runtime::manager::Release {
+            version: format!("{type_str}11-{minor}"),
+            kind: type_str.to_string(),
+            date: format!("2026-11-{minor:02}"),
+            download: format!("https://example.invalid/11-{minor}.tar.gz"),
+            downsize: 540 * 1024 * 1024,
+            disksize: 0,
+            checksum: String::new(),
+            release_notes_link: String::new(),
+            install_dir: None,
+            is_installed: None,
+            has_update: None,
+            previous_dir: None,
+            download_v3: None,
+            checksum_v3: None,
+            prerelease: false,
+        });
+    }
+    list
+}
+
+fn scroll_wheel(vcx: &mut VisualTestContext, at: gpui_kit::Point<gpui_kit::Pixels>, dy: f32) {
+    vcx.simulate_event(gpui_kit::ScrollWheelEvent {
+        position: at,
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(dy))),
+        ..Default::default()
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn wine_manager_scrolls_proton_catalog_in_compact_windowed_viewports(cx: &mut TestAppContext) {
+    let Some(&kind) = irori_runtime::manager::ReleaseKind::available().first() else {
+        return;
+    };
+    setup(cx);
+    let options = cx.update(|_| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(820.), px(540.)),
+        ))),
+        ..Default::default()
+    });
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| crate::WineManagerView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    view.update(&mut vcx, |v, cx| {
+        v.set_releases_for_test(kind, sample_proton_releases(kind), cx);
+    });
+    vcx.update_window(handle, |_, w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.run_until_parked();
+
+    click(&mut vcx, "wine-pane-download");
+    vcx.update_window(handle, |_, w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.run_until_parked();
+
+    let viewport = vcx
+        .debug_bounds("wine-content-scroll")
+        .expect("narrow windowed view wraps wine-content in a page scroll region");
+    assert!(
+        viewport.size.height >= px(300.),
+        "page scroll viewport keeps usable height on a 540px window: {viewport:?}"
+    );
+    let catalog_body = vcx
+        .debug_bounds("wine-catalog-scroll")
+        .expect("catalog body renders inside page scroll");
+    assert!(
+        catalog_body.size.height > px(200.),
+        "catalog body is not squeezed to 0px in a compact window: {catalog_body:?}"
+    );
+
+    let key = format!("{}:{}11-6", kind.type_str(), kind.type_str());
+    let selector: &'static str = Box::leak(format!("wine-capsule-{key}").into_boxed_str());
+    let before = vcx
+        .debug_bounds(selector)
+        .expect("numbered release capsule is laid out");
+    scroll_wheel(&mut vcx, viewport.center(), -260.);
+    scroll_wheel(&mut vcx, viewport.center(), -260.);
+    let after = vcx
+        .debug_bounds(selector)
+        .expect("numbered release capsule remains laid out after wheel scroll");
+    assert!(
+        after.top() < before.top(),
+        "mouse wheel scrolls the catalog upward in narrow mode: before={before:?}, after={after:?}"
+    );
+    assert!(
+        after.top() < viewport.bottom() && after.bottom() > viewport.top(),
+        "scrolled release capsule is visible inside the scroll viewport: after={after:?}, viewport={viewport:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn wine_manager_scrolls_proton_catalog_in_wide_short_and_tall_viewports(cx: &mut TestAppContext) {
+    let Some(&kind) = irori_runtime::manager::ReleaseKind::available().first() else {
+        return;
+    };
+    setup(cx);
+
+    // Wide but short window (below SPLIT_MIN_HEIGHT_REM): falls back to outer page scroll
+    // while keeping both panes side by side.
+    let short_options = cx.update(|_| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1400.), px(480.)),
+        ))),
+        ..Default::default()
+    });
+    let (short_handle, short_view) = cx.update(|cx| {
+        gpui_kit::open_window(short_options, cx, |window, cx| {
+            cx.new(|cx| crate::WineManagerView::new(window, cx))
+        })
+        .expect("short wide window opens")
+    });
+    let mut short_vcx = VisualTestContext::from_window(short_handle, cx);
+    short_vcx.run_until_parked();
+    short_view.update(&mut short_vcx, |v, cx| {
+        v.set_releases_for_test(kind, sample_proton_releases(kind), cx);
+    });
+    short_vcx
+        .update_window(short_handle, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+    short_vcx.run_until_parked();
+
+    assert!(short_vcx.debug_bounds("wine-installed-pane").is_some());
+    assert!(short_vcx.debug_bounds("wine-catalog-pane").is_some());
+    let short_scroll = short_vcx
+        .debug_bounds("wine-content-scroll")
+        .expect("short wide viewport enables page scroll");
+    let key = format!("{}:{}11-6", kind.type_str(), kind.type_str());
+    let selector: &'static str = Box::leak(format!("wine-capsule-{key}").into_boxed_str());
+    let before = short_vcx
+        .debug_bounds(selector)
+        .expect("release capsule renders in short wide window");
+    scroll_wheel(&mut short_vcx, short_scroll.center(), -260.);
+    let after = short_vcx
+        .debug_bounds(selector)
+        .expect("release capsule renders after wheel scroll");
+    assert!(
+        after.top() < before.top(),
+        "mouse wheel scrolls releases in wide short window: before={before:?}, after={after:?}"
+    );
+
+    // Wide and tall window: keeps independent inner pane scrolling.
+    let tall_options = cx.update(|_| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1400.), px(900.)),
+        ))),
+        ..Default::default()
+    });
+    let (tall_handle, tall_view) = cx.update(|cx| {
+        gpui_kit::open_window(tall_options, cx, |window, cx| {
+            cx.new(|cx| crate::WineManagerView::new(window, cx))
+        })
+        .expect("tall wide window opens")
+    });
+    let mut tall_vcx = VisualTestContext::from_window(tall_handle, cx);
+    tall_vcx.run_until_parked();
+    tall_view.update(&mut tall_vcx, |v, cx| {
+        v.set_releases_for_test(kind, sample_proton_releases(kind), cx);
+    });
+    tall_vcx
+        .update_window(tall_handle, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+    tall_vcx.run_until_parked();
+
+    assert!(
+        tall_vcx.debug_bounds("wine-content-scroll").is_none(),
+        "tall wide viewport keeps split independent scrolling"
+    );
+    let catalog_scroll = tall_vcx
+        .debug_bounds("wine-catalog-scroll")
+        .expect("catalog pane has its own scroll viewport");
+    assert!(
+        catalog_scroll.size.height >= px(400.),
+        "catalog scroll viewport keeps generous height with intro inside scroll: {catalog_scroll:?}"
+    );
+    let tall_before = tall_vcx
+        .debug_bounds(selector)
+        .expect("release capsule renders in tall wide window");
+    scroll_wheel(&mut tall_vcx, catalog_scroll.center(), -220.);
+    let tall_after = tall_vcx
+        .debug_bounds(selector)
+        .expect("release capsule renders after catalog wheel scroll");
+    assert!(
+        tall_after.top() < tall_before.top(),
+        "mouse wheel scrolls inside catalog pane on tall wide viewport: before={tall_before:?}, after={tall_after:?}"
+    );
+}
+
 #[gpui_kit::test]
 fn emulators_page_fills_width_and_opens_platform_launcher_dialog(cx: &mut TestAppContext) {
     setup(cx);
