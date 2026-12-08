@@ -75,7 +75,7 @@ fn prefix_root(app: &AppSettings) -> PathBuf {
 /// whether a path is a prefix (tests answer without a disk).
 fn entries(sources: Sources, exists: impl Fn(&Path) -> bool) -> Vec<PrefixEntry> {
     let mut by_path: BTreeMap<PathBuf, PrefixEntry> = BTreeMap::new();
-    let entry = |map: &mut BTreeMap<PathBuf, PrefixEntry>, path: &Path| {
+    fn entry<'a>(map: &'a mut BTreeMap<PathBuf, PrefixEntry>, path: &Path) -> &'a mut PrefixEntry {
         map.entry(path.to_path_buf())
             .or_insert_with(|| PrefixEntry {
                 path: path.to_path_buf(),
@@ -84,19 +84,15 @@ fn entries(sources: Sources, exists: impl Fn(&Path) -> bool) -> Vec<PrefixEntry>
                 is_default: false,
                 is_launcher: false,
             })
-            .path
-            .clone()
-    };
+    }
     for path in sources.found.iter().filter(|p| exists(p)) {
         entry(&mut by_path, path);
     }
     if let Some(default) = sources.default.as_deref().filter(|p| exists(p)) {
-        let key = entry(&mut by_path, default);
-        by_path.get_mut(&key).expect("just added").is_default = true;
+        entry(&mut by_path, default).is_default = true;
     }
     for launcher in sources.launchers.iter().filter(|p| exists(p)) {
-        let key = entry(&mut by_path, launcher);
-        by_path.get_mut(&key).expect("just added").is_launcher = true;
+        entry(&mut by_path, launcher).is_launcher = true;
     }
     for (id, title, prefix, folder) in &sources.installed {
         if exists(prefix) {
@@ -127,8 +123,11 @@ fn entries(sources: Sources, exists: impl Fn(&Path) -> bool) -> Vec<PrefixEntry>
 }
 
 /// Whether a game of this platform and runner runs in a prefix Irori makes.
-fn uses_prefix(runner: Runner, platform: InstallPlatform, browser: bool) -> bool {
-    runner != Runner::Steam && !browser && HostPlatform::current().needs_wine(platform)
+pub(crate) fn uses_prefix(runner: Runner, platform: InstallPlatform, browser: bool) -> bool {
+    runner != Runner::Steam
+        && runner != Runner::Emulation
+        && !browser
+        && HostPlatform::current().needs_wine(platform)
 }
 
 impl Backend {
@@ -136,35 +135,30 @@ impl Backend {
     /// it, by name. Reads folders, so it runs on a blocking thread.
     pub async fn wine_prefixes(&self) -> Vec<PrefixEntry> {
         let app = self.settings.app();
-        let mut sources = Sources::default();
-        for game in self.library().all_games().filter(|g| !g.is_dlc) {
-            let platform = game
-                .installed_platform()
-                .unwrap_or(InstallPlatform::Windows);
-            if !uses_prefix(game.runner(), platform, game.browser_url.is_some()) {
-                continue;
-            }
-            let id = game.id();
-            if game.is_installed {
-                let settings = self.settings.game(&id);
-                let prefix = irori_runtime::prefix_path(&app, &settings, game);
-                sources
-                    .installed
-                    .push((id, game.title.clone(), prefix, game.install_path()));
-            } else {
-                sources.former.push((
-                    game.title.clone(),
-                    irori_runtime::default_prefix(&app, game),
-                ));
-            }
-        }
+        let settings = self.settings.clone();
+        let games: Vec<_> = self
+            .library()
+            .all_games()
+            .filter(|g| !g.is_dlc)
+            .filter(|game| {
+                let platform = game
+                    .installed_platform()
+                    .unwrap_or(InstallPlatform::Windows);
+                uses_prefix(game.runner(), platform, game.browser_url.is_some())
+            })
+            .cloned()
+            .collect();
         let root = prefix_root(&app);
         let default = app.game.wine_prefix.trim();
-        sources.default = (!default.is_empty()).then(|| irori_core::paths::expand_home(default));
+        let default_prefix = (!default.is_empty()).then(|| irori_core::paths::expand_home(default));
         let launchers_state = Paths::get()
             .store_config_dir(Runner::Launchers)
             .join("launchers.json");
         tokio::task::spawn_blocking(move || {
+            let mut sources = Sources {
+                default: default_prefix,
+                ..Sources::default()
+            };
             if let Ok(Some(state)) =
                 irori_core::json_store::read::<serde_json::Value>(&launchers_state)
             {
@@ -177,6 +171,29 @@ impl Backend {
                 .map(|e| e.path())
                 .filter(|p| p.is_dir())
                 .collect();
+            for game in &games {
+                let id = game.id();
+                if game.is_installed {
+                    let gs = settings.game(&id);
+                    let prefix = irori_runtime::prefix_path(&app, &gs, game);
+                    sources
+                        .installed
+                        .push((id, game.title.clone(), prefix, game.install_path()));
+                } else if let Some(custom) = settings
+                    .game_string_override(&id, "winePrefix")
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty())
+                {
+                    let prefix = irori_core::paths::expand_home(&custom);
+                    sources.found.push(prefix.clone());
+                    sources.former.push((game.title.clone(), prefix));
+                } else {
+                    sources.former.push((
+                        game.title.clone(),
+                        irori_runtime::default_prefix(&app, game),
+                    ));
+                }
+            }
             // One spelling of each path, links followed, so a game naming its
             // prefix through a link still finds it.
             let canon = |p: &mut PathBuf| *p = resolve(p);

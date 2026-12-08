@@ -2703,6 +2703,283 @@ fn opening_a_second_windows_file_while_running_keeps_active_session() {
     assert!(cleared, "stop terminates the main process cleanly");
 }
 
+/// Issue #604: `windows_file_prefixes` lists every Wine prefix Irori knows
+/// about (manually added games with missing executables, third-party launcher
+/// prefixes, standalone folders under the prefix root, and installed games
+/// whose prefix has not been created yet), and `open_windows_file_in_prefix` /
+/// `open_windows_uri_in_prefix` run with each prefix's matching Wine build.
+#[cfg(unix)]
+#[test]
+fn windows_file_prefixes_list_and_open_across_all_prefix_sources() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    isolate_paths();
+    let dir = tempfile::tempdir().unwrap();
+    let make_prefix = |path: &std::path::Path| {
+        std::fs::create_dir_all(path.join("dosdevices")).unwrap();
+        std::fs::create_dir_all(path.join("drive_c")).unwrap();
+        for reg in ["system.reg", "user.reg", "userdef.reg"] {
+            std::fs::write(path.join(reg), "").unwrap();
+        }
+    };
+    let make_fake_wine = |name: &str, log_path: &std::path::Path| {
+        let bin = dir.path().join(format!("fake-wine-{name}"));
+        std::fs::write(
+            &bin,
+            format!(
+                "#!/bin/sh\necho \"{name}:$WINEPREFIX:$*\" >> \"{}\"\nexit 0\n",
+                log_path.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin
+    };
+
+    let prefix_root = dir.path().join("Prefixes");
+    let standalone_pfx = prefix_root.join("Standalone");
+    make_prefix(&standalone_pfx);
+
+    // Manually added game whose executable is missing/unmounted (`is_installed: false`)
+    // with a custom Wine prefix outside `prefix_root`.
+    let missing_sideload_pfx = dir.path().join("CustomPrefixes/SilentHill2");
+    make_prefix(&missing_sideload_pfx);
+
+    // Third-party launcher prefix recorded in `launchers.json`.
+    let launcher_pfx = dir.path().join("Launchers/Battle.net");
+    make_prefix(&launcher_pfx);
+
+    // Installed Windows game whose prefix does not exist on disk yet.
+    let uninit_pfx = dir.path().join("CustomPrefixes/NeverLaunched");
+
+    let run_log = dir.path().join("runs.log");
+    let fake_wineserver = dir.path().join("fake-wineserver");
+    std::fs::write(&fake_wineserver, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&fake_wineserver, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let wine_sideload = make_fake_wine("sideload", &run_log);
+    let wine_launcher = make_fake_wine("launcher", &run_log);
+    let wine_default = make_fake_wine("default", &run_log);
+
+    let missing_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "issue604-missing".into(),
+            title: "Silent Hill 2".into(),
+            is_installed: false,
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let missing_id = missing_game.id();
+
+    let uninit_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "issue604-uninit".into(),
+            title: "Never Launched".into(),
+            is_installed: true,
+            install: Some(irori_core::InstalledInfo {
+                install_path: dir.path().display().to_string(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let uninit_id = uninit_game.id();
+
+    let sideload_store: irori_core::DynStore = Arc::new(ListStore {
+        runner: Runner::Sideload,
+        games: vec![missing_game, uninit_game],
+    });
+    let b = Backend::start_headless(move |_, _| vec![sideload_store]).unwrap();
+
+    // Configure global prefix root and default Wine build.
+    b.settings.update_app(|app| {
+        app.default_wine_prefix_dir = prefix_root.display().to_string();
+        app.game.disable_umu = true;
+        app.game.wine_version = irori_core::WineInstallation {
+            bin: wine_default.display().to_string(),
+            wineserver: Some(fake_wineserver.display().to_string()),
+            name: "Default Fake Wine".into(),
+            kind: irori_core::WineKind::Wine,
+            ..Default::default()
+        };
+    });
+
+    // Configure the missing-exe sideloaded game's custom prefix & Wine build.
+    b.settings
+        .set_game_value(&missing_id, "disableUMU", Some(serde_json::json!(true)));
+    b.settings.set_game_value(
+        &missing_id,
+        "winePrefix",
+        Some(serde_json::json!(
+            missing_sideload_pfx.display().to_string()
+        )),
+    );
+    b.settings.set_game_value(
+        &missing_id,
+        "wineVersion",
+        Some(serde_json::json!({
+            "bin": wine_sideload.display().to_string(),
+            "wineserver": fake_wineserver.display().to_string(),
+            "name": "Sideload Fake Wine",
+            "type": "wine",
+        })),
+    );
+
+    // Configure the never-launched installed game's uninitialized prefix.
+    b.settings.set_game_value(
+        &uninit_id,
+        "winePrefix",
+        Some(serde_json::json!(uninit_pfx.display().to_string())),
+    );
+
+    // Write `launchers.json` for a third-party launcher prefix.
+    let launchers_path = irori_core::Paths::get()
+        .store_config_dir(Runner::Launchers)
+        .join("launchers.json");
+    irori_core::json_store::write(
+        &launchers_path,
+        &serde_json::json!({
+            "setups": {
+                "battlenet": {
+                    "prefix": launcher_pfx.display().to_string(),
+                    "wine": {
+                        "bin": wine_launcher.display().to_string(),
+                        "wineserver": fake_wineserver.display().to_string(),
+                        "name": "Launcher Fake Wine",
+                        "type": "wine",
+                    }
+                }
+            }
+        }),
+    )
+    .unwrap();
+
+    let rt = b.runtime();
+    assert!(
+        rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))),
+        "stores finish startup"
+    );
+
+    // `wine_prefixes` (Wine manager) includes custom prefixes of missing-exe sideloaded games.
+    let manager_list = rt.block_on(b.wine_prefixes());
+    let missing_entry = manager_list
+        .iter()
+        .find(|e| e.name() == "SilentHill2")
+        .expect("missing-exe sideloaded game's custom prefix appears in wine_prefixes");
+    assert_eq!(missing_entry.former, ["Silent Hill 2"]);
+
+    // `windows_file_prefixes` lists all four categories.
+    let picker_list = rt.block_on(b.windows_file_prefixes());
+    let names: Vec<String> = picker_list.iter().map(|e| e.name()).collect();
+    assert!(
+        names.iter().any(|n| n == "SilentHill2"),
+        "missing sideload prefix listed: {names:?}"
+    );
+    assert!(
+        names.iter().any(|n| n == "Battle.net"),
+        "launcher prefix listed: {names:?}"
+    );
+    assert!(
+        names.iter().any(|n| n == "Standalone"),
+        "standalone prefix listed: {names:?}"
+    );
+    assert!(
+        names.iter().any(|n| n == "NeverLaunched"),
+        "uninitialized installed game prefix listed: {names:?}"
+    );
+    let bnet = picker_list
+        .iter()
+        .find(|e| e.name() == "Battle.net")
+        .unwrap();
+    assert!(bnet.is_launcher);
+
+    // Running a `.exe` in each non-installed / launcher / standalone prefix picks the right Wine build.
+    let exe = dir.path().join("Patch.exe");
+    std::fs::write(&exe, b"MZ").unwrap();
+
+    rt.block_on(b.open_windows_file_in_prefix(&missing_sideload_pfx, &exe))
+        .unwrap();
+    rt.block_on(b.open_windows_file_in_prefix(&launcher_pfx, &exe))
+        .unwrap();
+    rt.block_on(b.open_windows_file_in_prefix(&standalone_pfx, &exe))
+        .unwrap();
+    rt.block_on(b.open_windows_uri_in_prefix(&launcher_pfx, "ddnet:[::1]:8303"))
+        .unwrap();
+
+    let log_text = rt.block_on(async {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if let Ok(text) = std::fs::read_to_string(&run_log)
+                && text.lines().count() >= 4
+            {
+                return text;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return std::fs::read_to_string(&run_log).unwrap_or_default();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    });
+
+    assert!(
+        log_text.contains("sideload:") && log_text.contains("SilentHill2"),
+        "missing-exe sideload prefix uses its configured Wine build:\n{log_text}"
+    );
+    assert!(
+        log_text.contains("launcher:") && log_text.contains("Battle.net"),
+        "launcher prefix uses launchers.json Wine build:\n{log_text}"
+    );
+    assert!(
+        log_text.contains("default:") && log_text.contains("Standalone"),
+        "standalone prefix falls back to global default Wine build:\n{log_text}"
+    );
+    assert!(
+        log_text.contains("launcher:") && log_text.contains("ddnet:[::1]:8303"),
+        "URI opens in launcher prefix via launcher Wine build:\n{log_text}"
+    );
+
+    let _ = std::fs::remove_file(&launchers_path);
+}
+
+/// Opening a Windows file by prefix path when an installed game uses that
+/// prefix delegates to the game's tracked run (issue #494 parity).
+#[cfg(unix)]
+#[test]
+fn open_windows_file_in_prefix_tracks_installed_game() {
+    let (dir, b, id) = setup_windows_file_backend(
+        "winfile-prefix-track",
+        "#!/bin/sh\necho \"tracked $*\"\nexec sleep 60\n",
+    );
+    let prefix = dir.path().join("prefix");
+    let exe = dir.path().join("ModTool.exe");
+    std::fs::write(&exe, b"MZ").unwrap();
+
+    let rt = b.runtime();
+    assert!(rt.block_on(b.wait_until_stores_ready(std::time::Duration::from_secs(5))));
+    rt.block_on(b.open_windows_file_in_prefix(&prefix, &exe))
+        .unwrap();
+
+    assert!(b.is_running(&id), "installed game is tracked as running");
+    rt.block_on(b.stop(&id)).unwrap();
+    let cleared = rt.block_on(async {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if !b.is_running(&id) && b.statuses.get(&id).is_none() {
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    });
+    assert!(cleared, "stop terminates tracked prefix run");
+}
+
 #[test]
 fn drain_library_burst_preserves_unrelated_events_and_coalesces_library_changes() {
     let bus = irori_core::EventBus::new();
