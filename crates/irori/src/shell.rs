@@ -425,6 +425,9 @@ impl AppShell {
                             }))
                     });
             }
+            if is_logins_locked(&n) {
+                note = apply_logins_locked_action(note);
+            }
             if is_power_countdown(&n) {
                 // Stays until the countdown ends or is cancelled, with the
                 // way to cancel it right there.
@@ -1204,6 +1207,9 @@ fn page_transition_key(route: &Route) -> SharedString {
 fn route_once_loaded(current: &Route, wants_onboarding: bool) -> Option<Route> {
     (*current == Route::Onboarding && !wants_onboarding).then_some(Route::Library)
 }
+
+mod keyring_notice;
+use keyring_notice::{apply_logins_locked_action, is_logins_locked};
 
 #[cfg(test)]
 mod start_tests;

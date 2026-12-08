@@ -83,7 +83,7 @@
   "shell.notice.downloads_paused": "Download in pausa",
   "shell.notice.downloads_paused_message": "Sei offline. I download riprenderanno quando la connessione tornerà disponibile.",
   "shell.notice.logins_locked": "Impossibile aprire gli accessi salvati",
-  "shell.notice.logins_locked_message": "Sblocca il portachiavi di sistema e riavvia Irori, oppure accedi di nuovo ai tuoi store.",
+  "shell.notice.logins_locked_message": "Sblocca il portachiavi di sistema e riprova, oppure accedi di nuovo ai tuoi negozi.",
   "shell.notice.gpu_still_hidden": "Una scheda grafica è ancora disattivata",
   "shell.notice.gpu_still_hidden_message": "Irori ha nascosto {cards} a un gioco e non è riuscito a riattivarla. Riattivala da Gestione dispositivi o riavvia Windows.",
   "shell.link_launch.title": "Avviare {title}?",
@@ -347,5 +347,8 @@
   "shell.crash_toast.unknown_code": "Terminato con codice {code}. Fai clic per esaminare il log.",
   "shell.crash_toast.wineserver": "Un wineserver di un'altra versione di Wine è ancora in esecuzione per questo prefisso.",
   "shell.crash_toast.action_gaming_profile": "Applica profilo Gaming",
-  "shell.notice.add_github_token": "Aggiungi token GitHub…"
+  "shell.notice.add_github_token": "Aggiungi token GitHub…",
+  "shell.notice.retry_unlock": "Riprova sblocco",
+  "shell.notice.logins_unlocked": "Accessi salvati sbloccati",
+  "shell.notice.logins_unlocked_message": "I tuoi account dei negozi sono stati ricaricati."
 }

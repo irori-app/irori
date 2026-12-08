@@ -83,7 +83,7 @@
   "shell.notice.downloads_paused": "Downloads pausiert",
   "shell.notice.downloads_paused_message": "Du bist offline. Downloads werden fortgesetzt, sobald die Verbindung wieder da ist.",
   "shell.notice.logins_locked": "Deine gespeicherten Anmeldungen konnten nicht geöffnet werden",
-  "shell.notice.logins_locked_message": "Entsperre den Schlüsselbund des Systems und starte Irori neu oder melde dich erneut bei deinen Stores an.",
+  "shell.notice.logins_locked_message": "Entsperre deinen System-Schlüsselbund und versuche es erneut, oder melde dich erneut bei deinen Stores an.",
   "shell.notice.gpu_still_hidden": "Eine Grafikkarte ist noch abgeschaltet",
   "shell.notice.gpu_still_hidden_message": "Irori hat {cards} vor einem Spiel verborgen und konnte sie nicht wieder einschalten. Schalte sie im Geräte-Manager ein oder starte Windows neu.",
   "shell.link_launch.title": "{title} starten?",
@@ -347,5 +347,8 @@
   "shell.crash_toast.unknown_code": "Mit Code {code} beendet. Klicke, um das Protokoll zu prüfen.",
   "shell.crash_toast.wineserver": "Ein wineserver einer anderen Wine-Version läuft noch für dieses Präfix.",
   "shell.crash_toast.action_gaming_profile": "Gaming-Profil anwenden",
-  "shell.notice.add_github_token": "GitHub-Token hinzufügen…"
+  "shell.notice.add_github_token": "GitHub-Token hinzufügen…",
+  "shell.notice.retry_unlock": "Erneut entsperren",
+  "shell.notice.logins_unlocked": "Gespeicherte Anmeldungen entsperrt",
+  "shell.notice.logins_unlocked_message": "Deine Store-Konten wurden neu geladen."
 }

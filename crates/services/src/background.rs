@@ -4,7 +4,7 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use irori_core::{Event, Notice, NoticeLevel, Runner};
+use irori_core::{Event, Runner};
 use tokio::sync::broadcast;
 
 use crate::{Backend, CONNECTIVITY_INTERVAL, gpu_hide, gpu_preference, launchers_rescan_due};
@@ -106,18 +106,8 @@ impl Backend {
                 b.spawn(async move { shortcut.listen_for_clip_shortcut().await });
             }
             if irori_secrets::unreadable_logins() {
-                b.bus.startup_notice(
-                    Notice::new(NoticeLevel::Warning, "Your saved logins couldn’t be opened")
-                        .message(
-                            "Unlock your system keyring and restart Irori, or log in to your \
-                             stores again.",
-                        )
-                        .keys(
-                            "shell.notice.logins_locked",
-                            Some("shell.notice.logins_locked_message"),
-                            &[],
-                        ),
-                );
+                b.bus
+                    .startup_notice(crate::keyring_unlock::logins_locked_notice());
             }
             b.sync_steam_tools().await;
             b.sync_when_due().await;

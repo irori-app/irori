@@ -83,7 +83,7 @@
   "shell.notice.downloads_paused": "Pobieranie wstrzymane",
   "shell.notice.downloads_paused_message": "Jesteś offline. Pobieranie zostanie wznowione po przywróceniu połączenia.",
   "shell.notice.logins_locked": "Nie udało się otworzyć zapisanych logowań",
-  "shell.notice.logins_locked_message": "Odblokuj systemowy pęk kluczy i uruchom ponownie Irori albo zaloguj się ponownie do sklepów.",
+  "shell.notice.logins_locked_message": "Odblokuj systemowy pęk kluczy i spróbuj ponownie lub zaloguj się ponownie do swoich sklepów.",
   "shell.notice.gpu_still_hidden": "Karta graficzna jest nadal wyłączona",
   "shell.notice.gpu_still_hidden_message": "Irori ukryło {cards} przed grą i nie mogło jej ponownie włączyć. Włącz ją w Menedżerze urządzeń lub uruchom ponownie Windows.",
   "shell.link_launch.title": "Uruchomić {title}?",
@@ -347,5 +347,8 @@
   "shell.crash_toast.unknown_code": "Zakończono z kodem {code}. Kliknij, aby sprawdzić dziennik.",
   "shell.crash_toast.wineserver": "Dla tego prefiksu nadal działa wineserver z innej wersji Wine.",
   "shell.crash_toast.action_gaming_profile": "Zastosuj profil Gaming",
-  "shell.notice.add_github_token": "Dodaj token GitHub…"
+  "shell.notice.add_github_token": "Dodaj token GitHub…",
+  "shell.notice.retry_unlock": "Ponów odblokowanie",
+  "shell.notice.logins_unlocked": "Zapisane logowania odblokowane",
+  "shell.notice.logins_unlocked_message": "Twoje konta sklepów zostały ponownie wczytane."
 }
