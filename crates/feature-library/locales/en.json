@@ -1499,5 +1499,14 @@
   "library.scores.load_banner_other": "Load missing {provider} scores ({count} games)",
   "library.scores.load_banner_other_estimated": "Load missing {provider} scores ({count} games, ~{minutes} min)",
   "library.scores.load_button": "Load scores",
-  "library.scores.loading_progress": "Loading {provider} scores ({fetched} / {total})"
+  "library.scores.loading_progress": "Loading {provider} scores ({fetched} / {total})",
+  "library.focus.count_one": "{count} game",
+  "library.focus.count_other": "{count} games",
+  "library.focus.resize_list": "Drag to resize the game list",
+  "library.look.focus_list_lines": "Row style",
+  "library.look.focus_list_three_lines": "3 lines",
+  "library.look.focus_list_two_lines": "2 lines",
+  "library.look.focus_sidebar": "Sidebar style",
+  "library.look.focus_sidebar_covers": "Covers",
+  "library.look.focus_sidebar_list": "List"
 }

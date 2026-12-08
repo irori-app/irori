@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "{name} wurde abbestellt.",
   "game.mods.workshop.unsubscribe_failed": "Workshop-Objekt konnte nicht abbestellt werden",
   "game.action.read_only": "Nur lesbar",
-  "game.info.play_count": "Anzahl Starts"
+  "game.info.play_count": "Anzahl Starts",
+  "game.focus.hide_trailer": "Trailer ausblenden",
+  "game.focus.on_this_pc": "Auf diesem PC",
+  "game.focus.watch_trailer": "Trailer ansehen"
 }

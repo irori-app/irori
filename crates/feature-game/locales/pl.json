@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "Anulowano subskrypcję: {name}.",
   "game.mods.workshop.unsubscribe_failed": "Nie udało się anulować subskrypcji elementu Workshop",
   "game.action.read_only": "Tylko do odczytu",
-  "game.info.play_count": "Liczba uruchomień"
+  "game.info.play_count": "Liczba uruchomień",
+  "game.focus.hide_trailer": "Ukryj zwiastun",
+  "game.focus.on_this_pc": "Na tym komputerze",
+  "game.focus.watch_trailer": "Obejrzyj zwiastun"
 }

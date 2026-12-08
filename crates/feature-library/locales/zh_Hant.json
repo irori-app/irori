@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "此遊戲自訂設定",
   "library.sideload.sandbox.no_network": "封鎖網路",
   "library.sideload.sandbox.no_home": "隱藏家目錄",
-  "library.sideload.sandbox.reset": "重設"
+  "library.sideload.sandbox.reset": "重設",
+  "library.focus.count_one": "{count} 款遊戲",
+  "library.focus.count_other": "{count} 款遊戲",
+  "library.focus.resize_list": "拖曳以調整遊戲清單寬度",
+  "library.look.focus_list_lines": "列樣式",
+  "library.look.focus_list_three_lines": "3 行",
+  "library.look.focus_list_two_lines": "2 行",
+  "library.look.focus_sidebar": "側邊欄樣式",
+  "library.look.focus_sidebar_covers": "封面",
+  "library.look.focus_sidebar_list": "清單"
 }

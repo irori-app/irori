@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "Vlastní pro tuto hru",
   "library.sideload.sandbox.no_network": "Blokovat síť",
   "library.sideload.sandbox.no_home": "Skrýt domovskou složku",
-  "library.sideload.sandbox.reset": "Obnovit"
+  "library.sideload.sandbox.reset": "Obnovit",
+  "library.focus.count_one": "{count} hra",
+  "library.focus.count_other": "{count} her",
+  "library.focus.resize_list": "Tažením změníte šířku seznamu her",
+  "library.look.focus_list_lines": "Styl řádku",
+  "library.look.focus_list_three_lines": "3 řádky",
+  "library.look.focus_list_two_lines": "2 řádky",
+  "library.look.focus_sidebar": "Styl postranního panelu",
+  "library.look.focus_sidebar_covers": "Obaly",
+  "library.look.focus_sidebar_list": "Seznam"
 }

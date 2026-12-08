@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "此游戏专属设置",
   "library.sideload.sandbox.no_network": "阻止网络",
   "library.sideload.sandbox.no_home": "隐藏主文件夹",
-  "library.sideload.sandbox.reset": "重置"
+  "library.sideload.sandbox.reset": "重置",
+  "library.focus.count_one": "{count} 款游戏",
+  "library.focus.count_other": "{count} 款游戏",
+  "library.focus.resize_list": "拖动以调整游戏列表宽度",
+  "library.look.focus_list_lines": "行样式",
+  "library.look.focus_list_three_lines": "3 行",
+  "library.look.focus_list_two_lines": "2 行",
+  "library.look.focus_sidebar": "侧边栏样式",
+  "library.look.focus_sidebar_covers": "封面",
+  "library.look.focus_sidebar_list": "列表"
 }

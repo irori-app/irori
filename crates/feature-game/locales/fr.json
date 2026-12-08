@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "Désabonné de {name}.",
   "game.mods.workshop.unsubscribe_failed": "Impossible de se désabonner de l'élément du Workshop",
   "game.action.read_only": "Lecture seule",
-  "game.info.play_count": "Nombre de parties"
+  "game.info.play_count": "Nombre de parties",
+  "game.focus.hide_trailer": "Masquer la bande-annonce",
+  "game.focus.on_this_pc": "Sur ce PC",
+  "game.focus.watch_trailer": "Voir la bande-annonce"
 }

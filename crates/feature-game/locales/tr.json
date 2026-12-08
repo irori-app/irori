@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "{name} aboneliğinden çıkıldı.",
   "game.mods.workshop.unsubscribe_failed": "Atölye öğesi aboneliğinden çıkılamadı",
   "game.action.read_only": "Salt okunur",
-  "game.info.play_count": "Oynama sayısı"
+  "game.info.play_count": "Oynama sayısı",
+  "game.focus.hide_trailer": "Fragmanı gizle",
+  "game.focus.on_this_pc": "Bu bilgisayarda",
+  "game.focus.watch_trailer": "Fragmanı izle"
 }

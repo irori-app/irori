@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "Für dieses Spiel angepasst",
   "library.sideload.sandbox.no_network": "Netzwerk sperren",
   "library.sideload.sandbox.no_home": "Home-Ordner verbergen",
-  "library.sideload.sandbox.reset": "Zurücksetzen"
+  "library.sideload.sandbox.reset": "Zurücksetzen",
+  "library.focus.count_one": "{count} Spiel",
+  "library.focus.count_other": "{count} Spiele",
+  "library.focus.resize_list": "Ziehen, um die Spielliste anzupassen",
+  "library.look.focus_list_lines": "Zeilenstil",
+  "library.look.focus_list_three_lines": "3 Zeilen",
+  "library.look.focus_list_two_lines": "2 Zeilen",
+  "library.look.focus_sidebar": "Seitenleistenstil",
+  "library.look.focus_sidebar_covers": "Cover",
+  "library.look.focus_sidebar_list": "Liste"
 }

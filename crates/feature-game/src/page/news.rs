@@ -12,8 +12,8 @@ use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _,
-    Window, div, rems,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::GameInfo;
 use irori_services::{GameNewsResult, NewsKind, SteamNewsItem};
@@ -23,7 +23,7 @@ use irori_ui::rich_text::{prepare_steam_news_cached, render_news_blocks};
 use irori_ui::style::panel;
 use irori_ui::{backend, models};
 
-use super::GamePage;
+use super::{GamePage, InfoTab};
 use crate::load::Load;
 
 fn now_unix_i64() -> i64 {
@@ -375,5 +375,161 @@ impl GamePage {
                     .child(div().text_xs().text_color(muted).child(source_label)),
             )
             .into_any_element()
+    }
+
+    /// Compact capsule Steam news card rendered below `Details` in the Focus
+    /// inspector column. Auto-loads from the on-disk cache (or once off the UI
+    /// thread on first visit) when `app.news` is enabled.
+    pub(super) fn render_focus_news_card(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.has_news_tab(cx) {
+            return None;
+        }
+        if matches!(self.news, Load::Idle) {
+            self.load_news(false, window, cx);
+        }
+        let ink = self.ink;
+        let theme = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let item_bg = theme.secondary.opacity(0.55);
+        let hover_bg = irori_ui::surface::hover_wash(cx);
+
+        let body: AnyElement = match &self.news {
+            Load::Idle | Load::Loading => v_flex()
+                .w_full()
+                .gap_2()
+                .child(Skeleton::new().h_4().w_full())
+                .child(Skeleton::new().h_4().w(rems(12.)))
+                .into_any_element(),
+            Load::Ready(Some(res)) if !res.items.is_empty() => {
+                let cards: Vec<AnyElement> = res
+                    .items
+                    .iter()
+                    .take(3)
+                    .enumerate()
+                    .map(|(ix, item)| {
+                        let prep = prepare_steam_news_cached(&item.contents);
+                        let date = format_news_date(item.date);
+                        let badge = match item.kind {
+                            NewsKind::PatchNotes => Tag::success()
+                                .xsmall()
+                                .rounded_full()
+                                .child(t("game.news.kind_patch")),
+                            NewsKind::News => Tag::info()
+                                .xsmall()
+                                .rounded_full()
+                                .child(t("game.news.kind_news")),
+                            NewsKind::Promo => Tag::secondary()
+                                .xsmall()
+                                .rounded_full()
+                                .child(t("game.news.kind_promo")),
+                        };
+                        let gid = item.gid.clone();
+                        v_flex()
+                            .id(ElementId::Name(format!("focus-news-item-{ix}").into()))
+                            .w_full()
+                            .min_w_0()
+                            .p_2p5()
+                            .gap_1()
+                            .rounded(rems(0.65))
+                            .bg(item_bg)
+                            .border_1()
+                            .border_color(hairline)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover_bg))
+                            .child(
+                                div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(ink.text)
+                                    .line_clamp(2)
+                                    .child(item.title.clone()),
+                            )
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(badge)
+                                    .when(!date.is_empty(), |r| {
+                                        r.child(
+                                            div()
+                                                .px_1p5()
+                                                .py(px(1.))
+                                                .rounded_full()
+                                                .bg(theme.background.opacity(0.6))
+                                                .text_size(rems(0.65))
+                                                .text_color(ink.panel_muted)
+                                                .child(date),
+                                        )
+                                    }),
+                            )
+                            .when(!prep.excerpt.trim().is_empty(), |c| {
+                                c.child(
+                                    div()
+                                        .w_full()
+                                        .min_w_0()
+                                        .text_xs()
+                                        .text_color(ink.panel_muted)
+                                        .line_clamp(2)
+                                        .child(prep.excerpt.clone()),
+                                )
+                            })
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.news_expanded.insert(gid.clone());
+                                this.select_tab(InfoTab::News, w, cx);
+                            }))
+                            .into_any_element()
+                    })
+                    .collect();
+                v_flex().w_full().gap_2().children(cards).into_any_element()
+            }
+            _ => return None,
+        };
+
+        let all_btn = Button::new("focus-news-all")
+            .xsmall()
+            .outline()
+            .rounded_full()
+            .label(t("game.news.filter_all"))
+            .on_click(cx.listener(|this, _, w, cx| this.select_tab(InfoTab::News, w, cx)));
+        let refresh_btn = Button::new("focus-news-refresh")
+            .xsmall()
+            .ghost()
+            .rounded_full()
+            .icon(IconName::RefreshCw)
+            .tooltip(t("game.news.refresh"))
+            .on_click(cx.listener(|this, _, w, cx| this.load_news(true, w, cx)));
+
+        Some(
+            super::panel(ink.panel, cx)
+                .id("focus-news-card")
+                .debug_selector(|| "focus-news-card".into())
+                .p_4()
+                .gap_3()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(super::section_title(t("game.info.tab_news"), ink.text))
+                        .child(
+                            h_flex()
+                                .flex_shrink_0()
+                                .items_center()
+                                .gap_1()
+                                .child(all_btn)
+                                .child(refresh_btn),
+                        ),
+                )
+                .child(body)
+                .into_any_element(),
+        )
     }
 }

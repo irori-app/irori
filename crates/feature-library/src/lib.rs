@@ -540,6 +540,16 @@ pub fn show_tag(tag: String, cx: &mut App) {
     irori_ui::navigate(irori_ui::Route::Library, cx);
 }
 
+/// Select `id` in-place inside Focus mode (keeping the user in Focus when
+/// clicking a related game); falls back to opening the standalone game page.
+pub fn select_focus_game(id: GameId, window: &mut Window, cx: &mut App) {
+    if let Some(view) = view::remove::active_library(cx) {
+        view.update(cx, |lib, cx| lib.select_game_in_focus(id, window, cx));
+    } else {
+        irori_ui::navigate(irori_ui::Route::Game(id), cx);
+    }
+}
+
 /// How the library shows games: grid, list or Focus (active tab's layout when
 /// open, otherwise `iroriUi.libraryLayout`).
 pub fn library_layout(cx: &App) -> irori_core::settings::LibraryLayout {

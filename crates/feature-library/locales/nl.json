@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "Aangepast voor deze game",
   "library.sideload.sandbox.no_network": "Netwerk blokkeren",
   "library.sideload.sandbox.no_home": "Thuismap verbergen",
-  "library.sideload.sandbox.reset": "Herstellen"
+  "library.sideload.sandbox.reset": "Herstellen",
+  "library.focus.count_one": "{count} spel",
+  "library.focus.count_other": "{count} spellen",
+  "library.focus.resize_list": "Sleep om de spellijst te schalen",
+  "library.look.focus_list_lines": "Rijstijl",
+  "library.look.focus_list_three_lines": "3 regels",
+  "library.look.focus_list_two_lines": "2 regels",
+  "library.look.focus_sidebar": "Zijbalkstijl",
+  "library.look.focus_sidebar_covers": "Hoezen",
+  "library.look.focus_sidebar_list": "Lijst"
 }

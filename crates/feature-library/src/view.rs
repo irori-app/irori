@@ -12,6 +12,7 @@ mod menus;
 mod panel;
 pub(crate) mod quick;
 pub(crate) mod remove;
+mod render_focus_list;
 mod render_grid;
 mod render_list;
 mod score_fetch;
@@ -41,7 +42,8 @@ use gpui_kit::{
     Pixels, Render, SharedString, Size, Styled as _, Subscription, Window, canvas, div, px, rems,
 };
 use irori_core::settings::{
-    CoverShape, Density, FocusCoverSize, LibraryBackground, LibraryLayout, ListRowSize, UiPrefs,
+    CoverShape, Density, FocusCoverSize, FocusListLines, FocusSidebarMode, LibraryBackground,
+    LibraryLayout, ListRowSize, UiPrefs,
 };
 use irori_core::{GameId, GameInfo, GameStatus, Runner, StatusKind};
 use irori_ui::components::{ArtBackdrop, EmptyState};
@@ -109,6 +111,10 @@ pub struct LibraryView {
     tile_rem: f32,
     pub(super) list_row_size: ListRowSize,
     pub(super) focus_cover_size: FocusCoverSize,
+    pub(super) focus_sidebar_mode: FocusSidebarMode,
+    pub(super) focus_list_lines: FocusListLines,
+    /// Requested width of the Focus sidebar in `List` mode, in rem.
+    pub(super) focus_list_rem: f32,
     /// Whether `tile_slider` needs syncing with `tile_rem` on the next frame
     /// (set when switching tabs without a `&mut Window`).
     pub(super) tile_slider_dirty: bool,
@@ -233,6 +239,13 @@ impl LibraryView {
         let focus_cover_size = initial_prefs
             .focus_cover_size
             .unwrap_or(ui.library_focus_cover_size);
+        let focus_sidebar_mode = initial_prefs
+            .focus_sidebar_mode
+            .unwrap_or(ui.library_focus_sidebar_mode);
+        let focus_list_lines = initial_prefs
+            .focus_list_lines
+            .unwrap_or(ui.library_focus_list_lines);
+        let focus_list_rem = ui.library_focus_list_width;
         let tile_slider = cx.new(|_| {
             SliderState::new()
                 .min(grid::MIN_TILE_REM)
@@ -294,6 +307,21 @@ impl LibraryView {
                     && tab_prefs.focus_cover_size.is_none()
                 {
                     this.focus_cover_size = ui.library_focus_cover_size;
+                }
+                if prev.library_focus_sidebar_mode != ui.library_focus_sidebar_mode
+                    && tab_prefs.focus_sidebar_mode.is_none()
+                {
+                    this.focus_sidebar_mode = ui.library_focus_sidebar_mode;
+                }
+                if prev.library_focus_list_lines != ui.library_focus_list_lines
+                    && tab_prefs.focus_list_lines.is_none()
+                {
+                    this.focus_list_lines = ui.library_focus_list_lines;
+                }
+                if (prev.library_focus_list_width - ui.library_focus_list_width).abs()
+                    > f32::EPSILON
+                {
+                    this.focus_list_rem = ui.library_focus_list_width;
                 }
                 if !ui.library_auto_layout {
                     this.auto_wide = None;
@@ -367,6 +395,9 @@ impl LibraryView {
             tile_rem,
             list_row_size,
             focus_cover_size,
+            focus_sidebar_mode,
+            focus_list_lines,
+            focus_list_rem,
             tile_slider_dirty: false,
             suppress_filter_sync: false,
             density: ui.density,
@@ -628,7 +659,11 @@ impl LibraryView {
         match self.layout {
             LibraryLayout::Grid => self.ui_prefs.cover_compat_badges,
             LibraryLayout::List => self.ui_prefs.library_list_columns.compat,
-            LibraryLayout::Focus => false,
+            LibraryLayout::Focus => {
+                self.focus_sidebar_mode == FocusSidebarMode::List
+                    && self.focus_list_lines == FocusListLines::Three
+                    && self.ui_prefs.cover_compat_badges
+            }
         }
     }
 
@@ -1251,7 +1286,11 @@ impl LibraryView {
         // Keep the floating list toolbar and focus resize handle outside
         // `GRID_CONTEXT` / `grid_focus` so their arrow keys are never stolen by
         // the game grid.
-        let grid_column = div()
+        let focus_sidebar_header = self.focus_sidebar_owns_narrowing().then(|| {
+            let filter = self.filters.read(cx).filter().clone();
+            self.render_focus_sidebar_header(&filter, cx)
+        });
+        let grid_column = v_flex()
             .debug_selector(|| "library-grid-column".into())
             .relative()
             .h_full()
@@ -1260,8 +1299,16 @@ impl LibraryView {
                 LibraryLayout::Focus => el.w(rems(self.frame.focus_rem)).flex_shrink_0(),
                 _ => el.flex_1().min_w_0(),
             })
-            .child(content)
-            .children(list_toolbar);
+            .children(focus_sidebar_header)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(content)
+                    .children(list_toolbar),
+            );
         let focus_handle = (layout == LibraryLayout::Focus).then(|| self.render_focus_handle(cx));
         let drawer = (layout == LibraryLayout::Grid && self.panels.drawer_open)
             .then(|| self.render_drawer(window, cx));

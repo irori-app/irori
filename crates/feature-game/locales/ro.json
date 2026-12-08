@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "Dezabonat de la {name}.",
   "game.mods.workshop.unsubscribe_failed": "Nu s-a putut dezabona de la elementul Workshop",
   "game.action.read_only": "Doar citire",
-  "game.info.play_count": "Număr de sesiuni"
+  "game.info.play_count": "Număr de sesiuni",
+  "game.focus.hide_trailer": "Ascunde trailerul",
+  "game.focus.on_this_pc": "Pe acest PC",
+  "game.focus.watch_trailer": "Urmărește trailerul"
 }

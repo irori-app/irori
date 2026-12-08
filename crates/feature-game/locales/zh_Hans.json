@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "已取消订阅 {name}。",
   "game.mods.workshop.unsubscribe_failed": "无法取消订阅创意工坊项目",
   "game.action.read_only": "只读",
-  "game.info.play_count": "游玩次数"
+  "game.info.play_count": "游玩次数",
+  "game.focus.hide_trailer": "隐藏预告片",
+  "game.focus.on_this_pc": "在此电脑上",
+  "game.focus.watch_trailer": "观看预告片"
 }

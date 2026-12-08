@@ -11,7 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Task};
-use irori_core::settings::{CoverShape, FocusCoverSize, LibraryLayout, ListRowSize};
+use irori_core::settings::{
+    CoverShape, FocusCoverSize, FocusListLines, FocusSidebarMode, LibraryLayout, ListRowSize,
+};
 use irori_core::{Paths, json_store};
 use irori_services::{EffectiveStatus, LibrarySort, ScoreProvider};
 use irori_ui::i18n::t;
@@ -224,6 +226,10 @@ pub struct TabViewPrefs {
     pub list_row_size: Option<ListRowSize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus_cover_size: Option<FocusCoverSize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus_sidebar_mode: Option<FocusSidebarMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus_list_lines: Option<FocusListLines>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -245,6 +251,8 @@ impl TabViewPrefs {
             && self.tile_size.is_none()
             && self.list_row_size.is_none()
             && self.focus_cover_size.is_none()
+            && self.focus_sidebar_mode.is_none()
+            && self.focus_list_lines.is_none()
             && self.sort.is_none()
             && self.score_provider.is_none()
             && self.descending.is_none()

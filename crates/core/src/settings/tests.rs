@@ -327,6 +327,34 @@ fn focus_covers_are_medium_unless_chosen() {
 }
 
 #[test]
+fn focus_sidebar_mode_and_list_prefs_default_and_fallback() {
+    let def = UiPrefs::default();
+    assert_eq!(def.library_focus_sidebar_mode, FocusSidebarMode::Covers);
+    assert_eq!(def.library_focus_list_lines, FocusListLines::Two);
+    assert_eq!(def.library_focus_list_width, 19.0);
+
+    let ui: UiPrefs = serde_json::from_str(
+        r#"{"libraryFocusSidebarMode":"list","libraryFocusListLines":"three","libraryFocusListWidth":22.5}"#,
+    )
+    .unwrap();
+    assert_eq!(ui.library_focus_sidebar_mode, FocusSidebarMode::List);
+    assert_eq!(ui.library_focus_list_lines, FocusListLines::Three);
+    assert_eq!(ui.library_focus_list_width, 22.5);
+
+    // Unknown enum variants from newer versions fall back cleanly without dropping siblings.
+    let fallback: UiPrefs = serde_json::from_str(
+        r#"{"libraryFocusSidebarMode":"carousel","libraryFocusListLines":"four","tileSize":12.0}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        fallback.library_focus_sidebar_mode,
+        FocusSidebarMode::Covers
+    );
+    assert_eq!(fallback.library_focus_list_lines, FocusListLines::Two);
+    assert_eq!(fallback.tile_size, 12.0);
+}
+
+#[test]
 fn the_layout_follows_the_window_only_when_asked() {
     assert!(!UiPrefs::default().library_auto_layout);
     let ui: UiPrefs = serde_json::from_str(r#"{"libraryAutoLayout":true}"#).unwrap();

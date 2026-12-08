@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "Personalizat pentru acest joc",
   "library.sideload.sandbox.no_network": "Blochează rețeaua",
   "library.sideload.sandbox.no_home": "Ascunde folderul personal",
-  "library.sideload.sandbox.reset": "Resetează"
+  "library.sideload.sandbox.reset": "Resetează",
+  "library.focus.count_one": "{count} joc",
+  "library.focus.count_other": "{count} jocuri",
+  "library.focus.resize_list": "Trage pentru a redimensiona lista de jocuri",
+  "library.look.focus_list_lines": "Stil rând",
+  "library.look.focus_list_three_lines": "3 linii",
+  "library.look.focus_list_two_lines": "2 linii",
+  "library.look.focus_sidebar": "Stil bară laterală",
+  "library.look.focus_sidebar_covers": "Coperte",
+  "library.look.focus_sidebar_list": "Listă"
 }

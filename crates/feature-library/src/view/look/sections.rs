@@ -10,8 +10,8 @@ use gpui_kit::{
 };
 use irori_core::LibraryTopSection;
 use irori_core::settings::{
-    CoverCaption, CoverCorners, CoverFit, CoverHover, CoverShape, Density, FocusCoverSize,
-    LibraryBackground, LibraryLayout, ListRowSize, Translucency, UiPrefs,
+    CoverCaption, CoverCorners, CoverFit, CoverHover, CoverShape, Density, LibraryBackground,
+    LibraryLayout, ListRowSize, Translucency, UiPrefs,
 };
 use irori_ui::i18n::t;
 
@@ -89,7 +89,7 @@ fn top_section_control(current: LibraryTopSection, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn density_control(ui: &UiPrefs, cx: &App) -> AnyElement {
+pub(super) fn density_control(ui: &UiPrefs, cx: &App) -> AnyElement {
     v_flex()
         .gap_1()
         .child(control_label(t("library.look.density"), cx))
@@ -122,7 +122,7 @@ fn density_control(ui: &UiPrefs, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn caption_control(current: CoverCaption, for_focus: bool, cx: &App) -> AnyElement {
+pub(super) fn caption_control(current: CoverCaption, for_focus: bool, cx: &App) -> AnyElement {
     let items: [(CoverCaption, &'static str, &'static str); 4] = [
         (
             CoverCaption::Full,
@@ -348,75 +348,7 @@ pub(super) fn build_layout_tab(
                 ),
             ]
         }
-        LibraryLayout::Focus => {
-            let focus_size = tab_state.focus_cover_size;
-            let focus_columns = ui.library_focus_columns.min(3);
-            vec![
-                v_flex()
-                    .debug_selector(|| "look-section-focus-size".into())
-                    .gap_1()
-                    .child(control_label(t("library.look.focus_size"), cx))
-                    .child(segmented_bar(
-                        [
-                            (
-                                FocusCoverSize::Small,
-                                "look-focus-small",
-                                "library.look.focus_small",
-                            ),
-                            (
-                                FocusCoverSize::Medium,
-                                "look-focus-medium",
-                                "library.look.focus_medium",
-                            ),
-                            (
-                                FocusCoverSize::Large,
-                                "look-focus-large",
-                                "library.look.focus_large",
-                            ),
-                        ]
-                        .into_iter()
-                        .map(|(value, id, key)| {
-                            let view = view.clone();
-                            Segment::new(id, t(key), focus_size == value, move |cx| {
-                                view.update(cx, |this, cx| this.set_focus_cover_size(value, cx))
-                                    .ok();
-                            })
-                        }),
-                        cx,
-                    ))
-                    .into_any_element(),
-                v_flex()
-                    .debug_selector(|| "look-section-focus-columns".into())
-                    .gap_1()
-                    .child(control_label(t("library.look.focus_columns"), cx))
-                    .child(segmented_bar(
-                        [
-                            (
-                                0u32,
-                                "look-focus-cols-auto",
-                                t("library.look.focus_columns_auto"),
-                            ),
-                            (1, "look-focus-cols-1", SharedString::from("1")),
-                            (2, "look-focus-cols-2", SharedString::from("2")),
-                            (3, "look-focus-cols-3", SharedString::from("3")),
-                        ]
-                        .into_iter()
-                        .map(|(value, id, label)| {
-                            let view = view.clone();
-                            Segment::new(id, label, focus_columns == value, move |cx| {
-                                view.update(cx, |this, cx| {
-                                    this.set_focus_columns(value as usize, cx)
-                                })
-                                .ok();
-                            })
-                        }),
-                        cx,
-                    ))
-                    .into_any_element(),
-                caption_control(ui.focus_cover_caption(), true, cx),
-                density_control(ui, cx),
-            ]
-        }
+        LibraryLayout::Focus => super::focus::build_focus_layout_controls(tab_state, ui, view, cx),
         LibraryLayout::List => {
             let row_size = tab_state.list_row_size;
             let cols = ui.library_list_columns;

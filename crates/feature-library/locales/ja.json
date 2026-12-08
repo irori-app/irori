@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "このゲーム用にカスタム設定",
   "library.sideload.sandbox.no_network": "ネットワークを遮断",
   "library.sideload.sandbox.no_home": "ホームフォルダーを隠す",
-  "library.sideload.sandbox.reset": "リセット"
+  "library.sideload.sandbox.reset": "リセット",
+  "library.focus.count_one": "{count}本のゲーム",
+  "library.focus.count_other": "{count}本のゲーム",
+  "library.focus.resize_list": "ドラッグしてゲーム一覧の幅を変更",
+  "library.look.focus_list_lines": "行のスタイル",
+  "library.look.focus_list_three_lines": "3行",
+  "library.look.focus_list_two_lines": "2行",
+  "library.look.focus_sidebar": "サイドバーのスタイル",
+  "library.look.focus_sidebar_covers": "カバー",
+  "library.look.focus_sidebar_list": "リスト"
 }

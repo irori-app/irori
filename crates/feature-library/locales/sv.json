@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "Anpassat för det här spelet",
   "library.sideload.sandbox.no_network": "Blockera nätverk",
   "library.sideload.sandbox.no_home": "Dölj hemmapp",
-  "library.sideload.sandbox.reset": "Återställ"
+  "library.sideload.sandbox.reset": "Återställ",
+  "library.focus.count_one": "{count} spel",
+  "library.focus.count_other": "{count} spel",
+  "library.focus.resize_list": "Dra för att ändra bredd på spellistan",
+  "library.look.focus_list_lines": "Radstil",
+  "library.look.focus_list_three_lines": "3 rader",
+  "library.look.focus_list_two_lines": "2 rader",
+  "library.look.focus_sidebar": "Sidopanelsstil",
+  "library.look.focus_sidebar_covers": "Omslag",
+  "library.look.focus_sidebar_list": "Lista"
 }

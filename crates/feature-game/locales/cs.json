@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "Odběr {name} byl zrušen.",
   "game.mods.workshop.unsubscribe_failed": "Nepodařilo se zrušit odběr položky Workshopu",
   "game.action.read_only": "Pouze pro čtení",
-  "game.info.play_count": "Počet spuštění"
+  "game.info.play_count": "Počet spuštění",
+  "game.focus.hide_trailer": "Skrýt upoutávku",
+  "game.focus.on_this_pc": "Na tomto PC",
+  "game.focus.watch_trailer": "Přehrát upoutávku"
 }

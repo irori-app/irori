@@ -8,8 +8,8 @@ use anyhow::Result;
 use irori_core::{GameInfo, InstallPlatform, Runner};
 use irori_extras::anticheat::{self, AntiCheatInfo, AntiCheatQuery, AntiCheatStatus};
 use irori_extras::known_fixes::{self, KnownFix};
-use irori_extras::wiki::{self, GameScore, ProtonDbTier, SteamDeckCompat, WikiInfo};
-use irori_services::Backend;
+use irori_extras::wiki::{self, GameScore, ProtonDbTier, SteamCompat, SteamDeckCompat, WikiInfo};
+use irori_services::{Backend, SteamLink};
 
 use irori_ui::i18n::t_args;
 
@@ -24,22 +24,41 @@ use crate::hooks::{
 /// is an error only when nothing could be loaded at all. The wiki is read
 /// through the backend, which keeps the game modes PCGamingWiki names.
 pub(crate) async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<CompatibilityInfo> {
-    let wiki = backend.wiki_info(&game).await;
-    let steam_id = wiki
-        .as_ref()
-        .ok()
-        .and_then(|w| w.steam_app_id().map(str::to_owned));
-    let query = AntiCheatQuery {
-        title: &game.title,
-        epic_namespace: game.namespace.as_deref().filter(|n| !n.is_empty()),
-        steam_app_id: steam_id.as_deref(),
+    let upfront_steam_id = match backend.steam_link(&game) {
+        SteamLink::Own(id) | SteamLink::Chosen(id) => Some(id.to_string()),
+        _ => None,
     };
-    let ac = if game.runner() == Runner::Sideload {
-        None
+    let run_ac_early = game.runner() != Runner::Sideload && upfront_steam_id.is_some();
+    let (wiki, fix, early_ac) = futures::join!(
+        backend.wiki_info(&game),
+        known_fixes::lookup(game.runner(), &game.app_name),
+        async {
+            if run_ac_early {
+                let query = AntiCheatQuery {
+                    title: &game.title,
+                    epic_namespace: game.namespace.as_deref().filter(|n| !n.is_empty()),
+                    steam_app_id: upfront_steam_id.as_deref(),
+                };
+                anticheat::lookup(&query).await
+            } else {
+                None
+            }
+        },
+    );
+    let ac = if run_ac_early || game.runner() == Runner::Sideload {
+        early_ac
     } else {
+        let steam_id = wiki
+            .as_ref()
+            .ok()
+            .and_then(|w| w.steam_app_id().map(str::to_owned));
+        let query = AntiCheatQuery {
+            title: &game.title,
+            epic_namespace: game.namespace.as_deref().filter(|n| !n.is_empty()),
+            steam_app_id: steam_id.as_deref(),
+        };
         anticheat::lookup(&query).await
     };
-    let fix = known_fixes::lookup(game.runner(), &game.app_name).await;
     let saves_for = save_platforms(&game);
     if let Err(e) = &wiki
         && ac.is_none()
@@ -54,6 +73,47 @@ pub(crate) async fn load(backend: Backend, game: Arc<GameInfo>) -> Result<Compat
         fix.as_ref(),
         saves_for,
     ))
+}
+
+/// Fast-path Hero badge payload built directly from `Backend::fetch_compat`
+/// (cached or live ProtonDB + Steam Deck without waiting for HLTB/PCGW).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct QuickSteamCompat {
+    pub(crate) protondb_tier: Option<String>,
+    pub(crate) protondb_url: Option<String>,
+    pub(crate) steam_deck: Option<SteamDeckStatus>,
+}
+
+/// Map lightweight [`SteamCompat`] into Hero badge fields using the same
+/// formatting and ProtonDB URL logic as [`assemble`].
+pub(crate) fn quick_from_steam(
+    title: &str,
+    steam_app_id: Option<&str>,
+    steam: &SteamCompat,
+) -> Option<QuickSteamCompat> {
+    let protondb_tier = steam
+        .protondb
+        .filter(|t| *t != ProtonDbTier::Unknown)
+        .map(|t| t.label().to_string());
+    let steam_deck = steam
+        .steam_deck
+        .map(deck)
+        .filter(|d| *d != SteamDeckStatus::Unknown);
+    if protondb_tier.is_none() && steam_deck.is_none() {
+        return None;
+    }
+    let protondb_url = Some(match steam_app_id.filter(|s| !s.trim().is_empty()) {
+        Some(id) => format!("https://www.protondb.com/app/{}", id.trim()),
+        None => format!(
+            "https://www.protondb.com/search?q={}",
+            url_query(&wiki::clean_title(title))
+        ),
+    });
+    Some(QuickSteamCompat {
+        protondb_tier,
+        protondb_url,
+        steam_deck,
+    })
 }
 
 /// How PCGamingWiki names the platform whose save folder this game uses.

@@ -8,7 +8,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _};
 use gpui_kit::component::select::Select;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
     h_flex, v_flex,
@@ -24,11 +23,10 @@ use irori_services::LaunchParams;
 use irori_services::userdata::MAX_RATING;
 use irori_ui::components::{ArtImage, GameCover, StoreLogo, art_image, art_img};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, art_tint, legible};
+use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, art_tint, legible};
 use irori_ui::{backend, models};
 
-use super::{GamePage, InfoTab};
-use crate::hooks::{AnticheatStatus, SteamDeckStatus};
+use super::GamePage;
 use crate::state::PrimaryAction;
 use crate::{manage, ops, saves};
 
@@ -162,7 +160,35 @@ impl GamePage {
         .w_full()
         .h(px(0.));
         let status = self.render_status_line(game, cx);
-        let kpi = self.render_kpi_strip(game, page_rem, compact, cx);
+        let kpi = (!is_focus).then(|| self.render_kpi_strip(game, page_rem, compact, cx));
+        let focus_rating = is_focus.then(|| {
+            let (cur, stars) = self.rating_stars("hero-rating-star", &[self.ink.panel], cx);
+            let badge: SharedString = if cur > 0 {
+                let (r, m) = (cur.to_string(), MAX_RATING.to_string());
+                t_args("game.kpi.rating_value", &[("rating", &r), ("max", &m)])
+            } else {
+                t("game.kpi.unrated")
+            };
+            h_flex()
+                .id("hero-rating-pill")
+                .debug_selector(|| "hero-rating-pill".into())
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_1()
+                .rounded(PILL)
+                .bg(self.ink.panel)
+                .border_1()
+                .border_color(irori_ui::surface::hairline_color(cx))
+                .child(stars)
+                .child(
+                    div()
+                        .text_xs()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_color(self.ink.panel_muted)
+                        .child(badge),
+                )
+        });
         let cover_edge = if is_dark {
             gpui_kit::white().opacity(0.14)
         } else {
@@ -196,7 +222,7 @@ impl GamePage {
         id_col = id_col
             .child(heading)
             .children(meta_row)
-            .child(act.child(tools));
+            .child(act.child(tools).children(focus_rating));
         id_col = id_col.child(marker).children(status);
         let mut main_row = if page_rem < 32. {
             v_flex().items_start().gap_3()
@@ -223,7 +249,7 @@ impl GamePage {
         } else {
             inner.pt_4().pb_6()
         };
-        inner = inner.child(top).child(main_row).child(kpi);
+        inner = inner.child(top).child(main_row).children(kpi);
         let (menu_id, shortcuts) = (self.id.clone(), self.shortcuts_exist);
         let (store_url, page) = (self.store_url(game), cx.entity().downgrade());
         let mut root = div()
@@ -314,158 +340,6 @@ impl GamePage {
             .chain(genres.into_iter().take(HEADER_GENRES))
             .collect();
         (!parts.is_empty()).then(|| parts.join(" · "))
-    }
-
-    /// Clickable compatibility and score chips jumping to [`InfoTab::Compatibility`].
-    fn render_compat_badges(&self, game: &GameInfo, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let th = cx.theme();
-        let (ok, warn, bad, mfg) = (th.success, th.warning, th.danger, th.muted_foreground);
-        let (bdr, rad, hov) = (th.border, th.radius, th.secondary_hover);
-        let (ink, compat, can_jump) = (self.ink, self.compat.ready().cloned(), self.has_compat());
-        let mut specs = Vec::new();
-        if let Some(c) = &compat {
-            if let Some(tier) = &c.protondb_tier {
-                let dot = match tier.to_ascii_lowercase().as_str() {
-                    "platinum" | "gold" | "native" => ok,
-                    "silver" | "bronze" => warn,
-                    "borked" => bad,
-                    _ => mfg,
-                };
-                let t_s = super::compat::tier_label(tier);
-                let lbl = t_args("game.header.protondb", &[("tier", &t_s)]);
-                let fg = legible(dot, &[ink.panel], TEXT_CONTRAST, cx);
-                let d = div().size(px(7.)).rounded_full().bg(dot).into_any_element();
-                let b = dot.opacity(0.45);
-                specs.push(("hero-badge-protondb", lbl, b, fg, Some(d), true));
-            }
-            if let Some(deck) = c.steam_deck.filter(|d| *d != SteamDeckStatus::Unknown) {
-                let (icon, acc) = match deck {
-                    SteamDeckStatus::Verified => (IconName::CircleCheck, ok),
-                    SteamDeckStatus::Playable => (IconName::Info, warn),
-                    SteamDeckStatus::Unsupported => (IconName::Ban, bad),
-                    SteamDeckStatus::Unknown => (IconName::Info, mfg),
-                };
-                let lbl = t_args("game.header.deck", &[("status", &deck.label())]);
-                let ic = Icon::new(icon).xsmall().text_color(acc).into_any_element();
-                specs.push(("hero-badge-deck", lbl, bdr, ink.text, Some(ic), true));
-            }
-            if let Some(ac) = &c.anticheat
-                && matches!(ac.status, AnticheatStatus::Broken | AnticheatStatus::Denied)
-            {
-                let fg = legible(bad, &[ink.panel], TEXT_CONTRAST, cx);
-                let lbl = format!("{} · {}", t("game.compat.anticheat"), ac.status.label()).into();
-                let b = bad.opacity(0.45);
-                specs.push(("hero-badge-anticheat", lbl, b, fg, None, true));
-            }
-        }
-        let c_sc = compat
-            .as_ref()
-            .and_then(|c| c.scores.first())
-            .map(|s| s.score);
-        let e_sc = self
-            .extra
-            .ready()
-            .and_then(|e| e.score.as_ref())
-            .map(|s| s.score);
-        if let Some(s) = c_sc.or(e_sc).or(game.rating) {
-            let acc = match s {
-                75.. => ok,
-                50..75 => warn,
-                _ => bad,
-            };
-            let fg = legible(acc, &[ink.panel], TEXT_CONTRAST, cx);
-            let (lbl, b) = (s.to_string().into(), acc.opacity(0.45));
-            specs.push(("hero-badge-score", lbl, b, fg, None, can_jump));
-        }
-        let mut out = Vec::new();
-        for (id, lbl, b, fg, lead, click) in specs {
-            let mut el = h_flex().id(id).items_center().gap_1p5();
-            el = el.debug_selector(move || id.into());
-            el = el.px_2p5().py_0p5().rounded(rad).bg(ink.panel);
-            el = el.border_1().border_color(b).text_xs().font_semibold();
-            el = el.text_color(fg).children(lead).child(lbl.clone());
-            if click {
-                let f =
-                    cx.listener(|this, _, w, cx| this.select_tab(InfoTab::Compatibility, w, cx));
-                el = el.role(Role::Button).aria_label(lbl).keyboard_focusable(cx);
-                el = el.cursor_pointer().hover(move |s| s.bg(hov)).on_click(f);
-            }
-            out.push(el.into_any_element());
-        }
-        let extra_has_vac = self.extra.ready().is_some_and(|e| e.has_vac);
-        if let Some(reason) = backend(cx).steam_aurelia_vac_fallback(&self.id, extra_has_vac) {
-            let fg = legible(warn, &[ink.panel], TEXT_CONTRAST, cx);
-            let lbl = t("game.hero.aurelia_vac_fallback_badge");
-            let tip = match reason {
-                irori_services::workshop::SteamVacFallback::Vac => {
-                    t("game.hero.aurelia_vac_fallback_tip")
-                }
-                irori_services::workshop::SteamVacFallback::AntiCheat(products) => t_args(
-                    "game.hero.aurelia_anticheat_fallback_tip",
-                    &[("products", &products.join(", "))],
-                ),
-            };
-            let ic = Icon::new(IconName::ShieldCheck)
-                .xsmall()
-                .text_color(fg)
-                .into_any_element();
-            out.push(
-                h_flex()
-                    .id("hero-badge-aurelia-vac-fallback")
-                    .debug_selector(|| "hero-badge-aurelia-vac-fallback".into())
-                    .items_center()
-                    .gap_1p5()
-                    .px_2p5()
-                    .py_0p5()
-                    .rounded(rad)
-                    .bg(ink.panel)
-                    .border_1()
-                    .border_color(warn.opacity(0.45))
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(fg)
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
-                    .child(ic)
-                    .child(lbl)
-                    .into_any_element(),
-            );
-        }
-        if backend(cx).last_crash_diagnosis(&self.id).is_some() {
-            let fg = legible(bad, &[ink.panel], TEXT_CONTRAST, cx);
-            let lbl = t("game.hero.last_crash_fix");
-            let ic = Icon::new(IconName::Wrench)
-                .xsmall()
-                .text_color(fg)
-                .into_any_element();
-            let crash_id = self.id.clone();
-            let mut el = h_flex()
-                .id("hero-badge-last-crash")
-                .items_center()
-                .gap_1p5();
-            el = el.debug_selector(|| "hero-badge-last-crash".into());
-            el = el.px_2p5().py_0p5().rounded(rad).bg(ink.panel);
-            el = el
-                .border_1()
-                .border_color(bad.opacity(0.5))
-                .text_xs()
-                .font_semibold();
-            el = el.text_color(fg).child(ic).child(lbl.clone());
-            el = el.role(Role::Button).aria_label(lbl).keyboard_focusable(cx);
-            el = el
-                .cursor_pointer()
-                .hover(move |s| s.bg(hov))
-                .on_click(move |_, w, cx| {
-                    crate::logs::open_log_sheet(crash_id.clone(), w, cx);
-                });
-            out.push(el.into_any_element());
-        }
-        for tag in &game.tags {
-            let t = Tag::secondary().xsmall().child(tag.clone());
-            out.push(t.into_any_element());
-        }
-        out
     }
 
     /// Favourite, settings, cloud saves, save backups and more actions,
@@ -758,7 +632,7 @@ impl GamePage {
 
     fn sticky_subtitle(&self, game: &GameInfo) -> Option<String> {
         let mut parts = vec![game.runner().store_name().to_string()];
-        if let Some(tier) = self.compat.ready().and_then(|c| c.protondb_tier.as_deref()) {
+        if let Some(tier) = self.hero_compat().protondb_tier {
             let lbl = super::compat::tier_label(tier);
             parts.push(t_args("game.header.protondb", &[("tier", &lbl)]).to_string());
         }

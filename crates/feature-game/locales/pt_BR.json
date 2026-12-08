@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "Inscrição cancelada: {name}.",
   "game.mods.workshop.unsubscribe_failed": "Não foi possível cancelar a inscrição no item da Oficina",
   "game.action.read_only": "Somente leitura",
-  "game.info.play_count": "Vezes jogado"
+  "game.info.play_count": "Vezes jogado",
+  "game.focus.hide_trailer": "Ocultar trailer",
+  "game.focus.on_this_pc": "Neste PC",
+  "game.focus.watch_trailer": "Ver trailer"
 }

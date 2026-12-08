@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "Bu oyun için özel",
   "library.sideload.sandbox.no_network": "Ağı engelle",
   "library.sideload.sandbox.no_home": "Ev klasörünü gizle",
-  "library.sideload.sandbox.reset": "Sıfırla"
+  "library.sideload.sandbox.reset": "Sıfırla",
+  "library.focus.count_one": "{count} oyun",
+  "library.focus.count_other": "{count} oyun",
+  "library.focus.resize_list": "Oyun listesini yeniden boyutlandırmak için sürükleyin",
+  "library.look.focus_list_lines": "Satır stili",
+  "library.look.focus_list_three_lines": "3 satır",
+  "library.look.focus_list_two_lines": "2 satır",
+  "library.look.focus_sidebar": "Kenar çubuğu stili",
+  "library.look.focus_sidebar_covers": "Kapaklar",
+  "library.look.focus_sidebar_list": "Liste"
 }

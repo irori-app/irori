@@ -188,6 +188,30 @@ pub enum FocusCoverSize {
     Medium,
 }
 
+/// How the Focus view's left sidebar displays games (`libraryFocusSidebarMode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusSidebarMode {
+    /// Single-column compact list (icon, full title, secondary info).
+    List,
+    /// Multi-column poster cover grid. Last, so newer values fall back to it.
+    #[default]
+    #[serde(other)]
+    Covers,
+}
+
+/// How many lines each row shows in Focus `List` mode (`libraryFocusListLines`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusListLines {
+    /// Icon + title + micro capsule chips (store, status, compat) + playtime.
+    Three,
+    /// Icon + title + last played / playtime. Last, so newer values fall back.
+    #[default]
+    #[serde(other)]
+    Two,
+}
+
 /// How a cover answers the pointer and the keyboard focus (`coverHover`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -352,6 +376,12 @@ pub struct UiPrefs {
     pub library_focus_columns: u32,
     /// How large the Focus view's covers are (`libraryFocusCoverSize`).
     pub library_focus_cover_size: FocusCoverSize,
+    /// How the Focus view's left sidebar lists games (`libraryFocusSidebarMode`).
+    pub library_focus_sidebar_mode: FocusSidebarMode,
+    /// How many lines each row shows in Focus `List` mode (`libraryFocusListLines`).
+    pub library_focus_list_lines: FocusListLines,
+    /// Width in rem of the Focus sidebar in `List` mode (`libraryFocusListWidth`).
+    pub library_focus_list_width: f32,
     /// What Focus writes under (or over) its covers (`libraryFocusCoverCaption`);
     /// `None` inherits `coverCaption` from the Grid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -632,6 +662,9 @@ impl Default for UiPrefs {
             cover_playtime: true,
             library_focus_columns: 0,
             library_focus_cover_size: FocusCoverSize::Medium,
+            library_focus_sidebar_mode: FocusSidebarMode::Covers,
+            library_focus_list_lines: FocusListLines::Two,
+            library_focus_list_width: 19.0,
             library_focus_cover_caption: None,
             library_auto_layout: false,
             library_open_details_on_select: true,

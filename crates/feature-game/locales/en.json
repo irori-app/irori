@@ -1207,5 +1207,8 @@
   "game.mods.workshop.subscribed_notice": "Subscribed and installed {name}.",
   "game.mods.workshop.subscribe_failed": "Couldn't subscribe to Workshop item",
   "game.mods.workshop.unsubscribed_notice": "Unsubscribed from {name}.",
-  "game.mods.workshop.unsubscribe_failed": "Couldn't unsubscribe from Workshop item"
+  "game.mods.workshop.unsubscribe_failed": "Couldn't unsubscribe from Workshop item",
+  "game.focus.hide_trailer": "Hide trailer",
+  "game.focus.on_this_pc": "On this PC",
+  "game.focus.watch_trailer": "Watch trailer"
 }

@@ -11,9 +11,9 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnchoredPositionMode, AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement, SharedString, StatefulInteractiveElement as _, Styled, StyledImage as _, Window,
-    anchored, deferred, div, linear_color_stop, linear_gradient, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement,
+    SharedString, StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div,
+    linear_color_stop, linear_gradient, rems,
 };
 use irori_core::GameInfo;
 use irori_core::util::unix_now;
@@ -56,26 +56,7 @@ impl GamePage {
         let shots = self.render_drawer_shots(cx);
         let overview = self.render_drawer_overview(game, cx);
         let muted = cx.theme().muted_foreground;
-        let viewer = self.render_viewer(window, cx).map(|viewer| {
-            // The drawer is too narrow for screenshots: the viewer covers the
-            // window instead.
-            // Inside the visible window: client-side decorations keep a
-            // margin around it for their shadow.
-            let frame = irori_ui::style::visible_bounds(window);
-            deferred(
-                anchored()
-                    .position_mode(AnchoredPositionMode::Window)
-                    .position(frame.origin)
-                    .child(
-                        div()
-                            .relative()
-                            .w(frame.size.width)
-                            .h(frame.size.height)
-                            .child(viewer),
-                    ),
-            )
-            .with_priority(1)
-        });
+        let viewer = self.render_viewer(window, cx);
         div()
             .size_full()
             .relative()

@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "Власні для цієї гри",
   "library.sideload.sandbox.no_network": "Блокувати мережу",
   "library.sideload.sandbox.no_home": "Приховати домашню теку",
-  "library.sideload.sandbox.reset": "Скинути"
+  "library.sideload.sandbox.reset": "Скинути",
+  "library.focus.count_one": "{count} гра",
+  "library.focus.count_other": "{count} ігор",
+  "library.focus.resize_list": "Перетягніть, щоб змінити ширину списку ігор",
+  "library.look.focus_list_lines": "Стиль рядка",
+  "library.look.focus_list_three_lines": "3 рядки",
+  "library.look.focus_list_two_lines": "2 рядки",
+  "library.look.focus_sidebar": "Стиль бічної панелі",
+  "library.look.focus_sidebar_covers": "Обкладинки",
+  "library.look.focus_sidebar_list": "Список"
 }

@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "{name} 구독이 취소되었습니다.",
   "game.mods.workshop.unsubscribe_failed": "창작마당 항목 구독을 취소할 수 없습니다",
   "game.action.read_only": "읽기 전용",
-  "game.info.play_count": "플레이 횟수"
+  "game.info.play_count": "플레이 횟수",
+  "game.focus.hide_trailer": "트레일러 숨기기",
+  "game.focus.on_this_pc": "이 PC에서",
+  "game.focus.watch_trailer": "트레일러 보기"
 }

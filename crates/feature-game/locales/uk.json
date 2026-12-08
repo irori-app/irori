@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "Підписку на {name} скасовано.",
   "game.mods.workshop.unsubscribe_failed": "Не вдалося відписатися від елемента майстерні",
   "game.action.read_only": "Лише для читання",
-  "game.info.play_count": "Кількість запусків"
+  "game.info.play_count": "Кількість запусків",
+  "game.focus.hide_trailer": "Приховати трейлер",
+  "game.focus.on_this_pc": "На цьому ПК",
+  "game.focus.watch_trailer": "Дивитися трейлер"
 }

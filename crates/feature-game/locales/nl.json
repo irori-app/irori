@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "Afgemeld voor {name}.",
   "game.mods.workshop.unsubscribe_failed": "Kon niet afmelden voor Workshop-item",
   "game.action.read_only": "Alleen-lezen",
-  "game.info.play_count": "Aantal keer gespeeld"
+  "game.info.play_count": "Aantal keer gespeeld",
+  "game.focus.hide_trailer": "Trailer verbergen",
+  "game.focus.on_this_pc": "Op deze pc",
+  "game.focus.watch_trailer": "Trailer bekijken"
 }

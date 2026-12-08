@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "Свои для этой игры",
   "library.sideload.sandbox.no_network": "Блокировать сеть",
   "library.sideload.sandbox.no_home": "Скрыть домашнюю папку",
-  "library.sideload.sandbox.reset": "Сбросить"
+  "library.sideload.sandbox.reset": "Сбросить",
+  "library.focus.count_one": "{count} игра",
+  "library.focus.count_other": "{count} игр",
+  "library.focus.resize_list": "Перетащите, чтобы изменить ширину списка игр",
+  "library.look.focus_list_lines": "Стиль строки",
+  "library.look.focus_list_three_lines": "3 строки",
+  "library.look.focus_list_two_lines": "2 строки",
+  "library.look.focus_sidebar": "Стиль боковой панели",
+  "library.look.focus_sidebar_covers": "Обложки",
+  "library.look.focus_sidebar_list": "Список"
 }

@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "Personalizado para este juego",
   "library.sideload.sandbox.no_network": "Bloquear la red",
   "library.sideload.sandbox.no_home": "Ocultar carpeta personal",
-  "library.sideload.sandbox.reset": "Restablecer"
+  "library.sideload.sandbox.reset": "Restablecer",
+  "library.focus.count_one": "{count} juego",
+  "library.focus.count_other": "{count} juegos",
+  "library.focus.resize_list": "Arrastra para redimensionar la lista de juegos",
+  "library.look.focus_list_lines": "Estilo de fila",
+  "library.look.focus_list_three_lines": "3 líneas",
+  "library.look.focus_list_two_lines": "2 líneas",
+  "library.look.focus_sidebar": "Estilo de barra lateral",
+  "library.look.focus_sidebar_covers": "Portadas",
+  "library.look.focus_sidebar_list": "Lista"
 }

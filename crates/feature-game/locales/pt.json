@@ -1148,5 +1148,8 @@
   "game.mods.workshop.unsubscribed_notice": "Subscrição cancelada: {name}.",
   "game.mods.workshop.unsubscribe_failed": "Não foi possível cancelar a subscrição do item do Workshop",
   "game.action.read_only": "Só de leitura",
-  "game.info.play_count": "Vezes jogado"
+  "game.info.play_count": "Vezes jogado",
+  "game.focus.hide_trailer": "Ocultar trailer",
+  "game.focus.on_this_pc": "Neste PC",
+  "game.focus.watch_trailer": "Ver trailer"
 }

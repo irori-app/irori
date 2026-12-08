@@ -1414,5 +1414,14 @@
   "library.sideload.sandbox.custom": "이 게임에 맞춤 설정됨",
   "library.sideload.sandbox.no_network": "네트워크 차단",
   "library.sideload.sandbox.no_home": "홈 폴더 숨기기",
-  "library.sideload.sandbox.reset": "초기화"
+  "library.sideload.sandbox.reset": "초기화",
+  "library.focus.count_one": "게임 {count}개",
+  "library.focus.count_other": "게임 {count}개",
+  "library.focus.resize_list": "드래그하여 게임 목록 너비 조절",
+  "library.look.focus_list_lines": "행 스타일",
+  "library.look.focus_list_three_lines": "3줄",
+  "library.look.focus_list_two_lines": "2줄",
+  "library.look.focus_sidebar": "사이드바 스타일",
+  "library.look.focus_sidebar_covers": "커버",
+  "library.look.focus_sidebar_list": "목록"
 }

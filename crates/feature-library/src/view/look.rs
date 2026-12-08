@@ -18,7 +18,8 @@ use gpui_kit::{
 };
 use irori_core::LibraryTopSection;
 use irori_core::settings::{
-    CoverShape, FocusCoverSize, LibraryBackground, LibraryLayout, ListRowSize, UiPrefs,
+    CoverShape, FocusCoverSize, FocusListLines, FocusSidebarMode, LibraryBackground, LibraryLayout,
+    ListRowSize, UiPrefs,
 };
 use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -27,6 +28,7 @@ use irori_ui::{backend, models};
 use super::{LibraryView, layout_button, persist_ui};
 use crate::layouts;
 
+mod focus;
 mod sections;
 use sections::{build_backdrop_tab, build_cards_tab, build_layout_tab};
 
@@ -380,6 +382,8 @@ pub(super) struct TabLookState {
     pub(super) cover_shape: CoverShape,
     pub(super) list_row_size: ListRowSize,
     pub(super) focus_cover_size: FocusCoverSize,
+    pub(super) focus_sidebar_mode: FocusSidebarMode,
+    pub(super) focus_list_lines: FocusListLines,
     pub(super) tile_rem: f32,
     pub(super) per_tab: bool,
 }
@@ -408,6 +412,9 @@ fn reset_display_defaults(cx: &App) {
         u.translucency = defaults.translucency;
         u.library_focus_columns = defaults.library_focus_columns;
         u.library_focus_cover_size = defaults.library_focus_cover_size;
+        u.library_focus_sidebar_mode = defaults.library_focus_sidebar_mode;
+        u.library_focus_list_lines = defaults.library_focus_list_lines;
+        u.library_focus_list_width = defaults.library_focus_list_width;
         u.library_focus_cover_caption = defaults.library_focus_cover_caption;
         u.library_list_columns = defaults.library_list_columns;
         u.library_list_row_size = defaults.library_list_row_size;
@@ -463,6 +470,8 @@ impl LibraryView {
                             cover_shape: lib.cover_shape,
                             list_row_size: lib.list_row_size,
                             focus_cover_size: lib.focus_cover_size,
+                            focus_sidebar_mode: lib.focus_sidebar_mode,
+                            focus_list_lines: lib.focus_list_lines,
                             tile_rem: lib.tile_rem,
                             per_tab: lib.active_tab.is_some(),
                         }
@@ -471,6 +480,8 @@ impl LibraryView {
                         cover_shape: ui.cover_shape,
                         list_row_size: ui.library_list_row_size,
                         focus_cover_size: ui.library_focus_cover_size,
+                        focus_sidebar_mode: ui.library_focus_sidebar_mode,
+                        focus_list_lines: ui.library_focus_list_lines,
                         tile_rem: ui.tile_size,
                         per_tab: false,
                     });
