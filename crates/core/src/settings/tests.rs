@@ -982,3 +982,52 @@ fn store_priority_defaults_migrates_primary_store_and_stays_in_sync() {
     assert_eq!(ui.primary_store, None);
     assert!(ui.store_priority.is_empty());
 }
+
+#[test]
+fn mac_steam_bottle_defaults_and_round_trips() {
+    let default_app = AppSettings::default();
+    assert_eq!(default_app.mac_steam_bottle, None);
+    let default_json = serde_json::to_value(&default_app).unwrap();
+    assert!(default_json.get("iroriMacSteamBottle").is_none());
+
+    let legacy: AppSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(legacy.mac_steam_bottle, None);
+
+    let cfg = MacSteamBottleConfig {
+        kind: MacSteamBottleKind::CrossOver,
+        bottle_name: Some("Steam".into()),
+        prefix_path: PathBuf::from(
+            "/Users/test/Library/Application Support/CrossOver/Bottles/Steam",
+        ),
+        wine_bin: Some(PathBuf::from(
+            "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine",
+        )),
+        enabled: true,
+    };
+    assert!(cfg.is_active());
+    assert_eq!(cfg.display_label(), "Steam");
+
+    let app = AppSettings {
+        mac_steam_bottle: Some(cfg.clone()),
+        ..AppSettings::default()
+    };
+    let json = serde_json::to_value(&app).unwrap();
+    assert_eq!(json["iroriMacSteamBottle"]["kind"], "crossOver");
+    assert_eq!(json["iroriMacSteamBottle"]["bottleName"], "Steam");
+    assert_eq!(
+        json["iroriMacSteamBottle"]["prefixPath"],
+        "/Users/test/Library/Application Support/CrossOver/Bottles/Steam"
+    );
+    assert_eq!(json["iroriMacSteamBottle"]["enabled"], true);
+
+    let back: AppSettings = serde_json::from_value(json).unwrap();
+    assert_eq!(back.mac_steam_bottle, Some(cfg));
+
+    // Accepts lowercase alias "crossover" as well.
+    let alias: MacSteamBottleConfig =
+        serde_json::from_str(r#"{"kind":"crossover","prefixPath":"/tmp/b","enabled":false}"#)
+            .unwrap();
+    assert_eq!(alias.kind, MacSteamBottleKind::CrossOver);
+    assert!(!alias.is_active());
+    assert_eq!(alias.display_label(), "b");
+}

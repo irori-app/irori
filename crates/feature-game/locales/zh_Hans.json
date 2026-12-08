@@ -1120,5 +1120,10 @@
   "game.launch_problem.fix.redist_url": "下载 {name}",
   "game.launch_problem.hint.missing_native_libs": "缺少系统库：{libs}",
   "game.mods.browse_store": "浏览模组商店",
-  "game.launch_problem.fix.apply_gaming_profile": "应用 Gaming 配置文件"
+  "game.launch_problem.fix.apply_gaming_profile": "应用 Gaming 配置文件",
+  "game.steam_bottle.cta_hint": "此 Steam 游戏仅提供 Windows 版本。请设置 Windows Steam 容器以在 macOS 上安装并游玩。",
+  "game.steam_bottle.cta_button": "设置 Windows Steam 容器",
+  "game.hero.install_in_bottle": "安装到 Windows 容器",
+  "game.hero.install_in_bottle.tip": "将 Windows 版本安装到你的 macOS Steam 容器中，而不是原生 macOS Steam。",
+  "game.menu.install_in_bottle": "安装到 Windows 容器"
 }

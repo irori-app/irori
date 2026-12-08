@@ -190,6 +190,13 @@ pub(crate) fn build_menu(
                 move |_, window, cx| ops::client_action(&i, ClientAction::Install, window, cx),
             ),
         );
+        if super::prepare_strip::menu_offers_windows_bottle(&game, page.as_ref(), cx) {
+            let i = id.clone();
+            menu = menu.item(
+                item("game.menu.install_in_bottle", IconName::Package)
+                    .on_click(move |_, window, cx| ops::install_in_bottle(&i, window, cx)),
+            );
+        }
     } else if !game.is_installed && ubisoft_launcher {
         let i = id.clone();
         menu = menu.item(

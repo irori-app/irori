@@ -26,8 +26,12 @@ pub(crate) struct InstalledApp {
     pub last_updated: Option<u64>,
     /// The `appmanifest_<id>.acf` it was read from.
     pub manifest: PathBuf,
-    /// Steam runs the app's Windows build through Proton on this system.
+    /// Steam runs the app's Windows build through Proton or a Windows Steam
+    /// bottle on this system.
     pub windows_build: bool,
+    /// Installed inside a configured macOS Windows Steam bottle rather than
+    /// native Steam.
+    pub in_bottle: bool,
 }
 
 /// Bits of a manifest's `StateFlags` (Steam's `EAppState`).
@@ -137,6 +141,7 @@ pub(crate) fn parse_manifest_for(
             .join("steamapps")
             .join(format!("appmanifest_{app_id}.acf")),
         windows_build,
+        in_bottle: false,
     })
 }
 
@@ -356,9 +361,59 @@ fn installed_apps_for(installs: &[PathBuf], host: HostPlatform) -> Vec<Installed
             }
         }
     }
+    scan_libraries(&libraries(installs), false, host, &compat_tools, installs)
+}
+
+/// Every game installed inside a macOS Windows Steam bottle (`bottle_prefix`),
+/// scanning both the bottle's own `steamapps` and any additional libraries
+/// listed in its `libraryfolders.vdf` (translated via `<bottle>/dosdevices/`).
+pub(crate) fn installed_apps_in_bottle(bottle_prefix: &Path) -> Vec<InstalledApp> {
+    let empty = HashMap::new();
+    scan_libraries(
+        &crate::bottle::bottle_libraries(bottle_prefix),
+        true,
+        HostPlatform::current(),
+        &empty,
+        &[],
+    )
+}
+
+/// Merge native and Windows-bottle installed apps without duplicating native
+/// installs. When the same app is installed both natively and in a bottle,
+/// prefer the native install as long as its folder exists on disk.
+pub(crate) fn merge_installed_apps(
+    native: Vec<InstalledApp>,
+    bottle: Vec<InstalledApp>,
+) -> Vec<InstalledApp> {
     let mut apps: HashMap<String, InstalledApp> = HashMap::new();
-    for library in libraries(installs) {
-        let Ok(entries) = std::fs::read_dir(library.join("steamapps")) else {
+    for app in native.into_iter().chain(bottle) {
+        match apps.get(&app.app_id) {
+            Some(kept) if kept.install_path.is_dir() || !app.install_path.is_dir() => {}
+            _ => {
+                apps.insert(app.app_id.clone(), app);
+            }
+        }
+    }
+    let mut merged: Vec<InstalledApp> = apps.into_values().collect();
+    merged.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+    merged
+}
+
+fn scan_libraries(
+    libs: &[PathBuf],
+    in_bottle: bool,
+    host: HostPlatform,
+    compat_tools: &HashMap<String, String>,
+    installs: &[PathBuf],
+) -> Vec<InstalledApp> {
+    let mut apps: HashMap<String, InstalledApp> = HashMap::new();
+    for library in libs {
+        let steamapps = if in_bottle {
+            crate::bottle::resolve_case_insensitive(library, &["steamapps"])
+        } else {
+            library.join("steamapps")
+        };
+        let Ok(entries) = std::fs::read_dir(&steamapps) else {
             continue;
         };
         for entry in entries.flatten() {
@@ -371,10 +426,26 @@ fn installed_apps_for(installs: &[PathBuf], host: HostPlatform) -> Vec<Installed
                 tracing::debug!("unreadable Steam manifest {}", entry.path().display());
                 continue;
             };
-            if let Some(mut app) =
-                parse_manifest_for(&text, &library, host, &compat_tools, installs)
+            if let Some(mut app) = parse_manifest_for(&text, library, host, compat_tools, installs)
             {
                 app.manifest = entry.path();
+                if in_bottle {
+                    app.windows_build = true;
+                    app.in_bottle = true;
+                    if !app.install_path.is_dir() {
+                        let rel_dir = app
+                            .install_path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        if !rel_dir.is_empty() {
+                            app.install_path = crate::bottle::resolve_case_insensitive(
+                                library,
+                                &["steamapps", "common", &rel_dir],
+                            );
+                        }
+                    }
+                }
                 match apps.get(&app.app_id) {
                     Some(kept) if kept.install_path.is_dir() || !app.install_path.is_dir() => {}
                     _ => {
@@ -708,61 +779,8 @@ pub(crate) struct LocalArt {
     pub header: Option<PathBuf>,
 }
 
-/// File names Steam uses for each image, best first.
-const COVER_NAMES: [&str; 3] = [
-    "library_600x900_2x.jpg",
-    "library_600x900.jpg",
-    "library_capsule.jpg",
-];
-const HERO_NAMES: [&str; 1] = ["library_hero.jpg"];
-const LOGO_NAMES: [&str; 1] = ["logo.png"];
-const HEADER_NAMES: [&str; 2] = ["library_header.jpg", "header.jpg"];
-
-/// The cached art of `app_id`. Blocking: one folder listing per app.
-pub(crate) fn local_art(steam_dir: &Path, app_id: &str) -> LocalArt {
-    let root = steam_dir.join("appcache").join("librarycache").join(app_id);
-    let Ok(entries) = std::fs::read_dir(&root) else {
-        return LocalArt::default();
-    };
-    // (name, modified, path) of every image in the folder and one level down.
-    let mut files: Vec<(String, std::time::SystemTime, PathBuf)> = Vec::new();
-    let mut add = |path: PathBuf| {
-        let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-            return;
-        };
-        let modified = std::fs::metadata(&path)
-            .and_then(|m| m.modified())
-            .unwrap_or(std::time::UNIX_EPOCH);
-        files.push((name, modified, path));
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            for inner in std::fs::read_dir(&path).into_iter().flatten().flatten() {
-                add(inner.path());
-            }
-        } else {
-            add(path);
-        }
-    }
-    // The newest file of the best-ranked name: Steam leaves older versions
-    // of an image behind when it fetches a new one.
-    let pick = |names: &[&str]| {
-        names.iter().find_map(|wanted| {
-            files
-                .iter()
-                .filter(|(name, _, _)| name == wanted)
-                .max_by_key(|(_, modified, _)| *modified)
-                .map(|(_, _, path)| path.clone())
-        })
-    };
-    LocalArt {
-        cover: pick(&COVER_NAMES),
-        hero: pick(&HERO_NAMES),
-        logo: pick(&LOGO_NAMES),
-        header: pick(&HEADER_NAMES),
-    }
-}
+mod art;
+pub(crate) use art::local_art;
 
 #[cfg(test)]
 mod tests;

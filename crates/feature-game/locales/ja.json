@@ -1120,5 +1120,10 @@
   "game.launch_problem.fix.redist_url": "{name} をダウンロード",
   "game.launch_problem.hint.missing_native_libs": "システムライブラリが不足しています: {libs}",
   "game.mods.browse_store": "MODストアを見る",
-  "game.launch_problem.fix.apply_gaming_profile": "Gaming プロファイルを適用"
+  "game.launch_problem.fix.apply_gaming_profile": "Gaming プロファイルを適用",
+  "game.steam_bottle.cta_hint": "この Steam ゲームは Windows 版のみ提供されています。macOS でインストールしてプレイするには Windows Steam ボトルを設定してください。",
+  "game.steam_bottle.cta_button": "Windows Steam ボトルを設定",
+  "game.hero.install_in_bottle": "Windows ボトルにインストール",
+  "game.hero.install_in_bottle.tip": "ネイティブの macOS 版 Steam ではなく、macOS の Steam ボトル内に Windows 版をインストールします。",
+  "game.menu.install_in_bottle": "Windows ボトルにインストール"
 }

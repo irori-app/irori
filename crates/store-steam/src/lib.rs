@@ -24,6 +24,7 @@
 
 mod account;
 mod achievements;
+pub mod bottle;
 mod client;
 mod client_library;
 mod compat;
@@ -53,6 +54,7 @@ use irori_steam_api::{Client, Endpoints};
 use parking_lot::{Mutex, RwLock};
 
 use account::{AccountFiles, LibraryCache, LibraryGame, RemoteArt, Session};
+pub use bottle::DetectedBottle;
 use client::ClientLink;
 use client_library::{ClientCache, ClientFiles, ClientSettings};
 pub use client_library::{ClientLibraryError, ClientLibraryMode, ClientLibraryState};
@@ -89,8 +91,11 @@ struct Library {
     by_app: HashMap<String, Arc<GameInfo>>,
     /// Manifest of each installed game, by app ID.
     manifests: HashMap<String, PathBuf>,
-    /// Installed games Steam runs as Windows builds through Proton.
+    /// Installed games Steam runs as Windows builds through Proton or a macOS
+    /// Windows Steam bottle.
     windows_builds: HashSet<String>,
+    /// Installed games located inside the configured macOS Windows Steam bottle.
+    bottle_apps: HashSet<String>,
     /// Games Steam's cache has no cover for.
     missing_art: Vec<String>,
     /// Irori could read which games are hidden in Steam.
@@ -121,55 +126,11 @@ struct AccountSlot {
     expired: Option<String>,
 }
 
+mod details_cache;
+use details_cache::DetailsCache;
+
 /// Maximum number of Steam store-page `ExtraInfo` records retained in memory.
 const DETAILS_CACHE_CAP: usize = 64;
-
-/// Bounded LRU cache for Steam store-page `ExtraInfo` entries.
-struct DetailsCache {
-    cap: usize,
-    tick: u64,
-    entries: HashMap<String, (u64, ExtraInfo)>,
-}
-
-impl DetailsCache {
-    fn new(cap: usize) -> Self {
-        Self {
-            cap,
-            tick: 0,
-            entries: HashMap::new(),
-        }
-    }
-
-    fn get(&mut self, key: &str) -> Option<ExtraInfo> {
-        let entry = self.entries.get_mut(key)?;
-        self.tick = self.tick.wrapping_add(1);
-        entry.0 = self.tick;
-        Some(entry.1.clone())
-    }
-
-    fn insert(&mut self, key: String, value: ExtraInfo) {
-        if self.cap == 0 {
-            return;
-        }
-        if !self.entries.contains_key(&key) && self.entries.len() >= self.cap {
-            let oldest = self
-                .entries
-                .iter()
-                .min_by_key(|(_, (used, _))| *used)
-                .map(|(k, _)| k.clone());
-            if let Some(oldest) = oldest {
-                self.entries.remove(&oldest);
-            }
-        }
-        self.tick = self.tick.wrapping_add(1);
-        self.entries.insert(key, (self.tick, value));
-    }
-
-    fn clear(&mut self) {
-        self.entries.clear();
-        self.entries.shrink_to_fit();
-    }
-}
 
 /// The Steam library store.
 pub struct SteamStore {
@@ -520,6 +481,11 @@ impl SteamStore {
                         }
                         existing.playtime_minutes =
                             existing.playtime_minutes.max(game.playtime_minutes);
+                        existing.playtime_windows_forever = existing
+                            .playtime_windows_forever
+                            .max(game.playtime_windows_forever);
+                        existing.playtime_mac_forever =
+                            existing.playtime_mac_forever.max(game.playtime_mac_forever);
                         existing.last_played = existing.last_played.max(game.last_played);
                         existing.last_activity = existing.last_activity.max(game.last_activity);
                         existing.hidden |= game.hidden;
@@ -568,55 +534,18 @@ impl SteamStore {
         let dir = self.steam_dir();
         let local_enabled = self.local_enabled();
         let installs = self.steam_installs();
+        let bottle_prefix = self
+            .active_mac_bottle_config()
+            .map(|c| c.expanded_prefix_path());
         let account_games = self.merged_account_games();
         let client = self.client_games();
-        let steamids = self.steamids();
-        let local_config_cache = self.local_config_cache.clone();
-        let (found, apps, art, hidden, local_users, local_config) =
-            tokio::task::spawn_blocking(move || {
-                let local_users: HashMap<String, LocalSteamUser> =
-                    compat::login_switch::local_users(&dir)
-                        .into_iter()
-                        .map(|u| (u.steamid.clone(), u))
-                        .collect();
-                if !local_enabled {
-                    return (
-                        false,
-                        Vec::new(),
-                        HashMap::new(),
-                        None,
-                        local_users,
-                        Arc::default(),
-                    );
-                }
-                let local_config =
-                    scan::read_cached_for_accounts(&local_config_cache, &dir, &steamids);
-                let found = dir.join("steamapps").is_dir()
-                    || dir.join("config").join("libraryfolders.vdf").is_file();
-                let hidden = if steamids.is_empty() {
-                    hidden::user_dir(&dir, None).and_then(|u| hidden::hidden_apps(&u))
-                } else {
-                    let mut combined: Option<HashSet<String>> = None;
-                    for sid in &steamids {
-                        if let Some(u) = hidden::user_dir(&dir, Some(sid))
-                            && let Some(set) = hidden::hidden_apps(&u)
-                        {
-                            combined.get_or_insert_with(HashSet::new).extend(set);
-                        }
-                    }
-                    combined
-                };
-                let apps = scan::installed_apps(&installs);
-                let ids = apps
-                    .iter()
-                    .map(|a| a.app_id.as_str())
-                    .chain(account_games.iter().map(|g| g.app_id.as_str()))
-                    .chain(client.games.iter().map(|g| g.app_id.as_str()));
-                let art: HashMap<String, LocalArt> = ids
-                    .map(|id| (id.to_string(), scan::local_art(&dir, id)))
-                    .collect();
-                (found, apps, art, hidden, local_users, local_config)
-            })
+        let extra_ids: Vec<String> = account_games
+            .iter()
+            .map(|g| g.app_id.clone())
+            .chain(client.games.iter().map(|g| g.app_id.clone()))
+            .collect();
+        let (found, apps, art, hidden, local_users, local_config) = self
+            .scan_local_blocking(dir, local_enabled, installs, bottle_prefix, extra_ids)
             .await?;
         *self.local_users.write() = local_users;
         Ok(self.publish(
@@ -709,12 +638,18 @@ impl SteamStore {
             .filter(|a| a.windows_build)
             .map(|a| a.app_id.clone())
             .collect();
+        let bottle_apps = apps
+            .iter()
+            .filter(|a| a.in_bottle)
+            .map(|a| a.app_id.clone())
+            .collect();
         *self.library.write() = Arc::new(Library {
             found,
             games,
             by_app,
             manifests,
             windows_builds,
+            bottle_apps,
             missing_art,
             hidden_known,
         });
@@ -966,6 +901,14 @@ impl SteamStore {
             let config = install.join("config");
             if config.is_dir() && !folders.contains(&config) {
                 folders.push(config);
+            }
+        }
+        if let Some(cfg) = self.active_mac_bottle_config() {
+            for lib in bottle::bottle_libraries(&cfg.expanded_prefix_path()) {
+                let sa = bottle::resolve_case_insensitive(&lib, &["steamapps"]);
+                if sa.is_dir() && !folders.contains(&sa) {
+                    folders.push(sa);
+                }
             }
         }
         let mut slot = self.watcher.lock();
@@ -1690,11 +1633,12 @@ impl Store for SteamStore {
         if !game.is_installed {
             bail!("{} isn't installed. Install it in Steam first.", game.title);
         }
-        let (manifest, windows_build) = {
+        let (manifest, windows_build, in_bottle) = {
             let library = self.library.read();
             (
                 library.manifests.get(app_name).cloned().unwrap_or_default(),
                 library.windows_builds.contains(app_name),
+                library.bottle_apps.contains(app_name),
             )
         };
         let args = client::game_args(
@@ -1703,11 +1647,16 @@ impl Store for SteamStore {
             cfg!(windows) || windows_build,
         );
         let install_path = game.install.as_ref().map(|i| i.install_path.clone());
-        self.prepare_account_for_app(app_name).await?;
-        // Steam is handed the game here, detached, rather than started as the
-        // session's program: a Steam this starts must not end with the
-        // session or depend on Irori.
-        let commands = client::launch_commands(&self.steam_dir(), &game.app_name, &args).await;
+        let commands = if in_bottle {
+            self.prepare_bottle_launch_commands(&game.app_name, &args)
+                .await?
+        } else {
+            self.prepare_account_for_app(app_name).await?;
+            // Steam is handed the game here, detached, rather than started as the
+            // session's program: a Steam this starts must not end with the
+            // session or depend on Irori.
+            client::launch_commands(&self.steam_dir(), &game.app_name, &args).await
+        };
         let command = self
             .opener
             .hand_over(commands)
@@ -1728,7 +1677,9 @@ impl Store for SteamStore {
         })
     }
 
-    /// Opens the matching `steam://` link; Steam asks the user itself.
+    /// Opens the matching `steam://` link; Steam asks the user itself. On macOS,
+    /// games installed in (or Windows-only installs targeting) the configured
+    /// Windows Steam bottle route through the bottle's Windows Steam client.
     async fn client_action(&self, app_name: &str, action: ClientAction) -> Result<()> {
         self.prepare_account_for_app(app_name).await?;
         let link = match action {
@@ -1737,10 +1688,22 @@ impl Store for SteamStore {
             ClientAction::Verify => ClientLink::Verify,
             ClientAction::Show => ClientLink::Details,
         };
+        let url = link.url(app_name);
+        if self
+            .try_bottle_client_action(app_name, action, &url)
+            .await?
+        {
+            return Ok(());
+        }
+        self.prepare_native_for_action(app_name, action).await?;
         self.opener
-            .open_link(&self.steam_dir(), &link.url(app_name))
+            .open_link(&self.steam_dir(), &url)
             .await
             .context("Steam didn't open")
+    }
+
+    async fn install_in_bottle(&self, app_name: &str) -> Result<()> {
+        self.install_in_mac_bottle(app_name).await
     }
 
     /// The larger of what Steam recorded on this computer and what the
@@ -1772,6 +1735,7 @@ impl Store for SteamStore {
             return Ok(HashMap::new());
         }
         let mut minutes = self.read_local_config().await?.playtime_minutes.clone();
+        self.merge_bottle_playtime(&mut minutes).await?;
         let account_games = self.merged_account_games();
         let client = self.client_games();
         for game in account_games.iter().chain(client.games.iter()) {

@@ -77,6 +77,10 @@ pub struct AccountsView {
     logging_out: BTreeSet<(Runner, String)>,
     disconnecting: BTreeSet<Runner>,
     steam_ops: Entity<crate::steam_library::SteamLibraryOps>,
+    steam_bottles: Vec<irori_steam::DetectedBottle>,
+    steam_bottle_creating: bool,
+    steam_bottle_opening: bool,
+    steam_bottle_killing: bool,
     eos_overlay: Option<Entity<epic_tools::EosOverlayPanel>>,
     egl_sync: Option<Entity<epic_tools::EglSyncPanel>>,
     xbox_market: Entity<InputState>,
@@ -166,6 +170,10 @@ impl AccountsView {
             logging_out: BTreeSet::new(),
             disconnecting: BTreeSet::new(),
             steam_ops,
+            steam_bottles: Vec::new(),
+            steam_bottle_creating: false,
+            steam_bottle_opening: false,
+            steam_bottle_killing: false,
             eos_overlay,
             egl_sync,
             xbox_market,
@@ -177,7 +185,14 @@ impl AccountsView {
         };
         this.rebuild(cx);
         this.probe_importers(window, cx);
+        if cfg!(target_os = "macos") {
+            this.probe_steam_bottles(window, cx);
+        }
         this
+    }
+
+    pub(crate) fn select_store_runner(&mut self, runner: Runner, cx: &mut Context<Self>) {
+        self.select_source(SourceSelection::Store(runner), cx);
     }
 
     pub(crate) fn header_state(&self) -> AccountsHeaderState {

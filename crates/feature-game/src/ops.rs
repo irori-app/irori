@@ -635,6 +635,23 @@ pub fn client_action(id: &GameId, action: ClientAction, window: &mut Window, cx:
     .detach();
 }
 
+/// Ask the store's Windows bottle client (such as a configured macOS Windows
+/// Steam bottle) to install `id` inside the bottle regardless of native
+/// platform support.
+pub(crate) fn install_in_bottle(id: &GameId, window: &mut Window, cx: &mut App) {
+    let b = backend(cx);
+    let store = id.runner.store_name();
+    let id = id.clone();
+    run_reporting(
+        window,
+        cx,
+        t_args("game.ops.client_failed", &[("store", store)]),
+        async move { b.install_in_bottle(&id).await },
+        |_, _, _| {},
+    )
+    .detach();
+}
+
 /// Install `id` as its page's Install does: the install sheet, or the
 /// store's own client for games Irori doesn't install.
 pub fn install(id: &GameId, window: &mut Window, cx: &mut App) {

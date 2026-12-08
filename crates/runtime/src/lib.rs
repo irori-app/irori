@@ -1896,10 +1896,23 @@ pub fn enclosing_wine_prefix(path: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Outcome of waiting for a Wine prefix to drain within a timeout.
+pub use prefix::PrefixWaitOutcome;
+
 /// Wait until every process in a specific Wine build and prefix has exited
 /// (`wineserver -w`).
 pub async fn wait_wine_prefix(wine: &WineInstallation, prefix: &Path) -> Result<()> {
     prefix::wait(wine, prefix).await
+}
+
+/// Wait up to `timeout` for every process in a specific Wine build and prefix
+/// to exit (`wineserver -w`), terminating the waiter cleanly on timeout.
+pub async fn wait_wine_prefix_timeout(
+    wine: &WineInstallation,
+    prefix: &Path,
+    timeout: std::time::Duration,
+) -> Result<PrefixWaitOutcome> {
+    prefix::wait_with_timeout(wine, prefix, timeout).await
 }
 
 /// Wait until every process in the game's prefix has exited (`wineserver -w`).

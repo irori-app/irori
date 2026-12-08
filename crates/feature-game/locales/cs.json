@@ -1120,5 +1120,10 @@
   "game.launch_problem.fix.redist_url": "Stáhnout {name}",
   "game.launch_problem.hint.missing_native_libs": "Chybějící systémové knihovny: {libs}",
   "game.mods.browse_store": "Procházet obchod s módy",
-  "game.launch_problem.fix.apply_gaming_profile": "Použít herní profil"
+  "game.launch_problem.fix.apply_gaming_profile": "Použít herní profil",
+  "game.steam_bottle.cta_hint": "Tato hra na Steamu nabízí pouze verzi pro Windows. Nastavte lahev Windows Steam, abyste ji mohli na macOS nainstalovat a hrát.",
+  "game.steam_bottle.cta_button": "Nastavit lahev Windows Steam",
+  "game.hero.install_in_bottle": "Instalovat v lahvi Windows",
+  "game.hero.install_in_bottle.tip": "Nainstalujte verzi pro Windows do své lahve Steam pro macOS místo nativního Steamu pro macOS.",
+  "game.menu.install_in_bottle": "Instalovat v lahvi Windows"
 }

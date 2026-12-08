@@ -439,6 +439,9 @@ pub struct ExtraInfo {
     /// Provider-specific critic review scores collected from store pages or IGDB.
     #[serde(default, skip_serializing_if = "crate::ReviewScores::is_empty")]
     pub scores: crate::ReviewScores,
+    /// Operating systems the store page lists builds for (Steam `platforms`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_platforms: Vec<InstallPlatform>,
 }
 
 /// A critics' score, 0–100, and who gives it.

@@ -617,7 +617,11 @@ pub(crate) fn server_for(wine: &WineInstallation, prefix: &Path) -> (Option<Path
     }
 }
 
-fn server_command(server: PathBuf, wine: &WineInstallation, prefix: &Path) -> CommandSpec {
+pub(super) fn server_command(
+    server: PathBuf,
+    wine: &WineInstallation,
+    prefix: &Path,
+) -> CommandSpec {
     let mut spec = if wine.kind == WineKind::Crossover {
         let mut s = CommandSpec::new(server).env(
             "CX_BOTTLE",
@@ -655,6 +659,17 @@ pub async fn kill(wine: &WineInstallation, prefix: &Path) -> Result<()> {
         Some(_) => Ok(()),
         None => bail!("wineserver -k did not finish"),
     }
+}
+
+/// Outcome of waiting for a Wine prefix's `wineserver` to drain within a timeout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrefixWaitOutcome {
+    /// `wineserver -w` exited cleanly (or the prefix directory does not exist).
+    Idle,
+    /// `wineserver -w` did not finish before the timeout and was terminated.
+    TimedOut,
+    /// No `wineserver` binary was found for this Wine build.
+    NoServer,
 }
 
 /// Wait until every process of a prefix exited (`wineserver -w`).
@@ -761,7 +776,6 @@ pub async fn ensure_prefix_games_dir(
 
 mod create;
 
-pub use create::create_wine_prefix;
-
+pub use create::{create_wine_prefix, wait_with_timeout};
 #[cfg(test)]
 mod tests;

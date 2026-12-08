@@ -362,6 +362,13 @@ pub trait Store: Send + Sync + 'static {
         )
     }
 
+    /// Ask a store's Windows bottle client (such as a configured macOS Windows
+    /// Steam bottle) to install `app_name` regardless of native platform
+    /// support.
+    async fn install_in_bottle(&self, _app_name: &str) -> Result<()> {
+        bail!("Not supported")
+    }
+
     /// Whether the installed files are present (e.g. external drive mounted).
     async fn is_available(&self, app_name: &str) -> bool {
         self.game(app_name)

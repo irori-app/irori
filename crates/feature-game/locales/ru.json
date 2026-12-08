@@ -1120,5 +1120,10 @@
   "game.launch_problem.fix.redist_url": "Скачать {name}",
   "game.launch_problem.hint.missing_native_libs": "Отсутствуют системные библиотеки: {libs}",
   "game.mods.browse_store": "Открыть каталог модов",
-  "game.launch_problem.fix.apply_gaming_profile": "Применить профиль Gaming"
+  "game.launch_problem.fix.apply_gaming_profile": "Применить профиль Gaming",
+  "game.steam_bottle.cta_hint": "У этой игры в Steam есть только сборка для Windows. Настройте бутылку Windows Steam, чтобы установить её и играть на macOS.",
+  "game.steam_bottle.cta_button": "Настроить бутылку Windows Steam",
+  "game.hero.install_in_bottle": "Установить в бутылку Windows",
+  "game.hero.install_in_bottle.tip": "Устанавливает версию для Windows в вашу бутылку Steam на macOS вместо нативного Steam для macOS.",
+  "game.menu.install_in_bottle": "Установить в бутылку Windows"
 }
