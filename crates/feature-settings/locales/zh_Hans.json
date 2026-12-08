@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "编解码器：{codecs}",
   "settings.replay.copy_lines": "复制",
   "settings.replay.shortcut_unavailable": "键盘：你的桌面没有全局快捷键，因此在游戏中按下的键无法传到 Irori。请使用手柄、托盘或命令面板。",
+  "settings.replay.shortcut_screenshot_note": "无需开启回放缓冲，也可以直接使用截图快捷键（Alt+F12）。",
   "settings.replay.memory": "保留 {seconds} 秒在游戏运行时约占用 {size} MB 内存。",
   "settings.replay.monitors": "显示器：{monitors}",
   "settings.replay.clips_in": "片段保存在 {folder} 中，每个游戏一个文件夹。",

@@ -321,6 +321,7 @@
   "manage.login.cancel": "Annuler",
   "manage.login.submit": "Se connecter",
   "manage.login.window.waiting": "Connectez-vous dans la fenêtre qui s’est ouverte. Irori termine dès que {store} le confirme.",
+  "manage.login.window.itch_hint": "Après la connexion, cliquez sur \"Generate new API key\" ou sur \"View\" à côté d’une clé existante pour terminer.",
   "manage.login.window.closed": "La fenêtre de connexion a été fermée.",
   "manage.login.window.reopen": "Ouvrir la fenêtre de connexion",
   "manage.login.use_browser": "Utiliser plutôt le navigateur",

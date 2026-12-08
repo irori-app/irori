@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "Kodeki: {codecs}",
   "settings.replay.copy_lines": "Kopiuj",
   "settings.replay.shortcut_unavailable": "Klawiatura: twój pulpit nie ma skrótów globalnych, więc klawisze naciśnięte w grze nie docierają do Irori. Użyj kontrolera, zasobnika lub palety poleceń.",
+  "settings.replay.shortcut_screenshot_note": "Zrzuty ekranu (Alt+F12) działają również bez włączania bufora powtórek.",
   "settings.replay.memory": "Trzymanie {seconds} sekund zajmuje podczas gry około {size} MB pamięci.",
   "settings.replay.monitors": "Monitory: {monitors}",
   "settings.replay.clips_in": "Klipy trafiają do {folder}, do osobnego folderu dla każdej gry.",

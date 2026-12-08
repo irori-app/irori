@@ -91,6 +91,9 @@ impl Render for LoginDialog {
             FlowState::Ready { .. } if !matches!(self.window, SignInWindow::None) => {
                 let open = matches!(self.window, SignInWindow::Open { .. });
                 let store = login_name(self.runner);
+                let hint = (open && !self.submitting)
+                    .then(|| self.window_hint())
+                    .flatten();
                 h_flex()
                     .gap_3()
                     .items_start()
@@ -103,16 +106,19 @@ impl Render for LoginDialog {
                         row.child(div().pt_0p5().child(Spinner::new().small()))
                     })
                     .child(
-                        div()
+                        v_flex()
                             .flex_1()
                             .min_w_0()
-                            .text_sm()
-                            .child(if self.submitting {
+                            .gap_1p5()
+                            .child(div().text_sm().child(if self.submitting {
                                 t("manage.login.window.finishing")
                             } else if open {
                                 t_args("manage.login.window.waiting", &[("store", store)])
                             } else {
                                 t("manage.login.window.closed")
+                            }))
+                            .when_some(hint, |col, text| {
+                                col.child(div().text_xs().text_color(muted).child(text))
                             }),
                     )
                     .into_any_element()

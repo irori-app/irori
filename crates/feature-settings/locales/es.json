@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "Códecs: {codecs}",
   "settings.replay.copy_lines": "Copiar",
   "settings.replay.shortcut_unavailable": "Teclado: tu escritorio no tiene atajos globales, así que las teclas pulsadas en un juego no llegan a Irori. Usa el mando, la bandeja o la paleta de comandos.",
+  "settings.replay.shortcut_screenshot_note": "Las capturas de pantalla (Alt+F12) también funcionan sin activar el búfer de repetición.",
   "settings.replay.memory": "Guardar {seconds} segundos ocupa unos {size} MB de memoria mientras un juego está abierto.",
   "settings.replay.monitors": "Monitores: {monitors}",
   "settings.replay.clips_in": "Los clips van a {folder}, en una carpeta por juego.",

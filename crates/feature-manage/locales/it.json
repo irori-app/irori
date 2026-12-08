@@ -321,6 +321,7 @@
   "manage.login.cancel": "Annulla",
   "manage.login.submit": "Accedi",
   "manage.login.window.waiting": "Accedi nella finestra che si è aperta. Irori completa l’accesso appena {store} lo conferma.",
+  "manage.login.window.itch_hint": "Dopo l’accesso, fai clic su \"Generate new API key\" o su \"View\" accanto a una chiave esistente per completare l’accesso.",
   "manage.login.window.closed": "La finestra di accesso è stata chiusa.",
   "manage.login.window.reopen": "Apri la finestra di accesso",
   "manage.login.use_browser": "Usa invece il browser",

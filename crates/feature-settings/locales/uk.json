@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "Кодеки: {codecs}",
   "settings.replay.copy_lines": "Копіювати",
   "settings.replay.shortcut_unavailable": "Клавіатура: ваше середовище не має глобальних скорочень, тому натискання в грі не доходять до Irori. Використовуйте контролер, трей або палітру команд.",
+  "settings.replay.shortcut_screenshot_note": "Знімки екрана (Alt+F12) працюють і без увімкнення буфера повторів.",
   "settings.replay.memory": "Зберігання {seconds} секунд займає близько {size} МБ пам’яті під час гри.",
   "settings.replay.monitors": "Монітори: {monitors}",
   "settings.replay.clips_in": "Кліпи зберігаються в {folder}, в окрему теку для кожної гри.",

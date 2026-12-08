@@ -651,7 +651,7 @@ impl GogStore {
         languages.dedup();
         let base = pick_installer(&installers, &self.ui_language())
             .or_else(|| installers.first().copied())
-            .with_context(|| format!("{} has no Linux installer", self.title_of(app_name)))?;
+            .ok_or_else(|| crate::build::NoPlatformBuild::new(self.title_of(app_name), "Linux"))?;
         let downlink = installer_downlink(base).context("the Linux installer has no download")?;
         let url = client.resolve_downlink(&downlink).await?;
         let index = irori_gog_api::linux::read_installer(&Client::download_client()?, &url).await?;
@@ -769,12 +769,7 @@ impl GogStore {
         let info = self
             .summarize_build(app_name, platform, branch, build)
             .await
-            .with_context(|| {
-                format!(
-                    "Could not get install information for {}",
-                    self.title_of(app_name)
-                )
-            })?;
+            .map_err(|e| crate::build::wrap_info_error(e, &self.title_of(app_name)))?;
         cache.retain(|_, c| util::unix_now().saturating_sub(c.at) < INFO_TTL_SECS);
         cache.insert(
             key,
@@ -1042,7 +1037,7 @@ impl GogStore {
         let http = Client::download_client()?;
         let mut wanted: Vec<(String, Value)> = Vec::new();
         let base = pick_installer(&linux_installers(&product), language)
-            .with_context(|| format!("{} has no Linux installer", self.title_of(app_name)))?;
+            .ok_or_else(|| crate::build::NoPlatformBuild::new(self.title_of(app_name), "Linux"))?;
         let version = base
             .get("version")
             .and_then(Value::as_str)

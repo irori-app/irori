@@ -321,6 +321,7 @@
   "manage.login.cancel": "取消",
   "manage.login.submit": "登入",
   "manage.login.window.waiting": "請在開啟的視窗中登入。{store} 確認後，Irori 會立即完成登入。",
+  "manage.login.window.itch_hint": "登入後，點擊 \"Generate new API key\" 或現有金鑰旁的 \"View\" 即可完成登入。",
   "manage.login.window.closed": "登入視窗已關閉。",
   "manage.login.window.reopen": "開啟登入視窗",
   "manage.login.use_browser": "改用瀏覽器",

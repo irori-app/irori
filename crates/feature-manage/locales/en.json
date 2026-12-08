@@ -323,6 +323,7 @@
   "manage.login.cancel": "Cancel",
   "manage.login.submit": "Log in",
   "manage.login.window.waiting": "Sign in in the window that opened. Irori finishes as soon as {store} confirms it.",
+  "manage.login.window.itch_hint": "After signing in, click \"Generate new API key\" or \"View\" on an existing key to finish signing in.",
   "manage.login.window.closed": "The sign-in window was closed.",
   "manage.login.window.reopen": "Open the sign-in window",
   "manage.login.use_browser": "Use the browser instead",

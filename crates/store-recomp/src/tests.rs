@@ -612,3 +612,80 @@ async fn installs_native_linux_archive_offline_without_network_and_keeps_source(
     );
     assert!(offline_store.updatable_games().await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn insufficient_free_space_leaves_no_staging_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let games_dir = root.join("Games");
+    std::fs::create_dir_all(&games_dir).unwrap();
+
+    let server = TestServer::start(move |req| {
+        if req.path == "/pc-catalog.json" {
+            return Resp::json(serde_json::json!({
+                "catalogVersion": 1,
+                "origins": [{"id": "ps2", "name": "PlayStation 2"}],
+                "apps": [{
+                    "id": "huge-port",
+                    "name": "Huge Port",
+                    "origin": "ps2",
+                    "repo": "example/HugePort",
+                    "version": "1.0.0",
+                    "tag": "v1.0.0",
+                    "systems": ["linux"],
+                    "assets": {"linux": "HugePort-*.zip"}
+                }]
+            }));
+        }
+        if req.path.starts_with("/repos/example/HugePort/releases") {
+            return Resp::json(serde_json::json!([{
+                "tag_name": "v1.0.0",
+                "html_url": "https://github.com/example/HugePort/releases/tag/v1.0.0",
+                "prerelease": false,
+                "draft": false,
+                "assets": [{
+                    "name": "HugePort-1.0.0-linux.zip",
+                    "browser_download_url": "http://127.0.0.1:9/huge.zip",
+                    "size": u64::MAX / 4
+                }]
+            }]));
+        }
+        Resp::status(404)
+    });
+
+    let layout = Layout {
+        config: root.join("config"),
+        cache: root.join("cache"),
+        data: root.join("data"),
+        catalog_url: Some(server.url("/pc-catalog.json")),
+        github_api_base: Some(server.url("")),
+    };
+    let settings = Arc::new(|| Arc::new(AppSettings::default()));
+    let store = RecompStore::with_layout(EventBus::new(), settings, layout);
+    store.init().await.unwrap();
+    store.refresh_catalog(true).await.unwrap();
+
+    let outcome = store
+        .install(
+            "huge-port",
+            &InstallRequest {
+                path: games_dir.clone(),
+                platform: InstallPlatform::Linux,
+                ..Default::default()
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    match outcome {
+        irori_core::Outcome::Error(msg) => assert!(
+            msg.contains("Not enough free disk space"),
+            "unexpected error: {msg}"
+        ),
+        other => panic!("expected insufficient-space error, got {other:?}"),
+    }
+    assert!(
+        !games_dir.join(".recomp-download").exists(),
+        "refused install must not leave .recomp-download behind"
+    );
+}

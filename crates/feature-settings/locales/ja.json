@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "コーデック: {codecs}",
   "settings.replay.copy_lines": "コピー",
   "settings.replay.shortcut_unavailable": "キーボード: このデスクトップにはグローバルショートカットがないため、ゲーム中に押したキーは Irori に届きません。コントローラー、トレイ、コマンドパレットを使ってください。",
+  "settings.replay.shortcut_screenshot_note": "スクリーンショット（Alt+F12）はリプレイバッファを有効にしなくても使えます。",
   "settings.replay.memory": "{seconds} 秒分を保持すると、ゲーム中に約 {size} MB のメモリーを使います。",
   "settings.replay.monitors": "モニター: {monitors}",
   "settings.replay.clips_in": "クリップは {folder} 内のゲームごとのフォルダーに保存されます。",

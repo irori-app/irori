@@ -321,6 +321,7 @@
   "manage.login.cancel": "Скасувати",
   "manage.login.submit": "Увійти",
   "manage.login.window.waiting": "Увійдіть у вікні, що відкрилося. Irori завершить вхід, щойно {store} його підтвердить.",
+  "manage.login.window.itch_hint": "Після входу натисніть \"Generate new API key\" або \"View\" біля наявного ключа, щоб завершити вхід.",
   "manage.login.window.closed": "Вікно входу було закрито.",
   "manage.login.window.reopen": "Відкрити вікно входу",
   "manage.login.use_browser": "Використати браузер",

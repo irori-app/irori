@@ -327,6 +327,7 @@
   "manage.login.cancel": "Cancelar",
   "manage.login.submit": "Entrar",
   "manage.login.window.waiting": "Entre na janela que foi aberta. O Irori conclui assim que {store} confirmar.",
+  "manage.login.window.itch_hint": "Depois de entrar, clique em \"Generate new API key\" ou em \"View\" em uma chave existente para concluir o login.",
   "manage.login.window.closed": "A janela de login foi fechada.",
   "manage.login.window.reopen": "Abrir a janela de login",
   "manage.login.use_browser": "Usar o navegador",

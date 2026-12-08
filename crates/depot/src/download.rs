@@ -223,15 +223,28 @@ pub async fn download(
             bail!("file path {:?} is not normalised", f.path);
         }
     }
+    let checkpoints = match &opts.journal {
+        Some(p) => Some(Journal::peek_checkpoints(p).await?),
+        None => None,
+    };
+    let (on_disk, partial_credit) = disk_sizes(job.root, job.files, checkpoints.as_ref()).await?;
+    check_free_space(job.root, job.files, &on_disk, &partial_credit)?;
+    let root_existed = tokio::fs::try_exists(job.root).await.unwrap_or(false);
     tokio::fs::create_dir_all(job.root)
         .await
         .with_context(|| format!("Could not create {}", job.root.display()))?;
     let journal = match &opts.journal {
-        Some(p) => Some(Journal::open(p).await?),
+        Some(p) => match Journal::open(p).await {
+            Ok(j) => Some(j),
+            Err(e) => {
+                if !root_existed {
+                    let _ = tokio::fs::remove_dir(job.root).await;
+                }
+                return Err(e);
+            }
+        },
         None => None,
     };
-    let (on_disk, partial_credit) = disk_sizes(job.root, job.files, journal.as_ref()).await?;
-    check_free_space(job.root, job.files, &on_disk, &partial_credit)?;
 
     let total = job.files.iter().map(|f| f.size).sum();
     let stats = Arc::new(Stats::new(total));
@@ -338,6 +351,9 @@ pub async fn download(
         Err(_) if caller_cancel.is_cancelled() => return Ok(Finished::Cancelled),
         Err(e) => {
             cancel.cancel();
+            if !root_existed {
+                let _ = tokio::fs::remove_dir(job.root).await;
+            }
             if is_disk_full(&e) {
                 bail!(
                     "Not enough free disk space in {}: free up space and retry",
@@ -603,13 +619,17 @@ pub(crate) async fn download_with_test_config(
     cancel: &CancellationToken,
     seg: TestSegmentConfig,
 ) -> Result<Finished> {
+    let checkpoints = match &opts.journal {
+        Some(p) => Some(Journal::peek_checkpoints(p).await?),
+        None => None,
+    };
+    let (on_disk, partial_credit) = disk_sizes(job.root, job.files, checkpoints.as_ref()).await?;
+    check_free_space(job.root, job.files, &on_disk, &partial_credit)?;
     tokio::fs::create_dir_all(job.root).await?;
     let journal = match &opts.journal {
         Some(p) => Some(Journal::open(p).await?),
         None => None,
     };
-    let (on_disk, partial_credit) = disk_sizes(job.root, job.files, journal.as_ref()).await?;
-    check_free_space(job.root, job.files, &on_disk, &partial_credit)?;
     let total = job.files.iter().map(|f| f.size).sum();
     let stats = Arc::new(Stats::new(total));
     let max = if opts.workers == 0 {

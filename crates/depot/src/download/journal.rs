@@ -98,42 +98,60 @@ struct LegacyJournalEntry {
     hash: Option<Digest>,
 }
 
-impl Journal {
-    pub(super) async fn open(path: &Path) -> Result<Self> {
-        let mut done = HashMap::new();
-        let mut checkpoints = HashMap::new();
-        let mut raw_lines = 0usize;
-        let existed = match tokio::fs::read_to_string(path).await {
-            Ok(text) => {
-                for line in text.lines() {
-                    let trimmed = line.trim();
-                    if trimmed.is_empty() {
-                        continue;
-                    }
-                    raw_lines += 1;
-                    if let Ok(record) = serde_json::from_str::<JournalRecord>(trimmed) {
-                        match record {
-                            JournalRecord::Done { path, size, hash } => {
-                                checkpoints.remove(&path);
-                                done.insert(path, (size, hash));
-                            }
-                            JournalRecord::Checkpoint(cp) => {
-                                checkpoints.insert(cp.path.clone(), cp);
-                            }
-                            JournalRecord::ClearCheckpoint { path } => {
-                                checkpoints.remove(&path);
-                            }
-                        }
-                    } else if let Ok(legacy) = serde_json::from_str::<LegacyJournalEntry>(trimmed) {
-                        checkpoints.remove(&legacy.path);
-                        done.insert(legacy.path, (legacy.size, legacy.hash));
-                    }
+type ParsedJournal = (
+    bool,
+    usize,
+    HashMap<String, (u64, Option<Digest>)>,
+    HashMap<String, PartCheckpoint>,
+);
+
+async fn read_journal_file(path: &Path) -> Result<ParsedJournal> {
+    let mut done = HashMap::new();
+    let mut checkpoints = HashMap::new();
+    let mut raw_lines = 0usize;
+    let existed = match tokio::fs::read_to_string(path).await {
+        Ok(text) => {
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
                 }
-                true
+                raw_lines += 1;
+                if let Ok(record) = serde_json::from_str::<JournalRecord>(trimmed) {
+                    match record {
+                        JournalRecord::Done { path, size, hash } => {
+                            checkpoints.remove(&path);
+                            done.insert(path, (size, hash));
+                        }
+                        JournalRecord::Checkpoint(cp) => {
+                            checkpoints.insert(cp.path.clone(), cp);
+                        }
+                        JournalRecord::ClearCheckpoint { path } => {
+                            checkpoints.remove(&path);
+                        }
+                    }
+                } else if let Ok(legacy) = serde_json::from_str::<LegacyJournalEntry>(trimmed) {
+                    checkpoints.remove(&legacy.path);
+                    done.insert(legacy.path, (legacy.size, legacy.hash));
+                }
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
-        };
+            true
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    Ok((existed, raw_lines, done, checkpoints))
+}
+
+impl Journal {
+    /// Read checkpoints from an existing journal file without creating it.
+    pub(super) async fn peek_checkpoints(path: &Path) -> Result<HashMap<String, PartCheckpoint>> {
+        let (_, _, _, checkpoints) = read_journal_file(path).await?;
+        Ok(checkpoints)
+    }
+
+    pub(super) async fn open(path: &Path) -> Result<Self> {
+        let (existed, raw_lines, done, checkpoints) = read_journal_file(path).await?;
         if let Some(dir) = path.parent() {
             tokio::fs::create_dir_all(dir).await?;
         }

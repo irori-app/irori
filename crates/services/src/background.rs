@@ -9,7 +9,25 @@ use tokio::sync::broadcast;
 
 use crate::{Backend, CONNECTIVITY_INTERVAL, gpu_hide, gpu_preference, launchers_rescan_due};
 
+/// Restore `StatusKind::Queued` for persisted downloads that are waiting,
+/// leaving any download `download_worker` already started untouched.
+fn apply_restored_queued_statuses(
+    active: &[crate::DownloadItem],
+    statuses: &crate::StatusRegistry,
+) {
+    for item in active {
+        if item.state != crate::DownloadState::Running {
+            statuses.set(&item.id, irori_core::StatusKind::Queued);
+        }
+    }
+}
+
 impl Backend {
+    pub(crate) fn restore_queued_statuses(&self) {
+        let active = self.downloads().active;
+        apply_restored_queued_statuses(&active, &self.statuses);
+    }
+
     pub(crate) fn spawn_background_tasks(&self, interactive: bool) {
         // Only the app: a command-line run may sit beside a running game.
         // Games still running from before are followed again first, so
@@ -65,12 +83,7 @@ impl Backend {
             // Before anything that may wait on the network: the first screen
             // depends on this.
             b.rebuild_library();
-            // Items restored from the persisted queue are waiting again.
-            for item in b.downloads().active {
-                if item.state != crate::DownloadState::Running {
-                    b.statuses.set(&item.id, irori_core::StatusKind::Queued);
-                }
-            }
+            b.restore_queued_statuses();
             b.stores_ready.store(true, Ordering::Release);
             b.stores_ready_tx.send_replace(true);
             b.bus.emit(Event::LibraryUpdated(b.library().revision));
@@ -100,10 +113,18 @@ impl Backend {
                 });
             }
             b.web_downloads_wake.notify_one();
-            // The clip shortcut works from the first game on.
-            if cfg!(target_os = "linux") && b.settings.app().game.replay.enabled {
+            // Global shortcuts: bind immediately when replay or quick launch is
+            // enabled; otherwise silently attach to already-authorized portal
+            // shortcuts or an X11 grab so Alt+F12 screenshots work without a
+            // permission prompt.
+            if cfg!(target_os = "linux") {
+                let app = b.settings.app();
                 let shortcut = b.clone();
-                b.spawn(async move { shortcut.listen_for_clip_shortcut().await });
+                if app.game.replay.enabled || app.ui.quick_launch_shortcut {
+                    b.spawn(async move { shortcut.listen_for_clip_shortcut().await });
+                } else {
+                    b.spawn(async move { shortcut.listen_for_existing_shortcuts().await });
+                }
             }
             if irori_secrets::unreadable_logins() {
                 b.bus
@@ -411,4 +432,73 @@ pub(crate) fn drain_library_burst(
         }
     }
     (should_rebuild, closed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{DownloadItem, DownloadKind, DownloadState};
+
+    #[test]
+    fn restore_queued_statuses_skips_running_downloads() {
+        let statuses = crate::StatusRegistry::new(irori_core::EventBus::new());
+        let running_id = irori_core::GameId::new(Runner::Gog, "running-game");
+        let queued_id = irori_core::GameId::new(Runner::Gog, "queued-game");
+        let paused_id = irori_core::GameId::new(Runner::Gog, "paused-game");
+        let active = vec![
+            DownloadItem {
+                id: running_id.clone(),
+                title: "Running".into(),
+                kind: DownloadKind::Install(Default::default()),
+                state: DownloadState::Running,
+                added_at: 0,
+                started_at: Some(1),
+                finished_at: None,
+                download_size: 100,
+                error: None,
+                progress: None,
+            },
+            DownloadItem {
+                id: queued_id.clone(),
+                title: "Queued".into(),
+                kind: DownloadKind::Install(Default::default()),
+                state: DownloadState::Queued,
+                added_at: 0,
+                started_at: None,
+                finished_at: None,
+                download_size: 100,
+                error: None,
+                progress: None,
+            },
+            DownloadItem {
+                id: paused_id.clone(),
+                title: "Paused".into(),
+                kind: DownloadKind::Install(Default::default()),
+                state: DownloadState::Paused,
+                added_at: 0,
+                started_at: None,
+                finished_at: None,
+                download_size: 100,
+                error: None,
+                progress: None,
+            },
+        ];
+        statuses.set(&running_id, irori_core::StatusKind::Installing);
+
+        apply_restored_queued_statuses(&active, &statuses);
+
+        assert_eq!(
+            statuses.get(&running_id).map(|s| s.kind),
+            Some(irori_core::StatusKind::Installing),
+            "running download must not be reset to Queued"
+        );
+        assert_eq!(
+            statuses.get(&queued_id).map(|s| s.kind),
+            Some(irori_core::StatusKind::Queued)
+        );
+        assert_eq!(
+            statuses.get(&paused_id).map(|s| s.kind),
+            Some(irori_core::StatusKind::Queued)
+        );
+    }
 }

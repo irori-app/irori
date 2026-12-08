@@ -321,6 +321,7 @@
   "manage.login.cancel": "Annuleren",
   "manage.login.submit": "Inloggen",
   "manage.login.window.waiting": "Meld je aan in het venster dat is geopend. Irori rondt het af zodra {store} het bevestigt.",
+  "manage.login.window.itch_hint": "Klik na het inloggen op \"Generate new API key\" of op \"View\" bij een bestaande sleutel om het inloggen af te ronden.",
   "manage.login.window.closed": "Het aanmeldvenster is gesloten.",
   "manage.login.window.reopen": "Aanmeldvenster openen",
   "manage.login.use_browser": "In plaats daarvan de browser gebruiken",

@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "Codec’ler: {codecs}",
   "settings.replay.copy_lines": "Kopyala",
   "settings.replay.shortcut_unavailable": "Klavye: masaüstünün genel kısayolları yok, bu yüzden oyunda basılan tuşlar Irori’ye ulaşamaz. Kumandayı, sistem tepsisini veya komut paletini kullan.",
+  "settings.replay.shortcut_screenshot_note": "Ekran görüntüleri (Alt+F12) tekrar oynatma arabelleğini açmadan da çalışır.",
   "settings.replay.memory": "{seconds} saniye tutmak, oyun çalışırken yaklaşık {size} MB bellek kullanır.",
   "settings.replay.monitors": "Monitörler: {monitors}",
   "settings.replay.clips_in": "Klipler, her oyun için ayrı bir klasörde {folder} içine kaydedilir.",

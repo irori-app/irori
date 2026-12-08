@@ -321,6 +321,7 @@
   "manage.login.cancel": "Anuluj",
   "manage.login.submit": "Zaloguj",
   "manage.login.window.waiting": "Zaloguj się w oknie, które się otworzyło. Irori dokończy logowanie, gdy tylko {store} je potwierdzi.",
+  "manage.login.window.itch_hint": "Po zalogowaniu kliknij \"Generate new API key\" lub \"View\" przy istniejącym kluczu, aby zakończyć logowanie.",
   "manage.login.window.closed": "Okno logowania zostało zamknięte.",
   "manage.login.window.reopen": "Otwórz okno logowania",
   "manage.login.use_browser": "Użyj zamiast tego przeglądarki",

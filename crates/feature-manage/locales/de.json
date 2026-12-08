@@ -321,6 +321,7 @@
   "manage.login.cancel": "Abbrechen",
   "manage.login.submit": "Anmelden",
   "manage.login.window.waiting": "Melde dich im geöffneten Fenster an. Irori schließt die Anmeldung ab, sobald {store} sie bestätigt.",
+  "manage.login.window.itch_hint": "Klicke nach dem Anmelden auf \"Generate new API key\" oder bei einem vorhandenen Schlüssel auf \"View\", um die Anmeldung abzuschließen.",
   "manage.login.window.closed": "Das Anmeldefenster wurde geschlossen.",
   "manage.login.window.reopen": "Anmeldefenster öffnen",
   "manage.login.use_browser": "Stattdessen den Browser verwenden",

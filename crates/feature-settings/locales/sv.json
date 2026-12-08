@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "Kodekar: {codecs}",
   "settings.replay.copy_lines": "Kopiera",
   "settings.replay.shortcut_unavailable": "Tangentbord: ditt skrivbord har inga globala kortkommandon, så tangenter du trycker i ett spel når inte Irori. Använd handkontrollen, aktivitetsfältet eller kommandopaletten.",
+  "settings.replay.shortcut_screenshot_note": "Skärmbilder (Alt+F12) fungerar även utan att aktivera reprisbufferten.",
   "settings.replay.memory": "Att hålla {seconds} sekunder tar ungefär {size} MB minne medan ett spel körs.",
   "settings.replay.monitors": "Bildskärmar: {monitors}",
   "settings.replay.clips_in": "Klipp hamnar i {folder}, i en mapp per spel.",
