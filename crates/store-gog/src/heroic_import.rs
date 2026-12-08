@@ -319,6 +319,53 @@ pub fn import_unseen_installs_from_heroic(
         .context("reading the GOG installs from Heroic")
 }
 
+impl crate::GogStore {
+    /// Background sync: add unseen Heroic GOG installs under `install_lock`,
+    /// update the in-memory install map, and refresh the library only if a
+    /// newly imported game is missing from the cached catalogue.
+    pub async fn sync_heroic_installs(
+        &self,
+        heroic_config_dir: &Path,
+        seen: &mut BTreeSet<String>,
+    ) -> Result<usize> {
+        let _guard = self.install_lock.lock().await;
+        let heroic = heroic_config_dir.to_path_buf();
+        let paths = self.paths.clone();
+        let mut local_seen = std::mem::take(seen);
+        let (local_seen, result, reloaded) = tokio::task::spawn_blocking(move || {
+            let result = import_unseen_installs(&heroic, &paths, &mut local_seen);
+            let reloaded = matches!(result, Ok(n) if n > 0)
+                .then(|| json_store::read_or_default::<InstalledFile>(&paths.installed_file()));
+            (local_seen, result, reloaded)
+        })
+        .await?;
+        *seen = local_seen;
+        let added = result.context("reading the GOG installs from Heroic")?;
+        if let Some(reloaded) = reloaded {
+            let needs_refresh = {
+                let mut st = self.state.write();
+                st.installed = reloaded
+                    .into_records()
+                    .into_iter()
+                    .map(|r| (r.app_name.clone(), r))
+                    .collect();
+                st.installed.keys().any(|id| !st.catalogue.contains_key(id))
+            };
+            self.rebuild_view();
+            drop(_guard);
+            self.bus
+                .emit(irori_core::Event::LibraryChanged(Runner::Gog));
+            if needs_refresh
+                && self.user_data().is_some()
+                && let Err(e) = self.refresh_library(false).await
+            {
+                tracing::warn!("refreshing GOG after Heroic sync: {e:#}");
+            }
+        }
+        Ok(added)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,6 +519,66 @@ mod tests {
         let none = tempfile::tempdir().unwrap();
         assert_eq!(
             import_unseen_installs(none.path(), &dst, &mut seen).unwrap(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn sync_heroic_installs_updates_live_store_once() {
+        use irori_core::{AppSettings, Event, EventBus, Runner, Store as _};
+        use std::sync::Arc;
+
+        let h = tempfile::tempdir().unwrap();
+        let e = tempfile::tempdir().unwrap();
+        let store_dir = h.path().join("gog_store");
+        std::fs::create_dir_all(&store_dir).unwrap();
+        let game_dir = h.path().join("games/G1");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        std::fs::write(
+            store_dir.join("installed.json"),
+            serde_json::json!({
+                "installed": [{
+                    "platform": "windows",
+                    "executable": "",
+                    "install_size": "1 GiB",
+                    "install_path": game_dir.to_string_lossy(),
+                    "is_dlc": false,
+                    "version": "1",
+                    "appName": "101",
+                    "installedDLCs": []
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let bus = EventBus::new();
+        let mut rx = bus.subscribe();
+        let store = crate::GogStore::with_paths(
+            bus,
+            Arc::new(|| Arc::new(AppSettings::default())),
+            GogPaths::under(e.path()),
+        );
+        let mut seen = BTreeSet::new();
+
+        assert_eq!(
+            store
+                .sync_heroic_installs(h.path(), &mut seen)
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(store.game("101").is_some_and(|g| g.is_installed));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Event::LibraryChanged(Runner::Gog))
+        ));
+        assert!(rx.try_recv().is_err(), "emits LibraryChanged once");
+        assert_eq!(
+            store
+                .sync_heroic_installs(h.path(), &mut seen)
+                .await
+                .unwrap(),
             0
         );
     }

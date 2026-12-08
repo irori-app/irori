@@ -208,7 +208,7 @@ fn merge_installs(
 
 /// Add the installs nile lists that are new since the last sync (see
 /// [`merge_installs`]); the login and library are left alone.
-pub fn import_unseen_installs(
+pub(crate) fn import_unseen_installs(
     nile_dir: &Path,
     layout: &Layout,
     seen: &mut BTreeSet<String>,
@@ -217,6 +217,52 @@ pub fn import_unseen_installs(
         return Ok(0);
     }
     merge_installs(nile_dir, layout, Some(seen))
+}
+
+impl crate::AmazonStore {
+    /// Background sync: add unseen Heroic Amazon installs under `files_lock`,
+    /// update the in-memory install map, and refresh the library only if a
+    /// newly imported game is missing from cached entitlements.
+    pub async fn sync_heroic_installs(
+        &self,
+        heroic_config_dir: &Path,
+        seen: &mut BTreeSet<String>,
+    ) -> Result<usize> {
+        use irori_core::{Event, Runner, Store as _};
+
+        let _guard = self.files_lock.lock().await;
+        let nile_dir = heroic_config_dir.join("nile_config").join("nile");
+        let layout = self.layout.clone();
+        let mut local_seen = std::mem::take(seen);
+        let (local_seen, result, reloaded) = Self::blocking(move || {
+            let result = import_unseen_installs(&nile_dir, &layout, &mut local_seen);
+            let reloaded = matches!(result, Ok(n) if n > 0).then(|| layout.read_installed());
+            (local_seen, result, reloaded)
+        })
+        .await?;
+        *seen = local_seen;
+        let added = result.context("Could not read the Amazon Games installs from Heroic")?;
+        if let Some(reloaded) = reloaded {
+            let needs_refresh = {
+                let mut state = self.state.write();
+                state.installed = reloaded;
+                state
+                    .installed
+                    .keys()
+                    .any(|id| !state.entitlements.contains_key(id))
+            };
+            self.rebuild_library();
+            drop(_guard);
+            self.bus.emit(Event::LibraryChanged(Runner::Nile));
+            if needs_refresh
+                && self.is_logged_in()
+                && let Err(e) = self.refresh(false).await
+            {
+                tracing::warn!("refreshing Amazon Games after Heroic sync: {e:#}");
+            }
+        }
+        Ok(added)
+    }
 }
 
 #[cfg(test)]
@@ -391,6 +437,64 @@ mod tests {
         let missing = tmp.path().join("missing");
         assert_eq!(
             import_unseen_installs(&missing, &layout, &mut seen).unwrap(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn sync_heroic_installs_updates_live_store_once() {
+        use irori_core::{AppSettings, Event, EventBus, Runner, Store as _};
+        use std::sync::Arc;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let heroic = tmp.path().join("heroic");
+        let nile = heroic.join("nile_config/nile");
+        std::fs::create_dir_all(&nile).unwrap();
+        let game_dir = tmp.path().join("games/A");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        std::fs::write(
+            nile.join("installed.json"),
+            serde_json::json!([{
+                "id": "prod-a",
+                "version": "1",
+                "path": game_dir.to_string_lossy(),
+                "size": 42
+            }])
+            .to_string(),
+        )
+        .unwrap();
+
+        let bus = EventBus::new();
+        let mut rx = bus.subscribe();
+        let store = crate::AmazonStore::with_dirs(
+            bus,
+            Arc::new(|| Arc::new(AppSettings::default())),
+            tmp.path().join("irori/config"),
+            tmp.path().join("irori/cache"),
+            tmp.path().join("irori/sdk"),
+            irori_amazon_api::Endpoints::default(),
+            None,
+        );
+        let mut seen = BTreeSet::new();
+
+        assert_eq!(
+            store
+                .sync_heroic_installs(&heroic, &mut seen)
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(store.game("prod-a").is_some_and(|g| g.is_installed));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Event::LibraryChanged(Runner::Nile))
+        ));
+        assert!(rx.try_recv().is_err(), "emits LibraryChanged once");
+        assert_eq!(
+            store
+                .sync_heroic_installs(&heroic, &mut seen)
+                .await
+                .unwrap(),
             0
         );
     }

@@ -275,6 +275,50 @@ pub(crate) const LEGENDARY_FILES: &[&str] = &[
 ];
 
 impl crate::EpicStore {
+    /// Background sync: add unseen Heroic Epic installs under `files_lock`,
+    /// update the in-memory install map, and refresh the library only if a
+    /// newly imported game is missing from the cached catalogue.
+    pub async fn sync_heroic_installs(
+        &self,
+        heroic_config_dir: &Path,
+        seen: &mut BTreeSet<String>,
+    ) -> Result<usize> {
+        use irori_core::{Event, Runner, Store as _};
+
+        let _guard = self.files_lock.lock().await;
+        let src = heroic_config_dir.join("legendaryConfig").join("legendary");
+        let layout = self.layout.clone();
+        let mut local_seen = std::mem::take(seen);
+        let (local_seen, result, reloaded) = Self::blocking(move || {
+            let result = import_unseen_installs(&src, &layout, &mut local_seen);
+            let reloaded = matches!(result, Ok(n) if n > 0).then(|| state::read_installed(&layout));
+            (local_seen, result, reloaded)
+        })
+        .await?;
+        *seen = local_seen;
+        let added = result.context("reading the Epic Games installs from Heroic")?;
+        if let Some(reloaded) = reloaded {
+            let needs_refresh = {
+                let mut state = self.state.write();
+                state.installed = reloaded;
+                state.recompose();
+                state
+                    .installed
+                    .keys()
+                    .any(|id| !state.records.contains_key(id))
+            };
+            drop(_guard);
+            self.bus.emit(Event::LibraryChanged(Runner::Legendary));
+            if needs_refresh
+                && self.user().is_some()
+                && let Err(e) = self.refresh_library(false).await
+            {
+                tracing::warn!("refreshing Epic Games after Heroic sync: {e:#}");
+            }
+        }
+        Ok(added)
+    }
+
     /// Convert the legendary files an earlier Irori build kept in the config
     /// directory, then move them into `legendary-backup/`.
     pub(crate) async fn migrate_legendary_dir(&self) {
@@ -442,6 +486,68 @@ mod tests {
         assert_eq!(import_unseen_installs(&src, &layout, &mut seen).unwrap(), 0);
         assert_eq!(
             import_unseen_installs(&tmp.path().join("none"), &layout, &mut seen).unwrap(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn sync_heroic_installs_updates_live_store_once() {
+        use irori_core::{AppSettings, Event, EventBus, Runner};
+        use std::sync::Arc;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let heroic = tmp.path().join("heroic");
+        let src = heroic.join("legendaryConfig/legendary");
+        std::fs::create_dir_all(&src).unwrap();
+        let game_dir = tmp.path().join("games/A");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        std::fs::write(
+            src.join("installed.json"),
+            serde_json::json!({
+                "GameA": {
+                    "app_name": "GameA",
+                    "install_path": game_dir.to_string_lossy(),
+                    "platform": "Windows",
+                    "version": "1",
+                    "executable": "Game.exe"
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let bus = EventBus::new();
+        let mut rx = bus.subscribe();
+        let store = crate::EpicStore::with_layout(
+            bus,
+            Arc::new(|| Arc::new(AppSettings::default())),
+            Layout {
+                config: tmp.path().join("irori/config"),
+                cache: tmp.path().join("irori/cache"),
+                tools: tmp.path().join("irori/tools"),
+            },
+            irori_epic_api::Endpoints::default(),
+        );
+        let mut seen = BTreeSet::new();
+
+        assert_eq!(
+            store
+                .sync_heroic_installs(&heroic, &mut seen)
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(store.state.read().installed.contains_key("GameA"));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Event::LibraryChanged(Runner::Legendary))
+        ));
+        assert!(rx.try_recv().is_err(), "emits LibraryChanged once");
+        assert_eq!(
+            store
+                .sync_heroic_installs(&heroic, &mut seen)
+                .await
+                .unwrap(),
             0
         );
     }
