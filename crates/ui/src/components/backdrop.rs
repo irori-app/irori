@@ -20,7 +20,7 @@ use gpui_kit::{
 use irori_core::GameInfo;
 use irori_core::settings::{LibraryBackground, UiPrefs};
 
-use crate::art::{Ambient, LruImageCache, ambient};
+use crate::art::{Ambient, AmbientBlur, LruImageCache, ambient, ambient_with_blur};
 use crate::glass::over;
 use crate::motion::fade_in;
 use crate::style::{TEXT_CONTRAST, contrast, legible};
@@ -194,6 +194,7 @@ pub struct ArtBackdrop {
     strength: f32,
     dim: f32,
     panel_backed: bool,
+    blur: AmbientBlur,
 }
 
 impl ArtBackdrop {
@@ -205,7 +206,14 @@ impl ArtBackdrop {
             strength: 1.,
             dim: 0.,
             panel_backed: false,
+            blur: AmbientBlur::Standard,
         }
+    }
+
+    /// Use the softer blur radius (`4.0` sigma) suited to dense forms such as Game Settings.
+    pub fn soft_blur(mut self) -> Self {
+        self.blur = AmbientBlur::Soft;
+        self
     }
 
     /// Use panel-backed weight calculation (pair with [`BackdropInk::of_panel_backed`]).
@@ -237,7 +245,10 @@ impl ArtBackdrop {
 
 impl RenderOnce for ArtBackdrop {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let art = self.url.as_deref().and_then(|u| ambient(u, cx));
+        let art = self
+            .url
+            .as_deref()
+            .and_then(|u| ambient_with_blur(u, self.blur, cx));
         let bg = cx.theme().background;
         let base = div()
             .absolute()
