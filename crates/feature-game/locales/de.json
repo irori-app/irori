@@ -1040,7 +1040,6 @@
   "game.kpi.unrated": "Unbewertet",
   "game.left_off.edit_short": "Notiz bearbeiten",
   "game.links.edit_short": "Bearbeiten",
-  "game.media.all_shots": "Alle {count}",
   "game.media.fullscreen": "Vollbild",
   "game.timeline.write_journal_note": "Tagebuchnotiz schreiben",
   "game.uninstall.remove_user_data": "Auch Speicherstände, Mods und Texturpakete des Ports löschen",
@@ -1152,5 +1151,8 @@
   "game.mods.workshop.unsubscribed_notice": "{name} wurde abbestellt.",
   "game.mods.workshop.unsubscribe_failed": "Workshop-Objekt konnte nicht abbestellt werden",
   "game.action.read_only": "Nur lesbar",
-  "game.info.play_count": "Anzahl Starts"
+  "game.info.play_count": "Anzahl Starts",
+  "game.focus.hide_trailer": "Trailer ausblenden",
+  "game.focus.on_this_pc": "Auf diesem PC",
+  "game.focus.watch_trailer": "Trailer ansehen"
 }

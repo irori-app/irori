@@ -1040,7 +1040,6 @@
   "game.kpi.unrated": "Brak oceny",
   "game.left_off.edit_short": "Edytuj notatkę",
   "game.links.edit_short": "Edytuj",
-  "game.media.all_shots": "Wszystkie ({count})",
   "game.media.fullscreen": "Pełny ekran",
   "game.timeline.write_journal_note": "Napisz wpis w dzienniku",
   "game.uninstall.remove_user_data": "Usuń również zapisy, mody i paczki tekstur portu",
@@ -1152,5 +1151,8 @@
   "game.mods.workshop.unsubscribed_notice": "Anulowano subskrypcję: {name}.",
   "game.mods.workshop.unsubscribe_failed": "Nie udało się anulować subskrypcji elementu Workshop",
   "game.action.read_only": "Tylko do odczytu",
-  "game.info.play_count": "Liczba uruchomień"
+  "game.info.play_count": "Liczba uruchomień",
+  "game.focus.hide_trailer": "Ukryj zwiastun",
+  "game.focus.on_this_pc": "Na tym komputerze",
+  "game.focus.watch_trailer": "Obejrzyj zwiastun"
 }

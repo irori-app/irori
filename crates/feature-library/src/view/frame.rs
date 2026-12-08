@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Context, Pixels, ScrollStrategy, SharedString, Size, Window, px, size};
-use irori_core::settings::LibraryLayout;
+use irori_core::settings::{FocusSidebarMode, LibraryLayout};
 use irori_core::{GameId, GameInfo, InstallPlatform, Runner};
 use irori_services::StoreFilter;
 use irori_ui::i18n::t;
@@ -41,6 +41,8 @@ pub(super) enum Item {
         end: usize,
     },
     ListRow(usize),
+    /// One compact single-column row inside Focus `List` mode.
+    FocusListRow(usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +51,7 @@ struct FrameKey {
     top: Option<(TopKind, usize)>,
     groups: Vec<(GroupKind, usize)>,
     layout: LibraryLayout,
+    focus_sidebar_mode: FocusSidebarMode,
     /// Width of the region the covers or rows fill, in rem.
     list_rem: u32,
     metrics: GridMetrics,
@@ -144,12 +147,14 @@ impl LibraryView {
         self.check_availability(&snapshot, cx);
         let missing = self.availability.missing().clone();
 
-        let lang = irori_ui::i18n::language();
-        if self.search_placeholder_lang.as_deref() != Some(lang.as_str()) {
-            let placeholder = t("library.search.placeholder");
+        let compact_search = self.layout == LibraryLayout::Focus && !snapshot.games.is_empty();
+        let placeholder =
+            super::search_placeholder_for(self.active_tab.as_ref(), compact_search, &user);
+        if self.search_placeholder_applied.as_ref() != Some(&placeholder) {
+            let text = placeholder.clone();
             self.search
-                .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
-            self.search_placeholder_lang = Some(lang);
+                .update(cx, |s, cx| s.set_placeholder(text, window, cx));
+            self.search_placeholder_applied = Some(placeholder);
         }
 
         if std::mem::take(&mut self.tile_slider_dirty) {
@@ -235,10 +240,19 @@ impl LibraryView {
             }
             self.auto_wide = Some(wide);
         }
-        let focus_rem = layouts::focus_column_rem(
-            layouts::focus_columns_for(self.ui_prefs.library_focus_columns, body_rem, focus_tile),
-            focus_tile,
-        );
+        let focus_rem = match self.focus_sidebar_mode {
+            FocusSidebarMode::List => layouts::focus_list_width(self.focus_list_rem, body_rem),
+            FocusSidebarMode::Covers => layouts::focus_column_rem_at(
+                layouts::focus_columns_for_at(
+                    self.ui_prefs.library_focus_columns,
+                    body_rem,
+                    focus_tile,
+                    self.density,
+                ),
+                focus_tile,
+                self.density,
+            ),
+        };
         let list_rem = match self.layout {
             LibraryLayout::Grid if self.panels.drawer_open => {
                 body_rem - layouts::drawer_width(self.panels.drawer_rem, body_rem)
@@ -246,13 +260,15 @@ impl LibraryView {
             LibraryLayout::Focus => focus_rem,
             _ => body_rem,
         };
-        let available = list_rem - 2.0 * grid::EDGE_REM;
+        let available = (list_rem - 2.0 * grid::EDGE_REM).max(0.0);
         let caption = match self.layout {
             LibraryLayout::Focus => self.ui_prefs.focus_cover_caption(),
             _ => self.ui_prefs.cover_caption,
         };
         let mut metrics = match self.layout {
-            LibraryLayout::Focus => grid::focus_metrics(available, focus_tile, caption),
+            LibraryLayout::Focus => {
+                grid::focus_metrics_at(available, focus_tile, self.density, caption)
+            }
             _ => grid::grid_metrics_shaped(
                 available,
                 self.tile_rem,
@@ -262,6 +278,7 @@ impl LibraryView {
             ),
         };
         metrics.list_row_rem = grid::list_row_rem(self.list_row_size, self.density);
+        metrics.focus_list_row_rem = grid::focus_list_row_rem(self.density);
         let (top_card_widths, top_card_height_rem) = match &top {
             Some((TopKind::ContinuePlaying, games)) => {
                 grid::top_card_widths(games.len(), available)
@@ -284,6 +301,7 @@ impl LibraryView {
                 .map(|g| (g.kind.clone(), g.range.len()))
                 .collect(),
             layout: self.layout,
+            focus_sidebar_mode: self.focus_sidebar_mode,
             list_rem: (list_rem * 16.0).round() as u32,
             metrics,
             rem,
@@ -315,6 +333,9 @@ impl LibraryView {
                     items.push(Item::GroupHeading(ix));
                 }
                 match self.layout {
+                    LibraryLayout::Focus if self.focus_sidebar_mode == FocusSidebarMode::List => {
+                        items.extend(range.map(Item::FocusListRow))
+                    }
                     LibraryLayout::Grid | LibraryLayout::Focus => {
                         items.extend(range.clone().step_by(metrics.columns.max(1)).map(|start| {
                             Item::GridRow {
@@ -396,6 +417,9 @@ impl LibraryView {
             None => 0,
         };
         let (per_row, row_rem) = match self.layout {
+            LibraryLayout::Focus if self.focus_sidebar_mode == FocusSidebarMode::List => {
+                (1, metrics.focus_list_row_rem)
+            }
             LibraryLayout::Grid | LibraryLayout::Focus => (metrics.columns, metrics.row_rem),
             LibraryLayout::List => (1, metrics.list_row_rem),
         };
@@ -415,6 +439,7 @@ impl LibraryView {
 
     pub(super) fn columns(&self) -> usize {
         match self.layout {
+            LibraryLayout::Focus if self.focus_sidebar_mode == FocusSidebarMode::List => 1,
             LibraryLayout::Grid | LibraryLayout::Focus => self.frame.metrics.columns,
             LibraryLayout::List => 1,
         }
@@ -443,7 +468,7 @@ impl LibraryView {
     pub(super) fn item_of_game(&self, game_ix: usize) -> Option<usize> {
         self.frame.items.iter().position(|item| match item {
             Item::GridRow { start, end } => (*start..*end).contains(&game_ix),
-            Item::ListRow(i) => *i == game_ix,
+            Item::ListRow(i) | Item::FocusListRow(i) => *i == game_ix,
             _ => false,
         })
     }
@@ -508,6 +533,9 @@ impl LibraryView {
             let missing = task.await.unwrap_or_default();
             this.update(cx, |this, cx| {
                 if this.availability.finish(revision, missing) {
+                    let any_missing = !this.availability.missing().is_empty();
+                    this.filters_panel
+                        .update(cx, |p, cx| p.set_has_missing(any_missing, cx));
                     cx.notify();
                 }
             })
@@ -586,5 +614,6 @@ pub(super) fn item_rem(
         Item::ListHeader => 2.25,
         Item::GridRow { .. } => metrics.row_rem,
         Item::ListRow(_) => metrics.list_row_rem,
+        Item::FocusListRow(_) => metrics.focus_list_row_rem,
     }
 }

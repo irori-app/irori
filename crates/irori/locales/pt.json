@@ -299,6 +299,7 @@
   "shell.palette.latest_crash_report_keywords": "crash relatório falha log panic erro bug",
   "shell.notice.manage_rollback": "Gerir / Reverter",
   "shell.nav.pinned": "Afixados",
+  "shell.nav.hide_recent": "Ocultar jogos recentes",
   "shell.palette.group.live": "Em execução",
   "shell.palette.group.current_game": "Este jogo",
   "shell.palette.group.recent": "Jogos recentes",

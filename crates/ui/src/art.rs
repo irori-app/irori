@@ -42,13 +42,12 @@ use crate::state::backend;
 const BUCKETS: [u32; 7] = [160, 240, 320, 480, 720, 1280, 1920];
 /// Concurrent art downloads.
 const MAX_DOWNLOADS: usize = 12;
-/// Width of blurred backdrops in physical pixels. Blurred art has no detail
-/// to lose, so a small image scaled up looks the same as a large one.
-const AMBIENT_WIDTH: u32 = 640;
+/// Width of blurred backdrops in physical pixels.
+const AMBIENT_WIDTH: u32 = 960;
 /// Blur radius (Gaussian sigma) of backdrops at [`AMBIENT_WIDTH`].
-/// High sigma turns game art into an atmospheric colour wash without
-/// competing with foreground cover edges or text.
-const AMBIENT_BLUR: f32 = 36.0;
+/// Crisp soft-focus keeps game artwork clearly recognizable behind translucent
+/// cards and surfaces while staying gentle behind UI text.
+const AMBIENT_BLUR: f32 = 2.0;
 /// How long art counts as just arrived, for views that fade it in.
 const FRESH_FOR: Duration = Duration::from_millis(500);
 /// Minimum spacing between burst arrival notifications so dozens of
@@ -196,7 +195,7 @@ fn thumb_path(url: &str, width: u32, alpha: bool) -> PathBuf {
 
 fn ambient_paths(url: &str) -> (PathBuf, PathBuf) {
     let dir = Paths::get().images_dir().join("thumbs");
-    let name = format!("{}-ambient2", digest(url));
+    let name = format!("{}-ambient5", digest(url));
     (
         dir.join(format!("{name}.jpg")),
         dir.join(format!("{name}.rgb")),
@@ -212,12 +211,21 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
     let (ambient, rgb) = ambient_paths(url);
     let legacy_dir = Paths::get().images_dir().join("thumbs");
     let legacy = format!("{}-ambient", digest(url));
+    let legacy2 = format!("{}-ambient2", digest(url));
+    let legacy3 = format!("{}-ambient3", digest(url));
+    let legacy4 = format!("{}-ambient4", digest(url));
     let mut files = vec![
         original_path(url),
         ambient,
         rgb,
         legacy_dir.join(format!("{legacy}.jpg")),
         legacy_dir.join(format!("{legacy}.rgb")),
+        legacy_dir.join(format!("{legacy2}.jpg")),
+        legacy_dir.join(format!("{legacy2}.rgb")),
+        legacy_dir.join(format!("{legacy3}.jpg")),
+        legacy_dir.join(format!("{legacy3}.rgb")),
+        legacy_dir.join(format!("{legacy4}.jpg")),
+        legacy_dir.join(format!("{legacy4}.rgb")),
     ];
     for width in BUCKETS {
         files.push(thumb_path(url, width, false));

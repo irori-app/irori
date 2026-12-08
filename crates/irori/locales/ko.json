@@ -299,6 +299,7 @@
   "shell.palette.latest_crash_report_keywords": "crash 충돌 보고서 로그 버그",
   "shell.notice.manage_rollback": "관리 / 롤백",
   "shell.nav.pinned": "고정됨",
+  "shell.nav.hide_recent": "최근 게임 숨기기",
   "shell.palette.group.live": "실행 중",
   "shell.palette.group.current_game": "현재 게임",
   "shell.palette.group.recent": "최근 게임",

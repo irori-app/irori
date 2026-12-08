@@ -43,9 +43,9 @@ fn can_install_engine_checks_host_and_flatpak() {
     let dolphin = built_in_manifest("dolphin");
     assert!(!can_install_engine(&dolphin, linux, false));
     assert!(can_install_engine(&dolphin, linux, true));
-    let ryujinx = built_in_manifest("ryujinx");
-    assert!(!can_install_engine(&ryujinx, linux, false));
-    assert!(can_install_engine(&ryujinx, linux, true));
+    let lichii = built_in_manifest("lichii");
+    assert!(can_install_engine(&lichii, linux, false));
+    assert!(can_install_engine(&lichii, linux, true));
 }
 
 #[test]

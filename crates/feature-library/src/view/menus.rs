@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _};
 use gpui_kit::{
     App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, rems,
@@ -74,8 +74,46 @@ pub(super) fn game_menu(
         return menu;
     };
     let id = game.id();
+    let key = id.key();
+    let (playtime_minutes, current_play_status, collection_count) = {
+        let lib = models(cx).library.read(cx);
+        let playtime = lib.playtime_minutes(&id);
+        let status = lib.user.play_status(&key);
+        let smart_count = lib
+            .user
+            .categories_in_order()
+            .into_iter()
+            .filter(|(c, _)| match c {
+                CategoryRef::Smart(sid) => {
+                    lib.user
+                        .smart_categories
+                        .get(sid)
+                        .is_some_and(|cat| !cat.is_unreadable())
+                        && irori_ui::categories::contains(c, &id, &lib.user, &lib.categories)
+                }
+                CategoryRef::Manual(_) => false,
+            })
+            .count();
+        let manual_count = lib
+            .user
+            .categories
+            .values()
+            .filter(|set| set.contains(&key))
+            .count();
+        (playtime, status, smart_count + manual_count)
+    };
     let plan = layout_commands(&state);
-    let mut menu = menu;
+    let rem = window.rem_size();
+    let mut menu = menu.min_w(rem * 15.5).max_w(rem * 20.5);
+
+    // 0. Identity mini-header (thumbnail, title, store/status/playtime).
+    menu = menu
+        .item(super::menu_header::game_menu_header(
+            game.clone(),
+            state.clone(),
+            playtime_minutes,
+        ))
+        .separator();
 
     // 1. Primary actions: Play/Install, Open game page, Game settings…, user actions.
     for command in plan.primary {
@@ -92,7 +130,7 @@ pub(super) fn game_menu(
         );
     }
 
-    // 2. Organize & Mods: Favorites, Collections >, Play status >, Mods (Mod Store).
+    // 2. Organize & Mods: Favorites, Mods, Collections >, Play status >.
     menu = menu.separator();
     if let Some(fav) = plan.favourite {
         menu = menu.item(command_item(view, &id, fav, &state));
@@ -102,7 +140,7 @@ pub(super) fn game_menu(
         menu = menu.item(
             PopupMenuItem::element(move |_, _| {
                 gpui_kit::component::h_flex()
-                    .h(rems(2.05))
+                    .h(rems(1.85))
                     .items_center()
                     .child(t("library.menu.mods"))
             })
@@ -115,9 +153,17 @@ pub(super) fn game_menu(
     {
         let col_view = view.clone();
         let col_game = game.clone();
+        let collections_label = if collection_count > 0 {
+            t_args(
+                "library.menu.collections_count",
+                &[("count", &collection_count.to_string())],
+            )
+        } else {
+            t("library.menu.collections")
+        };
         menu = menu.submenu_with_icon(
             Some(Icon::new(IconName::Layers)),
-            t("library.menu.collections"),
+            collections_label,
             window,
             cx,
             move |sub, _, cx| collections_menu(sub, &col_view, &col_game, cx),
@@ -149,9 +195,19 @@ pub(super) fn game_menu(
     }
     {
         let status_id = id.clone();
+        let status_label = match current_play_status {
+            Some(st) => {
+                let status_name = irori_ui::play_status::label(st);
+                t_args(
+                    "library.menu.play_status_current",
+                    &[("status", status_name.as_ref())],
+                )
+            }
+            None => irori_ui::play_status::title(),
+        };
         menu = menu.submenu_with_icon(
             Some(Icon::new(IconName::Flag)),
-            irori_ui::play_status::title(),
+            status_label,
             window,
             cx,
             move |sub, _, cx| irori_ui::play_status::menu(sub, &status_id, cx),
@@ -261,7 +317,7 @@ pub(super) fn game_menu(
         menu = menu.separator().item(
             PopupMenuItem::element(move |_, _| {
                 gpui_kit::component::h_flex()
-                    .h(rems(2.05))
+                    .h(rems(1.85))
                     .items_center()
                     .child(t("library.menu.select_multiple"))
             })
@@ -520,7 +576,7 @@ fn manage_command_item(
         let label = t("library.menu.edit_metadata_short");
         return PopupMenuItem::element(move |_, _| {
             gpui_kit::component::h_flex()
-                .h(rems(2.05))
+                .h(rems(1.85))
                 .items_center()
                 .child(label.clone())
         })
@@ -545,25 +601,29 @@ fn command_item(
     let id = id.clone();
     let label = command.label(state);
     let is_category = matches!(command, GameCommand::ToggleCategory(_));
-    let is_primary = matches!(command, GameCommand::Play | GameCommand::BackToGame);
-    let is_danger = matches!(command, GameCommand::Uninstall);
+    let is_primary = matches!(
+        command,
+        GameCommand::Play | GameCommand::BackToGame | GameCommand::Install | GameCommand::Update
+    );
+    let is_danger = matches!(command, GameCommand::Uninstall | GameCommand::Stop);
     let item = if is_category {
         PopupMenuItem::new(label)
     } else {
+        let icon = command.icon(state);
         PopupMenuItem::element(move |_, cx| {
             let theme = cx.theme();
             let mut row = gpui_kit::component::h_flex()
-                .h(rems(2.05))
+                .h(rems(1.85))
                 .items_center()
                 .child(label.clone());
             if is_primary {
-                row = row.text_color(theme.primary);
+                row = row.text_color(theme.primary).font_semibold();
             } else if is_danger {
-                row = row.text_color(theme.danger);
+                row = row.text_color(theme.danger).font_medium();
             }
             row
         })
-        .icon(Icon::new(command.icon(state)))
+        .icon(Icon::new(icon))
     };
     item.on_click(move |_, window, cx| {
         let command = command.clone();

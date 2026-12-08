@@ -1040,7 +1040,6 @@
   "game.kpi.unrated": "Senza voto",
   "game.left_off.edit_short": "Modifica nota",
   "game.links.edit_short": "Modifica",
-  "game.media.all_shots": "Tutte ({count})",
   "game.media.fullscreen": "Schermo intero",
   "game.timeline.write_journal_note": "Scrivi una nota di diario",
   "game.uninstall.remove_user_data": "Elimina anche salvataggi, mod e pacchetti texture del port",
@@ -1152,5 +1151,8 @@
   "game.mods.workshop.unsubscribed_notice": "Iscrizione annullata per {name}.",
   "game.mods.workshop.unsubscribe_failed": "Impossibile annullare l'iscrizione all'elemento del Workshop",
   "game.action.read_only": "Solo lettura",
-  "game.info.play_count": "Avvii"
+  "game.info.play_count": "Avvii",
+  "game.focus.hide_trailer": "Nascondi trailer",
+  "game.focus.on_this_pc": "Su questo PC",
+  "game.focus.watch_trailer": "Guarda trailer"
 }

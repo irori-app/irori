@@ -18,7 +18,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div, px, rems,
 };
 use irori_core::GameId;
-use irori_core::settings::LibraryLayout;
+use irori_core::settings::{FocusSidebarMode, LibraryLayout};
 use irori_ui::components::{EmptyState, GameCover};
 use irori_ui::hooks::GamePanel;
 use irori_ui::i18n::t;
@@ -447,15 +447,48 @@ impl LibraryView {
         persist_ui(cx, move |ui| ui.library_focus_columns = columns);
     }
 
-    /// The Focus view's column edge: a dedicated divider between the cover
-    /// column and the game page so it neither collides with the scrollbar nor
-    /// is overlapped by the details pane. Drag it, or focus it and use the
-    /// arrow keys, to show one, two or three covers to a row.
+    /// Resize the Focus sidebar smoothly in `List` mode and persist once
+    /// dragging stops.
+    pub(super) fn resize_focus_list(
+        &mut self,
+        rem: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let available = f32::from(self.viewport.width) / f32::from(window.rem_size());
+        let width = layouts::focus_list_width(rem, available);
+        if (width - self.focus_list_rem).abs() < 0.05 {
+            return;
+        }
+        self.focus_list_rem = width;
+        cx.notify();
+        self.panels.saving = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAVE_AFTER).await;
+            this.update(cx, |this, cx| {
+                this.panels.saving = None;
+                persist_ui(cx, move |ui| ui.library_focus_list_width = width);
+            })
+            .ok();
+        }));
+    }
+
+    /// The Focus view's column edge: a dedicated divider between the sidebar
+    /// and the game page so it neither collides with the scrollbar nor is
+    /// overlapped by the details pane. Drag it, or focus it and use the arrow
+    /// keys, to resize `List` mode smoothly or step 1..3 columns in `Covers`.
     pub(super) fn render_focus_handle(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let (border, ring) = (irori_ui::surface::hairline_color(cx), theme.ring);
-        let tile = layouts::focus_tile_rem(self.ui_prefs.library_focus_cover_size);
-        let now = layouts::focus_columns_near(self.frame.focus_rem, tile);
+        let list_mode = self.focus_sidebar_mode == FocusSidebarMode::List;
+        let tile = layouts::focus_tile_rem(self.focus_cover_size);
+        let density = self.density;
+        let now_cols = layouts::focus_columns_near_at(self.frame.focus_rem, tile, density);
+        let now_rem = self.frame.focus_rem;
+        let tip_key = if list_mode {
+            "library.focus.resize_list"
+        } else {
+            "library.focus.resize"
+        };
         div()
             .id("library-focus-handle")
             .debug_selector(|| "library-focus-handle".into())
@@ -477,20 +510,30 @@ impl LibraryView {
                     .bg(border)
                     .group_hover("focus-divider", move |s| s.w(px(2.)).bg(ring)),
             )
-            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
-                let columns = match e.keystroke.key.as_str() {
-                    "right" => now + 1,
-                    "left" => now.saturating_sub(1),
-                    _ => return,
-                };
-                cx.stop_propagation();
-                this.set_focus_columns(columns.clamp(1, 3), cx);
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                if list_mode {
+                    let step = match e.keystroke.key.as_str() {
+                        "right" => layouts::FOCUS_LIST_STEP_REM,
+                        "left" => -layouts::FOCUS_LIST_STEP_REM,
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    this.resize_focus_list(now_rem + step, window, cx);
+                } else {
+                    let columns = match e.keystroke.key.as_str() {
+                        "right" => now_cols + 1,
+                        "left" => now_cols.saturating_sub(1),
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    this.set_focus_columns(columns.clamp(1, 3), cx);
+                }
             }))
             .on_drag(FocusResize, |_, _, _, cx| {
                 cx.stop_propagation();
                 cx.new(|_| Empty)
             })
-            .tooltip(|window, cx| Tooltip::new(t("library.focus.resize")).build(window, cx))
+            .tooltip(move |window, cx| Tooltip::new(t(tip_key)).build(window, cx))
             .into_any_element()
     }
 
@@ -504,8 +547,15 @@ impl LibraryView {
     ) {
         let left: Pixels = event.bounds.left();
         let width = (event.event.position.x - left).max(px(0.)) / window.rem_size();
-        let tile = layouts::focus_tile_rem(self.ui_prefs.library_focus_cover_size);
-        self.set_focus_columns(layouts::focus_columns_near(width, tile), cx);
+        if self.focus_sidebar_mode == FocusSidebarMode::List {
+            self.resize_focus_list(width, window, cx);
+        } else {
+            let tile = layouts::focus_tile_rem(self.focus_cover_size);
+            self.set_focus_columns(
+                layouts::focus_columns_near_at(width, tile, self.density),
+                cx,
+            );
+        }
     }
 
     /// Follow a drag of the drawer's edge anywhere over the library body,

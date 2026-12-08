@@ -21,9 +21,21 @@ fn engines_without_a_build_here_say_where_they_run() {
         arch: "x86_64",
     };
     assert!(EngineUnavailable::no_build(&anyps5, linux).is_none());
-    // MAME is only detected: Irori downloads it nowhere.
-    let mame = crate::engine("mame").unwrap();
-    let e = EngineUnavailable::no_build(&mame, linux).unwrap();
+    // A detected-only user manifest has no managed download anywhere.
+    let detected_only = EngineManifest::parse(
+        r#"{
+            "id": "custom-detected",
+            "name": "Custom",
+            "license": "MIT",
+            "kind": "standalone",
+            "systems": ["nes"],
+            "sources": [{ "type": "path", "names": ["custom"] }],
+            "binaries": { "linux": ["custom"] },
+            "launch": { "args": ["{rom}"] }
+        }"#,
+    )
+    .unwrap();
+    let e = EngineUnavailable::no_build(&detected_only, linux).unwrap();
     assert_eq!(e.reason, Unavailable::NoBuild { hosts: Vec::new() });
 }
 
@@ -298,21 +310,26 @@ fn dreamcast_vita_and_switch_engines_follow_their_templates() {
         ["--installed-path", "PCSE00000"]
     );
     assert_eq!(
-        args_of("ryujinx", "switch", &nsp, &[]),
-        ["--fullscreen", nsp.to_str().unwrap()]
+        args_of("lichii", "switch", &nsp, &[]),
+        ["-f", "-g", nsp.to_str().unwrap()]
+    );
+    assert_eq!(
+        args_of(
+            "lichii",
+            "switch2",
+            &nsp,
+            &[("fullscreen", Value::Bool(false))]
+        ),
+        ["-g", nsp.to_str().unwrap()]
     );
 }
 
 #[test]
-fn n64_ds_and_ps1_engines_follow_their_templates() {
+fn gopher64_follows_its_option_templates() {
     let root = crate::test_root("launch-more-engines");
     let n64 = root.join("n64/Game (USA).z64");
-    let nds = root.join("nds/Game.nds");
-    let psx = root.join("psx/Game.cue");
-    for rom in [&n64, &nds, &psx] {
-        std::fs::create_dir_all(rom.parent().unwrap()).unwrap();
-        std::fs::write(rom, b"x").unwrap();
-    }
+    std::fs::create_dir_all(n64.parent().unwrap()).unwrap();
+    std::fs::write(&n64, b"x").unwrap();
     let n64s = n64.to_str().unwrap();
 
     assert_eq!(
@@ -331,52 +348,10 @@ fn n64_ds_and_ps1_engines_follow_their_templates() {
         ),
         ["--widescreen", n64s]
     );
-
-    assert_eq!(
-        args_of("mupen64plus", "n64", &n64, &[]),
-        ["--fullscreen", "--noosd", n64s]
-    );
-    assert_eq!(
-        args_of(
-            "mupen64plus",
-            "n64",
-            &n64,
-            &[
-                ("fullscreen", Value::Bool(false)),
-                ("onscreen_messages", Value::Bool(true))
-            ]
-        ),
-        ["--windowed", "--osd", n64s]
-    );
-
-    assert_eq!(args_of("m64py", "n64", &n64, &[]), [n64s]);
-
-    assert_eq!(
-        args_of("epsxe", "psx", &psx, &[]),
-        ["-nogui", "-loadbin", psx.to_str().unwrap()]
-    );
-    assert_eq!(
-        args_of("epsxe", "psx", &psx, &[("boot_logo", Value::Bool(true))]),
-        ["-nogui", "-slowboot", "-loadbin", psx.to_str().unwrap()]
-    );
 }
 
 #[test]
 fn options_of_other_hosts_add_nothing() {
-    let root = crate::test_root("launch-host-options");
-    let nds = root.join("nds/Game.nds");
-    std::fs::create_dir_all(nds.parent().unwrap()).unwrap();
-    std::fs::write(&nds, b"x").unwrap();
-    let ndss = nds.to_str().unwrap().to_string();
-    // DeSmuME's full-screen flag exists only in its Windows build; the
-    // Linux build refuses flags it doesn't know.
-    let expected: Vec<String> = if Os::current() == Os::Windows {
-        vec!["--windowed-fullscreen".into(), ndss]
-    } else {
-        vec![ndss]
-    };
-    assert_eq!(args_of("desmume", "nds", &nds, &[]), expected);
-
     // Neither branch of a condition on an option that doesn't apply.
     let template: Vec<Arg> = serde_json::from_str(
         r#"[{"if": "x", "args": ["--on"]}, {"unless": "x", "args": ["--off"]}, "{rom}"]"#,

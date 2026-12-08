@@ -18,21 +18,17 @@
 //!   through `osascript` (`get volume settings`). macOS has no per-program
 //!   volume, so the game's can't be changed there ([`PER_GAME`]).
 //!
-//! The overlay, and Big Picture outside a game
-//! ([`Backend::set_system_audio_output`]), also switch the sound output
-//! ([`Backend::audio_outputs`], [`Backend::set_audio_output`]): `pactl set-default-sink` on Linux, moving
-//! the game's streams along (PipeWire leaves a stream on the output it
-//! started on when that was chosen for it); Core Audio's default output
-//! device on macOS; and on Windows the policy configuration COM object
-//! Windows' own sound settings use (`IPolicyConfig`, which Microsoft doesn't
-//! document but every output switcher relies on), for every role.
+//! The overlay, and Big Picture outside a game ([`Backend::set_system_audio_output`]),
+//! also switch the sound output ([`Backend::audio_outputs`], [`Backend::set_audio_output`]):
+//! `pactl set-default-sink` on Linux, moving the game's streams along (PipeWire leaves a stream
+//! on the output it started on when that was chosen for it); Core Audio's default output device
+//! on macOS; and on Windows the policy configuration COM object Windows' own sound settings use
+//! (`IPolicyConfig`, which Microsoft doesn't document but every output switcher relies on), for every role.
 //!
-//! The default microphone is read, muted and switched the same ways
-//! ([`GameAudio::microphone`], [`Backend::audio_inputs`],
-//! [`Backend::set_audio_input`]): `pactl`'s default source (monitors of the
-//! outputs left out) on Linux, Core Audio's default input device on macOS
-//! (its level through `osascript`), and the default capture endpoint on
-//! Windows.
+//! The default microphone is read, muted and switched the same ways ([`GameAudio::microphone`],
+//! [`Backend::audio_inputs`], [`Backend::set_audio_input`]): `pactl`'s default source (monitors of
+//! the outputs left out) on Linux, Core Audio's default input device on macOS (its level through
+//! `osascript`), and the default capture endpoint on Windows.
 
 use std::collections::{HashMap, HashSet};
 
@@ -42,6 +38,8 @@ use serde_json::Value;
 
 use crate::Backend;
 use crate::follow::Proc;
+
+pub mod sfx;
 
 #[cfg(target_os = "linux")]
 #[path = "linux.rs"]

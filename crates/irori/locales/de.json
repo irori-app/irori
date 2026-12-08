@@ -299,6 +299,7 @@
   "shell.palette.latest_crash_report_keywords": "crash absturz bericht log panic bug",
   "shell.notice.manage_rollback": "Verwalten / Zurücksetzen",
   "shell.nav.pinned": "Angeheftet",
+  "shell.nav.hide_recent": "Zuletzt gespielte ausblenden",
   "shell.palette.group.live": "Läuft",
   "shell.palette.group.current_game": "Dieses Spiel",
   "shell.palette.group.recent": "Zuletzt gespielt",

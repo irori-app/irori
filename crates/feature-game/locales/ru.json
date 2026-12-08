@@ -1040,7 +1040,6 @@
   "game.kpi.unrated": "Без оценки",
   "game.left_off.edit_short": "Редактировать заметку",
   "game.links.edit_short": "Изменить",
-  "game.media.all_shots": "Все {count}",
   "game.media.fullscreen": "На весь экран",
   "game.timeline.write_journal_note": "Написать заметку в дневник",
   "game.uninstall.remove_user_data": "Также удалить сохранения, моды и пакеты текстур порта",
@@ -1152,5 +1151,8 @@
   "game.mods.workshop.unsubscribed_notice": "Подписка на {name} отменена.",
   "game.mods.workshop.unsubscribe_failed": "Не удалось отписаться от объекта мастерской",
   "game.action.read_only": "Только чтение",
-  "game.info.play_count": "Запусков"
+  "game.info.play_count": "Запусков",
+  "game.focus.hide_trailer": "Скрыть трейлер",
+  "game.focus.on_this_pc": "На этом ПК",
+  "game.focus.watch_trailer": "Смотреть трейлер"
 }

@@ -85,7 +85,7 @@ pub(super) fn changelog_excerpt(text: &str, budget: usize) -> (&str, bool) {
 }
 
 impl GamePage {
-    pub(super) fn tabs(&self, cx: &App) -> Vec<(InfoTab, SharedString)> {
+    pub(crate) fn tabs(&self, cx: &App) -> Vec<(InfoTab, SharedString)> {
         let mut tabs = vec![(InfoTab::About, t("game.info.tab_about"))];
         if let Some(list) = self.achievements.ready().filter(|a| !a.is_empty()) {
             let unlocked = list.iter().filter(|a| a.is_unlocked()).count();
@@ -167,6 +167,9 @@ impl GamePage {
             InfoTab::Extras => self.render_extras(game, window, cx),
             InfoTab::Mods => self.render_mods(game, window, cx),
         };
+        if self.panel == Some(irori_ui::hooks::GamePanel::Focus) {
+            return self.render_focus_body(game, bar.into_any_element(), content, window, cx);
+        }
         let left_off = self.render_left_off_callout(game, cx);
         let media = self.render_media_card(window, cx);
         let install_setup =
@@ -175,7 +178,7 @@ impl GamePage {
         let copies = self.render_copies(cx);
         let possible = self.render_possible_copies(cx);
         let timeline = self.render_timeline(window, cx);
-        let related = self.render_related(game, cx);
+        let related = self.render_related(game, window, cx);
         let page = self
             .page_rem(window)
             .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);

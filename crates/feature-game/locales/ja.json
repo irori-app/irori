@@ -1040,7 +1040,6 @@
   "game.kpi.unrated": "未評価",
   "game.left_off.edit_short": "メモを編集",
   "game.links.edit_short": "編集",
-  "game.media.all_shots": "すべて ({count})",
   "game.media.fullscreen": "フルスクリーン",
   "game.timeline.write_journal_note": "日誌メモを書く",
   "game.uninstall.remove_user_data": "ポートのセーブデータ、MOD、テクスチャパックも削除する",
@@ -1152,5 +1151,8 @@
   "game.mods.workshop.unsubscribed_notice": "{name} のサブスクライブを解除しました。",
   "game.mods.workshop.unsubscribe_failed": "ワークショップ項目のサブスクライブを解除できませんでした",
   "game.action.read_only": "読み取り専用",
-  "game.info.play_count": "プレイ回数"
+  "game.info.play_count": "プレイ回数",
+  "game.focus.hide_trailer": "トレーラーを隠す",
+  "game.focus.on_this_pc": "このPC",
+  "game.focus.watch_trailer": "トレーラーを見る"
 }

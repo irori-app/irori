@@ -23,6 +23,8 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Task, Window, div, point, px, rems,
 };
 use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner};
+use irori_extras::wiki::WikiInfo;
+use irori_services::audio::sfx::{ShuffleSfx, stop_shuffle_sfx};
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{ArtBackdrop, GameCover};
 use irori_ui::i18n::{t, t_args};
@@ -32,12 +34,16 @@ use irori_ui::{Route, backend, models, navigate};
 use super::dialog_width;
 use crate::compat_badges::{CompatBadge, render_cover_pill};
 
+mod synopsis;
+#[cfg(test)]
+use synopsis::MAX_SYNOPSIS_CHARS;
+pub(crate) use synopsis::clean_synopsis;
+
 const SHUFFLE_STEPS: usize = 14;
 const INITIAL_DELAY_MS: f64 = 55.0;
 const DELAY_GROWTH: f64 = 1.16;
 const MAX_DELAY_MS: u64 = 320;
 const MAX_TAG_PILLS: usize = 5;
-const MAX_SYNOPSIS_CHARS: usize = 205;
 
 /// Ten tag/genre-aware thematic kicker i18n keys (checked in specificity order
 /// so niche genres like Souls-like, Horror, Co-op or Retro are not drowned out
@@ -369,255 +375,6 @@ pub(crate) fn collect_tag_pills(game: &GameInfo, extra: Option<&ExtraInfo>) -> V
     out
 }
 
-/// Strip HTML, BBCode, and simple Markdown from a store description into a
-/// clean single-paragraph plain-text synopsis capped at [`MAX_SYNOPSIS_CHARS`]
-/// characters on a word boundary.
-pub(crate) fn clean_synopsis(raw: &str) -> Option<String> {
-    let without_blocks = strip_html_blocks(raw);
-    let no_html = strip_html_tags(&without_blocks);
-    let no_bb = strip_bbcode(&no_html);
-    let decoded = decode_html_entities(&no_bb);
-    let no_md = strip_simple_markdown(&decoded);
-
-    let mut collapsed = String::with_capacity(no_md.len().min(MAX_SYNOPSIS_CHARS + 32));
-    for word in no_md.split_whitespace() {
-        if !collapsed.is_empty() {
-            collapsed.push(' ');
-        }
-        collapsed.push_str(word);
-    }
-    let trimmed = collapsed.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-
-    if trimmed.chars().count() <= MAX_SYNOPSIS_CHARS {
-        return Some(trimmed.to_owned());
-    }
-
-    let mut cut_byte = trimmed.len();
-    for (count, (byte_ix, _)) in trimmed.char_indices().enumerate() {
-        if count == MAX_SYNOPSIS_CHARS {
-            cut_byte = byte_ix;
-            break;
-        }
-    }
-    let prefix = &trimmed[..cut_byte];
-    let boundary = prefix
-        .rfind(char::is_whitespace)
-        .filter(|&ix| ix > cut_byte / 2)
-        .unwrap_or(cut_byte);
-    let clipped = prefix[..boundary].trim_end_matches(|c: char| {
-        c.is_whitespace() || matches!(c, ',' | ';' | ':' | '-' | '—' | '–' | '(')
-    });
-    Some(format!("{clipped}…"))
-}
-
-fn strip_html_blocks(input: &str) -> String {
-    let lower = input.to_ascii_lowercase();
-    let mut out = String::with_capacity(input.len());
-    let mut cursor = 0;
-    while cursor < input.len() {
-        let rest_lower = &lower[cursor..];
-        let next_block = ["<script", "<style"]
-            .into_iter()
-            .filter_map(|tag| rest_lower.find(tag).map(|pos| (pos, tag)))
-            .min_by_key(|(pos, _)| *pos);
-        let Some((rel_pos, tag)) = next_block else {
-            out.push_str(&input[cursor..]);
-            break;
-        };
-        out.push_str(&input[cursor..cursor + rel_pos]);
-        let close_tag = if tag == "<script" {
-            "</script>"
-        } else {
-            "</style>"
-        };
-        let search_from = cursor + rel_pos + tag.len();
-        if let Some(close_rel) = lower[search_from..].find(close_tag) {
-            cursor = search_from + close_rel + close_tag.len();
-            out.push(' ');
-        } else {
-            break;
-        }
-    }
-    out
-}
-
-fn strip_html_tags(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut in_tag = false;
-    let mut tag_buf = String::new();
-    for ch in input.chars() {
-        if in_tag {
-            if ch == '>' {
-                let tag_name = tag_buf
-                    .trim_start_matches('/')
-                    .split(|c: char| c.is_whitespace() || c == '/')
-                    .next()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if matches!(
-                    tag_name.as_str(),
-                    "br" | "p" | "div" | "li" | "h1" | "h2" | "h3" | "h4" | "tr"
-                ) {
-                    out.push(' ');
-                }
-                tag_buf.clear();
-                in_tag = false;
-            } else if tag_buf.len() < 32 {
-                tag_buf.push(ch);
-            }
-        } else if ch == '<' {
-            in_tag = true;
-            tag_buf.clear();
-        } else {
-            out.push(ch);
-        }
-    }
-    if in_tag {
-        // Unclosed `<` (e.g. "score < 50"): keep literal text.
-        out.push('<');
-        out.push_str(&tag_buf);
-    }
-    out
-}
-
-fn strip_bbcode(input: &str) -> String {
-    const BBCODE_TAGS: &[&str] = &[
-        "b", "i", "u", "s", "strike", "h1", "h2", "h3", "url", "img", "list", "olist", "*",
-        "quote", "code", "spoiler", "noparse", "hr", "table", "tr", "th", "td",
-    ];
-    let mut out = String::with_capacity(input.len());
-    let mut chars = input.char_indices().peekable();
-    while let Some((ix, ch)) = chars.next() {
-        if ch == '['
-            && let Some(end_rel) = input[ix + 1..].find(']')
-        {
-            let inner = &input[ix + 1..ix + 1 + end_rel];
-            let name = inner
-                .trim_start_matches('/')
-                .split('=')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase();
-            if BBCODE_TAGS.contains(&name.as_str()) {
-                if matches!(name.as_str(), "h1" | "h2" | "h3" | "*" | "hr" | "list") {
-                    out.push(' ');
-                }
-                let target = ix + 1 + end_rel;
-                while let Some(&(next_ix, _)) = chars.peek() {
-                    chars.next();
-                    if next_ix >= target {
-                        break;
-                    }
-                }
-                continue;
-            }
-        }
-        out.push(ch);
-    }
-    out
-}
-
-fn decode_html_entities(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut cursor = 0;
-    while let Some(rel) = input[cursor..].find('&') {
-        let amp = cursor + rel;
-        out.push_str(&input[cursor..amp]);
-        if let Some(semi_rel) = input[amp + 1..].find(';')
-            && semi_rel <= 12
-        {
-            let entity = &input[amp + 1..amp + 1 + semi_rel];
-            if let Some(decoded) = decode_entity(entity) {
-                out.push_str(&decoded);
-                cursor = amp + 1 + semi_rel + 1;
-                continue;
-            }
-        }
-        out.push('&');
-        cursor = amp + 1;
-    }
-    out.push_str(&input[cursor..]);
-    out
-}
-
-fn decode_entity(entity: &str) -> Option<String> {
-    match entity {
-        "amp" => Some("&".into()),
-        "lt" => Some("<".into()),
-        "gt" => Some(">".into()),
-        "quot" => Some("\"".into()),
-        "apos" => Some("'".into()),
-        "nbsp" => Some(" ".into()),
-        "mdash" => Some("—".into()),
-        "ndash" => Some("–".into()),
-        "hellip" => Some("…".into()),
-        "lsquo" | "rsquo" => Some("'".into()),
-        "ldquo" | "rdquo" => Some("\"".into()),
-        "trade" => Some("™".into()),
-        "reg" => Some("®".into()),
-        "copy" => Some("©".into()),
-        _ if entity.starts_with("#x") || entity.starts_with("#X") => {
-            u32::from_str_radix(&entity[2..], 16)
-                .ok()
-                .and_then(char::from_u32)
-                .map(|c| c.to_string())
-        }
-        _ if entity.starts_with('#') => entity[1..]
-            .parse::<u32>()
-            .ok()
-            .and_then(char::from_u32)
-            .map(|c| c.to_string()),
-        _ => None,
-    }
-}
-
-fn strip_simple_markdown(input: &str) -> String {
-    // Turn Markdown links `[label](url)` into `label`.
-    let mut linked = String::with_capacity(input.len());
-    let mut cursor = 0;
-    while cursor < input.len() {
-        let rest = &input[cursor..];
-        let Some(open_rel) = rest.find('[') else {
-            linked.push_str(rest);
-            break;
-        };
-        let open = cursor + open_rel;
-        linked.push_str(&input[cursor..open]);
-        if let Some(mid_rel) = input[open + 1..].find("](") {
-            let mid = open + 1 + mid_rel;
-            if let Some(close_rel) = input[mid + 2..].find(')') {
-                let label = &input[open + 1..mid];
-                let url = &input[mid + 2..mid + 2 + close_rel];
-                if !url.contains(char::is_whitespace) {
-                    linked.push_str(label);
-                    cursor = mid + 2 + close_rel + 1;
-                    continue;
-                }
-            }
-        }
-        linked.push('[');
-        cursor = open + 1;
-    }
-
-    let mut out = String::with_capacity(linked.len());
-    for line in linked.lines() {
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        let cleaned_line = line
-            .trim_start()
-            .trim_start_matches('#')
-            .trim_start_matches(['-', '*', '>'])
-            .trim_start();
-        out.push_str(cleaned_line);
-    }
-    out.replace("**", "").replace("__", "").replace('`', "")
-}
-
 /// First available raw description for `winner`, preferring concise store
 /// summaries when loaded.
 fn raw_synopsis<'a>(winner: &'a GameInfo, extra: Option<&'a ExtraInfo>) -> Option<&'a str> {
@@ -644,6 +401,49 @@ fn raw_synopsis<'a>(winner: &'a GameInfo, extra: Option<&'a ExtraInfo>) -> Optio
         })
 }
 
+fn wiki_critic_score(wiki: &WikiInfo) -> Option<u8> {
+    let pcgw = wiki.pcgamingwiki.as_ref()?;
+    [
+        &pcgw.metacritic.score,
+        &pcgw.opencritic.score,
+        &pcgw.igdb.score,
+    ]
+    .into_iter()
+    .find_map(|raw| {
+        raw.trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|&n| (1..=100).contains(&n))
+    })
+}
+
+fn wiki_hltb_hours(wiki: &WikiInfo) -> Option<u32> {
+    let hltb = wiki.howlongtobeat.as_ref()?;
+    if hltb.main_story > 0 {
+        Some(hltb.main_story)
+    } else if hltb.main_extra > 0 {
+        Some(hltb.main_extra)
+    } else {
+        None
+    }
+}
+
+fn wiki_year(wiki: &WikiInfo) -> Option<String> {
+    if let Some(y) = wiki
+        .howlongtobeat
+        .as_ref()
+        .and_then(|h| h.release_year)
+        .filter(|&y| (1970..=2100).contains(&y))
+    {
+        return Some(y.to_string());
+    }
+    wiki.pcgamingwiki
+        .as_ref()?
+        .release_dates
+        .iter()
+        .find_map(|entry| extract_year(entry))
+}
+
 struct ShuffleDialog {
     pool: Vec<Arc<GameInfo>>,
     winner: Arc<GameInfo>,
@@ -652,18 +452,28 @@ struct ShuffleDialog {
     landed_kicker: Option<&'static str>,
     spin_count: usize,
     extra: Option<ExtraInfo>,
+    wiki: Option<Arc<WikiInfo>>,
     loading_extra: bool,
     compat: Option<CompatBadge>,
+    muted: bool,
     images: Entity<LruImageCache>,
     focus: FocusHandle,
     _spin: Option<Task<()>>,
     _extra_task: Option<Task<()>>,
+    _wiki_task: Option<Task<()>>,
     _compat_task: Option<Task<()>>,
+}
+
+impl Drop for ShuffleDialog {
+    fn drop(&mut self) {
+        stop_shuffle_sfx();
+    }
 }
 
 impl ShuffleDialog {
     fn new(pool: Vec<Arc<GameInfo>>, winner: Arc<GameInfo>, cx: &mut Context<Self>) -> Self {
         let images = LruImageCache::new(24, cx);
+        let muted = !models(cx).settings.read(cx).app.ui.shuffle_sounds;
         let seed = (irori_core::util::unix_now() as usize)
             .wrapping_add(winner.title.len())
             .wrapping_add(pool.len());
@@ -675,29 +485,48 @@ impl ShuffleDialog {
             landed_kicker: None,
             spin_count: seed,
             extra: None,
+            wiki: None,
             loading_extra: false,
             compat: None,
+            muted,
             images,
             focus: cx.focus_handle(),
             _spin: None,
             _extra_task: None,
+            _wiki_task: None,
             _compat_task: None,
         };
         this.start_spin(cx);
         this
     }
 
+    fn toggle_mute(&mut self, cx: &mut Context<Self>) {
+        self.muted = !self.muted;
+        if self.muted {
+            stop_shuffle_sfx();
+        }
+        let enabled = !self.muted;
+        let b = backend(cx);
+        irori_ui::state::run_infallible(cx, async move {
+            b.settings.update_app(|s| s.ui.shuffle_sounds = enabled);
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn start_spin(&mut self, cx: &mut Context<Self>) {
         // Cancel any previous winner's background lookups immediately.
         self.extra = None;
+        self.wiki = None;
         self.loading_extra = false;
         self.compat = None;
         self.landed_kicker = None;
         self._extra_task = None;
+        self._wiki_task = None;
         self._compat_task = None;
 
-        // Kick off winner metadata + cached compat lookups while the reel spins
-        // so the showcase card is populated as soon as the cover lands.
+        // Kick off winner metadata + wiki (HLTB/scores/compat) lookups while
+        // the reel spins so the showcase card is populated as soon as it lands.
         self.load_winner_enrichment(cx);
 
         if reduce_motion(cx) || self.pool.len() <= 1 {
@@ -709,11 +538,15 @@ impl ShuffleDialog {
                 self.spin_count,
             ));
             self._spin = None;
+            if !self.muted {
+                backend(cx).play_shuffle_sfx(ShuffleSfx::Land);
+            }
             cx.notify();
             return;
         }
         self.landed = false;
         let delays = shuffle_delays_ms(SHUFFLE_STEPS);
+        let total_steps = delays.len().max(1) as f32;
         self._spin = Some(cx.spawn(async move |this, cx| {
             let mut prev = 0usize;
             for (step, ms) in delays.into_iter().enumerate() {
@@ -727,6 +560,11 @@ impl ShuffleDialog {
                         prev = ix;
                         if let Some(game) = this.pool.get(ix) {
                             this.shown = game.clone();
+                            if !this.muted {
+                                let progress = (step + 1) as f32 / total_steps;
+                                backend(cx)
+                                    .play_shuffle_sfx(ShuffleSfx::tick_for_progress(progress));
+                            }
                             cx.notify();
                         }
                     })
@@ -744,6 +582,9 @@ impl ShuffleDialog {
                     this.spin_count,
                 ));
                 this._spin = None;
+                if !this.muted {
+                    backend(cx).play_shuffle_sfx(ShuffleSfx::Land);
+                }
                 cx.notify();
             });
         }));
@@ -751,7 +592,8 @@ impl ShuffleDialog {
     }
 
     /// Load cached compatibility (disk-only, zero network) and fetch missing
-    /// store synopsis/score via `Backend::extra_info` when online. Both tasks
+    /// store synopsis/score via `Backend::extra_info` plus HLTB/scores/compat
+    /// via `Backend::wiki_info` in parallel while the reel spins. All tasks
     /// cancel automatically when dropped on close or reshuffle.
     fn load_winner_enrichment(&mut self, cx: &mut Context<Self>) {
         let winner = self.winner.clone();
@@ -773,19 +615,51 @@ impl ShuffleDialog {
             let badge = compat_job.await.ok().flatten();
             let _ = this.update(cx, |this, cx| {
                 if this.winner.id() == compat_id {
-                    this.compat = badge;
+                    if badge.is_some() {
+                        this.compat = badge;
+                    }
                     this._compat_task = None;
                     cx.notify();
                 }
             });
         }));
 
-        // Fetch `extra_info` only when synopsis (or rating/date) is missing and online.
+        if b.working_offline() {
+            return;
+        }
+
+        // Parallel PCGamingWiki / HLTB / live ProtonDB+Deck lookup so
+        // uninstalled games land with rich metadata instead of bare titles.
+        let wiki_backend = b.clone();
+        let wiki_game = winner.clone();
+        let wiki_id = target_id.clone();
+        let wiki_job = irori_ui::run(cx, async move { wiki_backend.wiki_info(&wiki_game).await });
+        self._wiki_task = Some(cx.spawn(async move |this, cx| {
+            let result = wiki_job.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.winner.id() == wiki_id {
+                    this._wiki_task = None;
+                    if let Ok(info) = result {
+                        if this.compat.is_none() {
+                            this.compat = info.steam.as_ref().and_then(CompatBadge::from_compat);
+                        }
+                        this.wiki = Some(info);
+                    }
+                    cx.notify();
+                }
+            });
+        }));
+
+        // Fetch `extra_info` when synopsis, score, year, developer, or tags are missing.
         let has_synopsis = raw_synopsis(&winner, None)
             .and_then(clean_synopsis)
             .is_some();
-        let needs_extra = !has_synopsis || winner.rating.is_none();
-        if !needs_extra || b.working_offline() {
+        let needs_extra = !has_synopsis
+            || winner.rating.is_none()
+            || winner.release_date.is_none()
+            || winner.developer.is_none()
+            || (winner.store_tags.is_empty() && winner.genres.is_empty());
+        if !needs_extra {
             return;
         }
 
@@ -910,6 +784,7 @@ impl Render for ShuffleDialog {
         let minutes = models(cx).library.read(cx).playtime_minutes(&winner_id);
 
         let extra = self.extra.as_ref();
+        let wiki = self.wiki.as_deref();
         let hero_art = if landed {
             winner.hero_art().map(str::to_owned)
         } else {
@@ -941,7 +816,8 @@ impl Render for ShuffleDialog {
                 extra
                     .and_then(|e| e.release_date.as_deref())
                     .and_then(extract_year)
-            });
+            })
+            .or_else(|| wiki.and_then(wiki_year));
         let developer = winner
             .developer
             .as_deref()
@@ -966,7 +842,8 @@ impl Render for ShuffleDialog {
 
         let score = winner
             .rating
-            .or_else(|| extra.and_then(|e| e.score.as_ref()).map(|s| s.score));
+            .or_else(|| extra.and_then(|e| e.score.as_ref()).map(|s| s.score))
+            .or_else(|| wiki.and_then(wiki_critic_score));
         let score_color = score.map(|s| {
             if s >= 75 {
                 theme.success
@@ -976,13 +853,31 @@ impl Render for ShuffleDialog {
                 muted
             }
         });
+        let hltb_hours = wiki.and_then(wiki_hltb_hours);
         let playtime_text = crate::format::playtime(minutes);
         let compat_pill = self
             .compat
             .map(|badge| render_cover_pill(badge, secondary.opacity(0.85), cx));
-        let has_stats = score.is_some() || playtime_text.is_some() || compat_pill.is_some();
+        let has_stats = score.is_some()
+            || hltb_hours.is_some()
+            || playtime_text.is_some()
+            || compat_pill.is_some();
 
-        let tag_pills = collect_tag_pills(&winner, extra);
+        let mut tag_pills = collect_tag_pills(&winner, extra);
+        if tag_pills.len() < MAX_TAG_PILLS
+            && let Some(pcgw) = wiki.and_then(|w| w.pcgamingwiki.as_ref())
+        {
+            let mut seen: HashSet<String> = tag_pills.iter().map(|s| s.to_lowercase()).collect();
+            for genre in &pcgw.genres {
+                let label = genre.trim();
+                if !label.is_empty() && seen.insert(label.to_lowercase()) {
+                    tag_pills.push(label.to_owned());
+                    if tag_pills.len() >= MAX_TAG_PILLS {
+                        break;
+                    }
+                }
+            }
+        }
         let synopsis = raw_synopsis(&winner, extra).and_then(clean_synopsis);
         let has_synopsis = synopsis.is_some();
 
@@ -1008,7 +903,7 @@ impl Render for ShuffleDialog {
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .pr_6()
+                .pr_12()
                 .gap_2p5()
                 .child(
                     h_flex()
@@ -1047,6 +942,17 @@ impl Render for ShuffleDialog {
                                     IconName::Star,
                                     color,
                                     t_args("library.shuffle.score", &[("score", &s.to_string())]),
+                                    cx,
+                                ))
+                            })
+                            .when_some(hltb_hours, |row, hours| {
+                                row.child(stat_pill(
+                                    IconName::Timer,
+                                    muted,
+                                    t_args(
+                                        "library.shuffle.hltb",
+                                        &[("hours", &hours.to_string())],
+                                    ),
                                     cx,
                                 ))
                             })
@@ -1100,7 +1006,7 @@ impl Render for ShuffleDialog {
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .pr_6()
+                .pr_12()
                 .gap_2p5()
                 .pt_2()
                 .child(
@@ -1297,15 +1203,41 @@ impl Render for ShuffleDialog {
                     .child(footer),
             )
             .child(
-                div().absolute().top_2p5().right_2p5().child(
-                    Button::new("shuffle-close")
-                        .debug_selector(|| "shuffle-close".into())
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::X)
-                        .tooltip(t("library.shuffle.close"))
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                ),
+                h_flex()
+                    .absolute()
+                    .top_2p5()
+                    .right_2p5()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Button::new("shuffle-mute")
+                            .debug_selector(|| "shuffle-mute".into())
+                            .ghost()
+                            .xsmall()
+                            .icon(if self.muted {
+                                IconName::VolumeX
+                            } else {
+                                IconName::Volume2
+                            })
+                            .tooltip(if self.muted {
+                                t("library.shuffle.unmute")
+                            } else {
+                                t("library.shuffle.mute")
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))),
+                    )
+                    .child(
+                        Button::new("shuffle-close")
+                            .debug_selector(|| "shuffle-close".into())
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::X)
+                            .tooltip(t("library.shuffle.close"))
+                            .on_click(|_, window, cx| {
+                                stop_shuffle_sfx();
+                                window.close_dialog(cx);
+                            }),
+                    ),
             )
     }
 }

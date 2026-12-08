@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "Ağı engelle",
   "settings.store_sandbox.no_home": "Ev klasörünü gizle",
   "settings.store_sandbox.reset": "Sıfırla",
-  "settings.how_it_starts.sandboxed_windows": "Sınırlı klasör izinleriyle kısıtlı irori-sandbox Windows hesabı altında çalışır."
+  "settings.how_it_starts.sandboxed_windows": "Sınırlı klasör izinleriyle kısıtlı irori-sandbox Windows hesabı altında çalışır.",
+  "settings.field.ui_sidebar_recent_games.help": "Hızlı erişim için son oynanan oyunları sol kenar çubuğunda listeler.",
+  "settings.field.ui_sidebar_recent_games.label": "Kenar çubuğunda son oyunları göster",
+  "settings.field.ui_sidebar_recent_games.tip": "Kenar çubuğunu yalnızca gezinme ve sabitlenmiş koleksiyonlar için tutmak üzere kapatın."
 }

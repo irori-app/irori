@@ -1040,7 +1040,6 @@
   "game.kpi.unrated": "Без оцінки",
   "game.left_off.edit_short": "Редагувати нотатку",
   "game.links.edit_short": "Редагувати",
-  "game.media.all_shots": "Усі {count}",
   "game.media.fullscreen": "На весь екран",
   "game.timeline.write_journal_note": "Написати нотатку в щоденник",
   "game.uninstall.remove_user_data": "Також видалити збереження, моди й набори текстур порту",
@@ -1152,5 +1151,8 @@
   "game.mods.workshop.unsubscribed_notice": "Підписку на {name} скасовано.",
   "game.mods.workshop.unsubscribe_failed": "Не вдалося відписатися від елемента майстерні",
   "game.action.read_only": "Лише для читання",
-  "game.info.play_count": "Кількість запусків"
+  "game.info.play_count": "Кількість запусків",
+  "game.focus.hide_trailer": "Приховати трейлер",
+  "game.focus.on_this_pc": "На цьому ПК",
+  "game.focus.watch_trailer": "Дивитися трейлер"
 }

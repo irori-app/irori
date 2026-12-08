@@ -5,14 +5,16 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::menu::ContextMenuExt as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Subscription, Window, div, px, rems,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div, px,
+    rems,
 };
 use irori_core::{GameId, GameInfo, Runner};
 use irori_services::CategoryRef;
@@ -152,6 +154,7 @@ impl RecentGames {
             images: LruImageCache::new(RECENT_GAMES * 2, cx),
             _subscriptions: vec![
                 cx.observe(&m.library, |_, _, cx| cx.notify()),
+                cx.observe(&m.settings, |_, _, cx| cx.notify()),
                 cx.observe(&irori_ui::art::art_store(cx), |_, _, cx| cx.notify()),
                 cx.observe(&navigator(cx), |_, _, cx| cx.notify()),
             ],
@@ -159,8 +162,21 @@ impl RecentGames {
     }
 }
 
+fn hide_recent_in_sidebar(cx: &mut App) {
+    let backend = irori_ui::backend(cx);
+    cx.background_spawn(async move {
+        backend
+            .settings
+            .update_app(|s| s.ui.sidebar_recent_games = false);
+    })
+    .detach();
+}
+
 impl Render for RecentGames {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !models(cx).settings.read(cx).app.ui.sidebar_recent_games {
+            return v_flex();
+        }
         let games = recent_games(cx);
         let current = navigator(cx).read(cx).current().clone();
         let thumb_width = irori_ui::components::physical_width(rems(2.), window);
@@ -227,12 +243,42 @@ impl Render for RecentGames {
             })
             .collect();
         v_flex().w_full().gap_0p5().when(!rows.is_empty(), |d| {
+            let hide_tip = t("shell.nav.hide_recent");
             d.child(
-                div()
-                    .px_3()
+                h_flex()
+                    .id("sidebar-recent-header")
+                    .group("sidebar-recent-hdr")
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .pl_3()
+                    .pr_1p5()
                     .pt_5()
                     .pb_2()
-                    .child(caption(t("shell.nav.recent"), cx).text_color(palette.caption)),
+                    .child(caption(t("shell.nav.recent"), cx).text_color(palette.caption))
+                    .child(
+                        div()
+                            .flex_none()
+                            .opacity(0.)
+                            .group_hover("sidebar-recent-hdr", |s| s.opacity(1.))
+                            .child(
+                                Button::new("sidebar-hide-recent")
+                                    .xsmall()
+                                    .ghost()
+                                    .rounded_full()
+                                    .icon(IconName::EyeOff)
+                                    .accessibility_label(hide_tip.clone())
+                                    .tooltip(hide_tip)
+                                    .on_click(|_, _, cx| hide_recent_in_sidebar(cx)),
+                            ),
+                    )
+                    .context_menu(|menu, _, _| {
+                        menu.item(
+                            PopupMenuItem::new(t("shell.nav.hide_recent"))
+                                .icon(Icon::new(IconName::EyeOff))
+                                .on_click(|_, _, cx| hide_recent_in_sidebar(cx)),
+                        )
+                    }),
             )
             .children(rows)
         })

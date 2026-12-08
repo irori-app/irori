@@ -434,11 +434,12 @@ impl GamePage {
             col = col.child(head(t(k), right)).child(list);
         }
         if !st.is_empty() {
-            let cnt_s = shots.len().to_string();
-            let mut all = Button::new("media-all-shots").ghost().xsmall();
-            all = all.label(t_args("game.media.all_shots", &[("count", &cnt_s)]));
-            all = all.on_click(cx.listener(|t, _, w, cx| t.open_screenshot(0, w, cx)));
-            let h = head(t("game.info.tab_screenshots"), all.into_any_element());
+            let count = div()
+                .text_xs()
+                .text_color(muted)
+                .child(shots.len().to_string())
+                .into_any_element();
+            let h = head(t("game.info.tab_screenshots"), count);
             let grid = div().w_full().grid().grid_cols(layout.shot_cols).gap_1p5();
             col = col.child(h).child(grid.children(st));
         }

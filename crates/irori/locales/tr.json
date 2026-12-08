@@ -299,6 +299,7 @@
   "shell.palette.latest_crash_report_keywords": "crash çökme rapor günlük hata bug",
   "shell.notice.manage_rollback": "Yönet / Geri al",
   "shell.nav.pinned": "Sabitlenenler",
+  "shell.nav.hide_recent": "Son oyunları gizle",
   "shell.palette.group.live": "Çalışıyor",
   "shell.palette.group.current_game": "Bu oyun",
   "shell.palette.group.recent": "Son oyunlar",

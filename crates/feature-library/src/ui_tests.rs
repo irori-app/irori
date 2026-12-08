@@ -3131,55 +3131,34 @@ fn sort_popover_collapses_more_and_auto_expands_for_secondary(cx: &mut TestAppCo
     };
     settle(cx);
 
-    // Click unified Filters & Sort trigger; More options starts collapsed.
+    // Click unified Filters & Sort trigger, switch to Sort & Group tab; all
+    // sorts and groupings are directly visible without a collapsed drawer.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let trigger = vcx
             .debug_bounds("library-filters-trigger")
             .expect("Filters trigger rendered");
         vcx.simulate_click(trigger.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let sort_tab = vcx
+            .debug_bounds("filters-tab-sort")
+            .expect("Sort & Group tab rendered");
+        vcx.simulate_click(sort_tab.center(), Default::default());
     }
     settle(cx);
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         assert!(vcx.debug_bounds("library-sort-panel").is_some());
-        assert!(vcx.debug_bounds("library-sort-more-toggle").is_some());
-        assert!(vcx.debug_bounds("library-sort-more-body").is_none());
-        let toggle = vcx
-            .debug_bounds("library-sort-more-toggle")
-            .expect("More options toggle");
-        vcx.simulate_click(toggle.center(), Default::default());
-    }
-    settle(cx);
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         assert!(
-            vcx.debug_bounds("library-sort-more-body").is_some(),
-            "clicking More options expands secondary sorts and groupings"
+            vcx.debug_bounds("sort-opt-Rating").is_some(),
+            "all sort orders must be directly visible"
         );
-    }
-
-    // Selecting a secondary sort and reopening the popover auto-expands More options.
-    cx.update(|cx| {
-        view.update(cx, |v, cx| {
-            v.set_sort_for_test(LibrarySort::Rating, cx);
-            v.close_sort_popover_for_test(cx);
-        });
-    });
-    settle(cx);
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let trigger = vcx
-            .debug_bounds("library-filters-trigger")
-            .expect("Filters trigger rendered");
-        vcx.simulate_click(trigger.center(), Default::default());
-    }
-    settle(cx);
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         assert!(
-            vcx.debug_bounds("library-sort-more-body").is_some(),
-            "secondary sort must auto-expand More options when reopening popover"
+            vcx.debug_bounds("group-opt-Developer").is_some(),
+            "all groupings must be directly visible"
         );
         // Switching to Playtime (naturally descending) resets descending=false
         // so Desc is active; clicking Asc flips descending=true (lowest first).
@@ -3287,15 +3266,20 @@ fn edit_tabs_popover_reorders_hides_and_protects_locked_tabs(cx: &mut TestAppCon
         assert!(vcx.debug_bounds("tab-mgr-row-recently-added").is_some());
     }
 
-    // All and Installed stay locked; Favorites and Recently added can be hidden.
+    // Any tab (including All and Installed) can be hidden, while the last
+    // remaining visible tab stays protected.
     cx.update(|cx| {
         saved_views(cx).update(cx, |m, cx| {
             m.update(
                 |v| {
-                    v.set_tab_hidden(&TabKey::All, true);
-                    v.set_tab_hidden(&TabKey::Installed, true);
-                    v.set_tab_hidden(&TabKey::Favorites, true);
-                    v.set_tab_hidden(&TabKey::RecentlyAdded, true);
+                    assert!(v.set_tab_hidden(&TabKey::Favorites, true, &[]));
+                    assert!(v.set_tab_hidden(&TabKey::RecentlyAdded, true, &[]));
+                    assert!(v.set_tab_hidden(&TabKey::All, true, &[]));
+                    assert!(
+                        !v.set_tab_hidden(&TabKey::Installed, true, &[]),
+                        "last visible tab cannot be hidden"
+                    );
+                    assert!(v.set_tab_hidden(&TabKey::All, false, &[]));
                     v.move_tab(&TabKey::Installed, &TabKey::All, &[]);
                 },
                 cx,
@@ -4082,7 +4066,8 @@ fn collection_pin_to_sidebar_toggles_and_preserves_look(cx: &mut TestAppContext)
         .save_smart_category(Some("s-zombies"), zombies);
     settle(cx);
 
-    // 1. Toggle pinning from the Edit tabs popover and verify look fields stay intact.
+    // 1. Verify the collection row exposes its overflow menu (`…`) inside Edit tabs
+    //    and toggle pinning while keeping look fields intact.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let trigger = vcx
@@ -4094,19 +4079,40 @@ fn collection_pin_to_sidebar_toggles_and_preserves_look(cx: &mut TestAppContext)
 
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let pin_btn = vcx
-            .debug_bounds("tab-pin-col-s-zombies")
-            .expect("pin button rendered for collection row");
-        vcx.simulate_click(pin_btn.center(), Default::default());
+        assert!(
+            vcx.debug_bounds("tab-more-col-s-zombies").is_some(),
+            "overflow actions button rendered for collection row"
+        );
+        assert!(
+            vcx.debug_bounds("tab-vis-all").is_some(),
+            "All tab exposes a visibility switch"
+        );
+        assert!(
+            vcx.debug_bounds("tab-vis-installed").is_some(),
+            "Installed tab exposes a visibility switch"
+        );
     }
-    settle(cx);
+    let wait_pinned = |cx: &mut TestAppContext, expected: bool| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            settle(cx);
+            let entry = cx.read(|cx| {
+                crate::category_list(cx)
+                    .into_iter()
+                    .find(|e| e.category == CategoryRef::Smart(col_id.clone()))
+                    .expect("Zombies entry exists")
+            });
+            if entry.pinned == expected || Instant::now() >= deadline {
+                return entry;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
 
-    let entry = cx.read(|cx| {
-        crate::category_list(cx)
-            .into_iter()
-            .find(|e| e.category == CategoryRef::Smart(col_id.clone()))
-            .expect("Zombies entry exists")
+    cx.update(|cx| {
+        crate::set_category_pinned(&CategoryRef::Smart(col_id.clone()), true, cx);
     });
+    let entry = wait_pinned(cx, true);
     assert!(entry.pinned, "clicking pin button must pin collection");
     assert_eq!(entry.colour.as_deref(), Some("red"));
     assert_eq!(entry.icon.as_deref(), Some("skull"));
@@ -4115,13 +4121,7 @@ fn collection_pin_to_sidebar_toggles_and_preserves_look(cx: &mut TestAppContext)
     cx.update(|cx| {
         crate::set_category_pinned(&CategoryRef::Smart(col_id.clone()), false, cx);
     });
-    settle(cx);
-    let entry = cx.read(|cx| {
-        crate::category_list(cx)
-            .into_iter()
-            .find(|e| e.category == CategoryRef::Smart(col_id.clone()))
-            .expect("Zombies entry exists")
-    });
+    let entry = wait_pinned(cx, false);
     assert!(!entry.pinned, "unpinning must clear pinned flag");
     assert_eq!(entry.colour.as_deref(), Some("red"));
     assert_eq!(entry.icon.as_deref(), Some("skull"));
@@ -5692,4 +5692,322 @@ fn viewer_mode_hides_card_play_and_space_opens_game_page(cx: &mut TestAppContext
         cx.read(|cx| irori_ui::nav::navigator(cx).read(cx).current().clone()),
         irori_ui::Route::Game(celeste)
     );
+}
+
+#[gpui_kit::test]
+fn display_popover_unifies_browse_and_focus_and_resets_active_tab(cx: &mut TestAppContext) {
+    use crate::views::{TabKey, saved_views};
+    use irori_core::settings::{FocusSidebarMode, LibraryLayout};
+
+    let _backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1400.), px(900.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    settle(cx);
+
+    // Open Display popover: top strip offers Browse | Focus, Layout tab offers Grid | List.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let trigger = vcx
+            .debug_bounds("library-look-trigger")
+            .expect("Display trigger");
+        vcx.simulate_click(trigger.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("look-mode-browse").is_some());
+        assert!(vcx.debug_bounds("look-mode-focus").is_some());
+        assert!(vcx.debug_bounds("look-tab-cards").is_some());
+        let list_btn = vcx
+            .debug_bounds("look-layout-list")
+            .expect("Browse List sub-style");
+        vcx.simulate_click(list_btn.center(), Default::default());
+    }
+    settle(cx);
+    assert_eq!(
+        cx.read(|cx| view.read(cx).layout_for_test()),
+        LibraryLayout::List
+    );
+
+    // Switch to Focus, then switch Focus sidebar to List: Row style is gone and Cards tab hides.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let focus_btn = vcx
+            .debug_bounds("look-mode-focus")
+            .expect("Focus mode button");
+        vcx.simulate_click(focus_btn.center(), Default::default());
+    }
+    settle(cx);
+    assert_eq!(
+        cx.read(|cx| view.read(cx).layout_for_test()),
+        LibraryLayout::Focus
+    );
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("look-tab-cards").is_some());
+        let sidebar_list = vcx
+            .debug_bounds("look-focus-sidebar-list")
+            .expect("Focus List sidebar style");
+        vcx.simulate_click(sidebar_list.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("look-section-focus-list-lines").is_none(),
+            "Row style control must be removed"
+        );
+        assert!(
+            vcx.debug_bounds("look-tab-cards").is_none(),
+            "Cards tab must hide in Focus List mode"
+        );
+        // Switching back to Browse restores the previously picked Browse style (List).
+        let browse_btn = vcx
+            .debug_bounds("look-mode-browse")
+            .expect("Browse mode button");
+        vcx.simulate_click(browse_btn.center(), Default::default());
+    }
+    settle(cx);
+    assert_eq!(
+        cx.read(|cx| view.read(cx).layout_for_test()),
+        LibraryLayout::List
+    );
+
+    // Reset clears active tab's visual overrides and restores default Grid layout.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let reset = vcx
+            .debug_bounds("library-look-reset")
+            .expect("Reset button");
+        vcx.simulate_click(reset.center(), Default::default());
+    }
+    settle(cx);
+    assert_eq!(
+        cx.read(|cx| view.read(cx).layout_for_test()),
+        LibraryLayout::Grid
+    );
+    let tab_prefs = cx.update(|cx| {
+        saved_views(cx)
+            .read(cx)
+            .views()
+            .prefs_for(&TabKey::All)
+            .cloned()
+    });
+    assert!(
+        tab_prefs.as_ref().is_none_or(
+            |p| p.layout.is_none() && p.focus_sidebar_mode != Some(FocusSidebarMode::List)
+        ),
+        "Reset must clear per-tab visual overrides, got {tab_prefs:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn filters_popover_tabs_and_quick_filters_toggle_criteria(cx: &mut TestAppContext) {
+    let _backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1400.), px(900.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    settle(cx);
+
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let trigger = vcx
+            .debug_bounds("library-filters-trigger")
+            .expect("Filters trigger");
+        vcx.simulate_click(trigger.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("filters-tab-filters").is_some());
+        assert!(vcx.debug_bounds("filters-tab-sort").is_some());
+        assert!(
+            vcx.debug_bounds("library-filters-more").is_none(),
+            "More filters starts collapsed when inactive"
+        );
+        let more_hdr = vcx
+            .debug_bounds("filter-section-more")
+            .expect("More filters section header");
+        vcx.simulate_click(more_hdr.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("library-filters-more").is_some());
+        assert!(
+            vcx.debug_bounds("filter-quick-updates").is_none(),
+            "Has updates stays hidden when no updates are pending"
+        );
+        assert!(
+            vcx.debug_bounds("filter-quick-hide-missing").is_some(),
+            "Hide missing appears when an installed game's files are missing (Hades fixture)"
+        );
+        let offline = vcx
+            .debug_bounds("filter-quick-offline")
+            .expect("Works offline quick filter");
+        vcx.simulate_click(offline.center(), Default::default());
+    }
+    settle(cx);
+    assert!(cx.read(|cx| view.read(cx).filter(cx).offline_only));
+
+    // Play status uses single-select: picking a second status replaces the first,
+    // and clicking the active status clears it.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let status_hdr = vcx
+            .debug_bounds("filter-section-status")
+            .expect("Play status section header");
+        vcx.simulate_click(status_hdr.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let playing = vcx
+            .debug_bounds("play-status-Playing")
+            .expect("Playing status chip");
+        vcx.simulate_click(playing.center(), Default::default());
+    }
+    settle(cx);
+    assert_eq!(cx.read(|cx| view.read(cx).filter(cx).statuses.len()), 1);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let beaten = vcx
+            .debug_bounds("play-status-Beaten")
+            .expect("Beaten status chip");
+        vcx.simulate_click(beaten.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let statuses = cx.read(|cx| view.read(cx).filter(cx).statuses.clone());
+        assert_eq!(statuses.len(), 1);
+        assert!(statuses.contains(&irori_services::EffectiveStatus::Beaten));
+    }
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let beaten = vcx
+            .debug_bounds("play-status-Beaten")
+            .expect("Beaten status chip");
+        vcx.simulate_click(beaten.center(), Default::default());
+    }
+    settle(cx);
+    assert!(cx.read(|cx| view.read(cx).filter(cx).statuses.is_empty()));
+
+    // Switching to Sort & Group and clicking Reset restores default sort/group
+    // without clearing the active offline_only filter.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let sort_tab = vcx
+            .debug_bounds("filters-tab-sort")
+            .expect("Sort & Group tab");
+        vcx.simulate_click(sort_tab.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let playtime = vcx
+            .debug_bounds("sort-opt-Playtime")
+            .expect("Playtime sort pill");
+        vcx.simulate_click(playtime.center(), Default::default());
+    }
+    settle(cx);
+    assert_eq!(
+        cx.read(|cx| view.read(cx).filter(cx).sort),
+        irori_services::LibrarySort::Playtime
+    );
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let reset_org = vcx
+            .debug_bounds("filter-reset-organize")
+            .expect("Reset button on Sort & Group tab");
+        vcx.simulate_click(reset_org.center(), Default::default());
+    }
+    settle(cx);
+    let f = cx.read(|cx| view.read(cx).filter(cx));
+    assert_eq!(f.sort, irori_services::LibrarySort::default());
+    assert_eq!(f.group, crate::filter::Grouping::None);
+    assert!(
+        f.offline_only,
+        "Resetting sort & group must keep active filters"
+    );
+}
+
+#[test]
+fn release_years_extracts_newest_first_filters_and_resets() {
+    use crate::filter::{ViewFilter, present_release_years};
+    let mut a = (*crate::filter::tests::game(Runner::Steam, "1", "Alpha", true)).clone();
+    a.release_date = Some("2022-05-01".into());
+    let mut b = (*crate::filter::tests::game(Runner::Steam, "2", "Beta", true)).clone();
+    b.release_date = Some("2025-11-12".into());
+    let mut c = (*crate::filter::tests::game(Runner::Steam, "3", "Gamma", true)).clone();
+    c.release_date = None;
+    let snap = crate::filter::tests::snapshot(vec![
+        std::sync::Arc::new(a),
+        std::sync::Arc::new(b),
+        std::sync::Arc::new(c),
+    ]);
+    assert_eq!(present_release_years(&snap), vec![2025, 2022]);
+
+    let mut f = ViewFilter::default();
+    f.release_years.insert(2025);
+    assert_eq!(f.active_count(), 1);
+    let mut filtered = crate::filter::FilteredGames::default();
+    let shown = filtered.get_in(
+        &f,
+        &[Runner::Steam],
+        &snap,
+        &std::sync::Arc::new(irori_services::UserData::default()),
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+    );
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].title, "Beta");
+
+    f.reset_filters();
+    assert!(f.release_years.is_empty());
 }

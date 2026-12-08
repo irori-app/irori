@@ -1040,7 +1040,6 @@
   "game.kpi.unrated": "Neevaluat",
   "game.left_off.edit_short": "Editează nota",
   "game.links.edit_short": "Editează",
-  "game.media.all_shots": "Toate {count}",
   "game.media.fullscreen": "Ecran complet",
   "game.timeline.write_journal_note": "Scrie o notă în jurnal",
   "game.uninstall.remove_user_data": "Șterge și salvările, modurile și pachetele de texturi ale portării",
@@ -1152,5 +1151,8 @@
   "game.mods.workshop.unsubscribed_notice": "Dezabonat de la {name}.",
   "game.mods.workshop.unsubscribe_failed": "Nu s-a putut dezabona de la elementul Workshop",
   "game.action.read_only": "Doar citire",
-  "game.info.play_count": "Număr de sesiuni"
+  "game.info.play_count": "Număr de sesiuni",
+  "game.focus.hide_trailer": "Ascunde trailerul",
+  "game.focus.on_this_pc": "Pe acest PC",
+  "game.focus.watch_trailer": "Urmărește trailerul"
 }

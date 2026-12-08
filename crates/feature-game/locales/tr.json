@@ -1040,7 +1040,6 @@
   "game.kpi.unrated": "Puansız",
   "game.left_off.edit_short": "Notu düzenle",
   "game.links.edit_short": "Düzenle",
-  "game.media.all_shots": "Tümü ({count})",
   "game.media.fullscreen": "Tam ekran",
   "game.timeline.write_journal_note": "Günlük notu yaz",
   "game.uninstall.remove_user_data": "Port kayıtlarını, modları ve doku paketlerini de sil",
@@ -1152,5 +1151,8 @@
   "game.mods.workshop.unsubscribed_notice": "{name} aboneliğinden çıkıldı.",
   "game.mods.workshop.unsubscribe_failed": "Atölye öğesi aboneliğinden çıkılamadı",
   "game.action.read_only": "Salt okunur",
-  "game.info.play_count": "Oynama sayısı"
+  "game.info.play_count": "Oynama sayısı",
+  "game.focus.hide_trailer": "Fragmanı gizle",
+  "game.focus.on_this_pc": "Bu bilgisayarda",
+  "game.focus.watch_trailer": "Fragmanı izle"
 }

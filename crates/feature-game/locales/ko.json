@@ -1040,7 +1040,6 @@
   "game.kpi.unrated": "평점 없음",
   "game.left_off.edit_short": "메모 편집",
   "game.links.edit_short": "편집",
-  "game.media.all_shots": "전체 {count}",
   "game.media.fullscreen": "전체 화면",
   "game.timeline.write_journal_note": "일지 메모 작성",
   "game.uninstall.remove_user_data": "포트 저장 데이터, 모드 및 텍스처 팩도 함께 삭제",
@@ -1152,5 +1151,8 @@
   "game.mods.workshop.unsubscribed_notice": "{name} 구독이 취소되었습니다.",
   "game.mods.workshop.unsubscribe_failed": "창작마당 항목 구독을 취소할 수 없습니다",
   "game.action.read_only": "읽기 전용",
-  "game.info.play_count": "플레이 횟수"
+  "game.info.play_count": "플레이 횟수",
+  "game.focus.hide_trailer": "트레일러 숨기기",
+  "game.focus.on_this_pc": "이 PC에서",
+  "game.focus.watch_trailer": "트레일러 보기"
 }
