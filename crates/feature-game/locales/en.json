@@ -1179,5 +1179,10 @@
   "game.news.collapse": "Collapse",
   "game.news.read_more": "Read more",
   "game.mods.browse_store": "Browse Mod Store",
-  "game.info.account_auto": "Automatic (store default)"
+  "game.info.account_auto": "Automatic (store default)",
+  "game.steam_bottle.cta_hint": "This Steam game ships a Windows build only. Set up a Windows Steam bottle to install and play it on macOS.",
+  "game.steam_bottle.cta_button": "Set up Windows Steam bottle",
+  "game.hero.install_in_bottle": "Install in Windows bottle",
+  "game.hero.install_in_bottle.tip": "Install the Windows version inside your macOS Steam bottle instead of native macOS Steam.",
+  "game.menu.install_in_bottle": "Install in Windows bottle"
 }

@@ -592,6 +592,81 @@ impl WebDownloadPrefs {
     }
 }
 
+/// Which macOS Windows compatibility container holds the Windows Steam client
+/// (`iroriMacSteamBottle.kind`). Irori-only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MacSteamBottleKind {
+    #[serde(alias = "crossover")]
+    CrossOver,
+    Whisky,
+    #[default]
+    Managed,
+    Custom,
+}
+
+impl MacSteamBottleKind {
+    /// Human-readable label for the bottle kind.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::CrossOver => "CrossOver",
+            Self::Whisky => "Whisky",
+            Self::Managed => "Irori managed",
+            Self::Custom => "Custom",
+        }
+    }
+}
+
+/// Configured macOS Windows Steam bottle (`iroriMacSteamBottle`). Irori-only.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MacSteamBottleConfig {
+    pub kind: MacSteamBottleKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottle_name: Option<String>,
+    pub prefix_path: std::path::PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wine_bin: Option<std::path::PathBuf>,
+    pub enabled: bool,
+}
+
+impl MacSteamBottleConfig {
+    /// Whether the bottle is enabled and points at a non-empty prefix path.
+    pub fn is_active(&self) -> bool {
+        self.enabled && !self.prefix_path.as_os_str().is_empty()
+    }
+
+    /// `prefix_path` with a leading `~` expanded.
+    pub fn expanded_prefix_path(&self) -> std::path::PathBuf {
+        crate::paths::expand_home(&self.prefix_path.to_string_lossy())
+    }
+
+    /// `wine_bin` with a leading `~` expanded, when configured and non-empty.
+    pub fn expanded_wine_bin(&self) -> Option<std::path::PathBuf> {
+        let bin = self.wine_bin.as_ref()?;
+        let text = bin.to_string_lossy();
+        let trimmed = text.trim();
+        (!trimmed.is_empty()).then(|| crate::paths::expand_home(trimmed))
+    }
+
+    /// Short display name for UI badges and selectors.
+    pub fn display_label(&self) -> String {
+        if let Some(name) = self
+            .bottle_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+        {
+            return name.to_string();
+        }
+        self.prefix_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| self.kind.label().to_string())
+    }
+}
+
 /// Pure folder resolution helper for [`WebDownloadPrefs::resolved_default_folder`].
 pub(crate) fn resolve_web_download_folder_with(
     configured: &str,

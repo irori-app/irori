@@ -132,29 +132,36 @@ fn installed_for(
     host: HostPlatform,
 ) -> GameInfo {
     let native = host.native();
-    let installed_platform = if native == InstallPlatform::Linux && app.windows_build {
-        InstallPlatform::Windows
-    } else {
-        native
-    };
+    let installed_platform =
+        if app.in_bottle || (native == InstallPlatform::Linux && app.windows_build) {
+            InstallPlatform::Windows
+        } else {
+            native
+        };
     let store = store_platforms(remote);
-    let mut platforms = store.map(platforms_list).unwrap_or_default();
+    let mut platforms = if app.in_bottle {
+        vec![InstallPlatform::Windows]
+    } else {
+        store.map(platforms_list).unwrap_or_default()
+    };
     if !platforms.contains(&installed_platform) {
         platforms.push(installed_platform);
     }
     // On Linux, a build Steam runs through Proton is a Windows build even when
     // the store also ships a native Linux version (e.g. user forced Proton):
     // ReShade, OptiScaler and platform labels all inspect this build.
-    let is_linux_native = if native == InstallPlatform::Linux {
-        !app.windows_build
-    } else {
-        store.is_some_and(|p| p.linux)
-    };
-    let is_mac_native = if native == InstallPlatform::Mac {
-        true
-    } else {
-        store.is_some_and(|p| p.mac)
-    };
+    let is_linux_native = !app.in_bottle
+        && if native == InstallPlatform::Linux {
+            !app.windows_build
+        } else {
+            store.is_some_and(|p| p.linux)
+        };
+    let is_mac_native = !app.in_bottle
+        && if native == InstallPlatform::Mac {
+            true
+        } else {
+            store.is_some_and(|p| p.mac)
+        };
     let base = base(&app.app_id, &app.name, Art::of(&app.app_id, local, remote));
     GameInfo {
         is_linux_native,
@@ -292,6 +299,16 @@ pub(crate) fn extra_info(id: &str, details: &AppDetails) -> ExtraInfo {
         metacritic: score.as_ref().map(|s| s.score),
         ..Default::default()
     };
+    let mut supported_platforms = Vec::new();
+    if details.platforms.windows {
+        supported_platforms.push(InstallPlatform::Windows);
+    }
+    if details.platforms.mac {
+        supported_platforms.push(InstallPlatform::Mac);
+    }
+    if details.platforms.linux {
+        supported_platforms.push(InstallPlatform::Linux);
+    }
     ExtraInfo {
         description: nonempty(details.description()),
         short_description: nonempty(&details.short_description),
@@ -322,6 +339,7 @@ pub(crate) fn extra_info(id: &str, details: &AppDetails) -> ExtraInfo {
             .controller_support
             .as_deref()
             .and_then(irori_core::ControllerSupport::from_steam),
+        supported_platforms,
     }
 }
 
@@ -583,6 +601,7 @@ mod tests {
             last_updated: None,
             manifest: PathBuf::from("/steam/steamapps/appmanifest_1222140.acf"),
             windows_build: true,
+            in_bottle: false,
         };
         let info = installed_for(&proton_app, None, None, HostPlatform::Linux);
         assert_eq!(info.installed_platform(), Some(InstallPlatform::Windows));
@@ -685,6 +704,7 @@ mod tests {
             last_updated: None,
             manifest: PathBuf::from("/steam/steamapps/appmanifest_620.acf"),
             windows_build: false,
+            in_bottle: false,
         };
         let linux = installed_for(&app, None, None, HostPlatform::Linux);
         assert!(same(&linux, &linux));

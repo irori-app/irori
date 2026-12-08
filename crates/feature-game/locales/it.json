@@ -1120,5 +1120,10 @@
   "game.launch_problem.fix.redist_url": "Scarica {name}",
   "game.launch_problem.hint.missing_native_libs": "Librerie di sistema mancanti: {libs}",
   "game.mods.browse_store": "Esplora Mod Store",
-  "game.launch_problem.fix.apply_gaming_profile": "Applica profilo Gaming"
+  "game.launch_problem.fix.apply_gaming_profile": "Applica profilo Gaming",
+  "game.steam_bottle.cta_hint": "Questo gioco Steam include solo una build per Windows. Configura una bottiglia Steam Windows per installarlo e giocarci su macOS.",
+  "game.steam_bottle.cta_button": "Configura bottiglia Steam Windows",
+  "game.hero.install_in_bottle": "Installa nella bottiglia Windows",
+  "game.hero.install_in_bottle.tip": "Installa la versione Windows nella tua bottiglia Steam su macOS invece che su Steam nativo per macOS.",
+  "game.menu.install_in_bottle": "Installa nella bottiglia Windows"
 }

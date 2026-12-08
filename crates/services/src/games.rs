@@ -388,6 +388,20 @@ impl Backend {
         store.client_action(&id.app_name, action).await
     }
 
+    /// Ask the store's Windows bottle client (such as a configured macOS
+    /// Windows Steam bottle) to install `id` inside the bottle.
+    pub async fn install_in_bottle(&self, id: &GameId) -> Result<()> {
+        anyhow::ensure!(
+            !id.runner.manages_installs(),
+            "Irori installs {} games itself",
+            id.runner.store_name()
+        );
+        let store = self
+            .store(id.runner)
+            .with_context(|| format!("{} is not available", id.runner.store_name()))?;
+        store.install_in_bottle(&id.app_name).await
+    }
+
     pub(crate) fn installed_game(&self, id: &GameId) -> Result<Arc<GameInfo>> {
         let game = self
             .game(id)

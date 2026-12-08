@@ -1120,5 +1120,10 @@
   "game.launch_problem.fix.redist_url": "Ladda ner {name}",
   "game.launch_problem.hint.missing_native_libs": "Saknade systembibliotek: {libs}",
   "game.mods.browse_store": "Bläddra i Mod-butiken",
-  "game.launch_problem.fix.apply_gaming_profile": "Tillämpa Gaming-profil"
+  "game.launch_problem.fix.apply_gaming_profile": "Tillämpa Gaming-profil",
+  "game.steam_bottle.cta_hint": "Det här Steam-spelet har endast en Windows-version. Konfigurera en Windows Steam-flaska för att installera och spela det på macOS.",
+  "game.steam_bottle.cta_button": "Konfigurera Windows Steam-flaska",
+  "game.hero.install_in_bottle": "Installera i Windows-flaska",
+  "game.hero.install_in_bottle.tip": "Installera Windows-versionen i din macOS Steam-flaska i stället för i inbyggda macOS Steam.",
+  "game.menu.install_in_bottle": "Installera i Windows-flaska"
 }

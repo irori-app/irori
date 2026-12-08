@@ -342,6 +342,7 @@ pub(crate) fn parse_answer(value: serde_json::Value) -> Result<ClientRead, Clien
                     None
                 },
                 hidden: a.hidden,
+                ..Default::default()
             }
         })
         .collect();
