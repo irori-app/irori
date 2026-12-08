@@ -403,6 +403,7 @@ impl AccountsView {
                     .child(local_row)
                     .children(client_row),
             )
+            .child(self.render_aurelia_card(app, cx))
             .into_any_element()
     }
 }

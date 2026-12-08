@@ -170,6 +170,57 @@ fn order(a: &SteamFriend, b: &SteamFriend) -> Ordering {
         .then_with(|| a.steamid.cmp(&b.steamid))
 }
 
+impl super::SteamStore {
+    /// The account's friends, with what they are playing; `None` without a
+    /// signed-in account. A list read within [`MAX_AGE`] is reused unless
+    /// `force`.
+    pub async fn friends(&self, force: bool) -> anyhow::Result<Option<Friends>> {
+        use anyhow::Context;
+
+        if !self.has_account() {
+            return Ok(None);
+        }
+        let mut cached = self.friends.lock().await;
+        if !force && cached.is_fresh() {
+            return Ok(Some(cached.clone()));
+        }
+        let session = self
+            .live_session()
+            .await
+            .context("Steam couldn't renew your sign-in. Check your connection and try again.")?;
+        let auth = session
+            .auth()
+            .context("Steam sign-in changed. Sign in to Steam again.")?;
+        let client = self.client()?;
+        let read = async {
+            let ids = client.friend_list(auth, session.steamid()?).await?;
+            client.player_summaries(auth, &ids).await
+        };
+        let players = read.await.map_err(|e| {
+            if e.downcast_ref() == Some(&irori_steam_api::SteamError::NotShared) {
+                e.context("Steam didn't share your friends list with Irori's sign-in")
+            } else {
+                e.context("Couldn't read your Steam friends")
+            }
+        })?;
+        *cached = Friends {
+            list: from_summaries(players),
+            read_at: Some(Instant::now()),
+        };
+        Ok(Some(cached.clone()))
+    }
+
+    /// Open `link` in the Steam client.
+    pub async fn open_friend_link(&self, link: FriendLink) -> anyhow::Result<()> {
+        use anyhow::Context;
+
+        self.opener
+            .open_link(&self.steam_dir(), &link.url())
+            .await
+            .context("Steam didn't open")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

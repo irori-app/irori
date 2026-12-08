@@ -190,6 +190,14 @@ pub enum ClientAction {
 pub trait Store: Send + Sync + 'static {
     fn runner(&self) -> Runner;
 
+    /// Whether this store installs, updates, repairs, and removes games itself
+    /// right now. Defaults to `self.runner().manages_installs()`, and may
+    /// vary dynamically (for example Steam when optional Aurelia support is
+    /// enabled and available).
+    fn manages_installs(&self) -> bool {
+        self.runner().manages_installs()
+    }
+
     /// Load cached catalogue and credentials from disk. No network; must be fast
     /// because it gates the first library render.
     async fn init(&self) -> Result<()>;

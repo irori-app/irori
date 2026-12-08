@@ -163,6 +163,8 @@ pub enum ModSource {
         mod_id: u64,
         file_id: u64,
     },
+    #[serde(rename_all = "camelCase")]
+    SteamWorkshop { app_id: u32, published_file_id: u64 },
 }
 
 impl ModSource {
@@ -183,6 +185,11 @@ impl ModSource {
             ModSource::GameBanana { mod_id, .. } => {
                 Some(format!("https://gamebanana.com/mods/{mod_id}"))
             }
+            ModSource::SteamWorkshop {
+                published_file_id, ..
+            } => Some(format!(
+                "https://steamcommunity.com/sharedfiles/filedetails/?id={published_file_id}"
+            )),
         }
     }
 
@@ -196,6 +203,10 @@ impl ModSource {
             } => Some(format!("ts:{}-{}", namespace, name).to_ascii_lowercase()),
             ModSource::Nexus { domain, mod_id, .. } => Some(format!("nexus:{domain}:{mod_id}")),
             ModSource::GameBanana { mod_id, .. } => Some(format!("gb:{mod_id}")),
+            ModSource::SteamWorkshop {
+                app_id,
+                published_file_id,
+            } => Some(format!("workshop:{app_id}:{published_file_id}")),
         }
     }
 }

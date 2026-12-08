@@ -1,0 +1,21 @@
+//! Optional external Aurelia backend for Steam installs, updates, cloud saves,
+//! non-VAC game launches, and Steam Workshop management.
+//!
+//! Strictly opt-in (`iroriSteamUseAurelia`, default `false`). Never bundled
+//! with Irori and runs zero network requests or subprocesses while disabled.
+
+pub mod client;
+pub mod download;
+pub mod ops;
+pub mod workshop;
+
+#[cfg(test)]
+mod tests;
+
+pub use client::{
+    AureliaCapabilities, AureliaClient, AureliaCloudSyncResult, AureliaGame, AureliaGameInfo,
+    AureliaInstallEstimate, AureliaWorkshopBrowsePage, AureliaWorkshopItem,
+    AureliaWorkshopStatusItem,
+};
+pub use download::{AureliaSource, LocatedAurelia};
+pub use ops::{AureliaLaunchGuard, VacFallbackReason};
