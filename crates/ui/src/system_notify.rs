@@ -3,6 +3,7 @@
 //! in again, updates came out. While Irori's window is active its own toasts
 //! are enough.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -12,9 +13,15 @@ use irori_core::{GameId, Notice};
 use crate::i18n::{t, t_args};
 use crate::nav::Route;
 
-/// Identity Irori's notifications are shown under. Matches the macOS bundle
-/// id in `packaging/package.py`; Windows toasts need it set to show at all.
+/// Identity Irori's notifications are shown under on macOS and Windows.
+/// Matches the macOS bundle id in `packaging/package.py` and the Windows
+/// `AppUserModelID` in `packaging/windows/irori.iss`.
+#[cfg(not(target_os = "linux"))]
 const APP_ID: &str = "app.irori.Irori";
+/// Desktop file ID and icon name for non-Flatpak Linux installs (`irori.desktop`
+/// and `irori.svg`). Flatpak renames both to `$FLATPAK_ID` (`app.irori.Irori`).
+#[cfg(any(target_os = "linux", test))]
+const LINUX_DESKTOP_ID: &str = "irori";
 /// Notifications whose click target is remembered.
 const REMEMBERED: usize = 32;
 
@@ -32,11 +39,31 @@ struct OnOpen(OpenFn);
 
 impl Global for OnOpen {}
 
+#[cfg(any(target_os = "linux", test))]
+fn linux_app_id(flatpak_id: Option<&str>) -> Cow<'static, str> {
+    match flatpak_id.map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => Cow::Owned(id.to_owned()),
+        None => Cow::Borrowed(LINUX_DESKTOP_ID),
+    }
+}
+
+fn app_id() -> Cow<'static, str> {
+    #[cfg(target_os = "linux")]
+    {
+        linux_app_id(std::env::var("FLATPAK_ID").ok().as_deref())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Cow::Borrowed(APP_ID)
+    }
+}
+
 /// Register Irori with the desktop's notification service. `open` brings the
 /// window forward (reopening it from the tray) and shows the page, if any,
 /// when a notification is clicked.
 pub fn install(open: impl Fn(Option<Route>, &mut App) + 'static, cx: &mut App) {
-    cx.set_app_identity(APP_ID, "Irori");
+    let id = app_id();
+    cx.set_app_identity(&id, "Irori");
     cx.set_global(SystemNotices {
         next: 0,
         targets: VecDeque::new(),
@@ -124,4 +151,22 @@ pub(crate) fn failed_start(id: &GameId, title: &str, cx: &mut App) {
         Some(Route::Game(id.clone())),
         cx,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linux_app_id_defaults_to_irori_outside_flatpak() {
+        assert_eq!(linux_app_id(None), "irori");
+        assert_eq!(linux_app_id(Some("")), "irori");
+        assert_eq!(linux_app_id(Some("   ")), "irori");
+    }
+
+    #[test]
+    fn linux_app_id_uses_flatpak_id_when_set() {
+        assert_eq!(linux_app_id(Some("app.irori.Irori")), "app.irori.Irori");
+        assert_eq!(linux_app_id(Some(" app.irori.Irori ")), "app.irori.Irori");
+    }
 }
