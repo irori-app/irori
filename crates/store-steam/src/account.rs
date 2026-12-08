@@ -225,6 +225,9 @@ pub(crate) struct LibraryGame {
     /// ([`crate::client_library`]); the Web API doesn't say.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Whether the game supports Steam Workshop (`GetOwnedGames.has_workshop`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_workshop: bool,
 }
 
 /// Store-page art and platform support of one app, from Steam's store (newer
@@ -508,6 +511,7 @@ fn merge(owned: Vec<OwnedGame>, shared: Vec<SharedApp>, steamid: u64) -> Vec<Lib
             last_activity: 0,
             shared_by: None,
             hidden: false,
+            has_workshop: g.has_workshop,
         })
         .collect();
     let known: std::collections::HashSet<String> = games.iter().map(|g| g.app_id.clone()).collect();
@@ -531,6 +535,7 @@ fn merge(owned: Vec<OwnedGame>, shared: Vec<SharedApp>, steamid: u64) -> Vec<Lib
                 last_activity: 0,
                 shared_by: a.owner_steamids.into_iter().next(),
                 hidden: false,
+                has_workshop: false,
             }),
     );
     games.sort_by(|a, b| a.app_id.cmp(&b.app_id));

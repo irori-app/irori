@@ -9,6 +9,7 @@ mod installed;
 mod nexus_connect;
 mod nexus_window;
 mod scope;
+mod workshop;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -38,7 +39,7 @@ use irori_services::{
     StoreModSort, StoreModSource, StoreModUpdateInfo, StoreNexusUser,
 };
 use irori_ui::art::{LruImageCache, art_store};
-use irori_ui::components::{CapsuleTab, CapsuleTabs, art_img, physical_width};
+use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models, run};
 use scope::GameScope;
@@ -51,6 +52,7 @@ pub(super) enum ModStoreSubView {
     Catalog,
     Installed,
     Config,
+    Workshop,
 }
 
 pub(super) enum CatalogLoad {
@@ -114,6 +116,7 @@ pub(crate) struct ModStoreSection {
     config_entry_subs: Vec<Subscription>,
     catalog_scroll: UniformListScrollHandle,
     images: Entity<LruImageCache>,
+    workshop: Entity<workshop::WorkshopTab>,
     _search_debounce: Option<Task<()>>,
     _events: Task<()>,
     _subs: Vec<Subscription>,
@@ -243,6 +246,8 @@ impl ModStoreSection {
             }
         });
 
+        let workshop_game = selected_game.clone();
+        let workshop = cx.new(|cx| workshop::WorkshopTab::new(workshop_game, window, cx));
         let mut this = Self {
             scope: initial_scope,
             games,
@@ -278,6 +283,7 @@ impl ModStoreSection {
             config_entry_subs: Vec::new(),
             catalog_scroll: UniformListScrollHandle::new(),
             images: LruImageCache::new(48, cx),
+            workshop,
             _search_debounce: None,
             _events: events,
             _subs: subs,
@@ -339,7 +345,19 @@ impl ModStoreSection {
         if self.selected_game.as_ref() == Some(&id) && !matches!(self.catalog, CatalogLoad::Idle) {
             return;
         }
-        self.selected_game = Some(id);
+        self.selected_game = Some(id.clone());
+        let ws_open = self.sub_view == ModStoreSubView::Workshop;
+        if ws_open && !backend(cx).supports_steam_workshop(&id, false) {
+            self.sub_view = ModStoreSubView::Catalog;
+        }
+        self.workshop.update(cx, |w, cx| {
+            w.set_game(
+                Some(id),
+                self.sub_view == ModStoreSubView::Workshop,
+                window,
+                cx,
+            )
+        });
         self.sync_game_select(window, cx);
         self.updates.clear();
         self.expanded_conflict_mod = None;
@@ -489,6 +507,13 @@ impl ModStoreSection {
                     domain: domain.clone(),
                     mod_id: *mod_id,
                     file_id: 0,
+                },
+                ModStoreAction::SteamWorkshopSubscribe {
+                    app_id,
+                    published_file_id,
+                } => StoreModSource::SteamWorkshop {
+                    app_id: *app_id,
+                    published_file_id: *published_file_id,
                 },
             };
             let found = view.list.find_source(&src);
@@ -686,40 +711,17 @@ impl ModStoreSection {
         };
         let has_backdrop = selected_backdrop.is_some();
 
-        let selected_tab_ix = match self.sub_view {
-            ModStoreSubView::Catalog => 0,
-            ModStoreSubView::Installed => 1,
-            ModStoreSubView::Config => 2,
-        };
-        let sub_tabs = CapsuleTabs::new("mod-store-sub-tabs")
-            .selected_index(selected_tab_ix)
-            .when(has_backdrop, CapsuleTabs::translucent)
-            .children([
-                CapsuleTab::new(t("manage.mod_store.tab.catalog")).icon(IconName::Store),
-                CapsuleTab::new(t_args(
-                    "manage.mod_store.tab.installed",
-                    &[("count", &installed_count.to_string())],
-                ))
-                .icon(IconName::Layers),
-                CapsuleTab::new(t("manage.mod_store.tab.config")).icon(IconName::SlidersHorizontal),
-            ])
-            .on_click(cx.listener(|this, ix: &usize, w, cx| {
-                match *ix {
-                    0 => {
-                        this.sub_view = ModStoreSubView::Catalog;
-                    }
-                    1 => {
-                        this.sub_view = ModStoreSubView::Installed;
-                        this.load_installed(w, cx);
-                    }
-                    2 => {
-                        this.sub_view = ModStoreSubView::Config;
-                        this.load_configs(w, cx);
-                    }
-                    _ => {}
-                }
-                cx.notify();
-            }));
+        let show_workshop = self
+            .selected_game
+            .as_ref()
+            .is_some_and(|id| backend(cx).supports_steam_workshop(id, false));
+        let sub_tabs = workshop::render_sub_tabs(
+            self.sub_view,
+            installed_count,
+            show_workshop,
+            has_backdrop,
+            cx,
+        );
 
         let scope_toggle = self.render_scope_toggle(has_backdrop, cx);
 
@@ -991,6 +993,14 @@ impl Render for ModStoreSection {
                 .w_full()
                 .overflow_y_scrollbar()
                 .child(self.render_config_editor(window, cx))
+                .into_any_element(),
+            ModStoreSubView::Workshop => div()
+                .id("mod-store-workshop-scroll")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scrollbar()
+                .child(self.workshop.clone())
                 .into_any_element(),
         };
         root.child(body).into_any_element()

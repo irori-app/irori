@@ -81,6 +81,7 @@ pub struct AccountsView {
     steam_bottle_creating: bool,
     steam_bottle_opening: bool,
     steam_bottle_killing: bool,
+    aurelia_ops: Entity<detail::aurelia::AureliaOps>,
     eos_overlay: Option<Entity<epic_tools::EosOverlayPanel>>,
     egl_sync: Option<Entity<epic_tools::EglSyncPanel>>,
     xbox_market: Entity<InputState>,
@@ -114,6 +115,10 @@ impl AccountsView {
         crate::i18n::register();
         let m = models(cx).clone();
         let steam_ops = crate::steam_library::steam_library_ops(cx);
+        let aurelia_ops = detail::aurelia::aurelia_ops(cx);
+        if !aurelia_ops.read(cx).checked {
+            detail::aurelia::refresh_discovery(cx);
+        }
         let (eos_overlay, egl_sync) = match epic_tools::epic_store(cx) {
             Some(epic) => (
                 Some(cx.new(|cx| epic_tools::EosOverlayPanel::new(epic.clone(), window, cx))),
@@ -141,6 +146,7 @@ impl AccountsView {
                 cx.notify();
             }),
             cx.observe(&steam_ops, |_, _, cx| cx.notify()),
+            cx.observe(&aurelia_ops, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &xbox_market,
                 window,
@@ -174,6 +180,7 @@ impl AccountsView {
             steam_bottle_creating: false,
             steam_bottle_opening: false,
             steam_bottle_killing: false,
+            aurelia_ops,
             eos_overlay,
             egl_sync,
             xbox_market,

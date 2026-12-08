@@ -695,6 +695,7 @@ impl AccountsView {
     }
 }
 
+pub(super) mod aurelia;
 mod extras;
 mod importer;
 mod steam;

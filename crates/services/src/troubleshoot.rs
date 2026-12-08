@@ -265,7 +265,7 @@ impl Backend {
             distro_ids: host_distro_ids,
             context: FixContext {
                 needs_wine,
-                verifiable: id.runner.manages_installs()
+                verifiable: self.store_manages_installs(id.runner)
                     && !matches!(id.runner, Runner::Sideload | Runner::Emulation),
                 anticheat_runtimes_available: cfg!(target_os = "linux"),
                 anticheat_runtimes_on: settings.eac_runtime && settings.battl_eye_runtime,

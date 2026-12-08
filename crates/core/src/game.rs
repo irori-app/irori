@@ -119,6 +119,12 @@ pub struct GameInfo {
     /// interface language: Steam's, for Steam games.
     #[serde(default)]
     pub store_tags: Vec<String>,
+    /// Whether the game supports Steam Workshop (from Steam library or store categories).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_workshop: bool,
+    /// Whether the game uses Valve Anti-Cheat (Steam category 8).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_vac: bool,
 }
 
 impl GameInfo {
@@ -420,6 +426,12 @@ pub struct ExtraInfo {
     /// (VNDB), for games whose library entry names none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub developers: Vec<String>,
+    /// Whether the game has Steam Workshop support (Steam category 30).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_workshop: bool,
+    /// Whether the game uses Valve Anti-Cheat (Steam category 8).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_vac: bool,
     /// How a controller plays it, when a source says ([`crate::controller_support`]).
     #[serde(
         default,
