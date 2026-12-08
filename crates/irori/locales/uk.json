@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "Додати токен GitHub…",
   "shell.notice.retry_unlock": "Повторити розблокування",
   "shell.notice.logins_unlocked": "Збережені входи розблоковано",
-  "shell.notice.logins_unlocked_message": "Ваші облікові записи магазинів перезавантажено."
+  "shell.notice.logins_unlocked_message": "Ваші облікові записи магазинів перезавантажено.",
+  "shell.viewer_mode": "Режим перегляду",
+  "shell.viewer_mode.tooltip": "Режим перегляду увімкнено. Дії запуску та встановлення приховано. Натисніть, щоб вийти.",
+  "shell.viewer_mode.blocked_title": "Режим перегляду увімкнено",
+  "shell.viewer_mode.blocked_body": "Запуск і встановлення ігор вимкнено, доки активний режим перегляду.",
+  "shell.viewer_mode.exit_action": "Вийти з режиму перегляду",
+  "shell.palette.viewer_mode_on": "Увімкнути режим перегляду",
+  "shell.palette.viewer_mode_off": "Вийти з режиму перегляду",
+  "shell.palette.viewer_mode_keywords": "режим перегляду лише читання огляд приховати грати запуск встановлення каталог viewer mode"
 }

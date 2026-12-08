@@ -11,6 +11,7 @@ mod crash_toast;
 #[cfg(all(test, target_os = "linux"))]
 mod dbus_tests;
 mod export;
+mod external_launch;
 mod headless;
 mod import;
 mod instance;
@@ -35,6 +36,8 @@ mod tray;
 #[cfg(not(target_os = "linux"))]
 #[path = "tray_native.rs"]
 mod tray;
+mod tray_recent;
+use tray_recent::{recent_games_for_tray, watch_recent_for_tray};
 mod tray_hide;
 mod waiting;
 
@@ -44,7 +47,6 @@ use anyhow::Result;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Root, TitleBar};
 use gpui_kit::{
     App, AppContext as _, Focusable as _, QuitMode, WindowDecorations, WindowHandle, WindowOptions,
@@ -52,11 +54,13 @@ use gpui_kit::{
 };
 use irori_core::{GameId, Paths};
 use irori_services::Backend;
-use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, models::models, nav};
 use parking_lot::Mutex;
 
 use crate::cli::Cli;
+use crate::external_launch::{
+    blocked_by_viewer_mode, confirm_link_launch, launch_from_outside, open_launcher,
+};
 use crate::shell::AppShell;
 
 /// Requests from outside the GPUI thread (tray, second instances).
@@ -497,7 +501,9 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         open_main_window(app, cx);
         nav::navigate(Route::BigPicture, cx);
     }
-    if let Some(slug) = &cli.lutris {
+    if let Some(slug) = &cli.lutris
+        && !blocked_by_viewer_mode(app, cx)
+    {
         open_main_window(app, cx);
         let window = app.lock().window;
         if let Some(handle) = window {
@@ -511,7 +517,9 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
             });
         }
     }
-    if let Some(link) = &cli.nxm {
+    if let Some(link) = &cli.nxm
+        && !blocked_by_viewer_mode(app, cx)
+    {
         open_main_window(app, cx);
         let window = app.lock().window;
         if let Some(handle) = window {
@@ -523,7 +531,9 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
             });
         }
     }
-    if let Some(link) = &cli.thunderstore {
+    if let Some(link) = &cli.thunderstore
+        && !blocked_by_viewer_mode(app, cx)
+    {
         open_main_window(app, cx);
         let window = app.lock().window;
         if let Some(handle) = window {
@@ -535,7 +545,9 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
             });
         }
     }
-    if let Some(file) = &cli.windows_file {
+    if let Some(file) = &cli.windows_file
+        && !blocked_by_viewer_mode(app, cx)
+    {
         open_main_window(app, cx);
         let window = app.lock().window;
         if let Some(handle) = window {
@@ -547,7 +559,9 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
             });
         }
     }
-    if let Some(uri) = &cli.windows_uri {
+    if let Some(uri) = &cli.windows_uri
+        && !blocked_by_viewer_mode(app, cx)
+    {
         open_main_window(app, cx);
         let window = app.lock().window;
         if let Some(handle) = window {
@@ -565,7 +579,7 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         }
     }
     if let Some(id) = &cli.open_launcher {
-        open_launcher(id, cx);
+        open_launcher(id, app, cx);
     }
     if let Some(id) = &cli.launch {
         if cli.launch_from_link {
@@ -573,161 +587,6 @@ fn handle_cli(cli: &Cli, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
         } else {
             launch_from_outside(id.clone(), app, cx);
         }
-    }
-}
-
-/// Open a third-party launcher Irori set up (its shortcut, `--open-launcher`,
-/// `irori://launcher/<id>`). It only starts a program the user set up, so a
-/// link needs no question; a failure becomes a notice.
-fn open_launcher(id: &str, cx: &mut App) {
-    let backend = irori_ui::backend(cx);
-    let Some(launcher) = irori_launchers::LauncherKind::from_id(id) else {
-        tracing::warn!("no launcher is called {id}");
-        return;
-    };
-    let Some(store) = stores::LAUNCHERS.get().cloned() else {
-        return;
-    };
-    let b = backend.clone();
-    backend.spawn(async move {
-        if let Err(e) = store.open(launcher).await {
-            let name = launcher.display_name();
-            b.bus.notice(
-                irori_core::Notice::new(
-                    irori_core::NoticeLevel::Error,
-                    format!("{name} didn't open"),
-                )
-                .message(format!("{e:#}"))
-                .keys(
-                    "shell.notice.launcher_open_failed",
-                    None,
-                    &[("launcher", name)],
-                ),
-            );
-        }
-    });
-}
-
-/// A link can come from any web page or program, and playing runs the game's
-/// before-launch script: an installed game starts only when the user agrees.
-fn confirm_link_launch(id: GameId, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
-    let Some(game) = irori_ui::backend(cx).game(&id).filter(|g| g.is_installed) else {
-        launch_from_outside(id, app, cx);
-        return;
-    };
-    open_main_window(app, cx);
-    let window = app.lock().window;
-    let Some(handle) = window else {
-        return;
-    };
-    let app = app.clone();
-    let heading = t_args("shell.link_launch.title", &[("title", &game.title)]);
-    let _ = handle.update(cx, |_, window, cx| {
-        window.defer(cx, move |window, cx| {
-            // A page opening a link in a loop must not pile up prompts, or
-            // cover a question the user is already answering.
-            if window.has_active_dialog(cx) {
-                return;
-            }
-            window.open_alert_dialog(cx, move |alert, _, _| {
-                let (id, app) = (id.clone(), app.clone());
-                alert
-                    .title(heading.clone())
-                    .description(t("shell.link_launch.body"))
-                    .confirm()
-                    .ok_text(t("shell.link_launch.confirm"))
-                    .on_ok(move |_, _, cx| {
-                        // This runs inside the window's update, which
-                        // `launch_from_outside` needs for itself.
-                        let (id, app) = (id.clone(), app.clone());
-                        cx.defer(move |cx| launch_from_outside(id, &app, cx));
-                        true
-                    })
-            });
-        })
-    });
-}
-
-/// Launch requested by a URL, shortcut or the tray.
-fn launch_from_outside(id: GameId, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
-    // Steam shortcuts may name a game that isn't installed yet: offer the
-    // install instead of failing to launch.
-    if irori_ui::backend(cx)
-        .game(&id)
-        .is_some_and(|g| !g.is_installed && g.installable)
-    {
-        offer_install(id, app, cx);
-        return;
-    }
-    let hide = irori_ui::backend(cx)
-        .settings
-        .app()
-        .hide_window_on_protocol_launch;
-    let window = app.lock().window;
-    match window {
-        Some(handle) if !hide => {
-            let _ = handle.update(cx, |_, window, cx| shell::launch_game(id, window, cx));
-        }
-        _ => {
-            let b = irori_ui::backend(cx);
-            let launch_id = id.clone();
-            let task = irori_ui::run(
-                cx,
-                async move { b.launch(&launch_id, None, Vec::new()).await },
-            );
-            let app = app.clone();
-            cx.spawn(async move |cx| {
-                if let Err(e) = task.await {
-                    tracing::error!("launch failed: {e:#}");
-                    // Nothing else would tell the user: no window shows.
-                    cx.update(|cx| show_launch_error(id, e, &app, cx));
-                }
-            })
-            .detach();
-        }
-    }
-}
-
-/// Bring the window up to explain a launch that failed while it was hidden,
-/// with the same fixes the game page offers.
-fn show_launch_error(id: GameId, e: anyhow::Error, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
-    open_main_window(app, cx);
-    let window = app.lock().window;
-    let Some(handle) = window else {
-        return;
-    };
-    let _ = handle.update(cx, |_, window, cx| {
-        window.defer(cx, move |window, cx| {
-            if !irori_ui::save_conflict::resolve_launch_error(
-                &id,
-                Default::default(),
-                &e,
-                window,
-                cx,
-            ) {
-                window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("shell.launch_failed")),
-                    cx,
-                );
-            }
-        })
-    });
-}
-
-/// Show a game that isn't installed with its install options: its commands
-/// in Big Picture, else its page with the install sheet.
-fn offer_install(id: GameId, app: &Arc<Mutex<AppHandles>>, cx: &mut App) {
-    open_main_window(app, cx);
-    if nav::navigator(cx).read(cx).current() == &Route::BigPicture {
-        irori_bigpicture::show_game(id, cx);
-        return;
-    }
-    nav::navigate(Route::Game(id.clone()), cx);
-    let window = app.lock().window;
-    if let Some(handle) = window {
-        let _ = handle.update(cx, |_, window, cx| {
-            irori_game::open_install_sheet(id, window, cx)
-        });
     }
 }
 
@@ -984,35 +843,4 @@ fn follow_theme_in_menus(cx: &mut App) {
     };
     apply(cx);
     cx.observe_global::<Theme>(apply).detach();
-}
-
-fn recent_games_for_tray(b: &Backend) -> Vec<(GameId, String)> {
-    b.recent_games(true)
-        .iter()
-        .map(|g| (g.id(), g.title.clone()))
-        .collect()
-}
-
-/// Keep the tray's "Recently played" menu in step with the library model.
-fn watch_recent_for_tray(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
-    let library = models(cx).library.clone();
-    let last: std::rc::Rc<std::cell::RefCell<Vec<GameId>>> = Default::default();
-    let push = move |cx: &mut App| {
-        let b = irori_ui::backend(cx);
-        let recent = recent_games_for_tray(&b);
-        let ids: Vec<GameId> = recent.iter().map(|(id, _)| id.clone()).collect();
-        if *last.borrow() == ids {
-            return;
-        }
-        *last.borrow_mut() = ids;
-        let Some(h) = app.lock().tray.clone() else {
-            return;
-        };
-        #[cfg(target_os = "linux")]
-        b.spawn(async move { tray::set_recent(&h, recent).await });
-        #[cfg(not(target_os = "linux"))]
-        tray::set_recent(&h, recent);
-    };
-    push(cx);
-    cx.observe(&library, move |_, cx| push(cx)).detach();
 }

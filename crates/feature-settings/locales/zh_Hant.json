@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "在 GitHub 上產生權杖",
   "settings.github.test_token": "測試權杖",
   "settings.github.clear": "清除",
-  "settings.github.test_ok": "剩餘 {remaining} / {limit}"
+  "settings.github.test_ok": "剩餘 {remaining} / {limit}",
+  "settings.field.ui_viewer_mode.label": "檢視模式",
+  "settings.field.ui_viewer_mode.help": "在 Irori 中隱藏「遊玩」「安裝」「更新」「修復」「解除安裝」與捷徑動作，讓您在不啟動遊戲的情況下瀏覽與整理遊戲庫。",
+  "settings.field.ui_viewer_mode.tip": "開啟後即可在任何裝置上將 Irori 作為目錄與遊戲庫瀏覽器使用。隨時按一下標題列中的「檢視模式」膠囊或使用命令面板退出。"
 }

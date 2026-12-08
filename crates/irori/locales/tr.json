@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "GitHub belirteci ekle…",
   "shell.notice.retry_unlock": "Kilidi açmayı yeniden dene",
   "shell.notice.logins_unlocked": "Kayıtlı oturumların kilidi açıldı",
-  "shell.notice.logins_unlocked_message": "Mağaza hesaplarınız yeniden yüklendi."
+  "shell.notice.logins_unlocked_message": "Mağaza hesaplarınız yeniden yüklendi.",
+  "shell.viewer_mode": "Görüntüleyici modu",
+  "shell.viewer_mode.tooltip": "Görüntüleyici modu açık. Başlatma ve kurulum eylemleri gizli. Çıkmak için tıklayın.",
+  "shell.viewer_mode.blocked_title": "Görüntüleyici modu açık",
+  "shell.viewer_mode.blocked_body": "Görüntüleyici modu etkinken oyun başlatma ve kurulum işlemleri devre dışıdır.",
+  "shell.viewer_mode.exit_action": "Görüntüleyici modundan çık",
+  "shell.palette.viewer_mode_on": "Görüntüleyici modunu aç",
+  "shell.palette.viewer_mode_off": "Görüntüleyici modundan çık",
+  "shell.palette.viewer_mode_keywords": "görüntüleyici modu salt okunur göz at gizle oyna başlat kur katalog viewer mode"
 }

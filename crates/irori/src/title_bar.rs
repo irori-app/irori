@@ -15,7 +15,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, TITLE_BAR_HEIGHT, h_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, TITLE_BAR_HEIGHT,
+    h_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -27,7 +28,7 @@ use irori_ui::components::{BrandMark, BrandWordmark};
 use irori_ui::i18n::t;
 use irori_ui::models::models;
 use irori_ui::nav::{self, Route, navigator};
-use irori_ui::style::{KeyboardFocusable as _, SidebarPalette};
+use irori_ui::style::{KeyboardFocusable as _, SidebarPalette, TEXT_CONTRAST, legible};
 
 mod desktop;
 pub(crate) use desktop::desktop_layout;
@@ -346,6 +347,46 @@ fn search_pill(
         .into_any_element()
 }
 
+fn viewer_mode_pill(cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let dark = theme.mode.is_dark();
+    let accent = theme.primary;
+    let pill_bg = accent.opacity(if dark { 0.18 } else { 0.12 });
+    let pill_hover = accent.opacity(if dark { 0.28 } else { 0.20 });
+    let pill_border = accent.opacity(if dark { 0.42 } else { 0.34 });
+    let fg = legible(accent, &[theme.title_bar], TEXT_CONTRAST, cx);
+    h_flex()
+        .id("viewer-mode-pill")
+        .debug_selector(|| "viewer-mode-pill".into())
+        .keyboard_focusable(cx)
+        .h(rems(1.55))
+        .px_2p5()
+        .gap_1p5()
+        .items_center()
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(pill_bg)
+        .border_1()
+        .border_color(pill_border)
+        .text_xs()
+        .font_semibold()
+        .text_color(fg)
+        .cursor_pointer()
+        .hover(move |s| s.bg(pill_hover))
+        .tooltip(|window, cx| Tooltip::new(t("shell.viewer_mode.tooltip")).build(window, cx))
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .on_click(|_, _, cx| {
+            cx.stop_propagation();
+            irori_ui::models::set_viewer_mode(false, cx);
+        })
+        .child(Icon::new(IconName::Eye).xsmall())
+        .child(t("shell.viewer_mode"))
+        .into_any_element()
+}
+
 /// The title bar's interior: optional sidebar-aligned brand rail followed by
 /// the three-track content-area row (navigation arrows, centred search pill,
 /// and live status + downloads group).
@@ -367,6 +408,7 @@ pub(crate) fn content(
     let (can_back, can_forward) = (nav.can_go_back(), nav.can_go_forward());
     let online = models(cx).accounts.read(cx).online;
     let working_offline = irori_ui::models::working_offline(cx);
+    let viewer_mode = irori_ui::models::viewer_mode(cx);
     let playing = crate::playing::pill(cx);
     let rem_px = f32::from(window.rem_size());
     let rail_el = rail.show.then(|| {
@@ -443,6 +485,7 @@ pub(crate) fn content(
                         .gap_1p5()
                         .justify_end()
                         .children(playing)
+                        .when(viewer_mode, |this| this.child(viewer_mode_pill(cx)))
                         .when(working_offline, |this| {
                             // The user's choice, so it is a button that undoes it.
                             this.child(

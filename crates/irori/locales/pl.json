@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "Dodaj token GitHub…",
   "shell.notice.retry_unlock": "Ponów odblokowanie",
   "shell.notice.logins_unlocked": "Zapisane logowania odblokowane",
-  "shell.notice.logins_unlocked_message": "Twoje konta sklepów zostały ponownie wczytane."
+  "shell.notice.logins_unlocked_message": "Twoje konta sklepów zostały ponownie wczytane.",
+  "shell.viewer_mode": "Tryb podglądu",
+  "shell.viewer_mode.tooltip": "Tryb podglądu jest włączony. Akcje uruchamiania i instalacji są ukryte. Kliknij, aby wyjść.",
+  "shell.viewer_mode.blocked_title": "Tryb podglądu jest włączony",
+  "shell.viewer_mode.blocked_body": "Uruchamianie i instalowanie gier jest wyłączone w trybie podglądu.",
+  "shell.viewer_mode.exit_action": "Wyjdź z trybu podglądu",
+  "shell.palette.viewer_mode_on": "Włącz tryb podglądu",
+  "shell.palette.viewer_mode_off": "Wyjdź z trybu podglądu",
+  "shell.palette.viewer_mode_keywords": "tryb podglądu tylko do odczytu przeglądaj ukryj graj uruchom instaluj katalog viewer mode"
 }

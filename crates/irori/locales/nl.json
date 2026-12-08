@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "GitHub-token toevoegen…",
   "shell.notice.retry_unlock": "Opnieuw ontgrendelen",
   "shell.notice.logins_unlocked": "Opgeslagen aanmeldingen ontgrendeld",
-  "shell.notice.logins_unlocked_message": "Je winkelaccounts zijn opnieuw geladen."
+  "shell.notice.logins_unlocked_message": "Je winkelaccounts zijn opnieuw geladen.",
+  "shell.viewer_mode": "Weergavemodus",
+  "shell.viewer_mode.tooltip": "Weergavemodus is ingeschakeld. Start- en installatieacties zijn verborgen. Klik om te verlaten.",
+  "shell.viewer_mode.blocked_title": "Weergavemodus is ingeschakeld",
+  "shell.viewer_mode.blocked_body": "Games starten en installeren zijn uitgeschakeld zolang de weergavemodus actief is.",
+  "shell.viewer_mode.exit_action": "Weergavemodus verlaten",
+  "shell.palette.viewer_mode_on": "Weergavemodus inschakelen",
+  "shell.palette.viewer_mode_off": "Weergavemodus verlaten",
+  "shell.palette.viewer_mode_keywords": "weergavemodus alleen-lezen bladeren verbergen spelen starten installeren catalogus viewer mode"
 }

@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "GitHub-Token hinzufügen…",
   "shell.notice.retry_unlock": "Erneut entsperren",
   "shell.notice.logins_unlocked": "Gespeicherte Anmeldungen entsperrt",
-  "shell.notice.logins_unlocked_message": "Deine Store-Konten wurden neu geladen."
+  "shell.notice.logins_unlocked_message": "Deine Store-Konten wurden neu geladen.",
+  "shell.viewer_mode": "Ansichtsmodus",
+  "shell.viewer_mode.tooltip": "Der Ansichtsmodus ist aktiv. Start- und Installationsaktionen sind ausgeblendet. Zum Beenden klicken.",
+  "shell.viewer_mode.blocked_title": "Ansichtsmodus ist aktiv",
+  "shell.viewer_mode.blocked_body": "Spielstarts und Installationen sind im Ansichtsmodus deaktiviert.",
+  "shell.viewer_mode.exit_action": "Ansichtsmodus beenden",
+  "shell.palette.viewer_mode_on": "Ansichtsmodus einschalten",
+  "shell.palette.viewer_mode_off": "Ansichtsmodus beenden",
+  "shell.palette.viewer_mode_keywords": "ansichtsmodus schreibgeschützt durchsuchen ausblenden spielen starten installieren katalog viewer mode"
 }

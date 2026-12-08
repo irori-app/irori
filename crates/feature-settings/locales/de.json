@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "Token auf GitHub erstellen",
   "settings.github.test_token": "Token testen",
   "settings.github.clear": "Leeren",
-  "settings.github.test_ok": "{remaining} / {limit} verbleibend"
+  "settings.github.test_ok": "{remaining} / {limit} verbleibend",
+  "settings.field.ui_viewer_mode.label": "Ansichtsmodus",
+  "settings.field.ui_viewer_mode.help": "Blendet Spielen, Installieren, Aktualisieren, Reparieren, Deinstallieren und Verknüpfungsaktionen in ganz Irori aus, damit du deine Bibliothek durchsuchen und organisieren kannst, ohne Spiele zu starten.",
+  "settings.field.ui_viewer_mode.tip": "Aktiviere dies, um Irori auf jedem Gerät als Katalog und Bibliotheksbrowser zu nutzen. Klicke auf das Ansichtsmodus-Badge in der Titelleiste oder nutze die Befehlspalette, um den Modus jederzeit zu verlassen."
 }

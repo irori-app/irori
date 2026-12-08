@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "Lägg till GitHub-token…",
   "shell.notice.retry_unlock": "Försök låsa upp igen",
   "shell.notice.logins_unlocked": "Sparade inloggningar upplåsta",
-  "shell.notice.logins_unlocked_message": "Dina butikskonton har lästs in igen."
+  "shell.notice.logins_unlocked_message": "Dina butikskonton har lästs in igen.",
+  "shell.viewer_mode": "Visningsläge",
+  "shell.viewer_mode.tooltip": "Visningsläget är på. Start- och installationsåtgärder är dolda. Klicka för att avsluta.",
+  "shell.viewer_mode.blocked_title": "Visningsläget är på",
+  "shell.viewer_mode.blocked_body": "Spelstarter och installationer är inaktiverade medan visningsläget är aktivt.",
+  "shell.viewer_mode.exit_action": "Avsluta visningsläge",
+  "shell.palette.viewer_mode_on": "Slå på visningsläge",
+  "shell.palette.viewer_mode_off": "Avsluta visningsläge",
+  "shell.palette.viewer_mode_keywords": "visningsläge skrivskyddad bläddra dölj spela starta installera katalog viewer mode"
 }

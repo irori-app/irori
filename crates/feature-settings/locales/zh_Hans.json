@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "在 GitHub 上生成令牌",
   "settings.github.test_token": "测试令牌",
   "settings.github.clear": "清除",
-  "settings.github.test_ok": "剩余 {remaining} / {limit}"
+  "settings.github.test_ok": "剩余 {remaining} / {limit}",
+  "settings.field.ui_viewer_mode.label": "浏览模式",
+  "settings.field.ui_viewer_mode.help": "在 Irori 中隐藏“游玩”“安装”“更新”“修复”“卸载”和快捷方式操作，便于你在不启动游戏的情况下浏览和整理游戏库。",
+  "settings.field.ui_viewer_mode.tip": "开启后可在任意设备上将 Irori 作为目录和游戏库浏览器使用。随时点击标题栏中的“浏览模式”胶囊或使用命令面板退出。"
 }

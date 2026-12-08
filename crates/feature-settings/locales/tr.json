@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "GitHub'da belirteç oluştur",
   "settings.github.test_token": "Belirteci test et",
   "settings.github.clear": "Temizle",
-  "settings.github.test_ok": "{remaining} / {limit} kaldı"
+  "settings.github.test_ok": "{remaining} / {limit} kaldı",
+  "settings.field.ui_viewer_mode.label": "Görüntüleyici modu",
+  "settings.field.ui_viewer_mode.help": "Oyunları başlatmadan kitaplığınıza göz atabilmeniz ve düzenleyebilmeniz için Irori genelinde Oyna, Kur, Güncelle, Onar, Kaldır ve kısayol eylemlerini gizler.",
+  "settings.field.ui_viewer_mode.tip": "Irori'yi herhangi bir cihazda katalog ve kitaplık tarayıcısı olarak kullanmak için açın. İstediğiniz zaman çıkmak için başlık çubuğundaki Görüntüleyici modu etiketine tıklayın veya Komut Paleti'ni kullanın."
 }

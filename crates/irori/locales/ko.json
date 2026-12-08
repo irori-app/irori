@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "GitHub 토큰 추가…",
   "shell.notice.retry_unlock": "잠금 해제 다시 시도",
   "shell.notice.logins_unlocked": "저장된 로그인 잠금 해제됨",
-  "shell.notice.logins_unlocked_message": "스토어 계정을 다시 불러왔습니다."
+  "shell.notice.logins_unlocked_message": "스토어 계정을 다시 불러왔습니다.",
+  "shell.viewer_mode": "뷰어 모드",
+  "shell.viewer_mode.tooltip": "뷰어 모드가 켜져 있습니다. 실행 및 설치 작업이 숨겨집니다. 클릭하여 종료하세요.",
+  "shell.viewer_mode.blocked_title": "뷰어 모드가 켜져 있음",
+  "shell.viewer_mode.blocked_body": "뷰어 모드가 활성화된 동안에는 게임 실행 및 설치가 비활성화됩니다.",
+  "shell.viewer_mode.exit_action": "뷰어 모드 종료",
+  "shell.palette.viewer_mode_on": "뷰어 모드 켜기",
+  "shell.palette.viewer_mode_off": "뷰어 모드 종료",
+  "shell.palette.viewer_mode_keywords": "뷰어 모드 읽기 전용 탐색 숨기기 플레이 실행 설치 카탈로그 viewer mode"
 }

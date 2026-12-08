@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "添加 GitHub 令牌…",
   "shell.notice.retry_unlock": "重试解锁",
   "shell.notice.logins_unlocked": "已解锁保存的登录信息",
-  "shell.notice.logins_unlocked_message": "已重新加载您的商店账号。"
+  "shell.notice.logins_unlocked_message": "已重新加载您的商店账号。",
+  "shell.viewer_mode": "浏览模式",
+  "shell.viewer_mode.tooltip": "浏览模式已开启。启动和安装操作已隐藏。点击退出浏览模式。",
+  "shell.viewer_mode.blocked_title": "浏览模式已开启",
+  "shell.viewer_mode.blocked_body": "浏览模式开启期间已禁用游戏启动与安装。",
+  "shell.viewer_mode.exit_action": "退出浏览模式",
+  "shell.palette.viewer_mode_on": "开启浏览模式",
+  "shell.palette.viewer_mode_off": "退出浏览模式",
+  "shell.palette.viewer_mode_keywords": "浏览模式 只读 浏览 隐藏 游玩 启动 安装 展示 viewer mode"
 }

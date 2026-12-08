@@ -352,5 +352,13 @@
   "shell.notice.add_github_token": "Adicionar token do GitHub…",
   "shell.notice.retry_unlock": "Tentar desbloquear",
   "shell.notice.logins_unlocked": "Logins salvos desbloqueados",
-  "shell.notice.logins_unlocked_message": "Suas contas das lojas foram recarregadas."
+  "shell.notice.logins_unlocked_message": "Suas contas das lojas foram recarregadas.",
+  "shell.viewer_mode": "Modo visualizador",
+  "shell.viewer_mode.tooltip": "O modo visualizador está ativado. Ações de inicialização e instalação estão ocultas. Clique para sair.",
+  "shell.viewer_mode.blocked_title": "O modo visualizador está ativado",
+  "shell.viewer_mode.blocked_body": "A inicialização e a instalação de jogos ficam desativadas enquanto o modo visualizador está ativo.",
+  "shell.viewer_mode.exit_action": "Sair do modo visualizador",
+  "shell.palette.viewer_mode_on": "Ativar modo visualizador",
+  "shell.palette.viewer_mode_off": "Sair do modo visualizador",
+  "shell.palette.viewer_mode_keywords": "modo visualizador somente leitura navegar ocultar jogar iniciar instalar catálogo viewer mode"
 }

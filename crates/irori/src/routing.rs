@@ -9,6 +9,11 @@ use irori_library::LibraryEvent;
 use irori_ui::hooks::{CloseFn, GamePanel};
 
 pub fn library_event(event: &LibraryEvent, window: &mut Window, cx: &mut App) {
+    if !matches!(event, LibraryEvent::RequestLogs(_))
+        && crate::shell::block_in_viewer_mode(window, cx)
+    {
+        return;
+    }
     match event {
         LibraryEvent::RequestInstall(id) => irori_game::open_install_sheet(id.clone(), window, cx),
         LibraryEvent::RequestUninstall(id) => {

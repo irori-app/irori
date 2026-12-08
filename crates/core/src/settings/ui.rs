@@ -388,6 +388,10 @@ pub struct UiPrefs {
     pub library_list_columns: ListColumns,
     /// Row height in the library's List view (`libraryListRowSize`).
     pub library_list_row_size: ListRowSize,
+    /// Hide all launch, play, install, update, repair, uninstall, and shortcut
+    /// controls so Irori acts as a read-only library browser (`viewerMode`, off
+    /// unless turned on).
+    pub viewer_mode: bool,
     /// Persisted layout, sort, and quick-filter preferences for `Stores -> Recomp`.
     pub recomps: RecompStorePrefs,
 }
@@ -639,7 +643,35 @@ impl Default for UiPrefs {
             hidden_detail_rows: Vec::new(),
             library_list_columns: ListColumns::default(),
             library_list_row_size: ListRowSize::Medium,
+            viewer_mode: false,
             recomps: RecompStorePrefs::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::UiPrefs;
+    use crate::settings::AppSettings;
+
+    #[test]
+    fn viewer_mode_defaults_off_and_round_trips() {
+        let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+        assert!(!ui.viewer_mode, "viewerMode defaults to false");
+
+        let custom = UiPrefs {
+            viewer_mode: true,
+            ..UiPrefs::default()
+        };
+        let json = serde_json::to_value(&custom).unwrap();
+        assert_eq!(json["viewerMode"], Value::Bool(true));
+
+        let back: UiPrefs = serde_json::from_value(json).unwrap();
+        assert!(back.viewer_mode);
+
+        let app: AppSettings = serde_json::from_str(r#"{"iroriUi":{"viewerMode":true}}"#).unwrap();
+        assert!(app.ui.viewer_mode);
     }
 }

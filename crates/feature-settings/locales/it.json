@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "Genera token su GitHub",
   "settings.github.test_token": "Verifica token",
   "settings.github.clear": "Cancella",
-  "settings.github.test_ok": "{remaining} / {limit} rimanenti"
+  "settings.github.test_ok": "{remaining} / {limit} rimanenti",
+  "settings.field.ui_viewer_mode.label": "Modalità visualizzazione",
+  "settings.field.ui_viewer_mode.help": "Nasconde le azioni Gioca, Installa, Aggiorna, Ripara, Disinstalla e i collegamenti in tutto Irori così puoi esplorare e organizzare la libreria senza avviare giochi.",
+  "settings.field.ui_viewer_mode.tip": "Attiva per usare Irori come catalogo e browser della libreria su qualsiasi macchina. Fai clic sul badge Modalità visualizzazione nella barra del titolo o usa la palette dei comandi per uscire in qualsiasi momento."
 }

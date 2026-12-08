@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "Ajouter un jeton GitHub…",
   "shell.notice.retry_unlock": "Réessayer le déverrouillage",
   "shell.notice.logins_unlocked": "Connexions enregistrées déverrouillées",
-  "shell.notice.logins_unlocked_message": "Vos comptes de boutiques ont été rechargés."
+  "shell.notice.logins_unlocked_message": "Vos comptes de boutiques ont été rechargés.",
+  "shell.viewer_mode": "Mode consultation",
+  "shell.viewer_mode.tooltip": "Le mode consultation est activé. Les actions de lancement et d'installation sont masquées. Cliquez pour quitter.",
+  "shell.viewer_mode.blocked_title": "Le mode consultation est activé",
+  "shell.viewer_mode.blocked_body": "Le lancement et l'installation de jeux sont désactivés tant que le mode consultation est actif.",
+  "shell.viewer_mode.exit_action": "Quitter le mode consultation",
+  "shell.palette.viewer_mode_on": "Activer le mode consultation",
+  "shell.palette.viewer_mode_off": "Quitter le mode consultation",
+  "shell.palette.viewer_mode_keywords": "mode consultation lecture seule parcourir masquer jouer lancer installer catalogue viewer mode"
 }

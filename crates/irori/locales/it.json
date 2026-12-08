@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "Aggiungi token GitHub…",
   "shell.notice.retry_unlock": "Riprova sblocco",
   "shell.notice.logins_unlocked": "Accessi salvati sbloccati",
-  "shell.notice.logins_unlocked_message": "I tuoi account dei negozi sono stati ricaricati."
+  "shell.notice.logins_unlocked_message": "I tuoi account dei negozi sono stati ricaricati.",
+  "shell.viewer_mode": "Modalità visualizzazione",
+  "shell.viewer_mode.tooltip": "La modalità visualizzazione è attiva. Le azioni di avvio e installazione sono nascoste. Fai clic per uscire.",
+  "shell.viewer_mode.blocked_title": "Modalità visualizzazione attiva",
+  "shell.viewer_mode.blocked_body": "L'avvio e l'installazione dei giochi sono disattivati mentre la modalità visualizzazione è attiva.",
+  "shell.viewer_mode.exit_action": "Esci dalla modalità visualizzazione",
+  "shell.palette.viewer_mode_on": "Attiva modalità visualizzazione",
+  "shell.palette.viewer_mode_off": "Esci dalla modalità visualizzazione",
+  "shell.palette.viewer_mode_keywords": "modalità visualizzazione sola lettura sfoglia nascondi gioca avvia installa catalogo viewer mode"
 }

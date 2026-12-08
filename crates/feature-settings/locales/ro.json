@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "Generează token pe GitHub",
   "settings.github.test_token": "Testează tokenul",
   "settings.github.clear": "Șterge",
-  "settings.github.test_ok": "{remaining} / {limit} rămase"
+  "settings.github.test_ok": "{remaining} / {limit} rămase",
+  "settings.field.ui_viewer_mode.label": "Mod vizualizare",
+  "settings.field.ui_viewer_mode.help": "Ascunde acțiunile Joacă, Instalează, Actualizează, Repară, Dezinstalează și comenzile rapide în tot Irori, pentru a putea răsfoi și organiza biblioteca fără a lansa jocuri.",
+  "settings.field.ui_viewer_mode.tip": "Activează pentru a folosi Irori ca catalog și browser de bibliotecă pe orice dispozitiv. Apasă pe insigna Mod vizualizare din bara de titlu sau folosește paleta de comenzi pentru a ieși oricând."
 }

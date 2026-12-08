@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "Token genereren op GitHub",
   "settings.github.test_token": "Token testen",
   "settings.github.clear": "Wissen",
-  "settings.github.test_ok": "{remaining} / {limit} resterend"
+  "settings.github.test_ok": "{remaining} / {limit} resterend",
+  "settings.field.ui_viewer_mode.label": "Weergavemodus",
+  "settings.field.ui_viewer_mode.help": "Verbergt Spelen, Installeren, Bijwerken, Repareren, Verwijderen en snelkoppelingsacties in heel Irori, zodat je je bibliotheek kunt doorbladeren en ordenen zonder games te starten.",
+  "settings.field.ui_viewer_mode.tip": "Schakel in om Irori op elk apparaat als catalogus en bibliotheekbrowser te gebruiken. Klik op de Weergavemodus-pil in de titelbalk of gebruik het opdrachtenpalet om op elk moment af te sluiten."
 }
