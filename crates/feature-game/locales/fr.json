@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "Abonné et installé : {name}.",
   "game.mods.workshop.subscribe_failed": "Impossible de s'abonner à l'élément du Workshop",
   "game.mods.workshop.unsubscribed_notice": "Désabonné de {name}.",
-  "game.mods.workshop.unsubscribe_failed": "Impossible de se désabonner de l'élément du Workshop"
+  "game.mods.workshop.unsubscribe_failed": "Impossible de se désabonner de l'élément du Workshop",
+  "game.action.read_only": "Lecture seule",
+  "game.info.play_count": "Nombre de parties"
 }

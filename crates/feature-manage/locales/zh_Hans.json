@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "已订阅并安装 {name}。",
   "manage.mod_store.workshop.subscribe_failed": "无法订阅创意工坊项目",
   "manage.mod_store.workshop.unsubscribed_notice": "已取消订阅 {name}。",
-  "manage.mod_store.workshop.unsubscribe_failed": "无法取消订阅创意工坊项目"
+  "manage.mod_store.workshop.unsubscribe_failed": "无法取消订阅创意工坊项目",
+  "manage.stores.blurb.psn": "只读 PlayStation 4 与 5 游戏库及游玩时长记录。",
+  "manage.accounts.psn_notice": "非官方 API。限制为每 15 分钟 300 次请求。建议按需偶尔使用。"
 }

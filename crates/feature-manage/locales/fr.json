@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "Abonné et installé : {name}.",
   "manage.mod_store.workshop.subscribe_failed": "Impossible de s'abonner à l'élément du Workshop",
   "manage.mod_store.workshop.unsubscribed_notice": "Désabonné de {name}.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Impossible de se désabonner de l'élément du Workshop"
+  "manage.mod_store.workshop.unsubscribe_failed": "Impossible de se désabonner de l'élément du Workshop",
+  "manage.stores.blurb.psn": "Bibliothèque PlayStation 4 et 5 en lecture seule et suivi du temps de jeu.",
+  "manage.accounts.psn_notice": "API non officielle. Limitée à 300 requêtes/15 min. Utilisation occasionnelle recommandée."
 }

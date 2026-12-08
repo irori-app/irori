@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "Abonat și instalat: {name}.",
   "manage.mod_store.workshop.subscribe_failed": "Nu s-a putut abona la elementul Workshop",
   "manage.mod_store.workshop.unsubscribed_notice": "Dezabonat de la {name}.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Nu s-a putut dezabona de la elementul Workshop"
+  "manage.mod_store.workshop.unsubscribe_failed": "Nu s-a putut dezabona de la elementul Workshop",
+  "manage.stores.blurb.psn": "Bibliotecă PlayStation 4 și 5 doar pentru citire și urmărire a timpului de joc.",
+  "manage.accounts.psn_notice": "API neoficial. Limitat la 300 de cereri/15 min. Se recomandă utilizarea ocazională."
 }

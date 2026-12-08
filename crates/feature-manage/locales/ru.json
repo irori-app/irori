@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "Подписка оформлена и установлено: {name}.",
   "manage.mod_store.workshop.subscribe_failed": "Не удалось подписаться на объект мастерской",
   "manage.mod_store.workshop.unsubscribed_notice": "Подписка на {name} отменена.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Не удалось отписаться от объекта мастерской"
+  "manage.mod_store.workshop.unsubscribe_failed": "Не удалось отписаться от объекта мастерской",
+  "manage.stores.blurb.psn": "Библиотека PlayStation 4 и 5 только для чтения и учёт времени игры.",
+  "manage.accounts.psn_notice": "Неофициальный API. Ограничение: 300 запросов за 15 мин. Рекомендуется редкое использование."
 }

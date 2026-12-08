@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "{name} 구독 및 설치 완료.",
   "game.mods.workshop.subscribe_failed": "창작마당 항목을 구독할 수 없습니다",
   "game.mods.workshop.unsubscribed_notice": "{name} 구독이 취소되었습니다.",
-  "game.mods.workshop.unsubscribe_failed": "창작마당 항목 구독을 취소할 수 없습니다"
+  "game.mods.workshop.unsubscribe_failed": "창작마당 항목 구독을 취소할 수 없습니다",
+  "game.action.read_only": "읽기 전용",
+  "game.info.play_count": "플레이 횟수"
 }

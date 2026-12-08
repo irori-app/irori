@@ -72,6 +72,8 @@ irori-msixvc = { path = "crates/msixvc" }
 irori-xbox = { path = "crates/store-xbox" }
 irori-recomp-api = { path = "crates/recomp" }
 irori-recomp = { path = "crates/store-recomp" }
+irori-psn-api = { path = "crates/psn" }
+irori-psn = { path = "crates/store-psn" }
 
 gpui-kit = "0.8.0"
 anyhow = "1"

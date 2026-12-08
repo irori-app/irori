@@ -151,6 +151,9 @@ impl BigPictureView {
                 return;
             }
             GameAction::Install => {
+                if id.runner.is_read_only() {
+                    return;
+                }
                 if !b.store_manages_installs(id.runner) {
                     let id = id.clone();
                     (

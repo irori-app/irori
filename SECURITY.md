@@ -62,6 +62,7 @@ Every first-party crate that does not call OS FFI directly (covering store APIs,
 - `crates/mods` (`crates/mods/src/lib.rs`)
 - `crates/msixvc` (`crates/msixvc/src/lib.rs`)
 - `crates/msstore` (`crates/msstore/src/lib.rs`)
+- `crates/psn` (`crates/psn/src/lib.rs`)
 - `crates/recomp` (`crates/recomp/src/lib.rs`)
 - `crates/reshade` (`crates/reshade/src/lib.rs`)
 - `crates/retroachievements` (`crates/retroachievements/src/lib.rs`)
@@ -75,6 +76,7 @@ Every first-party crate that does not call OS FFI directly (covering store APIs,
 - `crates/store-gog` (`crates/store-gog/src/lib.rs`)
 - `crates/store-itch` (`crates/store-itch/src/lib.rs`)
 - `crates/store-launchers` (`crates/store-launchers/src/lib.rs`)
+- `crates/store-psn` (`crates/store-psn/src/lib.rs`)
 - `crates/store-recomp` (`crates/store-recomp/src/lib.rs`)
 - `crates/store-sideload` (`crates/store-sideload/src/lib.rs`)
 - `crates/store-steam` (`crates/store-steam/src/lib.rs`)
@@ -135,6 +137,7 @@ Network requests fall into four categories (enforced in CI by [`.github/scripts/
    - itch.io (`itch.io`)
    - ZOOM Platform (`zoom-platform.com`)
    - Xbox / Microsoft Store (`xboxlive.com`, `xboxservices.com`, `xbox.com`, `microsoft.com`, `login.live.com`, `passport.net`, `gamepass.com`)
+   - PlayStation Network (`ca.account.sony.com`, `m.np.playstation.com`, `store.playstation.com`, `image.api.playstation.com`)
    - Third-party Windows launcher installers and artwork (`battle.net`, `origin-a.akamaihd.net`, `static3.cdn.ubi.com`, `ubistatic3-a.akamaihd.net`, `rockstargames.com`)
 2. Optional or user-triggered integrations (stay idle until enabled or explicitly triggered by the user):
    - Metadata and compatibility: IGDB / Twitch (`igdb.com`, `id.twitch.tv`), SteamGridDB (`steamgriddb.com`), VNDB (`vndb.org`), LaunchBox (`launchbox-app.com`), ProtonDB (`protondb.com`), PCGamingWiki (`pcgamingwiki.com`), HowLongToBeat (`howlongtobeat.com`), OpenCritic (`opencritic.com`), Metacritic (`metacritic.com`), RetroAchievements (`retroachievements.org`), libretro thumbnails and cores (`libretro.com`), and AreWeAntiCheatYet (`raw.githubusercontent.com`)

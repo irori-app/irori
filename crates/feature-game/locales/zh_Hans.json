@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "已订阅并安装 {name}。",
   "game.mods.workshop.subscribe_failed": "无法订阅创意工坊项目",
   "game.mods.workshop.unsubscribed_notice": "已取消订阅 {name}。",
-  "game.mods.workshop.unsubscribe_failed": "无法取消订阅创意工坊项目"
+  "game.mods.workshop.unsubscribe_failed": "无法取消订阅创意工坊项目",
+  "game.action.read_only": "只读",
+  "game.info.play_count": "游玩次数"
 }

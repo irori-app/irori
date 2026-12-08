@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "Abonat și instalat: {name}.",
   "game.mods.workshop.subscribe_failed": "Nu s-a putut abona la elementul Workshop",
   "game.mods.workshop.unsubscribed_notice": "Dezabonat de la {name}.",
-  "game.mods.workshop.unsubscribe_failed": "Nu s-a putut dezabona de la elementul Workshop"
+  "game.mods.workshop.unsubscribe_failed": "Nu s-a putut dezabona de la elementul Workshop",
+  "game.action.read_only": "Doar citire",
+  "game.info.play_count": "Număr de sesiuni"
 }

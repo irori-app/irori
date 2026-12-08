@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "Geabonneerd op en geïnstalleerd: {name}.",
   "game.mods.workshop.subscribe_failed": "Kon niet abonneren op Workshop-item",
   "game.mods.workshop.unsubscribed_notice": "Afgemeld voor {name}.",
-  "game.mods.workshop.unsubscribe_failed": "Kon niet afmelden voor Workshop-item"
+  "game.mods.workshop.unsubscribe_failed": "Kon niet afmelden voor Workshop-item",
+  "game.action.read_only": "Alleen-lezen",
+  "game.info.play_count": "Aantal keer gespeeld"
 }

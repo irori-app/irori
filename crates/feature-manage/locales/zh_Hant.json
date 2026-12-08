@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "已訂閱並安裝 {name}。",
   "manage.mod_store.workshop.subscribe_failed": "無法訂閱工作坊項目",
   "manage.mod_store.workshop.unsubscribed_notice": "已取消訂閱 {name}。",
-  "manage.mod_store.workshop.unsubscribe_failed": "無法取消訂閱工作坊項目"
+  "manage.mod_store.workshop.unsubscribe_failed": "無法取消訂閱工作坊項目",
+  "manage.stores.blurb.psn": "唯讀 PlayStation 4 與 5 遊戲庫與遊玩時間記錄。",
+  "manage.accounts.psn_notice": "非官方 API。限制為每 15 分鐘 300 次請求。建議偶爾按需使用。"
 }

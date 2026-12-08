@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "Inscrito e instalado: {name}.",
   "game.mods.workshop.subscribe_failed": "Não foi possível inscrever-se no item da Oficina",
   "game.mods.workshop.unsubscribed_notice": "Inscrição cancelada: {name}.",
-  "game.mods.workshop.unsubscribe_failed": "Não foi possível cancelar a inscrição no item da Oficina"
+  "game.mods.workshop.unsubscribe_failed": "Não foi possível cancelar a inscrição no item da Oficina",
+  "game.action.read_only": "Somente leitura",
+  "game.info.play_count": "Vezes jogado"
 }

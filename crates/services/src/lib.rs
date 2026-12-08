@@ -63,6 +63,7 @@ mod nexus_download_watch;
 pub mod optiscaler;
 mod other_launchers;
 pub mod play_status;
+mod playtime_sync;
 pub mod power;
 pub mod prefixes;
 mod program_icons;
@@ -977,44 +978,6 @@ impl Backend {
         ok
     }
 
-    /// Take stores' own playtime totals and last-played times (time played
-    /// in their launchers) into Irori's. Returns whether anything changed.
-    async fn sync_store_playtime(&self) -> bool {
-        let mut changed = false;
-        for store in self.stores.values().filter(|s| s.is_logged_in()) {
-            match store.remote_playtime().await {
-                Ok(totals) if !totals.is_empty() => {
-                    let grown =
-                        self.userdata
-                            .merge_store_playtime(store.runner(), &store.games(), &totals);
-                    if grown > 0 {
-                        changed = true;
-                        tracing::info!(
-                            "{} playtime: {grown} games had more time recorded there",
-                            store.runner().store_name()
-                        );
-                    }
-                }
-                Ok(_) => {}
-                Err(e) => tracing::warn!("{} playtime: {e:#}", store.runner().store_name()),
-            }
-            match store.remote_last_played().await {
-                Ok(times) if !times.is_empty() => {
-                    if self
-                        .userdata
-                        .merge_store_last_played(store.runner(), &store.games(), &times)
-                        > 0
-                    {
-                        changed = true;
-                    }
-                }
-                Ok(_) => {}
-                Err(e) => tracing::warn!("{} last played: {e:#}", store.runner().store_name()),
-            }
-        }
-        changed
-    }
-
     /// If a `refresh_all` is currently running, defer a library rebuild to it
     /// via `refresh_dirty` (`SeqCst`) so no `LibraryChanged`/`GameChanged` event
     /// is lost across subscribe, drain, or guard-drop boundaries. Returns `true`
@@ -1032,6 +995,7 @@ impl Backend {
         false
     }
 
+    /// Refresh every logged-in store's catalogue.
     pub async fn refresh_all(&self, full: bool) {
         struct RefreshGuard<'a>(&'a std::sync::atomic::AtomicUsize);
         impl Drop for RefreshGuard<'_> {
@@ -1185,6 +1149,9 @@ impl Backend {
         let result = store.refresh(full).await;
         self.note_login(runner, result.as_ref().err());
         result?;
+        if !self.working_offline() && store.is_logged_in() {
+            self.sync_single_store_playtime(&store).await;
+        }
         self.rebuild_library();
         Ok(())
     }

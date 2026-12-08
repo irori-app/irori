@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "Підписано та встановлено: {name}.",
   "game.mods.workshop.subscribe_failed": "Не вдалося підписатися на елемент майстерні",
   "game.mods.workshop.unsubscribed_notice": "Підписку на {name} скасовано.",
-  "game.mods.workshop.unsubscribe_failed": "Не вдалося відписатися від елемента майстерні"
+  "game.mods.workshop.unsubscribe_failed": "Не вдалося відписатися від елемента майстерні",
+  "game.action.read_only": "Лише для читання",
+  "game.info.play_count": "Кількість запусків"
 }

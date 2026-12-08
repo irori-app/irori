@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "Odebíráno a nainstalováno: {name}.",
   "game.mods.workshop.subscribe_failed": "Nepodařilo se odebírat položku Workshopu",
   "game.mods.workshop.unsubscribed_notice": "Odběr {name} byl zrušen.",
-  "game.mods.workshop.unsubscribe_failed": "Nepodařilo se zrušit odběr položky Workshopu"
+  "game.mods.workshop.unsubscribe_failed": "Nepodařilo se zrušit odběr položky Workshopu",
+  "game.action.read_only": "Pouze pro čtení",
+  "game.info.play_count": "Počet spuštění"
 }

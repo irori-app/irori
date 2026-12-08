@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "{name} をサブスクライブしてインストールしました。",
   "game.mods.workshop.subscribe_failed": "ワークショップ項目をサブスクライブできませんでした",
   "game.mods.workshop.unsubscribed_notice": "{name} のサブスクライブを解除しました。",
-  "game.mods.workshop.unsubscribe_failed": "ワークショップ項目のサブスクライブを解除できませんでした"
+  "game.mods.workshop.unsubscribe_failed": "ワークショップ項目のサブスクライブを解除できませんでした",
+  "game.action.read_only": "読み取り専用",
+  "game.info.play_count": "プレイ回数"
 }

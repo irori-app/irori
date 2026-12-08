@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "Prenumererade på och installerade {name}.",
   "game.mods.workshop.subscribe_failed": "Kunde inte prenumerera på Workshop-objektet",
   "game.mods.workshop.unsubscribed_notice": "Avslutade prenumerationen på {name}.",
-  "game.mods.workshop.unsubscribe_failed": "Kunde inte avsluta prenumerationen på Workshop-objektet"
+  "game.mods.workshop.unsubscribe_failed": "Kunde inte avsluta prenumerationen på Workshop-objektet",
+  "game.action.read_only": "Skrivskyddad",
+  "game.info.play_count": "Antal spelningar"
 }

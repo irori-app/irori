@@ -35,10 +35,12 @@ pub enum Runner {
     Launchers,
     /// Native PC recompilations installed from official GitHub releases.
     Recomp,
+    /// PlayStation Network library (read-only: tracks console games and playtime).
+    Psn,
 }
 
 impl Runner {
-    pub const ALL: [Runner; 11] = [
+    pub const ALL: [Runner; 12] = [
         Runner::Legendary,
         Runner::Gog,
         Runner::Nile,
@@ -50,6 +52,7 @@ impl Runner {
         Runner::Emulation,
         Runner::Launchers,
         Runner::Recomp,
+        Runner::Psn,
     ];
 
     /// Stable identifier used in paths, IDs and config keys.
@@ -66,6 +69,7 @@ impl Runner {
             Runner::Emulation => "emulation",
             Runner::Launchers => "launchers",
             Runner::Recomp => "recomp",
+            Runner::Psn => "psn",
         }
     }
 
@@ -83,6 +87,7 @@ impl Runner {
             Runner::Emulation => "Emulated",
             Runner::Launchers => "Other launchers",
             Runner::Recomp => "Recomp",
+            Runner::Psn => "PlayStation Network",
         }
     }
 
@@ -100,6 +105,7 @@ impl Runner {
             Runner::Emulation => "Emulated",
             Runner::Launchers => "Launchers",
             Runner::Recomp => "Recomp",
+            Runner::Psn => "PSN",
         }
     }
 
@@ -116,6 +122,7 @@ impl Runner {
             "emulation" => Runner::Emulation,
             "launchers" => Runner::Launchers,
             "recomp" | "recomps" => Runner::Recomp,
+            "psn" | "playstation" => Runner::Psn,
             _ => return None,
         })
     }
@@ -139,10 +146,22 @@ impl Runner {
     }
 
     /// Whether Irori installs, updates, repairs, moves and removes this
-    /// store's games. Steam's games belong to the Steam client: Irori lists
-    /// and starts them, nothing more.
+    /// store's games. Steam and third-party launchers own their installs;
+    /// read-only sources (PlayStation Network) track library entries only.
     pub fn manages_installs(self) -> bool {
-        !matches!(self, Runner::Steam | Runner::Launchers)
+        !matches!(self, Runner::Steam | Runner::Launchers | Runner::Psn)
+    }
+
+    /// Whether this store is a read-only catalog source (no installs, launches,
+    /// or external PC client actions).
+    pub fn is_read_only(self) -> bool {
+        matches!(self, Runner::Psn)
+    }
+
+    /// Whether an external PC client handles install/verify/uninstall actions
+    /// for this store's games (`Steam`, third-party `Launchers`).
+    pub fn has_client(self) -> bool {
+        matches!(self, Runner::Steam | Runner::Launchers)
     }
 }
 
@@ -272,5 +291,24 @@ mod tests {
             assert_eq!(json, format!("\"{}\"", r.id()));
             assert_eq!(serde_json::from_str::<Runner>(&json).unwrap(), r);
         }
+    }
+
+    #[test]
+    fn psn_is_read_only_without_client_or_installs() {
+        assert_eq!(Runner::from_id("psn"), Some(Runner::Psn));
+        assert_eq!(Runner::from_id("playstation"), Some(Runner::Psn));
+        assert!(Runner::Psn.is_read_only());
+        assert!(!Runner::Psn.has_client());
+        assert!(!Runner::Psn.manages_installs());
+        assert!(Runner::Psn.has_account());
+        assert!(!Runner::Psn.has_optional_account());
+
+        assert!(!Runner::Steam.is_read_only());
+        assert!(Runner::Steam.has_client());
+        assert!(!Runner::Launchers.is_read_only());
+        assert!(Runner::Launchers.has_client());
+        assert!(!Runner::Gog.is_read_only());
+        assert!(!Runner::Gog.has_client());
+        assert!(Runner::Gog.manages_installs());
     }
 }

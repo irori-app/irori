@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "Iscritto e installato: {name}.",
   "manage.mod_store.workshop.subscribe_failed": "Impossibile iscriversi all'elemento del Workshop",
   "manage.mod_store.workshop.unsubscribed_notice": "Iscrizione annullata per {name}.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Impossibile annullare l'iscrizione all'elemento del Workshop"
+  "manage.mod_store.workshop.unsubscribe_failed": "Impossibile annullare l'iscrizione all'elemento del Workshop",
+  "manage.stores.blurb.psn": "Libreria PlayStation 4 e 5 in sola lettura e monitoraggio del tempo di gioco.",
+  "manage.accounts.psn_notice": "API non ufficiale. Limite di 300 richieste/15 min. Consigliato uso occasionale."
 }

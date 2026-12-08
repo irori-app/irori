@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "Iscritto e installato: {name}.",
   "game.mods.workshop.subscribe_failed": "Impossibile iscriversi all'elemento del Workshop",
   "game.mods.workshop.unsubscribed_notice": "Iscrizione annullata per {name}.",
-  "game.mods.workshop.unsubscribe_failed": "Impossibile annullare l'iscrizione all'elemento del Workshop"
+  "game.mods.workshop.unsubscribe_failed": "Impossibile annullare l'iscrizione all'elemento del Workshop",
+  "game.action.read_only": "Solo lettura",
+  "game.info.play_count": "Avvii"
 }

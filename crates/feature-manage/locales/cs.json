@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "Odebíráno a nainstalováno: {name}.",
   "manage.mod_store.workshop.subscribe_failed": "Nepodařilo se odebírat položku Workshopu",
   "manage.mod_store.workshop.unsubscribed_notice": "Odběr {name} byl zrušen.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Nepodařilo se zrušit odběr položky Workshopu"
+  "manage.mod_store.workshop.unsubscribe_failed": "Nepodařilo se zrušit odběr položky Workshopu",
+  "manage.stores.blurb.psn": "Knihovna PlayStation 4 a 5 pouze pro čtení a sledování herního času.",
+  "manage.accounts.psn_notice": "Neoficiální API. Omezeno na 300 požadavků/15 min. Doporučeno občasné použití."
 }
