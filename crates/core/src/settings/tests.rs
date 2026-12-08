@@ -38,6 +38,7 @@ fn appearance_keys_default_and_round_trip() {
     assert_eq!(ui.library_background, LibraryBackground::GameArt);
     assert_eq!(ui.accent_rgb(), None);
     assert!(ui.library_quick_controls);
+    assert!(ui.sidebar_recent_games);
     assert!(!ui.cover_categories);
     assert!(ui.group_copies);
     assert!(ui.program_icon_art);
@@ -324,6 +325,28 @@ fn focus_covers_are_medium_unless_chosen() {
         serde_json::from_str(r#"{"libraryFocusCoverSize":"huge","tileSize":9.0}"#).unwrap();
     assert_eq!(ui.library_focus_cover_size, FocusCoverSize::Medium);
     assert_eq!(ui.tile_size, 9.0);
+}
+
+#[test]
+fn focus_sidebar_mode_and_list_prefs_default_and_fallback() {
+    let def = UiPrefs::default();
+    assert_eq!(def.library_focus_sidebar_mode, FocusSidebarMode::Covers);
+    assert_eq!(def.library_focus_list_width, 19.0);
+
+    let ui: UiPrefs =
+        serde_json::from_str(r#"{"libraryFocusSidebarMode":"list","libraryFocusListWidth":22.5}"#)
+            .unwrap();
+    assert_eq!(ui.library_focus_sidebar_mode, FocusSidebarMode::List);
+    assert_eq!(ui.library_focus_list_width, 22.5);
+
+    // Unknown enum variants from newer versions fall back cleanly without dropping siblings.
+    let fallback: UiPrefs =
+        serde_json::from_str(r#"{"libraryFocusSidebarMode":"carousel","tileSize":12.0}"#).unwrap();
+    assert_eq!(
+        fallback.library_focus_sidebar_mode,
+        FocusSidebarMode::Covers
+    );
+    assert_eq!(fallback.tile_size, 12.0);
 }
 
 #[test]

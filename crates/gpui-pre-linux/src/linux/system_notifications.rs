@@ -35,22 +35,13 @@ impl SystemNotificationState {
         }
     }
 
-    pub(crate) fn show(&self, app_name: Option<&str>, notification: SystemNotification) {
-        let mut builder = notify_rust::Notification::new();
-        if let Some(app_name) = app_name {
-            builder.appname(app_name);
-        }
-        builder
-            .summary(&notification.title)
-            .body(&notification.body)
-            .action(DEFAULT_ACTION, DEFAULT_ACTION);
-        let mut action_ids = HashMap::new();
-        for (index, action) in notification.actions.iter().enumerate() {
-            let transport_id = format!("gpui-action-{index}");
-            builder.action(&transport_id, &action.label);
-            action_ids.insert(transport_id, action.id.clone());
-        }
-        let built = builder.finalize();
+    pub(crate) fn show(
+        &self,
+        app_identifier: Option<&str>,
+        app_name: Option<&str>,
+        notification: SystemNotification,
+    ) {
+        let (built, action_ids) = build_notification(app_identifier, app_name, &notification);
 
         let sender = self.response_sender.clone();
         let tag = notification.tag.clone();
@@ -118,6 +109,37 @@ impl SystemNotificationState {
     }
 }
 
+fn build_notification(
+    app_identifier: Option<&str>,
+    app_name: Option<&str>,
+    notification: &SystemNotification,
+) -> (notify_rust::Notification, HashMap<String, SharedString>) {
+    let mut builder = notify_rust::Notification::new();
+    if let Some(app_name) = app_name {
+        builder.appname(app_name);
+    }
+    if let Some(desktop_id) = app_identifier
+        .map(str::trim)
+        .map(|id| id.strip_suffix(".desktop").unwrap_or(id))
+        .filter(|id| !id.is_empty())
+    {
+        builder
+            .icon(desktop_id)
+            .hint(notify_rust::Hint::DesktopEntry(desktop_id.to_owned()));
+    }
+    builder
+        .summary(&notification.title)
+        .body(&notification.body)
+        .action(DEFAULT_ACTION, DEFAULT_ACTION);
+    let mut action_ids = HashMap::new();
+    for (index, action) in notification.actions.iter().enumerate() {
+        let transport_id = format!("gpui-action-{index}");
+        builder.action(&transport_id, &action.label);
+        action_ids.insert(transport_id, action.id.clone());
+    }
+    (builder.finalize(), action_ids)
+}
+
 fn response_action_id(
     transport_id: &str,
     action_ids: &HashMap<String, SharedString>,
@@ -150,5 +172,56 @@ mod tests {
             Some(Some("__closed".into()))
         );
         assert_eq!(response_action_id("unknown", &action_ids), None);
+    }
+
+    fn sample_notification() -> SystemNotification {
+        SystemNotification {
+            tag: "irori-0".into(),
+            title: "ZeroRanger installed".into(),
+            body: "".into(),
+            actions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn build_notification_sets_icon_and_desktop_entry_from_app_identifier() {
+        let (built, _) = build_notification(Some("irori"), Some("Irori"), &sample_notification());
+
+        assert_eq!(built.appname, "Irori");
+        assert_eq!(built.icon, "irori");
+        assert!(
+            built
+                .hints
+                .contains(&notify_rust::Hint::DesktopEntry("irori".to_owned()))
+        );
+    }
+
+    #[test]
+    fn build_notification_strips_desktop_suffix_from_app_identifier() {
+        let (built, _) = build_notification(
+            Some("app.irori.Irori.desktop"),
+            Some("Irori"),
+            &sample_notification(),
+        );
+
+        assert_eq!(built.icon, "app.irori.Irori");
+        assert!(built.hints.contains(&notify_rust::Hint::DesktopEntry(
+            "app.irori.Irori".to_owned()
+        )));
+    }
+
+    #[test]
+    fn build_notification_omits_icon_and_desktop_entry_when_identifier_is_empty() {
+        for identifier in [None, Some(""), Some("   "), Some(".desktop")] {
+            let (built, _) = build_notification(identifier, Some("Irori"), &sample_notification());
+
+            assert!(built.icon.is_empty());
+            assert!(
+                !built
+                    .hints
+                    .iter()
+                    .any(|hint| matches!(hint, notify_rust::Hint::DesktopEntry(_)))
+            );
+        }
     }
 }

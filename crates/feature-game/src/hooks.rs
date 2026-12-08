@@ -243,6 +243,16 @@ impl CompatibilityInfo {
     pub fn is_empty(&self) -> bool {
         self == &CompatibilityInfo::default()
     }
+
+    /// Whether this report has details beyond the Hero badges and
+    /// HowLongToBeat summary card (PCGamingWiki PC facts, anti-cheat report,
+    /// known launch fixes, or wiki notes).
+    pub fn has_extra_details(&self) -> bool {
+        self.pc.is_some()
+            || self.anticheat.is_some()
+            || !self.known_fixes.is_empty()
+            || self.wiki_link.is_some()
+    }
 }
 
 /// Fetches compatibility data for a game (wikis, anticheat, known fixes).
@@ -320,6 +330,13 @@ pub(crate) fn gog_store_for(app_name: &str, cx: &App) -> Option<Arc<GogStore>> {
     cx.try_global::<StoreHandles>()
         .and_then(|h| h.gog.as_ref())
         .map(|gog| gog.store_for(app_name))
+}
+
+/// Whether a custom compatibility hook is installed (used by offline tests to
+/// bypass the default `irori_extras` fast-path loader).
+pub(crate) fn has_custom_compatibility(cx: &App) -> bool {
+    cx.try_global::<GameHooks>()
+        .is_some_and(|h| h.compatibility.is_some())
 }
 
 /// Compatibility data of a game: from the installed provider, else from

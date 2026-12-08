@@ -2,20 +2,45 @@
 
 use super::*;
 
-/// The id, icon and name of a view's button in the header's switch.
-pub(super) fn layout_button(layout: LibraryLayout) -> (&'static str, IconName, SharedString) {
+/// The icon and top-level mode label (`Browse` or `Focus`) for the Display
+/// popover trigger pill in the library toolbar.
+pub(super) fn display_mode_button(layout: LibraryLayout) -> (IconName, SharedString) {
     match layout {
-        LibraryLayout::Grid => (
-            "layout-grid",
-            IconName::LayoutGrid,
-            t("library.toolbar.grid"),
-        ),
-        LibraryLayout::List => ("layout-list", IconName::List, t("library.toolbar.list")),
-        LibraryLayout::Focus => (
-            "layout-focus",
-            IconName::LayoutPanelLeft,
-            t("library.toolbar.focus"),
-        ),
+        LibraryLayout::Grid => (IconName::LayoutGrid, t("library.look.mode_browse")),
+        LibraryLayout::List => (IconName::List, t("library.look.mode_browse")),
+        LibraryLayout::Focus => (IconName::LayoutPanelLeft, t("library.toolbar.focus")),
+    }
+}
+
+/// Contextual search placeholder for the active tab/collection. In the compact
+/// Focus sidebar, returns a short `"Search…"` label so it never clips on
+/// narrow sidebars; full scope stays available for tooltips.
+pub(super) fn search_placeholder_for(
+    active_tab: Option<&crate::views::TabKey>,
+    compact: bool,
+    user: &irori_services::UserData,
+) -> SharedString {
+    if compact {
+        return t("library.search.placeholder_compact");
+    }
+    use crate::chips::PresetChip;
+    use crate::views::TabKey;
+    let tab_name: Option<SharedString> = match active_tab {
+        Some(TabKey::Installed) => Some(PresetChip::Installed.label()),
+        Some(TabKey::Favorites) => Some(PresetChip::Favourites.label()),
+        Some(TabKey::Emulated) => Some(PresetChip::Emulated.label()),
+        Some(TabKey::RecentlyAdded) => Some(PresetChip::RecentlyAdded.label()),
+        Some(TabKey::Collection(id)) => user
+            .smart_categories
+            .get(id)
+            .map(|c| SharedString::from(c.name.clone())),
+        Some(TabKey::All) | Some(TabKey::View(_)) | None => None,
+    };
+    match tab_name {
+        Some(name) if !name.trim().is_empty() => {
+            t_args("library.search.placeholder_in", &[("name", name.as_ref())])
+        }
+        _ => t("library.search.placeholder"),
     }
 }
 
@@ -97,4 +122,38 @@ pub(crate) fn typed_search_text(keystroke: &Keystroke) -> Option<String> {
     let text = keystroke.key_char.as_deref()?;
     (!text.is_empty() && text.chars().all(|c| !c.is_control() && !c.is_whitespace()))
         .then(|| text.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::views::TabKey;
+    use irori_services::{SmartCategory, UserData};
+
+    #[test]
+    fn search_placeholder_follows_active_tab_and_compacts_in_focus() {
+        crate::i18n::register();
+        let mut user = UserData::default();
+        let mut cat = SmartCategory::default();
+        cat.name = "Souls-like".into();
+        user.smart_categories.insert("souls".into(), cat);
+
+        assert_eq!(
+            search_placeholder_for(Some(&TabKey::All), false, &user).as_ref(),
+            "Search library…"
+        );
+        assert_eq!(
+            search_placeholder_for(Some(&TabKey::Installed), false, &user).as_ref(),
+            "Search Installed…"
+        );
+        assert_eq!(
+            search_placeholder_for(Some(&TabKey::Collection("souls".into())), false, &user)
+                .as_ref(),
+            "Search Souls-like…"
+        );
+        assert_eq!(
+            search_placeholder_for(Some(&TabKey::Installed), true, &user).as_ref(),
+            "Search…"
+        );
+    }
 }

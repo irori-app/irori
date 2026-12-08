@@ -2,6 +2,7 @@
 //! anticheat, HowLongToBeat, review scores and known fixes, from the
 //! installed compatibility provider.
 
+use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::link::Link;
@@ -13,12 +14,17 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, App, ClipboardItem, Context, InteractiveElement as _, IntoElement, ParentElement,
-    SharedString, Styled, div, rems,
+    Role, SharedString, Styled, Window, div, px, rems,
 };
+use irori_core::GameInfo;
+use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 
-use super::GamePage;
-use crate::hooks::{AnticheatStatus, CompatibilityInfo, PcFeatures, SteamDeckStatus};
+use super::{GamePage, InfoTab};
+use crate::hooks::{
+    self, AnticheatReport, AnticheatStatus, CompatibilityInfo, PcFeatures, SteamDeckStatus,
+};
 use crate::load::Load;
 
 fn row(label: SharedString, value: impl IntoElement, cx: &App) -> AnyElement {
@@ -68,10 +74,316 @@ pub(crate) fn tier_label(tier: &str) -> String {
     }
 }
 
+/// Hero-facing compatibility fields merged from full `compat` (preferred) and
+/// the fast-path `quick_compat` preview while full data is still loading.
+pub(super) struct HeroCompat<'a> {
+    pub(super) protondb_tier: Option<&'a str>,
+    pub(super) protondb_url: Option<&'a str>,
+    pub(super) steam_deck: Option<SteamDeckStatus>,
+    pub(super) anticheat: Option<&'a AnticheatReport>,
+    pub(super) score: Option<(u8, Option<&'a str>)>,
+}
+
 impl GamePage {
-    /// Whether there is a Compatibility tab: data is loading, loaded or failed.
+    /// Read the compatibility data again (after the HowLongToBeat match
+    /// changed).
+    pub(super) fn reload_compat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.compat = Load::Idle;
+        self.quick_compat = None;
+        self.load_compat(window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn load_compat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(game) = self.game.clone() else {
+            return;
+        };
+        // PC compatibility data (ProtonDB, Steam Deck) says nothing about
+        // emulated games, and for an added game a title match would be
+        // another game, unless the user linked it to its Steam app.
+        let linked = matches!(self.steam_link, irori_services::SteamLink::Chosen(_));
+        match game.runner() {
+            irori_core::Runner::Emulation => return,
+            irori_core::Runner::Sideload if !linked => return,
+            _ => {}
+        }
+        let Some(task) = hooks::fetch_compatibility(game.clone(), cx) else {
+            return;
+        };
+        self.compat = Load::Loading;
+        self.quick_compat = None;
+        if !hooks::has_custom_compatibility(cx) {
+            let b = backend(cx);
+            let quick_game = game.clone();
+            let steam_app = self.steam_link.app_id().map(|id| id.to_string());
+            let quick_task = irori_ui::run(cx, async move {
+                let quick = b.fetch_compat(&quick_game).await.and_then(|compat| {
+                    crate::compat_source::quick_from_steam(
+                        &quick_game.title,
+                        steam_app.as_deref(),
+                        &compat,
+                    )
+                });
+                Ok(quick)
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                if let Ok(Some(quick)) = quick_task.await {
+                    let _ = this.update(cx, |this, cx| {
+                        if this.compat.ready().is_none() {
+                            this.quick_compat = Some(quick);
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .detach();
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                let result = match result {
+                    Ok(mut info) => {
+                        crate::recomp_setup::merge_compat(&this.id, &mut info, cx);
+                        Ok(info)
+                    }
+                    Err(err) => {
+                        let mut fallback = CompatibilityInfo::default();
+                        if crate::recomp_setup::merge_compat(&this.id, &mut fallback, cx) {
+                            Ok(fallback)
+                        } else {
+                            Err(err)
+                        }
+                    }
+                };
+                this.compat = Load::from_result(result);
+                if this.compat.ready().is_some() {
+                    this.quick_compat = None;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Hero badge data: prefers full `compat`, falling back to `quick_compat`
+    /// so ProtonDB and Steam Deck pills render before HLTB/PCGamingWiki finish.
+    pub(super) fn hero_compat(&self) -> HeroCompat<'_> {
+        let full = self.compat.ready();
+        let quick = self.quick_compat.as_ref();
+        HeroCompat {
+            protondb_tier: full
+                .and_then(|c| c.protondb_tier.as_deref())
+                .or_else(|| quick.and_then(|q| q.protondb_tier.as_deref())),
+            protondb_url: full
+                .and_then(|c| c.protondb_url.as_deref())
+                .or_else(|| quick.and_then(|q| q.protondb_url.as_deref())),
+            steam_deck: full
+                .and_then(|c| c.steam_deck)
+                .or_else(|| quick.and_then(|q| q.steam_deck)),
+            anticheat: full.and_then(|c| c.anticheat.as_ref()),
+            score: full
+                .and_then(|c| c.scores.first())
+                .map(|s| (s.score, s.url.as_deref())),
+        }
+    }
+
+    /// Whether there is a Compatibility tab: only when the loaded report adds
+    /// details beyond the Hero badges and HowLongToBeat summary (PCGamingWiki
+    /// facts, anti-cheat report, known fixes, or wiki notes).
     pub(super) fn has_compat(&self) -> bool {
-        !matches!(self.compat, Load::Idle)
+        self.compat
+            .ready()
+            .is_some_and(CompatibilityInfo::has_extra_details)
+    }
+
+    /// Compatibility and score chips for the Hero: jump to
+    /// [`InfoTab::Compatibility`] when extra details exist, or open external
+    /// ProtonDB/score links directly.
+    pub(super) fn render_compat_badges(
+        &self,
+        game: &GameInfo,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let th = cx.theme();
+        let (ok, warn, bad, mfg) = (th.success, th.warning, th.danger, th.muted_foreground);
+        let (bdr, rad, hov) = (th.border, th.radius, th.secondary_hover);
+        let (ink, can_jump) = (self.ink, self.has_compat());
+        let hc = self.hero_compat();
+        let link = |url: Option<&str>| {
+            if can_jump {
+                Some(None)
+            } else {
+                url.and_then(irori_ui::web_url).map(Some)
+            }
+        };
+        let mut specs = Vec::new();
+        if let Some(tier) = hc.protondb_tier {
+            let dot = match tier.to_ascii_lowercase().as_str() {
+                "platinum" | "gold" | "native" => ok,
+                "silver" | "bronze" => warn,
+                "borked" => bad,
+                _ => mfg,
+            };
+            let t_s = tier_label(tier);
+            let lbl = t_args("game.header.protondb", &[("tier", &t_s)]);
+            let fg = legible(dot, &[ink.panel], TEXT_CONTRAST, cx);
+            let d = div().size(px(7.)).rounded_full().bg(dot).into_any_element();
+            specs.push((
+                "hero-badge-protondb",
+                lbl,
+                dot.opacity(0.45),
+                fg,
+                Some(d),
+                link(hc.protondb_url),
+            ));
+        }
+        if let Some(deck) = hc.steam_deck.filter(|d| *d != SteamDeckStatus::Unknown) {
+            let (icon, acc) = match deck {
+                SteamDeckStatus::Verified => (IconName::CircleCheck, ok),
+                SteamDeckStatus::Playable => (IconName::Info, warn),
+                SteamDeckStatus::Unsupported => (IconName::Ban, bad),
+                SteamDeckStatus::Unknown => (IconName::Info, mfg),
+            };
+            let lbl = t_args("game.header.deck", &[("status", &deck.label())]);
+            let ic = Icon::new(icon).xsmall().text_color(acc).into_any_element();
+            specs.push((
+                "hero-badge-deck",
+                lbl,
+                bdr,
+                ink.text,
+                Some(ic),
+                can_jump.then_some(None),
+            ));
+        }
+        if let Some(ac) = hc.anticheat
+            && matches!(ac.status, AnticheatStatus::Broken | AnticheatStatus::Denied)
+        {
+            let fg = legible(bad, &[ink.panel], TEXT_CONTRAST, cx);
+            let lbl = format!("{} · {}", t("game.compat.anticheat"), ac.status.label()).into();
+            specs.push((
+                "hero-badge-anticheat",
+                lbl,
+                bad.opacity(0.45),
+                fg,
+                None,
+                can_jump.then_some(None),
+            ));
+        }
+        let e_sc = self
+            .extra
+            .ready()
+            .and_then(|e| e.score.as_ref())
+            .map(|s| s.score);
+        if let Some(s) = hc.score.map(|(v, _)| v).or(e_sc).or(game.rating) {
+            let acc = match s {
+                75.. => ok,
+                50..75 => warn,
+                _ => bad,
+            };
+            let fg = legible(acc, &[ink.panel], TEXT_CONTRAST, cx);
+            let act = link(hc.score.and_then(|(_, u)| u));
+            specs.push((
+                "hero-badge-score",
+                s.to_string().into(),
+                acc.opacity(0.45),
+                fg,
+                None,
+                act,
+            ));
+        }
+        let mut out = Vec::new();
+        for (id, lbl, b, fg, lead, action) in specs {
+            let mut el = h_flex().id(id).items_center().gap_1p5();
+            el = el.debug_selector(move || id.into());
+            el = el.px_2p5().py_0p5().rounded(rad).bg(ink.panel);
+            el = el.border_1().border_color(b).text_xs().font_semibold();
+            el = el.text_color(fg).children(lead).child(lbl.clone());
+            if let Some(url) = action {
+                el = el.role(Role::Button).aria_label(lbl).keyboard_focusable(cx);
+                el = el.cursor_pointer().hover(move |s| s.bg(hov));
+                el = match url {
+                    Some(u) => el.on_click(move |_, _, cx| cx.open_url(&u)),
+                    None => el.on_click(cx.listener(|this, _, w, cx| {
+                        this.select_tab(InfoTab::Compatibility, w, cx);
+                    })),
+                };
+            }
+            out.push(el.into_any_element());
+        }
+        let extra_has_vac = self.extra.ready().is_some_and(|e| e.has_vac);
+        if let Some(reason) = backend(cx).steam_aurelia_vac_fallback(&self.id, extra_has_vac) {
+            let fg = legible(warn, &[ink.panel], TEXT_CONTRAST, cx);
+            let lbl = t("game.hero.aurelia_vac_fallback_badge");
+            let tip = match reason {
+                irori_services::workshop::SteamVacFallback::Vac => {
+                    t("game.hero.aurelia_vac_fallback_tip")
+                }
+                irori_services::workshop::SteamVacFallback::AntiCheat(products) => t_args(
+                    "game.hero.aurelia_anticheat_fallback_tip",
+                    &[("products", &products.join(", "))],
+                ),
+            };
+            let ic = Icon::new(IconName::ShieldCheck)
+                .xsmall()
+                .text_color(fg)
+                .into_any_element();
+            out.push(
+                h_flex()
+                    .id("hero-badge-aurelia-vac-fallback")
+                    .debug_selector(|| "hero-badge-aurelia-vac-fallback".into())
+                    .items_center()
+                    .gap_1p5()
+                    .px_2p5()
+                    .py_0p5()
+                    .rounded(rad)
+                    .bg(ink.panel)
+                    .border_1()
+                    .border_color(warn.opacity(0.45))
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(fg)
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .child(ic)
+                    .child(lbl)
+                    .into_any_element(),
+            );
+        }
+        if backend(cx).last_crash_diagnosis(&self.id).is_some() {
+            let fg = legible(bad, &[ink.panel], TEXT_CONTRAST, cx);
+            let lbl = t("game.hero.last_crash_fix");
+            let ic = Icon::new(IconName::Wrench)
+                .xsmall()
+                .text_color(fg)
+                .into_any_element();
+            let crash_id = self.id.clone();
+            let mut el = h_flex()
+                .id("hero-badge-last-crash")
+                .items_center()
+                .gap_1p5();
+            el = el.debug_selector(|| "hero-badge-last-crash".into());
+            el = el.px_2p5().py_0p5().rounded(rad).bg(ink.panel);
+            el = el
+                .border_1()
+                .border_color(bad.opacity(0.5))
+                .text_xs()
+                .font_semibold();
+            el = el.text_color(fg).child(ic).child(lbl.clone());
+            el = el.role(Role::Button).aria_label(lbl).keyboard_focusable(cx);
+            el = el
+                .cursor_pointer()
+                .hover(move |s| s.bg(hov))
+                .on_click(move |_, w, cx| {
+                    crate::logs::open_log_sheet(crash_id.clone(), w, cx);
+                });
+            out.push(el.into_any_element());
+        }
+        for tag in &game.tags {
+            let t = Tag::secondary().xsmall().child(tag.clone());
+            out.push(t.into_any_element());
+        }
+        out
     }
 
     /// Content of the Compatibility tab.

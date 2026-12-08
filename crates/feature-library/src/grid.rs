@@ -188,6 +188,11 @@ pub fn list_columns_for(
     shown
 }
 
+/// Height of one compact 3-line list row in Focus `List` mode at `density`, in rem.
+pub fn focus_list_row_rem(density: Density) -> f32 {
+    4.35 * density.row_scale()
+}
+
 /// Resolved layout of the grid for one viewport width.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GridMetrics {
@@ -200,6 +205,8 @@ pub struct GridMetrics {
     pub gap_rem: f32,
     /// Height of one list-layout row, in rem.
     pub list_row_rem: f32,
+    /// Height of one Focus compact-list row, in rem.
+    pub focus_list_row_rem: f32,
 }
 
 /// Fit tiles of at least `preferred_rem` into `available_rem` with `GAP_REM`
@@ -255,21 +262,33 @@ pub fn grid_metrics_shaped(
         row_rem: ROW_INSET_REM + tile_rem * shape.ratio() + caption_rem(caption) + gap,
         gap_rem: gap,
         list_row_rem: LIST_ROW_REM * density.row_scale(),
+        focus_list_row_rem: focus_list_row_rem(density),
     }
 }
 
-/// The Focus view's column: covers exactly `tile_rem` wide (its own sizes,
-/// not the grid slider's range) at comfortable spacing, as many to a row as
-/// `available_rem` holds.
+/// The Focus view's column at comfortable spacing.
+#[cfg(test)]
 pub fn focus_metrics(available_rem: f32, tile_rem: f32, caption: CoverCaption) -> GridMetrics {
-    let gap = GAP_REM;
+    focus_metrics_at(available_rem, tile_rem, Density::Comfortable, caption)
+}
+
+/// The Focus view's column: covers `tile_rem` wide with spacing scaled by
+/// `density`, as many to a row as `available_rem` holds.
+pub fn focus_metrics_at(
+    available_rem: f32,
+    tile_rem: f32,
+    density: Density,
+    caption: CoverCaption,
+) -> GridMetrics {
+    let gap = GAP_REM * density.spacing_scale();
     let columns = (((available_rem + gap) / (tile_rem + gap) + 1e-4).floor() as usize).max(1);
     GridMetrics {
         columns,
         tile_rem,
         row_rem: ROW_INSET_REM + tile_rem * COVER_RATIO + caption_rem(caption) + gap,
         gap_rem: gap,
-        list_row_rem: LIST_ROW_REM,
+        list_row_rem: LIST_ROW_REM * density.row_scale(),
+        focus_list_row_rem: focus_list_row_rem(density),
     }
 }
 

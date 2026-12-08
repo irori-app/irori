@@ -299,6 +299,7 @@
   "shell.palette.latest_crash_report_keywords": "crash 崩溃 报告 日志 错误 bug",
   "shell.notice.manage_rollback": "管理 / 回滚",
   "shell.nav.pinned": "已固定",
+  "shell.nav.hide_recent": "隐藏最近玩过",
   "shell.palette.group.live": "运行中",
   "shell.palette.group.current_game": "当前游戏",
   "shell.palette.group.recent": "最近游玩",

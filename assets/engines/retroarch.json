@@ -4,7 +4,7 @@
   "license": "GPL-3.0-or-later",
   "homepage": "https://www.retroarch.com",
   "kind": "retroarch",
-  "systems": ["nes", "snes", "n64", "gb", "gbc", "gba", "nds", "sms", "genesis", "gamegear", "segacd", "pce", "psx", "psp", "dreamcast"],
+  "systems": ["nes", "snes", "n64", "gb", "gbc", "gba", "nds", "sms", "genesis", "gamegear", "segacd", "pce", "psx", "psp", "dreamcast", "arcade"],
   "sources": [
     {
       "type": "buildbot",
@@ -55,7 +55,7 @@
     { "id": "bsnes", "name": "bsnes", "license": "GPL-3.0", "systems": ["snes"] },
     { "id": "mupen64plus_next", "name": "Mupen64Plus-Next", "license": "GPL-2.0", "systems": ["n64"] },
     { "id": "gambatte", "name": "Gambatte", "license": "GPL-2.0", "systems": ["gb", "gbc"] },
-    { "id": "mgba", "name": "mGBA", "license": "MPL-2.0", "systems": ["gb", "gbc", "gba"] },
+    { "id": "mgba", "name": "mGBA", "license": "MPL-2.0", "systems": ["gba"] },
     { "id": "melondsds", "name": "melonDS DS", "license": "GPL-3.0", "systems": ["nds"] },
     {
       "id": "genesis_plus_gx",
@@ -66,6 +66,8 @@
     { "id": "mednafen_pce_fast", "name": "Beetle PCE Fast", "license": "GPL-2.0", "systems": ["pce"] },
     { "id": "swanstation", "name": "SwanStation", "license": "GPL-3.0", "systems": ["psx"] },
     { "id": "ppsspp", "name": "PPSSPP", "license": "GPL-2.0-or-later", "systems": ["psp"] },
-    { "id": "flycast", "name": "Flycast", "license": "GPL-2.0", "systems": ["dreamcast"] }
+    { "id": "flycast", "name": "Flycast", "license": "GPL-2.0", "systems": ["dreamcast"] },
+    { "id": "fbneo", "name": "FinalBurn Neo", "license": "FBNeo (non-commercial)", "systems": ["arcade"] },
+    { "id": "mame", "name": "MAME", "license": "GPL-2.0-or-later", "systems": ["arcade"] }
   ]
 }

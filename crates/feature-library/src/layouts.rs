@@ -3,7 +3,7 @@
 //! list; and Focus, a column of covers beside the selected game's page.
 //! Pure rules over rem sizes and indices, so they can be unit-tested.
 
-use irori_core::settings::{FocusCoverSize, LibraryLayout};
+use irori_core::settings::{Density, FocusCoverSize, LibraryLayout};
 
 use crate::grid;
 
@@ -63,44 +63,95 @@ const FOCUS_MAX_COLUMNS: usize = 3;
 /// width at which the page sets its cover beside its content.
 pub const FOCUS_PAGE_MIN_REM: f32 = 50.0;
 
+/// Narrowest the Focus sidebar gets in `List` mode, in rem.
+pub const FOCUS_LIST_MIN_REM: f32 = 15.0;
+/// Default width of the Focus sidebar in `List` mode, in rem.
+pub const FOCUS_LIST_DEFAULT_REM: f32 = 19.0;
+/// Widest the Focus sidebar gets in `List` mode, in rem.
+pub const FOCUS_LIST_MAX_REM: f32 = 28.0;
+/// How far one key press on the Focus divider moves a `List` sidebar, in rem.
+pub const FOCUS_LIST_STEP_REM: f32 = 1.5;
+
+/// Width of the Focus sidebar in `List` mode for a `requested` width beside
+/// a library body `available` rem wide, preserving [`FOCUS_PAGE_MIN_REM`] for
+/// the game page whenever the window allows it.
+pub fn focus_list_width(requested: f32, available: f32) -> f32 {
+    let max = FOCUS_LIST_MAX_REM
+        .min(available - FOCUS_PAGE_MIN_REM)
+        .max(FOCUS_LIST_MIN_REM);
+    if requested.is_finite() {
+        requested.clamp(FOCUS_LIST_MIN_REM, max)
+    } else {
+        FOCUS_LIST_DEFAULT_REM.clamp(FOCUS_LIST_MIN_REM, max)
+    }
+}
+
 /// Width of the Focus view's column with `columns` covers `tile` rem wide
-/// to a row, in rem.
+/// to a row at comfortable spacing, in rem.
 pub fn focus_column_rem(columns: usize, tile: f32) -> f32 {
+    focus_column_rem_at(columns, tile, Density::Comfortable)
+}
+
+/// Width of the Focus view's column with `columns` covers `tile` rem wide
+/// to a row at `density`, in rem.
+pub fn focus_column_rem_at(columns: usize, tile: f32, density: Density) -> f32 {
     let n = columns.max(1) as f32;
-    2.0 * grid::EDGE_REM + n * tile + (n - 1.0) * grid::GAP_REM
+    let gap = grid::GAP_REM * density.spacing_scale();
+    2.0 * grid::EDGE_REM + n * tile + (n - 1.0) * gap
 }
 
 /// Covers to a row in the Focus view's column for a library `width` rem
-/// wide: as many as fit (up to three) while the page keeps
-/// [`FOCUS_PAGE_MIN_REM`], and always one.
-pub fn focus_columns(width: f32, tile: f32) -> usize {
+/// wide at `density`, while the page keeps [`FOCUS_PAGE_MIN_REM`].
+pub fn focus_columns_at(width: f32, tile: f32, density: Density) -> usize {
     (1..=FOCUS_MAX_COLUMNS)
         .rev()
-        .find(|n| width - focus_column_rem(*n, tile) >= FOCUS_PAGE_MIN_REM)
+        .find(|n| width - focus_column_rem_at(*n, tile, density) >= FOCUS_PAGE_MIN_REM)
         .unwrap_or(1)
 }
 
-/// Covers to a row in the Focus view's column for a library `width` rem
-/// wide when the user asked for `requested` (`libraryFocusColumns`, 0 for
-/// as many as fit): their number while the page beside keeps
-/// [`FOCUS_PAGE_MIN_REM`], fewer in a window too narrow for it.
-pub fn focus_columns_for(requested: u32, width: f32, tile: f32) -> usize {
-    let fit = focus_columns(width, tile);
+/// Covers to a row in the Focus view's column for `requested` (`0` = auto)
+/// at `density`.
+pub fn focus_columns_for_at(requested: u32, width: f32, tile: f32, density: Density) -> usize {
+    let fit = focus_columns_at(width, tile, density);
     match requested {
         0 => fit,
         n => (n as usize).clamp(1, FOCUS_MAX_COLUMNS).min(fit),
     }
 }
 
-/// The column count nearest to a column dragged to `width` rem, from one to
-/// [`FOCUS_MAX_COLUMNS`], for covers `tile` rem wide.
-pub fn focus_columns_near(width: f32, tile: f32) -> usize {
+/// The column count nearest to a column dragged to `width` rem at `density`.
+pub fn focus_columns_near_at(width: f32, tile: f32, density: Density) -> usize {
     if !width.is_finite() {
         return 1;
     }
-    let per = tile + grid::GAP_REM;
-    let n = ((width - 2.0 * grid::EDGE_REM + grid::GAP_REM) / per).round();
+    let gap = grid::GAP_REM * density.spacing_scale();
+    let per = tile + gap;
+    let n = ((width - 2.0 * grid::EDGE_REM + gap) / per).round();
     (n.max(1.0) as usize).min(FOCUS_MAX_COLUMNS)
+}
+
+/// Covers to a row in the Focus view's column for a library `width` rem
+/// wide: as many as fit (up to three) while the page keeps
+/// [`FOCUS_PAGE_MIN_REM`], and always one.
+#[cfg(test)]
+pub fn focus_columns(width: f32, tile: f32) -> usize {
+    focus_columns_at(width, tile, Density::Comfortable)
+}
+
+/// Covers to a row in the Focus view's column for a library `width` rem
+/// wide when the user asked for `requested` (`libraryFocusColumns`, 0 for
+/// as many as fit): their number while the page beside keeps
+/// [`FOCUS_PAGE_MIN_REM`], fewer in a window too narrow for it.
+#[cfg(test)]
+pub fn focus_columns_for(requested: u32, width: f32, tile: f32) -> usize {
+    focus_columns_for_at(requested, width, tile, Density::Comfortable)
+}
+
+/// The column count nearest to a column dragged to `width` rem, from one to
+/// [`FOCUS_MAX_COLUMNS`], for covers `tile` rem wide.
+#[cfg(test)]
+pub fn focus_columns_near(width: f32, tile: f32) -> usize {
+    focus_columns_near_at(width, tile, Density::Comfortable)
 }
 
 /// Whether a library body `width` rem wide holds the Focus view's column
@@ -197,6 +248,24 @@ mod tests {
         assert_eq!(next_layout(LibraryLayout::Grid), LibraryLayout::List);
         assert_eq!(next_layout(LibraryLayout::List), LibraryLayout::Focus);
         assert_eq!(next_layout(LibraryLayout::Focus), LibraryLayout::Grid);
+    }
+
+    #[test]
+    fn focus_list_width_clamps_and_leaves_room_for_game_page() {
+        assert_eq!(focus_list_width(20.0, 90.0), 20.0);
+        assert_eq!(focus_list_width(5.0, 90.0), FOCUS_LIST_MIN_REM);
+        assert_eq!(focus_list_width(40.0, 90.0), FOCUS_LIST_MAX_REM);
+        assert_eq!(focus_list_width(24.0, 70.0), 20.0);
+        assert_eq!(focus_list_width(f32::NAN, 90.0), FOCUS_LIST_DEFAULT_REM);
+    }
+
+    #[test]
+    fn focus_cover_column_scales_gap_with_density() {
+        let t = FOCUS_TILE_REM;
+        let compact = focus_column_rem_at(3, t, Density::Compact);
+        let comfy = focus_column_rem_at(3, t, Density::Comfortable);
+        let spacious = focus_column_rem_at(3, t, Density::Spacious);
+        assert!(compact < comfy && comfy < spacious);
     }
 
     #[test]

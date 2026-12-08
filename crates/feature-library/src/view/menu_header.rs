@@ -1,0 +1,164 @@
+//! Visual header and styled row helpers for the per-game context menu.
+
+use std::sync::Arc;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, IntoElement, ObjectFit, ParentElement as _, SharedString, Styled as _,
+    StyledImage as _, div, px, rems,
+};
+use irori_core::GameInfo;
+use irori_core::settings::CoverShape;
+use irori_ui::components::{ArtImage, GameCover, art_image};
+use irori_ui::i18n::t;
+
+use crate::commands::GameState;
+
+/// Non-clickable visual identity header at the top of a game's context menu:
+/// square icon/cover thumbnail, truncated title (with favourite star), and a
+/// compact mono metadata line (store/system, install/playing state, playtime).
+pub(super) fn game_menu_header(
+    game: Arc<GameInfo>,
+    state: GameState,
+    playtime_minutes: u64,
+) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, cx| render_header_inner(&game, &state, playtime_minutes, cx))
+        .disabled(true)
+}
+
+fn render_header_inner(
+    game: &Arc<GameInfo>,
+    state: &GameState,
+    playtime_minutes: u64,
+    cx: &mut App,
+) -> AnyElement {
+    let (fg, muted, muted_bg, mono, icon_radius, warning, dot_color) = {
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let dot_color = if state.is_playing() || state.installed {
+            theme.success
+        } else if state.unavailable || (state.has_update && !state.sideload) {
+            theme.warning
+        } else {
+            muted.opacity(0.45)
+        };
+        (
+            theme.foreground,
+            muted,
+            theme.muted,
+            theme.mono_font_family.clone(),
+            theme.radius * 0.55,
+            theme.warning,
+            dot_color,
+        )
+    };
+
+    let thumb_rem = 2.15;
+    let icon_img =
+        game.art_icon
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .and_then(|url| match art_image(url, 96, true, cx) {
+                ArtImage::Ready(img) => Some(img),
+                _ => None,
+            });
+    let thumb: AnyElement = match icon_img {
+        Some(img) => div()
+            .size(rems(thumb_rem))
+            .flex_shrink_0()
+            .rounded(icon_radius)
+            .overflow_hidden()
+            .bg(muted_bg)
+            .child(img.size_full().object_fit(ObjectFit::Cover))
+            .into_any_element(),
+        None => GameCover::new(game.clone())
+            .shape(CoverShape::Square)
+            .width(rems(thumb_rem))
+            .radius(icon_radius)
+            .into_any_element(),
+    };
+
+    let store_text = game
+        .system
+        .as_deref()
+        .and_then(irori_engines::systems::get)
+        .map_or_else(
+            || game.runner().short_name().to_string(),
+            |s| s.name.clone(),
+        );
+    let mut meta_parts = vec![store_text];
+    if state.is_playing() {
+        meta_parts.push(t("library.status.playing").to_string());
+    } else if state.unavailable {
+        meta_parts.push(t("library.caption.files_missing").to_string());
+    } else if state.installed {
+        meta_parts.push(t("library.caption.installed").to_string());
+    } else {
+        meta_parts.push(t("library.caption.not_installed").to_string());
+    }
+    if let Some(pt) = crate::format::playtime(playtime_minutes) {
+        meta_parts.push(pt);
+    }
+
+    h_flex()
+        .flex_1()
+        .min_w_0()
+        .max_w(rems(16.5))
+        .py_1()
+        .gap_2()
+        .items_center()
+        .child(thumb)
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .min_w_0()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(fg)
+                                .truncate()
+                                .child(game.title.clone()),
+                        )
+                        .when(state.favourite, |el| {
+                            el.child(
+                                Icon::new(IconName::StarFill)
+                                    .xsmall()
+                                    .flex_shrink_0()
+                                    .text_color(warning),
+                            )
+                        }),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .min_w_0()
+                        .items_center()
+                        .gap_1p5()
+                        .child(div().flex_none().size(px(6.)).rounded_full().bg(dot_color))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_xs()
+                                .font_family(mono)
+                                .text_color(muted)
+                                .truncate()
+                                .child(SharedString::from(meta_parts.join(" · "))),
+                        ),
+                ),
+        )
+        .into_any_element()
+}

@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "Blokovat síť",
   "settings.store_sandbox.no_home": "Skrýt domovskou složku",
   "settings.store_sandbox.reset": "Obnovit",
-  "settings.how_it_starts.sandboxed_windows": "Běží pod omezeným účtem Windows irori-sandbox s vymezenými oprávněními ke složkám."
+  "settings.how_it_starts.sandboxed_windows": "Běží pod omezeným účtem Windows irori-sandbox s vymezenými oprávněními ke složkám.",
+  "settings.field.ui_sidebar_recent_games.help": "Zobrazí naposledy hrané hry v levém postranním panelu pro rychlý přístup.",
+  "settings.field.ui_sidebar_recent_games.label": "Zobrazit nedávné hry v postranním panelu",
+  "settings.field.ui_sidebar_recent_games.tip": "Vypnutím ponecháte postranní panel zaměřený na navigaci a připnuté kolekce."
 }

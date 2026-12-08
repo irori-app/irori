@@ -69,6 +69,7 @@ fn chips(values: Vec<String>) -> AnyElement {
         .children(values.into_iter().take(shown).map(|v| {
             Tag::secondary()
                 .xsmall()
+                .rounded_full()
                 .max_w_full()
                 .min_w_0()
                 .child(div().min_w_0().child(v))
@@ -77,6 +78,7 @@ fn chips(values: Vec<String>) -> AnyElement {
             r.child(
                 Tag::secondary()
                     .xsmall()
+                    .rounded_full()
                     .child(t_args("game.details.more", &[("count", &n.to_string())])),
             )
         })
@@ -409,6 +411,7 @@ impl GamePage {
             Button::new(("steam-tag", i))
                 .xsmall()
                 .outline()
+                .rounded_full()
                 .label(label.clone())
                 .tooltip(t_args("game.details.show_tag", &[("tag", &label)]))
                 .on_click(cx.listener(move |_, _, _, cx| {
@@ -464,6 +467,7 @@ impl GamePage {
                 Button::new("link-store-page")
                     .xsmall()
                     .outline()
+                    .rounded_full()
                     .icon(IconName::Store)
                     .label(t("game.menu.store_page"))
                     .on_click(move |_, window, cx| {
@@ -484,6 +488,7 @@ impl GamePage {
                 Button::new(("game-link", i))
                     .xsmall()
                     .outline()
+                    .rounded_full()
                     .icon(IconName::ExternalLink)
                     .label(name)
                     .tooltip(url.to_string())

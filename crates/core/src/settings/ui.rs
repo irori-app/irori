@@ -194,6 +194,18 @@ pub enum FocusCoverSize {
     Medium,
 }
 
+/// How the Focus view's left sidebar displays games (`libraryFocusSidebarMode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusSidebarMode {
+    /// Single-column compact list (icon, full title, micro-badges, secondary info).
+    List,
+    /// Multi-column poster cover grid. Last, so newer values fall back to it.
+    #[default]
+    #[serde(other)]
+    Covers,
+}
+
 /// How a cover answers the pointer and the keyboard focus (`coverHover`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -287,6 +299,11 @@ pub struct UiPrefs {
     /// library's header, shown as far as its width allows
     /// (`libraryQuickControls`, on unless turned off).
     pub library_quick_controls: bool,
+    /// Recently played games section in the app sidebar (`sidebarRecentGames`,
+    /// on unless turned off).
+    pub sidebar_recent_games: bool,
+    /// Slot/reel sound effects in Surprise Me (`shuffleSounds`, on unless muted).
+    pub shuffle_sounds: bool,
     pub sidebar_collapsed: bool,
     pub window_width: f32,
     pub window_height: f32,
@@ -358,6 +375,10 @@ pub struct UiPrefs {
     pub library_focus_columns: u32,
     /// How large the Focus view's covers are (`libraryFocusCoverSize`).
     pub library_focus_cover_size: FocusCoverSize,
+    /// How the Focus view's left sidebar lists games (`libraryFocusSidebarMode`).
+    pub library_focus_sidebar_mode: FocusSidebarMode,
+    /// Width in rem of the Focus sidebar in `List` mode (`libraryFocusListWidth`).
+    pub library_focus_list_width: f32,
     /// What Focus writes under (or over) its covers (`libraryFocusCoverCaption`);
     /// `None` inherits `coverCaption` from the Grid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -605,6 +626,8 @@ impl Default for UiPrefs {
             program_icon_art: true,
             trailer_autoplay: false,
             library_quick_controls: true,
+            sidebar_recent_games: true,
+            shuffle_sounds: true,
             sidebar_collapsed: false,
             window_width: 1440.0,
             window_height: 900.0,
@@ -638,6 +661,8 @@ impl Default for UiPrefs {
             cover_playtime: true,
             library_focus_columns: 0,
             library_focus_cover_size: FocusCoverSize::Medium,
+            library_focus_sidebar_mode: FocusSidebarMode::Covers,
+            library_focus_list_width: 19.0,
             library_focus_cover_caption: None,
             library_auto_layout: false,
             library_open_details_on_select: true,
@@ -679,5 +704,21 @@ mod tests {
 
         let app: AppSettings = serde_json::from_str(r#"{"iroriUi":{"viewerMode":true}}"#).unwrap();
         assert!(app.ui.viewer_mode);
+    }
+
+    #[test]
+    fn shuffle_sounds_defaults_on_and_round_trips() {
+        let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+        assert!(ui.shuffle_sounds, "shuffleSounds defaults to true");
+
+        let muted = UiPrefs {
+            shuffle_sounds: false,
+            ..UiPrefs::default()
+        };
+        let json = serde_json::to_value(&muted).unwrap();
+        assert_eq!(json["shuffleSounds"], Value::Bool(false));
+
+        let back: UiPrefs = serde_json::from_value(json).unwrap();
+        assert!(!back.shuffle_sounds);
     }
 }

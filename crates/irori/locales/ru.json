@@ -299,6 +299,7 @@
   "shell.palette.latest_crash_report_keywords": "crash сбой отчёт лог ошибка bug",
   "shell.notice.manage_rollback": "Управление / Откат",
   "shell.nav.pinned": "Закреплённые",
+  "shell.nav.hide_recent": "Скрыть недавние игры",
   "shell.palette.group.live": "Запущено",
   "shell.palette.group.current_game": "Эта игра",
   "shell.palette.group.recent": "Недавние игры",

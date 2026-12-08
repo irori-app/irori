@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "Blochează rețeaua",
   "settings.store_sandbox.no_home": "Ascunde folderul personal",
   "settings.store_sandbox.reset": "Resetează",
-  "settings.how_it_starts.sandboxed_windows": "Rulează sub contul Windows restricționat irori-sandbox cu permisiuni limitate per folder."
+  "settings.how_it_starts.sandboxed_windows": "Rulează sub contul Windows restricționat irori-sandbox cu permisiuni limitate per folder.",
+  "settings.field.ui_sidebar_recent_games.help": "Listează jocurile jucate recent în bara laterală stângă pentru acces rapid.",
+  "settings.field.ui_sidebar_recent_games.label": "Afișează jocurile recente în bara laterală",
+  "settings.field.ui_sidebar_recent_games.tip": "Dezactivează pentru a păstra bara laterală axată pe navigare și colecții fixate."
 }

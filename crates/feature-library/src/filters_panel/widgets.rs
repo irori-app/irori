@@ -1,7 +1,7 @@
 //! Shared chip and segmented-bar widgets for the library Filters popover.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -17,12 +17,31 @@ pub(super) fn section(title: SharedString, cx: &App) -> impl IntoElement {
         .child(title)
 }
 
+/// Subtle tonal card grouping related filter controls inside the Filters popover.
+pub(super) fn filter_card(children: impl IntoIterator<Item = AnyElement>, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let bg = theme
+        .secondary
+        .opacity(if theme.mode.is_dark() { 0.30 } else { 0.55 });
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .p_2p5()
+        .gap_2()
+        .rounded(rems(0.7))
+        .bg(bg)
+        .border_1()
+        .border_color(irori_ui::surface::hairline_color(cx))
+        .children(children)
+        .into_any_element()
+}
+
 /// Compact collapsible header for long filter sections (Play status, Genre,
-/// Steam tags, System) with an item/active count badge and expand chevron.
+/// Steam tags, System, Release year) with an active count badge shown only
+/// while filters in that section are active.
 pub(super) fn collapsible_section_header(
     id: &'static str,
     title: SharedString,
-    total_count: usize,
     active_count: usize,
     expanded: bool,
     on_toggle: impl Fn(&mut App) + 'static,
@@ -36,17 +55,12 @@ pub(super) fn collapsible_section_header(
     let fg = theme.foreground;
     let muted = theme.muted_foreground;
     let bg = theme.secondary.opacity(0.32);
-    let badge_muted_bg = theme.muted.opacity(0.75);
     let mono = theme.mono_font_family.clone();
     let has_active = active_count > 0;
-    let badge_text = if has_active {
-        format!("{active_count}")
-    } else {
-        format!("{total_count}")
-    };
 
     h_flex()
         .id(id)
+        .debug_selector(move || id.into())
         .w_full()
         .items_center()
         .justify_between()
@@ -74,21 +88,21 @@ pub(super) fn collapsible_section_header(
                 .gap_1p5()
                 .min_w_0()
                 .child(div().text_xs().font_semibold().truncate().child(title))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded_full()
-                        .font_family(mono)
-                        .text_xs()
-                        .font_medium()
-                        .when(has_active, |el| {
-                            el.bg(primary.opacity(0.18)).text_color(active_fg)
-                        })
-                        .when(!has_active, |el| el.bg(badge_muted_bg).text_color(muted))
-                        .child(badge_text),
-                ),
+                .when(has_active, |el| {
+                    el.child(
+                        div()
+                            .flex_shrink_0()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_full()
+                            .font_family(mono)
+                            .text_xs()
+                            .font_medium()
+                            .bg(primary.opacity(0.18))
+                            .text_color(active_fg)
+                            .child(active_count.to_string()),
+                    )
+                }),
         )
         .child(
             Icon::new(if expanded {

@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "封鎖網路",
   "settings.store_sandbox.no_home": "隱藏家目錄",
   "settings.store_sandbox.reset": "重設",
-  "settings.how_it_starts.sandboxed_windows": "它在受限的 irori-sandbox Windows 帳戶下執行，並具備限定的資料夾權限。"
+  "settings.how_it_starts.sandboxed_windows": "它在受限的 irori-sandbox Windows 帳戶下執行，並具備限定的資料夾權限。",
+  "settings.field.ui_sidebar_recent_games.help": "在左側邊欄列出最近啟動的遊戲以便快速存取。",
+  "settings.field.ui_sidebar_recent_games.label": "在側邊欄顯示最近遊玩的遊戲",
+  "settings.field.ui_sidebar_recent_games.tip": "關閉後側邊欄僅保留導覽與釘選的合集。"
 }

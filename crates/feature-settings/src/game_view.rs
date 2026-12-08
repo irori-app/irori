@@ -23,7 +23,8 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::{GameId, InstallPlatform, Runner};
-use irori_ui::components::EmptyState;
+use irori_ui::art::LruImageCache;
+use irori_ui::components::{ArtBackdrop, EmptyState};
 use irori_ui::hooks::CloseFn;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models};
@@ -242,6 +243,7 @@ pub struct GameSettingsView {
     pub(super) hex_patches: Entity<HexPatchesPanel>,
     mods_quick: Entity<ModsQuickPanel>,
     running: HashSet<Tool>,
+    image_cache: Entity<LruImageCache>,
     language: LanguageStamp,
     /// Set when another screen shows the view in place: Back calls it, and
     /// nothing leads off that screen.
@@ -394,6 +396,7 @@ impl GameSettingsView {
             hex_patches,
             mods_quick,
             running: HashSet::new(),
+            image_cache: LruImageCache::new(4, cx),
             language: LanguageStamp::new(),
             on_close: None,
             _subscriptions: [sub, observe].into_iter().chain(mods_changed).collect(),
@@ -961,8 +964,23 @@ impl Render for GameSettingsView {
                 )
                 .into_any_element()
         };
+        let backdrop = (!irori_ui::theme::reduce_transparency(cx))
+            .then(|| {
+                let art = backend(cx)
+                    .game(&self.id)
+                    .and_then(|g| g.hero_art().map(str::to_owned))?;
+                Some(
+                    ArtBackdrop::new(Some(art))
+                        .panel_backed()
+                        .strength(0.75)
+                        .image_cache(&self.image_cache),
+                )
+            })
+            .flatten();
+        let has_backdrop = backdrop.is_some();
         h_flex()
             .id("game-settings")
+            .relative()
             .size_full()
             .items_stretch()
             .on_action(
@@ -975,9 +993,10 @@ impl Render for GameSettingsView {
                     this.step_section(1, window, cx);
                 }),
             )
-            .when(irori_ui::glass::solid_pages(cx), |this| {
+            .when(irori_ui::glass::solid_pages(cx) && !has_backdrop, |this| {
                 this.bg(cx.theme().background)
             })
+            .children(backdrop)
             .child(nav)
             .child(content)
             .into_any_element()

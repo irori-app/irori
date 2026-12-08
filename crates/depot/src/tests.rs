@@ -1003,3 +1003,125 @@ async fn insufficient_free_space_does_not_create_root_or_journal() {
         "refused install must not create resume journal"
     );
 }
+
+struct StripHeader(usize);
+
+impl Decoder for StripHeader {
+    fn decode(&self, data: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+        anyhow::ensure!(data.len() >= self.0, "chunk header truncated");
+        Ok(data[self.0..].to_vec())
+    }
+}
+
+#[tokio::test]
+async fn accepts_chunk_with_larger_container_header_than_manifest_download_size() {
+    let payload = data(4096, 17);
+    let mut wire = vec![0xAAu8; 66];
+    wire.extend_from_slice(&payload);
+    let server = file_server(vec![("v3.chunk", wire.clone())]);
+    // Manifest still records a 62-byte v2 header while the CDN serves a 66-byte v3 chunk.
+    let chunk = Arc::new(Chunk {
+        key: "v3.chunk".into(),
+        urls: vec![server.url("/f/v3.chunk")],
+        download_size: (wire.len() - 4) as u64,
+        size: payload.len() as u64,
+        hash: Some(sha256(&payload)),
+        codec: Codec::Custom(Arc::new(StripHeader(66))),
+        range: None,
+    });
+    let file = FileEntry {
+        path: "movie.mp4".into(),
+        size: payload.len() as u64,
+        hash: Some(sha256(&payload)),
+        parts: vec![Part::new(chunk, 0, payload.len() as u64)],
+        executable: false,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let opts = Options {
+        workers: 1,
+        retries: 0,
+        ..Default::default()
+    };
+    run(dir.path(), &[file], &[], &opts).await.unwrap();
+    assert_eq!(
+        std::fs::read(dir.path().join("movie.mp4")).unwrap(),
+        payload
+    );
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[tokio::test]
+async fn rejects_oversized_chunk_and_does_not_multiply_file_retries() {
+    let oversized = vec![0u8; 100 + 64 * 1024 + 1];
+    let server = file_server(vec![("huge.chunk", oversized)]);
+    let chunk = Arc::new(Chunk {
+        key: "huge.chunk".into(),
+        urls: vec![server.url("/f/huge.chunk")],
+        download_size: 100,
+        size: 100,
+        hash: None,
+        codec: Codec::Custom(Arc::new(StripHeader(0))),
+        range: None,
+    });
+    let file = FileEntry {
+        path: "broken.bin".into(),
+        size: 100,
+        hash: None,
+        parts: vec![Part::new(chunk, 0, 100)],
+        executable: false,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let opts = Options {
+        workers: 1,
+        retries: 2,
+        ..Default::default()
+    };
+    let err = run(dir.path(), &[file], &[], &opts).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("byte limit"),
+        "unexpected error: {err:#}"
+    );
+    // `fetch_chunk` tries 1 initial + 2 retries; `process_file` must not retry the file again.
+    assert_eq!(server.requests().len(), 3);
+}
+
+#[tokio::test]
+async fn ranged_chunk_enforces_exact_range_limit() {
+    let body = vec![0x5Au8; 101];
+    let server = TestServer::start(move |_| Resp {
+        status: 206,
+        body: body.clone(),
+        headers: vec![("Content-Range".into(), "bytes 0-100/101".into())],
+        cut_after: None,
+        chunk_delay: None,
+        hang_after: None,
+    });
+    let chunk = Arc::new(Chunk {
+        key: "range.chunk".into(),
+        urls: vec![server.url("/r")],
+        download_size: 100,
+        size: 100,
+        hash: None,
+        codec: Codec::Custom(Arc::new(StripHeader(0))),
+        range: Some((0, 100)),
+    });
+    let file = FileEntry {
+        path: "ranged.bin".into(),
+        size: 100,
+        hash: None,
+        parts: vec![Part::new(chunk, 0, 100)],
+        executable: false,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let opts = Options {
+        workers: 1,
+        retries: 0,
+        ..Default::default()
+    };
+    let err = run(dir.path(), &[file], &[], &opts).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("100-byte limit"),
+        "unexpected error: {err:#}"
+    );
+    assert_eq!(server.requests().len(), 1);
+}

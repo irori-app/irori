@@ -74,3 +74,22 @@ Now:
 - `x11/window.rs`: destroy the XSync counter (`sync::destroy_counter`) and free
   custom 32-bit colormaps (`xcb.free_colormap`) on both `X11Window::drop` and
   `X11WindowState::new` error paths.
+
+### Pass `set_app_identity` identifier as notification icon and `desktop-entry` hint (`src/linux/platform.rs`, `src/linux/system_notifications.rs`)
+
+Upstream `LinuxPlatform::set_app_identity` stored only `name` and dropped
+`identifier`, so `SystemNotificationState::show` sent notifications with an
+empty `app_icon` and no `desktop-entry` hint. Desktop notification servers
+therefore showed no application icon and could not associate notifications with
+the application's `.desktop` entry.
+
+Now:
+
+- `LinuxCommon` (`src/linux/platform.rs`) stores `app_identifier` alongside
+  `app_name` in `set_app_identity` and passes both to
+  `SystemNotificationState::show`.
+- `SystemNotificationState::show` (`src/linux/system_notifications.rs`) sets
+  both `builder.icon(desktop_id)` and
+  `builder.hint(notify_rust::Hint::DesktopEntry(desktop_id.to_owned()))` when
+  a non-empty identifier is configured (stripping a trailing `.desktop` suffix
+  if present).

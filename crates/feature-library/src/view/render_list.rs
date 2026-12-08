@@ -53,6 +53,7 @@ impl LibraryView {
                 Item::ListHeader => self.render_list_header(cx),
                 Item::GridRow { start, end } => self.render_grid_row(start..end, window, cx),
                 Item::ListRow(ix) => self.render_list_row(ix, window, cx),
+                Item::FocusListRow(ix) => self.render_focus_list_row(ix, window, cx),
             })
             .collect()
     }

@@ -94,7 +94,7 @@ fn game_settings(id: &GameId, app: &irori_core::AppSettings, ctx: &OpContext) ->
     overrides.apply(&app.game)
 }
 
-fn log_line(ctx: &OpContext, line: &str) {
+pub(crate) fn log_line(ctx: &OpContext, line: &str) {
     if let Some(log) = &ctx.log_file {
         use std::io::Write as _;
         if let Ok(mut f) = std::fs::OpenOptions::new()
@@ -630,53 +630,24 @@ impl ItchStore {
         staging: &Path,
         ctx: &OpContext,
     ) -> Result<()> {
-        use irori_core::process::{CommandSpec, RunOptions, run};
-        tokio::fs::create_dir_all(dir)
-            .await
-            .with_context(|| format!("creating {}", dir.display()))?;
-        let log = staging.join("setup.log");
-        let _ = tokio::fs::remove_file(&log).await;
-        let native = cfg!(windows);
-        let argv = setup::command(kind, file, dir, &log, native, true);
-        (ctx.step)("Running the installer");
-        (ctx.progress)(InstallProgress::default());
-        log_line(ctx, &format!("running {kind:?} setup: {}", argv.join(" ")));
-        let result = if native {
-            let spec = CommandSpec::new(&argv[0]).args(&argv[1..]).cwd(staging);
-            run(&spec, RunOptions::default().cancel(ctx.cancel.clone())).await
-        } else {
-            let app_settings = (self.settings)();
-            let id = GameId::new(Runner::Itch, app);
-            let game = self
-                .game(app)
-                .with_context(|| format!("{app} is not in your itch.io library"))?;
-            let settings = game_settings(&id, &app_settings, ctx);
-            let target = irori_runtime::Target {
-                id: &id,
-                game: &game,
-                platform: InstallPlatform::Windows,
-            };
-            irori_runtime::run_in_prefix(&app_settings, &settings, target, argv, true, ctx.clone())
-                .await
-        }
-        .context("Could not run the game's setup program")?;
-        if let Ok(text) = tokio::fs::read(&log).await {
-            log_line(ctx, &String::from_utf8_lossy(&text));
-        }
-        if result.aborted || ctx.cancel.is_cancelled() {
-            bail!("cancelled");
-        }
-        if !result.success() {
-            bail!(
-                "The game's setup program failed (exit code {}): {}",
-                result
-                    .code
-                    .map(|c| c.to_string())
-                    .unwrap_or_else(|| "none".into()),
-                result.error_summary()
-            );
-        }
-        Ok(())
+        let app_settings = (self.settings)();
+        let id = GameId::new(Runner::Itch, app);
+        let game = self
+            .game(app)
+            .with_context(|| format!("{app} is not in your itch.io library"))?;
+        let settings = game_settings(&id, &app_settings, ctx);
+        Box::pin(setup::run_setup(
+            &app_settings,
+            &settings,
+            &id,
+            &game,
+            kind,
+            file,
+            dir,
+            staging,
+            ctx,
+        ))
+        .await
     }
 
     async fn discard(&self, dir: &Path) {

@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "Blocca la rete",
   "settings.store_sandbox.no_home": "Nascondi cartella home",
   "settings.store_sandbox.reset": "Ripristina",
-  "settings.how_it_starts.sandboxed_windows": "Viene eseguito sotto l’account Windows limitato irori-sandbox con permessi ristretti alle cartelle."
+  "settings.how_it_starts.sandboxed_windows": "Viene eseguito sotto l’account Windows limitato irori-sandbox con permessi ristretti alle cartelle.",
+  "settings.field.ui_sidebar_recent_games.help": "Elenca i giochi avviati di recente nella barra laterale sinistra.",
+  "settings.field.ui_sidebar_recent_games.label": "Mostra giochi recenti nella barra laterale",
+  "settings.field.ui_sidebar_recent_games.tip": "Disattiva per mantenere la barra laterale focalizzata su navigazione e raccolte fissate."
 }

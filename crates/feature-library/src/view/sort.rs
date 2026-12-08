@@ -1,11 +1,9 @@
 //! Sort & Group controls embedded inside the unified Filters & Sort popover.
 //!
-//! Shows the 6 primary sorts, 5 primary groupings, an Asc/Desc toggle, and a
-//! collapsible "More options" drawer holding the remaining 5 sorts and 7
-//! groupings (auto-expanding whenever a secondary sort or grouping is active).
+//! Lists every sort order (with an Asc/Desc toggle and score provider switcher)
+//! and every grouping directly without a collapsed drawer.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -15,22 +13,20 @@ use irori_services::{LibrarySort, ScoreProvider};
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
 
-use super::look::{Segment, active_accent, control_label, segmented_bar, toggle_pill};
+use super::look::{
+    Segment, active_accent, control_label, segmented_bar, surface_card, toggle_pill,
+};
 use crate::filter::{Grouping, ViewFilter};
 use crate::filters_panel::FilterModel;
 
-/// Primary sort orders always visible in the Sort & Group section.
-pub(crate) const PRIMARY_SORTS: [LibrarySort; 6] = [
+/// Sort orders shown in the Sort & Group tab, common ones first.
+pub(crate) const ALL_SORTS: [LibrarySort; 11] = [
     LibrarySort::LastPlayed,
     LibrarySort::Title,
     LibrarySort::Playtime,
     LibrarySort::DateAdded,
     LibrarySort::Score,
     LibrarySort::InstallSize,
-];
-
-/// Secondary sort orders housed inside "More options".
-pub(crate) const SECONDARY_SORTS: [LibrarySort; 5] = [
     LibrarySort::RecentActivity,
     LibrarySort::TimesPlayed,
     LibrarySort::Rating,
@@ -38,17 +34,13 @@ pub(crate) const SECONDARY_SORTS: [LibrarySort; 5] = [
     LibrarySort::InstalledFirst,
 ];
 
-/// Primary groupings always visible in the Sort & Group section.
-pub(crate) const PRIMARY_GROUPS: [Grouping; 5] = [
+/// Groupings shown in the Sort & Group tab, common ones first.
+pub(crate) const ALL_GROUPS: [Grouping; 12] = [
     Grouping::None,
     Grouping::Status,
     Grouping::Genre,
     Grouping::Store,
     Grouping::Category,
-];
-
-/// Secondary groupings housed inside "More options".
-pub(crate) const SECONDARY_GROUPS: [Grouping; 7] = [
     Grouping::Mode,
     Grouping::Platform,
     Grouping::Developer,
@@ -57,11 +49,6 @@ pub(crate) const SECONDARY_GROUPS: [Grouping; 7] = [
     Grouping::Playtime,
     Grouping::Size,
 ];
-
-/// Whether `sort` or `group` lives in the secondary "More options" drawer.
-pub(crate) fn has_secondary_active(sort: LibrarySort, group: Grouping) -> bool {
-    SECONDARY_SORTS.contains(&sort) || SECONDARY_GROUPS.contains(&group)
-}
 
 /// Whether `sort`'s natural order (`ViewFilter::descending == false`) runs
 /// ascending (A->Z for Title, installed before uninstalled for Installed first)
@@ -89,14 +76,11 @@ pub(crate) fn descending_for_direction(sort: LibrarySort, want_ascending: bool) 
 pub(crate) fn render_organize_section(
     model: Entity<FilterModel>,
     filter: &ViewFilter,
-    more_expanded: bool,
-    on_toggle_more: impl Fn(&mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
     let sort = filter.sort;
     let descending = filter.descending;
     let group = filter.group;
-    let secondary_active = has_secondary_active(sort, group);
     let theme = cx.theme();
     let primary = theme.primary;
     let active_fg = active_accent(cx);
@@ -225,30 +209,6 @@ pub(crate) fn render_organize_section(
             .into_any_element()
     };
 
-    let more_body = more_expanded.then(|| {
-        v_flex()
-            .debug_selector(|| "library-sort-more-body".into())
-            .w_full()
-            .gap_2p5()
-            .p_2p5()
-            .rounded(rems(0.65))
-            .bg(secondary.opacity(0.32))
-            .border_1()
-            .border_color(border)
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(control_label(t("library.sort.more_sorts"), cx))
-                    .child(sort_pills(&SECONDARY_SORTS)),
-            )
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(control_label(t("library.sort.more_groups"), cx))
-                    .child(group_pills(&SECONDARY_GROUPS)),
-            )
-    });
-
     let score_provider = filter.score_provider;
     let score_provider_bar = (sort == LibrarySort::Score).then(|| {
         let segments = ScoreProvider::ALL.into_iter().map(|provider| {
@@ -286,93 +246,38 @@ pub(crate) fn render_organize_section(
             .into_any_element()
     });
 
-    v_flex()
-        .id("library-sort-panel")
-        .debug_selector(|| "library-sort-panel".into())
-        .w_full()
-        .gap_2p5()
-        .child(
+    let sort_card = surface_card(
+        [
             h_flex()
                 .w_full()
                 .justify_between()
                 .items_center()
                 .gap_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(muted)
-                        .min_w_0()
-                        .truncate()
-                        .child(t("library.sort.title_popover")),
-                )
-                .child(direction),
-        )
-        .child(
-            v_flex()
-                .w_full()
-                .gap_1p5()
                 .child(control_label(t("library.sort.section.sort_by"), cx))
-                .child(sort_pills(&PRIMARY_SORTS))
-                .children(score_provider_bar),
-        )
-        .child(
-            v_flex()
-                .w_full()
-                .gap_1p5()
-                .child(control_label(t("library.toolbar.group_by"), cx))
-                .child(group_pills(&PRIMARY_GROUPS)),
-        )
-        .child(
-            v_flex()
-                .w_full()
-                .gap_2()
-                .child(
-                    h_flex()
-                        .id("sort-more-toggle")
-                        .debug_selector(|| "library-sort-more-toggle".into())
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .px_2p5()
-                        .py_1p5()
-                        .rounded(rems(0.65))
-                        .border_1()
-                        .cursor_pointer()
-                        .keyboard_focusable(cx)
-                        .when(secondary_active, |el| {
-                            el.bg(primary.opacity(0.12))
-                                .border_color(primary.opacity(0.45))
-                                .text_color(active_fg)
-                                .font_semibold()
-                        })
-                        .when(!secondary_active, |el| {
-                            el.bg(secondary.opacity(0.32))
-                                .border_color(border)
-                                .text_color(muted)
-                                .font_medium()
-                                .hover(move |s| s.bg(hover).text_color(fg))
-                        })
-                        .child(
-                            div()
-                                .text_xs()
-                                .min_w_0()
-                                .truncate()
-                                .child(t("library.sort.more_options")),
-                        )
-                        .child(
-                            Icon::new(if more_expanded {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .xsmall()
-                            .flex_shrink_0(),
-                        )
-                        .on_click(move |_, _, cx| on_toggle_more(cx)),
-                )
-                .children(more_body),
-        )
+                .child(direction)
+                .into_any_element(),
+            sort_pills(&ALL_SORTS),
+        ]
+        .into_iter()
+        .chain(score_provider_bar),
+        cx,
+    );
+
+    let group_card = surface_card(
+        [
+            control_label(t("library.toolbar.group_by"), cx),
+            group_pills(&ALL_GROUPS),
+        ],
+        cx,
+    );
+
+    v_flex()
+        .id("library-sort-panel")
+        .debug_selector(|| "library-sort-panel".into())
+        .w_full()
+        .gap_2p5()
+        .child(sort_card)
+        .child(group_card)
         .into_any_element()
 }
 
@@ -381,34 +286,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn primary_and_secondary_partition_all_sorts_and_groups() {
-        let mut sorts: Vec<LibrarySort> =
-            PRIMARY_SORTS.into_iter().chain(SECONDARY_SORTS).collect();
-        assert_eq!(sorts.len(), LibrarySort::ALL.len());
+    fn all_sorts_and_groups_cover_every_option() {
+        assert_eq!(ALL_SORTS.len(), LibrarySort::ALL.len());
         for s in LibrarySort::ALL {
-            assert!(sorts.contains(&s), "missing sort {s:?}");
-            assert!(
-                !(PRIMARY_SORTS.contains(&s) && SECONDARY_SORTS.contains(&s)),
-                "duplicate sort {s:?}"
-            );
+            assert!(ALL_SORTS.contains(&s), "missing sort {s:?}");
         }
-        sorts.clear();
-
-        let groups: Vec<Grouping> = PRIMARY_GROUPS.into_iter().chain(SECONDARY_GROUPS).collect();
-        assert_eq!(groups.len(), Grouping::ALL.len());
+        assert_eq!(ALL_GROUPS.len(), Grouping::ALL.len());
         for g in Grouping::ALL {
-            assert!(groups.contains(&g), "missing grouping {g:?}");
-            assert!(
-                !(PRIMARY_GROUPS.contains(&g) && SECONDARY_GROUPS.contains(&g)),
-                "duplicate grouping {g:?}"
-            );
+            assert!(ALL_GROUPS.contains(&g), "missing grouping {g:?}");
         }
-        assert!(!has_secondary_active(LibrarySort::Title, Grouping::None));
-        assert!(has_secondary_active(LibrarySort::Rating, Grouping::None));
-        assert!(has_secondary_active(
-            LibrarySort::Title,
-            Grouping::Developer
-        ));
     }
 
     #[test]

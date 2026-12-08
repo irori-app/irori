@@ -9,8 +9,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent, ObjectFit,
-    ParentElement, StatefulInteractiveElement as _, Styled, StyledImage as _, Window, div, rems,
+    AnchoredPositionMode, AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ObjectFit, ParentElement, StatefulInteractiveElement as _, Styled, StyledImage as _, Window,
+    anchored, deferred, div, rems,
 };
 use irori_ui::components::art_img;
 use irori_ui::i18n::{t, t_args};
@@ -64,8 +65,41 @@ impl GamePage {
         cx.notify();
     }
 
-    /// The open screenshot over the whole page, or nothing.
+    /// The open screenshot over the whole page (or anchored over the full
+    /// visible window when embedded inside a Focus/Drawer panel), or nothing.
     pub(super) fn render_viewer(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let viewer = self.render_viewer_body(window, cx)?;
+        if self.panel.is_none() {
+            return Some(viewer);
+        }
+        // Embedded panels (Focus, Drawer) sit beside sidebars or narrow edges:
+        // anchor the lightbox across the full visible window.
+        // Inside the visible window: client-side decorations keep a margin
+        // around it for their shadow.
+        let frame = irori_ui::style::visible_bounds(window);
+        Some(
+            deferred(
+                anchored()
+                    .position_mode(AnchoredPositionMode::Window)
+                    .position(frame.origin)
+                    .child(
+                        div()
+                            .relative()
+                            .w(frame.size.width)
+                            .h(frame.size.height)
+                            .child(viewer),
+                    ),
+            )
+            .with_priority(1)
+            .into_any_element(),
+        )
+    }
+
+    fn render_viewer_body(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -108,6 +142,7 @@ impl GamePage {
                 .child(
                     h_flex()
                         .w_full()
+                        .flex_shrink_0()
                         .gap_2()
                         .child(
                             div()
@@ -150,13 +185,24 @@ impl GamePage {
                                 .tooltip(t("game.screenshots.previous"))
                                 .on_click(cx.listener(|this, _, _, cx| this.step_viewer(-1, cx))),
                         )
-                        .child(div().flex_1().min_w_0().h_full().when_some(img, |d, img| {
-                            d.child(
-                                img.image_cache(&self.image_cache)
-                                    .size_full()
-                                    .object_fit(ObjectFit::Contain),
-                            )
-                        }))
+                        .child(
+                            div()
+                                .relative()
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .h_full()
+                                .overflow_hidden()
+                                .when_some(img, |d, img| {
+                                    d.child(
+                                        img.image_cache(&self.image_cache)
+                                            .absolute()
+                                            .inset_0()
+                                            .size_full()
+                                            .object_fit(ObjectFit::Contain),
+                                    )
+                                }),
+                        )
                         .child(
                             Button::new("screenshot-next")
                                 .ghost()

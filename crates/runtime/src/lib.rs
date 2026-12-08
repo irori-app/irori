@@ -24,6 +24,7 @@ pub mod mangohud;
 pub mod metalfx;
 pub mod prefix;
 mod prefix_paths;
+mod prefix_run;
 pub mod protontricks;
 pub mod proxy_dlls;
 pub mod release_checks;
@@ -62,6 +63,7 @@ pub use download::{Cancelled, is_cancelled};
 pub use hooks::{LaunchHooks, set_hooks};
 pub use manager::{Release, ReleaseKind, available_releases};
 pub use prefix::{CreatedPrefix, WineContext, create_wine_prefix};
+pub use prefix_run::{open_uri_in_prefix_dir, run_in_prefix_dir, wine_context_for_prefix};
 pub use tools::{DxTool, PrefixProfileReport, VerbOutcome};
 
 use env::HostEnv;

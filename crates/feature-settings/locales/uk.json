@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "Блокувати мережу",
   "settings.store_sandbox.no_home": "Приховати домашню теку",
   "settings.store_sandbox.reset": "Скинути",
-  "settings.how_it_starts.sandboxed_windows": "Запускається під обмеженим обліковим записом Windows irori-sandbox з розмежованими правами на теки."
+  "settings.how_it_starts.sandboxed_windows": "Запускається під обмеженим обліковим записом Windows irori-sandbox з розмежованими правами на теки.",
+  "settings.field.ui_sidebar_recent_games.help": "Показує нещодавно запущені ігри на лівій бічній панелі для швидкого доступу.",
+  "settings.field.ui_sidebar_recent_games.label": "Показувати нещодавні ігри на бічній панелі",
+  "settings.field.ui_sidebar_recent_games.tip": "Вимкніть, щоб залишити на бічній панелі лише навігацію та закріплені колекції."
 }

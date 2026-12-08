@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "ネットワークを遮断",
   "settings.store_sandbox.no_home": "ホームフォルダーを隠す",
   "settings.store_sandbox.reset": "リセット",
-  "settings.how_it_starts.sandboxed_windows": "限定されたフォルダー権限を持つ制限付き Windows アカウント irori-sandbox で実行されます。"
+  "settings.how_it_starts.sandboxed_windows": "限定されたフォルダー権限を持つ制限付き Windows アカウント irori-sandbox で実行されます。",
+  "settings.field.ui_sidebar_recent_games.help": "最近プレイしたゲームを左サイドバーに表示して素早くアクセスできるようにします。",
+  "settings.field.ui_sidebar_recent_games.label": "サイドバーに最近のゲームを表示",
+  "settings.field.ui_sidebar_recent_games.tip": "オフにするとサイドバーをナビゲーションと固定コレクションのみにします。"
 }

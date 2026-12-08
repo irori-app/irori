@@ -137,6 +137,8 @@ fn maps_missing_windows_libraries_to_winetricks_verbs() {
     );
     assert!(runtime_verbs(["Started", "msvcp140 loaded"]).is_empty());
     assert_eq!(verb_for_dll("D3DX9_43.DLL"), Some("d3dx9"));
+    assert_eq!(verb_for_dll("MFC42.DLL"), Some("mfc42"));
+    assert_eq!(verb_for_dll("mfc42u.dll"), Some("mfc42"));
     assert_eq!(verb_for_dll("libcef.dll"), None);
 }
 

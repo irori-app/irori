@@ -12,8 +12,9 @@ use super::windows_firewall::{
     IRORI_WFP_FILTER_CONNECT_V4_U128, IRORI_WFP_FILTER_CONNECT_V6_U128,
     IRORI_WFP_FILTER_RECV_ACCEPT_V4_U128, IRORI_WFP_FILTER_RECV_ACCEPT_V6_U128,
     IRORI_WFP_PROVIDER_KEY_U128, IRORI_WFP_SUBLAYER_KEY_U128, WFP_ACTION_BLOCK_CODE,
-    WFP_FILTER_FLAG_PERSISTENT, WfpAleLayer, build_wfp_filter_specs, cleanup_for_removed_games,
-    cleanup_on_mode_or_global_change,
+    WFP_ERR_FILTER_NOT_FOUND, WFP_ERR_NOT_FOUND, WFP_ERR_PROVIDER_NOT_FOUND,
+    WFP_ERR_SUBLAYER_NOT_FOUND, WFP_FILTER_FLAG_PERSISTENT, WfpAleLayer, build_wfp_filter_specs,
+    cleanup_for_removed_games, cleanup_on_mode_or_global_change, is_wfp_not_found,
 };
 use super::*;
 
@@ -341,6 +342,45 @@ fn sandbox_env_filters_secrets_and_redirects_home() {
 
     let block = encode_environment_block(&env);
     assert!(block.ends_with(&[0, 0]));
+    assert_eq!(
+        env.get("USERNAME").map(String::as_str),
+        Some(SANDBOX_USERNAME)
+    );
+    assert!(!env.contains_key("HOMEDRIVE"));
+    assert!(!env.contains_key("HOMEPATH"));
+
+    // Windows drive-rooted paths (including verbatim `\\?\` prefix) populate
+    // HOMEDRIVE, HOMEPATH, COMPUTERNAME, and USERDOMAIN without leaking host USERNAME.
+    let win_host = [
+        ("SYSTEMROOT", r"C:\Windows"),
+        ("COMPUTERNAME", "GAMING-PC"),
+        ("USERNAME", "real-host-user"),
+        ("USERDOMAIN", "CORP-DOMAIN"),
+    ]
+    .map(|(k, v)| (k.to_string(), v.to_string()));
+    let win_home = Path::new(r"\\?\C:\Users\real-host-user\AppData\Local\irori\sandbox\gog\tomb");
+    let win_env = sandbox_env(win_host, &BTreeMap::new(), &[], Some(win_home));
+    assert_eq!(
+        win_env.get("USERPROFILE").map(String::as_str),
+        Some(r"C:\Users\real-host-user\AppData\Local\irori\sandbox\gog\tomb")
+    );
+    assert_eq!(win_env.get("HOMEDRIVE").map(String::as_str), Some("C:"));
+    assert_eq!(
+        win_env.get("HOMEPATH").map(String::as_str),
+        Some(r"\Users\real-host-user\AppData\Local\irori\sandbox\gog\tomb")
+    );
+    assert_eq!(
+        win_env.get("USERNAME").map(String::as_str),
+        Some(SANDBOX_USERNAME)
+    );
+    assert_eq!(
+        win_env.get("COMPUTERNAME").map(String::as_str),
+        Some("GAMING-PC")
+    );
+    assert_eq!(
+        win_env.get("USERDOMAIN").map(String::as_str),
+        Some("GAMING-PC")
+    );
 }
 
 #[test]
@@ -500,6 +540,29 @@ fn wfp_guids_and_four_layer_filter_specs_are_unique_and_complete() {
         assert_eq!(spec.flags, 0);
         assert_eq!(spec.action_type, WFP_ACTION_BLOCK_CODE);
     }
+
+    assert!(is_wfp_not_found(
+        WFP_ERR_FILTER_NOT_FOUND,
+        WFP_ERR_FILTER_NOT_FOUND
+    ));
+    assert!(is_wfp_not_found(
+        WFP_ERR_PROVIDER_NOT_FOUND,
+        WFP_ERR_PROVIDER_NOT_FOUND
+    ));
+    assert!(is_wfp_not_found(
+        WFP_ERR_SUBLAYER_NOT_FOUND,
+        WFP_ERR_SUBLAYER_NOT_FOUND
+    ));
+    assert!(is_wfp_not_found(
+        WFP_ERR_NOT_FOUND,
+        WFP_ERR_FILTER_NOT_FOUND
+    ));
+    assert!(!is_wfp_not_found(
+        WFP_ERR_PROVIDER_NOT_FOUND,
+        WFP_ERR_FILTER_NOT_FOUND
+    ));
+    assert!(!is_wfp_not_found(0x8032_0035, WFP_ERR_FILTER_NOT_FOUND));
+    assert!(!is_wfp_not_found(5, WFP_ERR_FILTER_NOT_FOUND));
 }
 
 #[test]
@@ -574,6 +637,20 @@ fn persistent_mode_uses_single_uac_and_zero_on_repeat_launches_and_exits() {
         &protected,
     )
     .unwrap();
+    for expected in [
+        sandbox_home.join("Documents"),
+        sandbox_home.join("Saved Games"),
+        sandbox_home.join("AppData").join("Roaming"),
+        sandbox_home.join("AppData").join("Local"),
+        sandbox_home.join("AppData").join("LocalLow"),
+        sandbox_home.join("Temp"),
+    ] {
+        assert!(
+            expected.is_dir(),
+            "missing sandbox subdir: {}",
+            expected.display()
+        );
+    }
     assert_eq!(
         fake.log
             .lock()

@@ -235,7 +235,7 @@ fn installed_game(install_dir: &Path) -> Arc<GameInfo> {
     )
 }
 
-fn test_root() -> &'static std::path::Path {
+pub(crate) fn test_root() -> &'static std::path::Path {
     static ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
         let root = tempfile::tempdir().expect("temp dir").keep();
@@ -799,6 +799,7 @@ fn hero_kpi_badges_tabs_and_cinema_media(cx: &mut TestAppContext) {
         protondb_tier: Some("Platinum".into()),
         steam_deck: Some(crate::SteamDeckStatus::Verified),
         how_long_to_beat: Some(hltb),
+        known_fixes: vec!["Winetricks: vcrun2019".into()],
         ..Default::default()
     };
     let (_b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
@@ -843,6 +844,37 @@ fn hero_kpi_badges_tabs_and_cinema_media(cx: &mut TestAppContext) {
     }
     click(&mut vcx, "media-shot-0");
     assert!(vcx.debug_bounds("media-screenshot-stage").is_some());
+}
+
+#[gpui_kit::test]
+fn compat_tab_hidden_when_only_hero_and_hltb_data_exist(cx: &mut TestAppContext) {
+    let compat = crate::CompatibilityInfo {
+        protondb_tier: Some("Gold".into()),
+        protondb_url: Some("https://www.protondb.com/app/1091500".into()),
+        steam_deck: Some(crate::SteamDeckStatus::Unsupported),
+        how_long_to_beat: Some(crate::HowLongToBeat {
+            main: Some(25.),
+            main_extra: Some(45.),
+            completionist: Some(80.),
+            url: None,
+        }),
+        ..Default::default()
+    };
+    let (_b, handle, page) = open_page_with_compat(cx, steam_game().id(), compat);
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("hero-badge-protondb").is_some());
+    assert!(vcx.debug_bounds("hero-badge-deck").is_some());
+    let has_compat_tab = vcx.update(|_, cx| {
+        page.read(cx)
+            .tabs(cx)
+            .iter()
+            .any(|(t, _)| *t == crate::InfoTab::Compatibility)
+    });
+    assert!(
+        !has_compat_tab,
+        "Compatibility tab should stay hidden when no extra details exist beyond Hero/HLTB"
+    );
 }
 
 #[gpui_kit::test]

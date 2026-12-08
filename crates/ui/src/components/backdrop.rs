@@ -28,14 +28,14 @@ use crate::style::{TEXT_CONTRAST, contrast, legible};
 /// The most the art shows at the top of the page, in dark and light themes.
 /// Light themes take less: dark art over a light page reads as dirt sooner
 /// than light art over a dark one reads as glare.
-const MAX_WEIGHT: [f32; 2] = [0.62, 0.42];
+const MAX_WEIGHT: [f32; 2] = [0.74, 0.46];
 /// Step between the weights tried, from the most down to none.
 const WEIGHT_STEP: f32 = 0.02;
 /// How much of the top weight remains at the bottom of the page.
-const BOTTOM_SHARE: f32 = 0.6;
+const BOTTOM_SHARE: f32 = 0.78;
 /// Opacity of [`BackdropInk::panel`]: enough body for dense text, little
 /// enough that the art still shows through.
-const PANEL_ALPHA: f32 = 0.7;
+const PANEL_ALPHA: f32 = 0.54;
 
 /// Text colours for content drawn over an [`ArtBackdrop`] of the same art.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -58,16 +58,24 @@ impl BackdropInk {
     /// not ready yet, is the plain page).
     pub fn of(url: Option<&str>, cx: &mut App) -> Self {
         let art = url.and_then(|u| ambient(u, cx));
-        Self::for_ambient(art.as_ref(), cx)
+        Self::for_ambient(art.as_ref(), false, cx)
     }
 
-    fn for_ambient(art: Option<&Ambient>, cx: &App) -> Self {
+    /// Like [`Self::of`], paired with [`ArtBackdrop::panel_backed`] where dense
+    /// body text sits inside translucent panels styled with [`Self::panel`] and
+    /// [`Self::panel_muted`].
+    pub fn of_panel_backed(url: Option<&str>, cx: &mut App) -> Self {
+        let art = url.and_then(|u| ambient(u, cx));
+        Self::for_ambient(art.as_ref(), true, cx)
+    }
+
+    fn for_ambient(art: Option<&Ambient>, panel_backed: bool, cx: &App) -> Self {
         let theme = cx.theme();
         let (bg, fg, muted) = (theme.background, theme.foreground, theme.muted_foreground);
         let panel = bg.opacity(PANEL_ALPHA);
         let surfaces = match art {
             Some(a) => {
-                let weight = weight(a, cx);
+                let weight = weight_for(a, 1., panel_backed, cx);
                 [a.darkest, a.lightest].map(|tone| over(srgb(tone).opacity(weight), bg))
             }
             None => [bg, bg],
@@ -83,21 +91,25 @@ impl BackdropInk {
     }
 }
 
-/// How strongly `art` shows at the top of the page in the current theme.
-fn weight(art: &Ambient, cx: &App) -> f32 {
-    weight_at(art, 1., cx)
-}
-
-/// [`weight`] with the most it may reach scaled by `strength` (0 to 1).
-fn weight_at(art: &Ambient, strength: f32, cx: &App) -> f32 {
+/// How strongly `art` shows at `strength` (0 to 1) in the current theme.
+/// When `panel_backed` is true, secondary text sits inside translucent panels
+/// (lifted to WCAG AA by [`BackdropInk`]), so only foreground contrast caps
+/// open-backdrop weight.
+fn weight_for(art: &Ambient, strength: f32, panel_backed: bool, cx: &App) -> f32 {
     let theme = cx.theme();
-    legible_weight_at(
-        theme.background,
-        &[theme.foreground, theme.muted_foreground],
-        [art.darkest, art.lightest],
-        MAX_WEIGHT[usize::from(!theme.mode.is_dark())],
-        strength,
-    )
+    let max = MAX_WEIGHT[usize::from(!theme.mode.is_dark())];
+    let tones = [art.darkest, art.lightest];
+    if panel_backed {
+        legible_weight_at(theme.background, &[theme.foreground], tones, max, strength)
+    } else {
+        legible_weight_at(
+            theme.background,
+            &[theme.foreground, theme.muted_foreground],
+            tones,
+            max,
+            strength,
+        )
+    }
 }
 
 /// The legible weight of art up to `max`, capped at `strength` of `max`.
@@ -181,6 +193,7 @@ pub struct ArtBackdrop {
     cache: Option<Entity<LruImageCache>>,
     strength: f32,
     dim: f32,
+    panel_backed: bool,
 }
 
 impl ArtBackdrop {
@@ -191,7 +204,14 @@ impl ArtBackdrop {
             cache: None,
             strength: 1.,
             dim: 0.,
+            panel_backed: false,
         }
+    }
+
+    /// Use panel-backed weight calculation (pair with [`BackdropInk::of_panel_backed`]).
+    pub fn panel_backed(mut self) -> Self {
+        self.panel_backed = true;
+        self
     }
 
     /// Show the art at `strength` (0 to 1) of the most the theme's text
@@ -230,7 +250,10 @@ impl RenderOnce for ArtBackdrop {
             crate::surface::set_backdrop_path(None, cx);
             return base;
         };
-        let weight = shown_weight(weight_at(&art, self.strength, cx), self.dim);
+        let weight = shown_weight(
+            weight_for(&art, self.strength, self.panel_backed, cx),
+            self.dim,
+        );
         if weight <= 0. {
             crate::surface::set_backdrop_path(None, cx);
             return base;
@@ -345,5 +368,19 @@ mod tests {
         // Muted text barely reads on the bare page; any black over it fails.
         let w = strongest_legible_weight(grey(255), &[grey(118)], [[0, 0, 0], [0, 0, 0]], 0.36);
         assert_eq!(w, 0.);
+    }
+
+    #[test]
+    fn panel_backed_allows_stronger_bright_art_while_keeping_foreground_legible() {
+        let (bg, fg, muted) = (grey(15), grey(250), grey(161));
+        let tones = [[10, 10, 10], [255, 255, 255]];
+        let open = strongest_legible_weight(bg, &[fg, muted], tones, MAX_WEIGHT[0]);
+        let panel_backed = strongest_legible_weight(bg, &[fg], tones, MAX_WEIGHT[0]);
+        assert!(
+            panel_backed > open,
+            "panel_backed ({panel_backed}) should show bright art more strongly than open ({open})"
+        );
+        let brightest = over(srgb(tones[1]).opacity(panel_backed), bg);
+        assert!(contrast(fg, brightest) >= TEXT_CONTRAST);
     }
 }
