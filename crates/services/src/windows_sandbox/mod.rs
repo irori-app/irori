@@ -332,6 +332,9 @@ pub fn prepare_launch(
         sandbox_home.clone(),
         sandbox_home.join("AppData").join("Roaming"),
         sandbox_home.join("AppData").join("Local"),
+        sandbox_home.join("AppData").join("LocalLow"),
+        sandbox_home.join("Documents"),
+        sandbox_home.join("Saved Games"),
         sandbox_home.join("Temp"),
     ] {
         std::fs::create_dir_all(&sub)
