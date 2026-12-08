@@ -26,7 +26,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -88,7 +88,10 @@ enum NarrowPane {
 enum ListState {
     Loading,
     Loaded(Vec<Release>),
-    Failed(SharedString),
+    Failed {
+        message: SharedString,
+        github_token_hint: bool,
+    },
 }
 
 #[derive(Clone)]
@@ -455,8 +458,10 @@ impl WineManagerView {
                     Err(e) => {
                         let now = irori_core::util::unix_now();
                         let limited = release_checks::rate_limited(&e);
+                        let bad_token = release_checks::invalid_token(&e);
                         let message = match limited {
                             Some(l) => rate_limited_text(l, now),
+                            None if bad_token => format!("{e:#}").into(),
                             None => {
                                 t_args("manage.wine.fetch_failed", &[("error", &format!("{e:#}"))])
                             }
@@ -465,14 +470,28 @@ impl WineManagerView {
                             this.limited_until = Some(l.reset);
                         }
                         match this.lists.get(&kind) {
-                            Some(ListState::Loaded(_)) if limited.is_some() => {
-                                window.push_notification(
-                                    Notification::warning(message).title(t_args(
-                                        "manage.wine.refresh_failed",
-                                        &[("source", source_label(kind))],
-                                    )),
-                                    cx,
+                            Some(ListState::Loaded(_)) if limited.is_some() || bad_token => {
+                                let title = t_args(
+                                    "manage.wine.refresh_failed",
+                                    &[("source", source_label(kind))],
                                 );
+                                let note = if bad_token {
+                                    Notification::error(message).title(title)
+                                } else {
+                                    Notification::warning(message).title(title)
+                                }
+                                .action(|_, _, cx| {
+                                    Button::new("wine-rate-limit-add-token")
+                                        .small()
+                                        .ghost()
+                                        .label(t("manage.github.add_token"))
+                                        .on_click(cx.listener(|note, _, window, cx| {
+                                            cx.stop_propagation();
+                                            crate::common::open_github_token_settings(cx);
+                                            note.dismiss(window, cx);
+                                        }))
+                                });
+                                window.push_notification(note, cx);
                             }
                             Some(ListState::Loaded(_)) => notify_error(
                                 t_args(
@@ -484,7 +503,13 @@ impl WineManagerView {
                                 cx,
                             ),
                             _ => {
-                                this.lists.insert(kind, ListState::Failed(message));
+                                this.lists.insert(
+                                    kind,
+                                    ListState::Failed {
+                                        message,
+                                        github_token_hint: limited.is_some() || bad_token,
+                                    },
+                                );
                             }
                         }
                     }
@@ -526,13 +551,15 @@ impl WineManagerView {
             });
             let own = [Paths::get().tools_dir()];
             let detected = group(&exclude_managed(&installs, &managed), &custom, &own);
-            Ok((managed, detected, installs))
+            let limited_until = release_checks::exhausted_until(irori_core::util::unix_now());
+            Ok((managed, detected, installs, limited_until))
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok((managed, detected, all_installs)) = task.await else {
+            let Ok((managed, detected, all_installs, limited_until)) = task.await else {
                 return;
             };
             let _ = this.update_in(cx, |this, window, cx| {
+                this.limited_until = limited_until;
                 this.system = Some(SystemState::Loaded {
                     managed,
                     detected,
@@ -1057,14 +1084,9 @@ impl WineManagerView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = muted_color(cx);
-        let (radius, bg, border, warning) = {
+        let (radius, bg, border) = {
             let theme = cx.theme();
-            (
-                theme.radius_lg,
-                theme.background,
-                theme.border,
-                theme.warning,
-            )
+            (theme.radius_lg, theme.background, theme.border)
         };
         let query = self.search.read(cx).value().trim().to_string();
         let searching = !query.is_empty();
@@ -1085,9 +1107,26 @@ impl WineManagerView {
                 .child(Spinner::new().small())
                 .child(t("manage.wine.loading"))
                 .into_any_element(),
-            Some(ListState::Failed(message)) => div()
+            Some(ListState::Failed {
+                message,
+                github_token_hint,
+            }) => v_flex()
                 .p_3()
+                .gap_2()
                 .child(Alert::error("wine-list-error", message.clone()))
+                .when(*github_token_hint, |col| {
+                    col.child(
+                        h_flex().child(
+                            Button::new("wine-failed-add-token")
+                                .outline()
+                                .small()
+                                .rounded(crate::common::PILL)
+                                .icon(IconName::KeyRound)
+                                .label(t("manage.github.add_token"))
+                                .on_click(|_, _, cx| crate::common::open_github_token_settings(cx)),
+                        ),
+                    )
+                })
                 .into_any_element(),
             Some(ListState::Loaded(list)) if list.is_empty() => div()
                 .p_4()
@@ -1270,35 +1309,17 @@ impl WineManagerView {
                 )
             })
             .when_some(
-                self.limited_until.filter(|reset| {
-                    *reset > irori_core::util::unix_now() && release_checks::is_github(kind.url())
-                }),
-                |col, reset| {
-                    let limited = release_checks::RateLimited { reset };
-                    col.child(
-                        h_flex()
-                            .gap_2()
-                            .px_3()
-                            .py_2()
-                            .rounded(radius)
-                            .bg(warning.opacity(0.12))
-                            .border_1()
-                            .border_color(warning.opacity(0.30))
-                            .items_center()
-                            .child(Icon::new(IconName::Clock).small().text_color(warning))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .text_color(warning)
-                                    .child(rate_limited_text(
-                                        limited,
-                                        irori_core::util::unix_now(),
-                                    )),
-                            ),
-                    )
-                },
+                release_checks::is_github(kind.url())
+                    .then(|| {
+                        crate::common::github_rate_limit_banner_for_reset(
+                            "wine-rate-limit",
+                            self.limited_until,
+                            None,
+                            cx,
+                        )
+                    })
+                    .flatten(),
+                |col, banner| col.child(banner),
             );
         let intro = v_flex()
             .w_full()

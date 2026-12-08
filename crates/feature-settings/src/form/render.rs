@@ -322,6 +322,9 @@ impl SettingsForm {
                         })
                         .into_any_element();
                 }
+                if path == "githubApiToken" {
+                    return self.render_github_token_control(state, row, label, disabled, cx);
+                }
                 let open_dir = (kind == TextKind::Directory).then(|| {
                     let raw = self
                         .value(path)

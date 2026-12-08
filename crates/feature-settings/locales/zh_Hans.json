@@ -3420,5 +3420,17 @@
   "settings.winetricks.profile_applied_chip": "已应用（{profile}）",
   "settings.winetricks.profile_applied_notice": "已应用 {profile} 配置文件",
   "settings.winetricks.profile_failed": "无法应用 {profile} 配置文件",
-  "settings.winetricks.profile_partial_notice": "{profile} 配置文件已完成，但以下项失败：{failed}"
+  "settings.winetricks.profile_partial_notice": "{profile} 配置文件已完成，但以下项失败：{failed}",
+  "settings.group.github": "GitHub",
+  "settings.field.github_api_token.label": "GitHub API 令牌",
+  "settings.field.github_api_token.help": "可选的个人访问令牌，可将 Wine、Proton、模拟器和更新的 GitHub 版本检查上限从每小时 60 次提升至 5,000 次。令牌会加密保存在系统密钥环中。",
+  "settings.field.github_api_token.tip": "仅需具有公开仓库只读权限的细粒度个人访问令牌即可。Irori 仅会将其发送至 api.github.com；若此处未保存令牌，也会回退使用 GITHUB_TOKEN。",
+  "settings.field.github_api_token.placeholder": "粘贴 GitHub 个人访问令牌",
+  "settings.github.configured": "已配置",
+  "settings.github.from_env": "来自 GITHUB_TOKEN",
+  "settings.github.not_set": "未设置",
+  "settings.github.generate_token": "在 GitHub 上生成令牌",
+  "settings.github.test_token": "测试令牌",
+  "settings.github.clear": "清除",
+  "settings.github.test_ok": "剩余 {remaining} / {limit}"
 }

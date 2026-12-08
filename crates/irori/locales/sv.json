@@ -346,5 +346,6 @@
   "shell.crash_toast.unknown": "Spelet avslutades oväntat. Klicka för att granska loggen.",
   "shell.crash_toast.unknown_code": "Avslutades med kod {code}. Klicka för att granska loggen.",
   "shell.crash_toast.wineserver": "En annan Wine-versions wineserver körs fortfarande för det här prefixet.",
-  "shell.crash_toast.action_gaming_profile": "Tillämpa Gaming-profil"
+  "shell.crash_toast.action_gaming_profile": "Tillämpa Gaming-profil",
+  "shell.notice.add_github_token": "Lägg till GitHub-token…"
 }

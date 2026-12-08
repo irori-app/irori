@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "Vlastní složka s daty",
   "manage.importers.folder_saved": "Vlastní složka pro {launcher} byla uložena.",
   "manage.importers.folder_invalid": "Tato složka nevypadá jako složka s daty pro {launcher}.",
-  "manage.importers.folder_reset": "{launcher} byl vrácen na automatickou detekci."
+  "manage.importers.folder_reset": "{launcher} byl vrácen na automatickou detekci.",
+  "manage.github.add_token": "Přidat token GitHub…"
 }

@@ -346,5 +346,6 @@
   "shell.crash_toast.unknown": "Le jeu s'est fermé de manière inattendue. Cliquez pour voir le journal.",
   "shell.crash_toast.unknown_code": "Arrêt avec le code {code}. Cliquez pour voir le journal.",
   "shell.crash_toast.wineserver": "Le wineserver d'une autre version de Wine tourne encore pour ce préfixe.",
-  "shell.crash_toast.action_gaming_profile": "Appliquer le profil Gaming"
+  "shell.crash_toast.action_gaming_profile": "Appliquer le profil Gaming",
+  "shell.notice.add_github_token": "Ajouter un jeton GitHub…"
 }

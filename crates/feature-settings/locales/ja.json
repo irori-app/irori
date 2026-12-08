@@ -3420,5 +3420,17 @@
   "settings.winetricks.profile_applied_chip": "適用済み（{profile}）",
   "settings.winetricks.profile_applied_notice": "{profile} プロファイルを適用しました",
   "settings.winetricks.profile_failed": "{profile} プロファイルを適用できませんでした",
-  "settings.winetricks.profile_partial_notice": "{profile} プロファイルが完了しましたが、次で失敗しました: {failed}"
+  "settings.winetricks.profile_partial_notice": "{profile} プロファイルが完了しましたが、次で失敗しました: {failed}",
+  "settings.group.github": "GitHub",
+  "settings.field.github_api_token.label": "GitHub API トークン",
+  "settings.field.github_api_token.help": "Wine、Proton、エミュレーター、アップデートの GitHub リリース確認上限を 1 時間あたり 60 回から 5,000 回に引き上げる任意の個人用アクセストークンです。システムのキーリングに暗号化して保存されます。",
+  "settings.field.github_api_token.tip": "公開リポジトリへの読み取り専用アクセス権を持つファイングレインド個人用アクセストークンで十分です。Irori は api.github.com のみに送信し、ここに保存がない場合は GITHUB_TOKEN にもフォールバックします。",
+  "settings.field.github_api_token.placeholder": "GitHub 個人用アクセストークンを貼り付け",
+  "settings.github.configured": "設定済み",
+  "settings.github.from_env": "GITHUB_TOKEN から取得",
+  "settings.github.not_set": "未設定",
+  "settings.github.generate_token": "GitHub でトークンを生成",
+  "settings.github.test_token": "トークンをテスト",
+  "settings.github.clear": "クリア",
+  "settings.github.test_ok": "残り {remaining} / {limit}"
 }

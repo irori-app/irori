@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "Dossier de données personnalisé",
   "manage.importers.folder_saved": "Dossier personnalisé enregistré pour {launcher}.",
   "manage.importers.folder_invalid": "Ce dossier ne semble pas être un dossier de données de {launcher}.",
-  "manage.importers.folder_reset": "Détection automatique rétablie pour {launcher}."
+  "manage.importers.folder_reset": "Détection automatique rétablie pour {launcher}.",
+  "manage.github.add_token": "Ajouter un jeton GitHub…"
 }

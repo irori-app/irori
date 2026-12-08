@@ -38,6 +38,7 @@ mod follow;
 pub mod game_window;
 mod games;
 mod ggdeals;
+mod github;
 pub mod gpu_hide;
 pub mod gpu_preference;
 pub mod hex_patch;
@@ -323,7 +324,7 @@ pub struct Inner {
     igdb: igdb::IgdbState,
     /// The VNDB client, shared so requests stay spaced.
     vndb: vndb::VndbState,
-    /// Optional personal GG.deals API key.
+    /// Optional personal API keys (`irori_secrets`: GG.deals, GitHub, SteamGridDB).
     ggdeals: ggdeals::GgDealsState,
     /// Number of active `refresh_all` calls; suppresses redundant event-loop
     /// `rebuild_library` calls until `refresh_all` performs a single rebuild.
@@ -336,7 +337,7 @@ pub struct Inner {
     /// trailing `LibraryChanged` events from that refresh are not rebuilt twice
     /// without letting non-rebuild `LibraryUpdated` pokes suppress real changes.
     last_refresh_rev: std::sync::atomic::AtomicU64,
-    /// Optional personal SteamGridDB API key (`irori_secrets`).
+    github: github::GithubState,
     steamgrid: steamgrid::SteamGridState,
 }
 
@@ -474,6 +475,7 @@ impl Backend {
             refresh_in_progress: std::sync::atomic::AtomicUsize::new(0),
             refresh_dirty: AtomicBool::new(false),
             last_refresh_rev: std::sync::atomic::AtomicU64::new(0),
+            github: Default::default(),
             steamgrid: Default::default(),
             bus,
         }));

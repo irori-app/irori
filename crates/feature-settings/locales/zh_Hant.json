@@ -3420,5 +3420,17 @@
   "settings.winetricks.profile_applied_chip": "已套用（{profile}）",
   "settings.winetricks.profile_applied_notice": "已套用 {profile} 設定檔",
   "settings.winetricks.profile_failed": "無法套用 {profile} 設定檔",
-  "settings.winetricks.profile_partial_notice": "{profile} 設定檔已完成，但以下項目失敗：{failed}"
+  "settings.winetricks.profile_partial_notice": "{profile} 設定檔已完成，但以下項目失敗：{failed}",
+  "settings.group.github": "GitHub",
+  "settings.field.github_api_token.label": "GitHub API 權杖",
+  "settings.field.github_api_token.help": "可選的個人存取權杖，可將 Wine、Proton、模擬器與更新的 GitHub 版本檢查上限從每小時 60 次提升至 5,000 次。權杖會加密儲存在系統鑰匙圈中。",
+  "settings.field.github_api_token.tip": "只需具備公開儲存庫唯讀權限的細粒度個人存取權杖即可。Irori 僅會將其傳送至 api.github.com；若此處未儲存權杖，也會改用 GITHUB_TOKEN。",
+  "settings.field.github_api_token.placeholder": "貼上 GitHub 個人存取權杖",
+  "settings.github.configured": "已設定",
+  "settings.github.from_env": "來自 GITHUB_TOKEN",
+  "settings.github.not_set": "未設定",
+  "settings.github.generate_token": "在 GitHub 上產生權杖",
+  "settings.github.test_token": "測試權杖",
+  "settings.github.clear": "清除",
+  "settings.github.test_ok": "剩餘 {remaining} / {limit}"
 }

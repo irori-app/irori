@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "Anpassad datamapp",
   "manage.importers.folder_saved": "Sparade anpassad mapp för {launcher}.",
   "manage.importers.folder_invalid": "Den mappen verkar inte vara en datamapp för {launcher}.",
-  "manage.importers.folder_reset": "Återställde {launcher} till automatisk identifiering."
+  "manage.importers.folder_reset": "Återställde {launcher} till automatisk identifiering.",
+  "manage.github.add_token": "Lägg till GitHub-token…"
 }

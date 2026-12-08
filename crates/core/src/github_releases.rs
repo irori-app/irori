@@ -16,6 +16,9 @@
 //! 4. Surface a clean [`RateLimited`] error with the reset timestamp instead of
 //!    raw `reqwest` 403/429 error URLs.
 
+mod auth;
+pub use auth::*;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -233,11 +236,6 @@ fn record_response_at(
     refused
 }
 
-/// Whether `api_url` is GitHub's API, whose calls are counted.
-pub fn is_github(api_url: &str) -> bool {
-    api_url.starts_with("https://api.github.com/")
-}
-
 /// The Atom feed of a releases API address: GitHub's
 /// `https://github.com/<owner>/<repo>/releases.atom`, or a Forgejo's
 /// `https://<host>/<owner>/<repo>/releases.atom`.
@@ -376,11 +374,9 @@ pub async fn fetch_guarded_json_with(
             .send()
             .await
         {
-            Ok(resp) if resp.status().is_success() => resp
-                .text()
-                .await
-                .ok()
-                .and_then(|xml| feed_fingerprint(&xml)),
+            Ok(resp) if resp.status().is_success() => {
+                resp.text().await.ok().and_then(|x| feed_fingerprint(&x))
+            }
             Ok(resp) => {
                 tracing::debug!("{cache_key} release feed returned {}", resp.status());
                 None
@@ -413,10 +409,7 @@ pub async fn fetch_guarded_json_with(
         may_call_api(saved_budget, now, check)?;
     }
 
-    let mut req = crate::http::client()
-        .get(api_url)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28");
+    let mut req = auth::github_get(api_url, treat_as_github);
     if has_cached && let Some(etag) = saved_etag.as_deref() {
         req = req.header("If-None-Match", etag);
     }
@@ -424,8 +417,12 @@ pub async fn fetch_guarded_json_with(
     let response = req
         .send()
         .await
+        .map_err(|e| e.without_url())
         .with_context(|| format!("could not reach release API for {cache_key}"))?;
     let status = response.status();
+    if treat_as_github && status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(anyhow::Error::new(InvalidToken));
+    }
     let new_etag = response
         .headers()
         .get(reqwest::header::ETAG)
@@ -434,17 +431,17 @@ pub async fn fetch_guarded_json_with(
         .filter(|s| !s.is_empty())
         .map(String::from);
 
-    let refused = if treat_as_github {
-        record_response_at(
-            state_path,
-            legacy_path,
-            response.headers(),
-            status.as_u16(),
-            now,
-        )
-    } else {
-        None
-    };
+    let refused = treat_as_github
+        .then(|| {
+            record_response_at(
+                state_path,
+                legacy_path,
+                response.headers(),
+                status.as_u16(),
+                now,
+            )
+        })
+        .flatten();
 
     if status == reqwest::StatusCode::NOT_MODIFIED && has_cached {
         update_state_at(state_path, legacy_path, |state| {
@@ -475,13 +472,10 @@ pub async fn fetch_guarded_json_with(
         .with_context(|| format!("could not read release API response for {cache_key}"))?;
 
     update_state_at(state_path, legacy_path, |state| {
-        match fingerprint {
-            Some(f) => {
-                state.feeds.insert(cache_key.to_string(), f);
-            }
-            None => {
-                state.feeds.remove(cache_key);
-            }
+        if let Some(f) = fingerprint {
+            state.feeds.insert(cache_key.to_string(), f);
+        } else {
+            state.feeds.remove(cache_key);
         }
         if let Some(etag) = new_etag {
             state.etags.insert(cache_key.to_string(), etag);
@@ -508,13 +502,13 @@ mod tests {
         h
     }
 
-    struct TestResp {
-        status: u16,
-        headers: Vec<(String, String)>,
-        body: String,
+    pub(super) struct TestResp {
+        pub(super) status: u16,
+        pub(super) headers: Vec<(String, String)>,
+        pub(super) body: String,
     }
 
-    async fn spawn_server(
+    pub(super) async fn spawn_server(
         handler: impl Fn(String, String) -> TestResp + Send + Sync + 'static,
     ) -> (String, tokio::task::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -537,6 +531,7 @@ mod tests {
                     let reason = match resp.status {
                         200 => "OK",
                         304 => "Not Modified",
+                        401 => "Unauthorized",
                         403 => "Forbidden",
                         404 => "Not Found",
                         429 => "Too Many Requests",

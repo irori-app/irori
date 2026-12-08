@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "Folder de date personalizat",
   "manage.importers.folder_saved": "Folder personalizat salvat pentru {launcher}.",
   "manage.importers.folder_invalid": "Acel folder nu pare să fie un folder de date pentru {launcher}.",
-  "manage.importers.folder_reset": "S-a revenit la detectarea automată pentru {launcher}."
+  "manage.importers.folder_reset": "S-a revenit la detectarea automată pentru {launcher}.",
+  "manage.github.add_token": "Adaugă token GitHub…"
 }

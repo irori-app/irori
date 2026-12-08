@@ -3420,5 +3420,17 @@
   "settings.winetricks.profile_applied_chip": "Použito ({profile})",
   "settings.winetricks.profile_applied_notice": "Profil {profile} byl použit",
   "settings.winetricks.profile_failed": "Profil {profile} se nepodařilo použít",
-  "settings.winetricks.profile_partial_notice": "Profil {profile} skončil, ale selhalo: {failed}"
+  "settings.winetricks.profile_partial_notice": "Profil {profile} skončil, ale selhalo: {failed}",
+  "settings.group.github": "GitHub",
+  "settings.field.github_api_token.label": "API token GitHub",
+  "settings.field.github_api_token.help": "Volitelný osobní přístupový token, který zvyšuje limit kontroly vydání na GitHubu ze 60 na 5 000 požadavků za hodinu pro Wine, Proton, emulátory a aktualizace. Ukládá se zašifrovaný v systémové klíčence.",
+  "settings.field.github_api_token.tip": "Stačí jemně řízený osobní přístupový token pouze pro čtení s přístupem k veřejným repozitářům. Irori jej posílá pouze na api.github.com a pokud zde žádný token není uložen, použije proměnnou GITHUB_TOKEN.",
+  "settings.field.github_api_token.placeholder": "Vložte osobní přístupový token GitHub",
+  "settings.github.configured": "Nastaveno",
+  "settings.github.from_env": "Z GITHUB_TOKEN",
+  "settings.github.not_set": "Nenastaveno",
+  "settings.github.generate_token": "Vygenerovat token na GitHubu",
+  "settings.github.test_token": "Otestovat token",
+  "settings.github.clear": "Vymazat",
+  "settings.github.test_ok": "Zbývá {remaining} / {limit}"
 }

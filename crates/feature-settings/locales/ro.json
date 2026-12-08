@@ -3420,5 +3420,17 @@
   "settings.winetricks.profile_applied_chip": "Aplicat ({profile})",
   "settings.winetricks.profile_applied_notice": "Profilul {profile} a fost aplicat",
   "settings.winetricks.profile_failed": "Nu s-a putut aplica profilul {profile}",
-  "settings.winetricks.profile_partial_notice": "Profilul {profile} s-a încheiat, dar a eșuat pentru: {failed}"
+  "settings.winetricks.profile_partial_notice": "Profilul {profile} s-a încheiat, dar a eșuat pentru: {failed}",
+  "settings.group.github": "GitHub",
+  "settings.field.github_api_token.label": "Token API GitHub",
+  "settings.field.github_api_token.help": "Token personal de acces opțional care crește limita de verificare a versiunilor GitHub de la 60 la 5.000 de cereri pe oră pentru Wine, Proton, emulatoare și actualizări. Stocat criptat în brelocul de chei al sistemului.",
+  "settings.field.github_api_token.tip": "Este suficient un token personal de acces granular doar pentru citire, cu acces la depozite publice. Irori îl trimite doar către api.github.com și folosește și GITHUB_TOKEN dacă nu este salvat niciun token aici.",
+  "settings.field.github_api_token.placeholder": "Lipește un token personal de acces GitHub",
+  "settings.github.configured": "Configurat",
+  "settings.github.from_env": "Din GITHUB_TOKEN",
+  "settings.github.not_set": "Nesetat",
+  "settings.github.generate_token": "Generează token pe GitHub",
+  "settings.github.test_token": "Testează tokenul",
+  "settings.github.clear": "Șterge",
+  "settings.github.test_ok": "{remaining} / {limit} rămase"
 }

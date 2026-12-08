@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "Cartella dati personalizzata",
   "manage.importers.folder_saved": "Cartella personalizzata salvata per {launcher}.",
   "manage.importers.folder_invalid": "Quella cartella non sembra una cartella dati di {launcher}.",
-  "manage.importers.folder_reset": "Rilevamento automatico ripristinato per {launcher}."
+  "manage.importers.folder_reset": "Rilevamento automatico ripristinato per {launcher}.",
+  "manage.github.add_token": "Aggiungi token GitHub…"
 }

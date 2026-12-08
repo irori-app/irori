@@ -3420,5 +3420,17 @@
   "settings.winetricks.profile_applied_chip": "Uygulandı ({profile})",
   "settings.winetricks.profile_applied_notice": "{profile} profili uygulandı",
   "settings.winetricks.profile_failed": "{profile} profili uygulanamadı",
-  "settings.winetricks.profile_partial_notice": "{profile} profili tamamlandı, ancak şunlarda başarısız oldu: {failed}"
+  "settings.winetricks.profile_partial_notice": "{profile} profili tamamlandı, ancak şunlarda başarısız oldu: {failed}",
+  "settings.group.github": "GitHub",
+  "settings.field.github_api_token.label": "GitHub API belirteci",
+  "settings.field.github_api_token.help": "Wine, Proton, emülatörler ve güncellemeler için GitHub sürüm denetimi sınırını saatte 60'tan 5.000 isteğe çıkaran isteğe bağlı kişisel erişim belirteci. Sistem anahtarlığınızda şifrelenmiş olarak saklanır.",
+  "settings.field.github_api_token.tip": "Genel depolara salt okunur erişimli, ince taneli bir kişisel erişim belirteci yeterlidir. Irori bunu yalnızca api.github.com adresine gönderir ve burada belirteç kayıtlı değilse GITHUB_TOKEN değişkenini de kullanır.",
+  "settings.field.github_api_token.placeholder": "Bir GitHub kişisel erişim belirteci yapıştırın",
+  "settings.github.configured": "Yapılandırıldı",
+  "settings.github.from_env": "GITHUB_TOKEN değişkeninden",
+  "settings.github.not_set": "Ayarlanmadı",
+  "settings.github.generate_token": "GitHub'da belirteç oluştur",
+  "settings.github.test_token": "Belirteci test et",
+  "settings.github.clear": "Temizle",
+  "settings.github.test_ok": "{remaining} / {limit} kaldı"
 }

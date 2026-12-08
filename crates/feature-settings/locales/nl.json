@@ -3420,5 +3420,17 @@
   "settings.winetricks.profile_applied_chip": "Toegepast ({profile})",
   "settings.winetricks.profile_applied_notice": "Profiel {profile} toegepast",
   "settings.winetricks.profile_failed": "Kon profiel {profile} niet toepassen",
-  "settings.winetricks.profile_partial_notice": "Profiel {profile} voltooid, maar mislukt voor: {failed}"
+  "settings.winetricks.profile_partial_notice": "Profiel {profile} voltooid, maar mislukt voor: {failed}",
+  "settings.group.github": "GitHub",
+  "settings.field.github_api_token.label": "GitHub API-token",
+  "settings.field.github_api_token.help": "Optioneel persoonlijk toegangstoken dat de GitHub-limiet voor releasecontroles verhoogt van 60 naar 5.000 verzoeken per uur voor Wine, Proton, emulators en updates. Versleuteld opgeslagen in je systeemsleutelhanger.",
+  "settings.field.github_api_token.tip": "Een fijnmazig persoonlijk toegangstoken met alleen-lezen toegang tot openbare repositories is voldoende. Irori stuurt dit alleen naar api.github.com en valt ook terug op GITHUB_TOKEN als hier geen token is opgeslagen.",
+  "settings.field.github_api_token.placeholder": "Plak een persoonlijk GitHub-toegangstoken",
+  "settings.github.configured": "Geconfigureerd",
+  "settings.github.from_env": "Uit GITHUB_TOKEN",
+  "settings.github.not_set": "Niet ingesteld",
+  "settings.github.generate_token": "Token genereren op GitHub",
+  "settings.github.test_token": "Token testen",
+  "settings.github.clear": "Wissen",
+  "settings.github.test_ok": "{remaining} / {limit} resterend"
 }

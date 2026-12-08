@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "Aangepaste gegevensmap",
   "manage.importers.folder_saved": "Aangepaste map voor {launcher} opgeslagen.",
   "manage.importers.folder_invalid": "Die map lijkt geen gegevensmap van {launcher} te zijn.",
-  "manage.importers.folder_reset": "{launcher} teruggezet naar automatische detectie."
+  "manage.importers.folder_reset": "{launcher} teruggezet naar automatische detectie.",
+  "manage.github.add_token": "GitHub-token toevoegen…"
 }

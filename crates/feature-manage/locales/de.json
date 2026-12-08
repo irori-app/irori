@@ -1408,5 +1408,6 @@
   "manage.importers.folder_custom_source": "Benutzerdefinierter Datenordner",
   "manage.importers.folder_saved": "Benutzerdefinierter Ordner für {launcher} gespeichert.",
   "manage.importers.folder_invalid": "Dieser Ordner scheint kein Datenordner von {launcher} zu sein.",
-  "manage.importers.folder_reset": "{launcher} auf automatische Erkennung zurückgesetzt."
+  "manage.importers.folder_reset": "{launcher} auf automatische Erkennung zurückgesetzt.",
+  "manage.github.add_token": "GitHub-Token hinzufügen…"
 }

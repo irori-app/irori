@@ -29,7 +29,7 @@ fn every_value_field_exists_in_the_schema() {
         assert!(!f.path.starts_with("panel.") && !f.path.starts_with("action."));
         // Secret fields backed by `irori-secrets` are intentionally omitted
         // from serialized `settings.json`.
-        if f.path == "steamGridDbApiKey" {
+        if matches!(f.path, "steamGridDbApiKey" | "githubApiToken") {
             assert!(
                 get_path(&app, f.path).is_none(),
                 "{} must stay out of serialized settings.json",
