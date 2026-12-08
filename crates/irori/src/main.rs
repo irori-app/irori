@@ -13,6 +13,7 @@ mod dbus_tests;
 mod export;
 mod external_launch;
 mod headless;
+mod helpers;
 mod import;
 mod instance;
 mod launcher_sync;
@@ -102,26 +103,7 @@ fn main() -> Result<()> {
     #[cfg(target_os = "linux")]
     isolate_mangohud_env();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // Started by the login dialog to show a store's sign-in page.
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    if args.first().map(String::as_str) == Some(irori_sign_in::SIGN_IN_FLAG) {
-        std::process::exit(i32::from(irori_sign_in::main(args.into_iter().skip(1))));
-    }
-    // Started as administrator to hide a graphics card from a game
-    // (`irori_services::gpu_hide`): it does that and nothing else.
-    #[cfg(target_os = "windows")]
-    if args.first().map(String::as_str) == Some(irori_services::gpu_hide::HELPER_FLAG) {
-        std::process::exit(irori_services::gpu_hide::helper_main(
-            args.into_iter().skip(1),
-        ));
-    }
-    // Started by "Restart to update" to put the downloaded update in once
-    // the Irori that started it has quit (`irori_services::self_update`).
-    if args.first().map(String::as_str) == Some(irori_services::self_update::HELPER_FLAG) {
-        std::process::exit(irori_services::self_update::helper_main(
-            args.into_iter().skip(1),
-        ));
-    }
+    helpers::maybe_run(&args);
     allocator::init();
     irori_secrets::use_os_keyring();
     // A renamed Mac account leaves the old home's paths in saved files.

@@ -17,6 +17,7 @@ mod log;
 mod move_install;
 mod prefix_tools;
 mod prepare;
+mod sandbox_spawn;
 mod saves;
 #[cfg(test)]
 mod tests;
@@ -54,6 +55,8 @@ pub struct LaunchParams {
     /// Play without the cloud-save download first: the user chose to play
     /// on this device's saves after it failed ([`SaveDownloadFailed`]).
     pub skip_save_download: bool,
+    /// One-off sandbox override for this session (used by "Run in sandbox").
+    pub sandbox: Option<irori_core::SandboxSettings>,
 }
 
 /// How long the cloud-save sync before a launch, or after a session, may
@@ -83,6 +86,9 @@ pub struct RunningGame {
     pub watch: Option<Arc<dyn irori_core::GameWatch>>,
     /// What the game's sandbox keeps from it; `None` when it runs without one.
     pub sandbox: Option<irori_core::SandboxSettings>,
+    /// Win32 Job Object owning a Windows sandboxed process tree, so Stop
+    /// terminates every child process cleanly.
+    pub(crate) sandbox_job: Option<crate::windows_sandbox::SandboxJob>,
     /// What the started program leaves running when it hands over to the
     /// game and exits; stopping ends that too.
     pub(crate) handoff: Option<Arc<crate::follow::Handoff>>,
@@ -122,20 +128,26 @@ pub(crate) fn failed_start(
     status.is_none_or(|s| !s.success() && seconds < FAILED_START_SECONDS)
 }
 
-/// The sandbox a launch runs in. A game's own choice stands; the game
-/// defaults' applies only where a sandbox can hold the game (Linux, a store
-/// or added game Irori starts itself, not a ROM or a web app), so turning it
-/// on for every game never stops the others from starting.
+/// The sandbox a launch runs in. Precedence for eligible games
+/// (`applies_to(runner)` and not `InstallPlatform::Browser`):
+/// `one_off_sandbox` > persisted per-game `iroriSandbox` override >
+/// per-store `iroriStoreSandbox[runner.id()]` > global `game.iroriSandbox`.
+/// Ineligible games (ROMs, Steam, third-party launchers, browser apps) run
+/// unsandboxed unless explicitly overridden per game.
 pub(crate) fn launch_sandbox(
     runner: irori_core::Runner,
     platform: InstallPlatform,
-    own_choice: bool,
-    sandbox: irori_core::SandboxSettings,
+    sandbox_overridden: bool,
+    game_sandbox: irori_core::SandboxSettings,
+    store_sandbox: Option<irori_core::SandboxSettings>,
+    global_sandbox: irori_core::SandboxSettings,
+    one_off_sandbox: Option<irori_core::SandboxSettings>,
 ) -> irori_core::SandboxSettings {
-    if own_choice
-        || (irori_runtime::sandbox::applies_to(runner) && platform != InstallPlatform::Browser)
-    {
-        sandbox
+    if sandbox_overridden {
+        return one_off_sandbox.unwrap_or(game_sandbox);
+    }
+    if irori_runtime::sandbox::applies_to(runner) && platform != InstallPlatform::Browser {
+        one_off_sandbox.or(store_sandbox).unwrap_or(global_sandbox)
     } else {
         irori_core::SandboxSettings::default()
     }
@@ -428,6 +440,7 @@ impl Backend {
 
     /// The sandbox `id` starts in, as its settings stand now.
     pub fn sandbox_of(&self, id: &GameId) -> irori_core::SandboxSettings {
+        let app = self.settings.app();
         let platform = self
             .game(id)
             .map_or(InstallPlatform::Windows, |g| Self::target_platform(&g));
@@ -436,6 +449,9 @@ impl Backend {
             platform,
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             self.settings.game(id).sandbox,
+            app.store_sandbox.get(id.runner.id()).copied(),
+            app.game.sandbox,
+            None,
         )
     }
 

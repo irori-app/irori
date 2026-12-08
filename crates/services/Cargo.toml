@@ -79,14 +79,24 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     # The in-game overlay's screenshot (GDI, the game's monitor).
     "Win32_Graphics_Gdi",
+    # Windows game sandbox (`windows_sandbox`): local account, scoped ACLs,
+    # named pipe secret handoff, Job Object + IOCP, WFP firewall, and process launch.
+    "Win32_NetworkManagement_NetManagement",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
     "Win32_Networking_WinSock",
-    "Win32_System_LibraryLoader",
-    "Win32_System_Power",
-    # `SHELLEXECUTEINFOW`, which starts `gpu_hide`'s elevated helper.
-    "Win32_System_Registry",
-    # Big Picture's power menu: the shutdown privilege and `ExitWindowsEx`.
     "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_Rpc",
+    # Big Picture's power menu: the shutdown privilege and `ExitWindowsEx`.
     "Win32_System_Shutdown",
+    "Win32_System_SystemServices",
     "Win32_System_Threading",
     # Storage cleanups move items to the Recycle Bin (`trash`).
     "Win32_UI_Shell",

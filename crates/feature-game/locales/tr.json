@@ -1125,5 +1125,7 @@
   "game.steam_bottle.cta_button": "Windows Steam şişesi kur",
   "game.hero.install_in_bottle": "Windows şişesine yükle",
   "game.hero.install_in_bottle.tip": "Windows sürümünü yerel macOS Steam yerine macOS Steam şişenizin içine yükler.",
-  "game.menu.install_in_bottle": "Windows şişesine yükle"
+  "game.menu.install_in_bottle": "Windows şişesine yükle",
+  "game.sandbox.can_game_windows": "Kurulum klasörü",
+  "game.menu.play_sandboxed": "Korumalı alanda çalıştır"
 }

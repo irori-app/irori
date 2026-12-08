@@ -188,7 +188,7 @@
   "ui.sandbox.flatpak": "“{title}” korumalı alanda çalışacak şekilde ayarlı, ancak Irori’nin Flatpak sürümü bunu başlatamıyor: Flatpak, içindeki programların kendi korumalı alanlarını oluşturmasına izin vermiyor. Korumalı alanda oynamak için Irori’nin yerel paketini yükleyin.",
   "ui.sandbox.refused": "“{title}” korumalı alanda çalışacak şekilde ayarlı, ancak bu sistem bubblewrap’in bunu oluşturmasına izin vermiyor. Ayrıcalıksız kullanıcı ad alanlarına izin verin (Ubuntu’da AppArmor bunları kısıtlar), sonra yeniden oynayın.",
   "ui.sandbox.detail": "bubblewrap’in iletisi: {detail}",
-  "ui.sandbox.unsupported": "Korumalı alanda oyunlar yalnızca Linux’ta kullanılabilir.",
+  "ui.sandbox.unsupported": "Korumalı alanda oyunlar yalnızca Linux ve Windows’ta kullanılabilir.",
   "ui.sandbox.not_run": "Irori oyunu korumalı alan olmadan başlatmadı.",
   "ui.sandbox.settings": "Korumalı alan ayarları",
   "ui.sandbox.close": "Kapat",
@@ -534,5 +534,18 @@
   "ui.steam_switch.remember_body": "Hesaplar arasında otomatik geçiş yapmak için bu hesapla Steam’de “Parolamı hatırla” işaretli olarak bir kez oturum açın.",
   "ui.steam_switch.remember_body_named": "“{name}” için Steam’de “Parolamı hatırla” işaretli değil. Otomatik hesap geçişi için Steam’i açıp “Parolamı hatırla” işaretli olarak oturum açın.",
   "ui.steam_switch.title": "Steam hesapları değiştirilemedi",
-  "ui.logs.fix_apply_gaming_profile": "Gaming profilini uygula"
+  "ui.logs.fix_apply_gaming_profile": "Gaming profilini uygula",
+  "ui.sandbox.windows_setup_title": "Windows korumalı alanını kur",
+  "ui.sandbox.windows_not_provisioned": "“{title}” korumalı alanda çalıştırılacak şekilde ayarlı ve bunun için kısıtlı yerel Windows hesabı (irori-sandbox) gerekiyor. Bir kez kurun, oyun hemen başlasın.",
+  "ui.sandbox.windows_credentials_missing": "Bu bilgisayarda irori-sandbox hesabı var ancak kayıtlı parolası eksik. Parolayı sıfırlayıp “{title}” oyununu başlatmak için Windows korumalı alanını yeniden kurun.",
+  "ui.sandbox.windows_provision_failed": "Irori, “{title}” için Windows korumalı alanını hazırlayamadı.",
+  "ui.sandbox.windows_detail": "Ayrıntılar: {detail}",
+  "ui.sandbox.external_launcher_title": "Bu oyun harici bir başlatıcı üzerinden açılıyor",
+  "ui.sandbox.external_launcher": "“{title}” bir Windows kısayoluna, URI bağlantısına veya alt süreci korumalı alan içinde izlenemeyen ya da güvenle yalıtılamayan harici bir başlatıcı aktarımına işaret ediyor.",
+  "ui.sandbox.run_without_sandbox": "Korumalı alan olmadan çalıştır",
+  "ui.sandbox.windows_uac_note": "Windows, yönetici olmayan gizli irori-sandbox hesabını oluşturmak ve rastgele parolasını Windows Kimlik Bilgisi Yöneticisi’ne kaydetmek için bir kez yönetici izni isteyecektir.",
+  "ui.sandbox.setup_action": "Windows korumalı alanını kur",
+  "ui.sandbox.setting_up": "Windows korumalı alanı kuruluyor",
+  "ui.sandbox.setting_up_detail": "Windows izin istemini onaylayın. Kurulum tamamlanır tamamlanmaz oyun başlayacaktır.",
+  "ui.sandbox.setup_failed": "Windows korumalı alanı kurulamadı"
 }

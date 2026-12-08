@@ -188,7 +188,7 @@
   "ui.sandbox.flatpak": "„{title}“ soll in einer Sandbox laufen, aber Irori als Flatpak kann keine starten: Flatpak erlaubt Programmen darin keine eigenen Sandboxen. Installiere das native Paket von Irori, um es in der Sandbox zu spielen.",
   "ui.sandbox.refused": "„{title}“ soll in einer Sandbox laufen, aber dieses System lässt bubblewrap keine erstellen. Erlaube nicht privilegierte Benutzer-Namespaces (unter Ubuntu schränkt AppArmor sie ein) und spiele dann erneut.",
   "ui.sandbox.detail": "bubblewrap meldet: {detail}",
-  "ui.sandbox.unsupported": "Spiele in der Sandbox gibt es nur unter Linux.",
+  "ui.sandbox.unsupported": "Spiele in der Sandbox gibt es nur unter Linux und Windows.",
   "ui.sandbox.not_run": "Irori hat das Spiel nicht ohne die Sandbox gestartet.",
   "ui.sandbox.settings": "Sandbox-Einstellungen",
   "ui.sandbox.close": "Schließen",
@@ -534,5 +534,18 @@
   "ui.steam_switch.remember_body": "Melde dich einmal in Steam mit aktivierter Option „Passwort merken“ bei diesem Konto an, um Konten automatisch zu wechseln.",
   "ui.steam_switch.remember_body_named": "Für „{name}“ ist in Steam „Passwort merken“ nicht aktiviert. Öffne Steam und melde dich mit „Passwort merken“ an, um Konten automatisch zu wechseln.",
   "ui.steam_switch.title": "Steam-Konten konnten nicht gewechselt werden",
-  "ui.logs.fix_apply_gaming_profile": "Gaming-Profil anwenden"
+  "ui.logs.fix_apply_gaming_profile": "Gaming-Profil anwenden",
+  "ui.sandbox.windows_setup_title": "Windows-Sandbox einrichten",
+  "ui.sandbox.windows_not_provisioned": "„{title}“ soll in einer Sandbox starten. Dafür ist das eingeschränkte lokale Windows-Konto (irori-sandbox) erforderlich. Richten Sie es einmal ein, dann startet das Spiel sofort.",
+  "ui.sandbox.windows_credentials_missing": "Das Konto irori-sandbox existiert auf diesem PC, aber sein gespeichertes Passwort fehlt. Richten Sie die Windows-Sandbox erneut ein, um es zurückzusetzen und „{title}“ zu starten.",
+  "ui.sandbox.windows_provision_failed": "Irori konnte die Windows-Sandbox für „{title}“ nicht vorbereiten.",
+  "ui.sandbox.windows_detail": "Details: {detail}",
+  "ui.sandbox.external_launcher_title": "Dieses Spiel startet über einen externen Launcher",
+  "ui.sandbox.external_launcher": "„{title}“ verweist auf eine Windows-Verknüpfung, einen URI-Link oder die Übergabe an einen externen Launcher, dessen Kindprozess in der Sandbox weder verfolgt noch sicher isoliert werden kann.",
+  "ui.sandbox.run_without_sandbox": "Ohne Sandbox starten",
+  "ui.sandbox.windows_uac_note": "Windows fragt einmal nach Administratorrechten, um das versteckte Nicht-Admin-Konto irori-sandbox anzulegen und sein zufälliges Passwort in der Windows-Anmeldeinformationsverwaltung zu speichern.",
+  "ui.sandbox.setup_action": "Windows-Sandbox einrichten",
+  "ui.sandbox.setting_up": "Windows-Sandbox wird eingerichtet",
+  "ui.sandbox.setting_up_detail": "Bestätigen Sie die Windows-Berechtigungsabfrage. Das Spiel startet, sobald die Einrichtung abgeschlossen ist.",
+  "ui.sandbox.setup_failed": "Windows-Sandbox konnte nicht eingerichtet werden"
 }

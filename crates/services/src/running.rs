@@ -211,6 +211,7 @@ impl Backend {
                 stopping: false,
                 watch: None,
                 sandbox: None,
+                sandbox_job: None,
                 handoff,
                 wine_prefix: None,
             },

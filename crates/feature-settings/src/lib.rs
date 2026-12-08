@@ -65,6 +65,7 @@ mod setup_card;
 mod steam_launch;
 mod steam_launch_bar;
 mod storage;
+mod store_sandbox;
 mod stores;
 mod sunshine;
 mod sync;
@@ -75,6 +76,7 @@ pub mod value;
 mod view;
 mod vkbasalt_panel;
 mod widgets;
+mod windows_sandbox;
 mod winetricks;
 
 pub use crash_report::open_crash_report_sheet;

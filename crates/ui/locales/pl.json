@@ -188,7 +188,7 @@
   "ui.sandbox.flatpak": "„{title}” ma działać w piaskownicy, ale Irori z Flatpaka nie może jej uruchomić: Flatpak nie pozwala działającym w nim programom tworzyć własnych piaskownic. Zainstaluj natywny pakiet Irori, by grać w piaskownicy.",
   "ui.sandbox.refused": "„{title}” ma działać w piaskownicy, ale ten system nie pozwala bubblewrap jej utworzyć. Zezwól na nieuprzywilejowane przestrzenie nazw użytkownika (w Ubuntu ogranicza je AppArmor) i zagraj ponownie.",
   "ui.sandbox.detail": "bubblewrap zgłasza: {detail}",
-  "ui.sandbox.unsupported": "Gry w piaskownicy są dostępne tylko w systemie Linux.",
+  "ui.sandbox.unsupported": "Gry w piaskownicy są dostępne tylko w systemach Linux i Windows.",
   "ui.sandbox.not_run": "Irori nie uruchomiło gry bez piaskownicy.",
   "ui.sandbox.settings": "Ustawienia piaskownicy",
   "ui.sandbox.close": "Zamknij",
@@ -534,5 +534,18 @@
   "ui.steam_switch.remember_body": "Zaloguj się raz na to konto w Steam z zaznaczoną opcją „Zapamiętaj hasło”, aby przełączać konta automatycznie.",
   "ui.steam_switch.remember_body_named": "Konto „{name}” nie ma zaznaczonej opcji „Zapamiętaj hasło” w Steam. Otwórz Steam i zaloguj się z zaznaczoną opcją „Zapamiętaj hasło”, aby przełączać konta automatycznie.",
   "ui.steam_switch.title": "Nie udało się przełączyć kont Steam",
-  "ui.logs.fix_apply_gaming_profile": "Zastosuj profil Gaming"
+  "ui.logs.fix_apply_gaming_profile": "Zastosuj profil Gaming",
+  "ui.sandbox.windows_setup_title": "Skonfiguruj piaskownicę Windows",
+  "ui.sandbox.windows_not_provisioned": "Gra „{title}” ma włączone uruchamianie w piaskownicy, co wymaga ograniczonego konta lokalnego Windows (irori-sandbox). Skonfiguruj je raz, a gra uruchomi się od razu.",
+  "ui.sandbox.windows_credentials_missing": "Konto irori-sandbox istnieje na tym komputerze, ale brakuje jego zapisanego hasła. Skonfiguruj piaskownicę Windows ponownie, aby je odnowić i uruchomić „{title}”.",
+  "ui.sandbox.windows_provision_failed": "Irori nie mogło przygotować piaskownicy Windows dla „{title}”.",
+  "ui.sandbox.windows_detail": "Szczegóły: {detail}",
+  "ui.sandbox.external_launcher_title": "Ta gra uruchamia się przez zewnętrzny launcher",
+  "ui.sandbox.external_launcher": "„{title}” wskazuje na skrót Windows, link URI lub przekazanie do zewnętrznego launchera, którego procesu potomnego nie da się śledzić ani bezpiecznie odizolować w piaskownicy.",
+  "ui.sandbox.run_without_sandbox": "Uruchom bez piaskownicy",
+  "ui.sandbox.windows_uac_note": "System Windows jednorazowo poprosi o uprawnienia administratora, aby utworzyć ukryte konto bez uprawnień administratora irori-sandbox i zapisać jego losowe hasło w Menedżerze poświadczeń systemu Windows.",
+  "ui.sandbox.setup_action": "Skonfiguruj piaskownicę Windows",
+  "ui.sandbox.setting_up": "Konfigurowanie piaskownicy Windows",
+  "ui.sandbox.setting_up_detail": "Zatwierdź monit o uprawnienia systemu Windows. Gra uruchomi się zaraz po zakończeniu konfiguracji.",
+  "ui.sandbox.setup_failed": "Nie udało się skonfigurować piaskownicy Windows"
 }

@@ -1125,5 +1125,7 @@
   "game.steam_bottle.cta_button": "Windows Steam 보틀 설정",
   "game.hero.install_in_bottle": "Windows 보틀에 설치",
   "game.hero.install_in_bottle.tip": "기본 macOS Steam 대신 macOS Steam 보틀 안에 Windows 버전을 설치합니다.",
-  "game.menu.install_in_bottle": "Windows 보틀에 설치"
+  "game.menu.install_in_bottle": "Windows 보틀에 설치",
+  "game.sandbox.can_game_windows": "설치 폴더",
+  "game.menu.play_sandboxed": "샌드박스에서 실행"
 }

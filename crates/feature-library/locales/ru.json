@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Сканирование папки…",
   "library.sideload.prefix.found_executable": "Выбрано: {program}.",
   "library.sideload.prefix.error_title_first": "Сначала введите название, чтобы Irori мог назвать префикс Wine и папку игры.",
-  "library.sideload.prefix.error_create": "Не удалось создать префикс Wine: {error}"
+  "library.sideload.prefix.error_create": "Не удалось создать префикс Wine: {error}",
+  "library.sideload.sandbox.title": "Запустить в песочнице",
+  "library.sideload.sandbox.help": "Изолирует доступ этой игры к сети или домашнюю папку при запуске.",
+  "library.sideload.sandbox.from_default": "По умолчанию из «Добавлено вручную»",
+  "library.sideload.sandbox.custom": "Свои для этой игры",
+  "library.sideload.sandbox.no_network": "Блокировать сеть",
+  "library.sideload.sandbox.no_home": "Скрыть домашнюю папку",
+  "library.sideload.sandbox.reset": "Сбросить"
 }

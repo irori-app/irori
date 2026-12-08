@@ -188,7 +188,7 @@
   "ui.sandbox.flatpak": "«{title}» está definido para ser executado numa sandbox, mas o Flatpak do Irori não consegue iniciar uma: o Flatpak não deixa os programas no seu interior criarem as suas próprias sandboxes. Instale o pacote nativo do Irori para o jogar numa sandbox.",
   "ui.sandbox.refused": "«{title}» está definido para ser executado numa sandbox, mas este sistema não deixa o bubblewrap criar uma. Permita namespaces de utilizador sem privilégios (no Ubuntu, o AppArmor restringe-os) e jogue novamente.",
   "ui.sandbox.detail": "O bubblewrap indica: {detail}",
-  "ui.sandbox.unsupported": "Os jogos em sandbox só estão disponíveis no Linux.",
+  "ui.sandbox.unsupported": "Os jogos em sandbox só estão disponíveis no Linux e no Windows.",
   "ui.sandbox.not_run": "O Irori não iniciou o jogo sem a sandbox.",
   "ui.sandbox.settings": "Definições da sandbox",
   "ui.sandbox.close": "Fechar",
@@ -534,5 +534,18 @@
   "ui.steam_switch.remember_body": "Inicie sessão uma vez nesta conta no Steam com «Memorizar palavra-passe» marcado para alternar de conta automaticamente.",
   "ui.steam_switch.remember_body_named": "«{name}» não tem «Memorizar palavra-passe» marcado no Steam. Abra o Steam e inicie sessão com «Memorizar palavra-passe» marcado para alternar de conta automaticamente.",
   "ui.steam_switch.title": "Não foi possível alternar contas Steam",
-  "ui.logs.fix_apply_gaming_profile": "Aplicar perfil Gaming"
+  "ui.logs.fix_apply_gaming_profile": "Aplicar perfil Gaming",
+  "ui.sandbox.windows_setup_title": "Configurar sandbox do Windows",
+  "ui.sandbox.windows_not_provisioned": "“{title}” está configurado para correr em sandbox, o que requer a conta local restrita do Windows (irori-sandbox). Configure-a uma vez e o jogo arrancará de imediato.",
+  "ui.sandbox.windows_credentials_missing": "A conta irori-sandbox existe neste PC, mas falta a palavra-passe guardada. Volte a configurar a sandbox do Windows para a repor e iniciar “{title}”.",
+  "ui.sandbox.windows_provision_failed": "O Irori não conseguiu preparar a sandbox do Windows para “{title}”.",
+  "ui.sandbox.windows_detail": "Detalhes: {detail}",
+  "ui.sandbox.external_launcher_title": "Este jogo arranca através de um iniciador externo",
+  "ui.sandbox.external_launcher": "“{title}” aponta para um atalho do Windows, uma ligação URI ou uma passagem para um iniciador externo cujo processo filho não pode ser seguido nem isolado com segurança dentro da sandbox.",
+  "ui.sandbox.run_without_sandbox": "Executar sem sandbox",
+  "ui.sandbox.windows_uac_note": "O Windows pedirá permissão de administrador uma vez para criar a conta oculta sem privilégios irori-sandbox e guardar a palavra-passe aleatória no Gestor de Credenciais do Windows.",
+  "ui.sandbox.setup_action": "Configurar sandbox do Windows",
+  "ui.sandbox.setting_up": "A configurar sandbox do Windows",
+  "ui.sandbox.setting_up_detail": "Aprove o pedido de permissão do Windows. O jogo arrancará assim que a configuração terminar.",
+  "ui.sandbox.setup_failed": "Não foi possível configurar a sandbox do Windows"
 }

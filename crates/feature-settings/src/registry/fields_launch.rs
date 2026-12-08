@@ -315,6 +315,28 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .tooltip("settings.field.ignore_game_updates.tip")
     .keywords(&["update", "ignore", "pin", "version"]),
     game(
+        "panel.windows-sandbox",
+        "settings.field.windows_sandbox.label",
+        Launch,
+        "settings.group.sandbox",
+        Panel(PanelKind::WindowsSandbox),
+    )
+    .help("settings.field.windows_sandbox.help")
+    .tooltip("settings.field.windows_sandbox.tip")
+    .keywords(&[
+        "sandbox",
+        "windows",
+        "account",
+        "irori-sandbox",
+        "isolate",
+        "uac",
+        "setup",
+        "firewall",
+        "wfp",
+        "persistent",
+        "temporary",
+    ]),
+    game(
         "iroriSandbox.noNetwork",
         "settings.field.sandbox_no_network.label",
         Launch,
@@ -327,6 +349,8 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "sandbox",
         "bubblewrap",
         "bwrap",
+        "windows",
+        "firewall",
         "network",
         "internet",
         "untrusted",
@@ -345,11 +369,34 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "sandbox",
         "bubblewrap",
         "bwrap",
+        "windows",
+        "account",
         "home",
         "files",
         "privacy",
         "untrusted",
         "isolate",
+    ]),
+    game(
+        "panel.store-sandbox",
+        "settings.field.store_sandbox.label",
+        Launch,
+        "settings.group.sandbox",
+        Panel(PanelKind::StoreSandbox),
+    )
+    .help("settings.field.store_sandbox.help")
+    .tooltip("settings.field.store_sandbox.tip")
+    .keywords(&[
+        "sandbox",
+        "store",
+        "gog",
+        "epic",
+        "amazon",
+        "zoom",
+        "itch",
+        "sideload",
+        "default",
+        "per-store",
     ]),
     game(
         "verboseLogs",

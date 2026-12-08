@@ -188,7 +188,7 @@
   "ui.sandbox.flatpak": "「{title}」はサンドボックスで実行するよう設定されていますが、Flatpak 版の Irori では起動できません。Flatpak は内部のプログラムが独自のサンドボックスを作ることを許可しません。サンドボックスでプレイするには Irori のネイティブパッケージをインストールしてください。",
   "ui.sandbox.refused": "「{title}」はサンドボックスで実行するよう設定されていますが、このシステムでは bubblewrap がサンドボックスを作成できません。非特権ユーザー名前空間を許可してから(Ubuntu では AppArmor が制限しています)、もう一度プレイしてください。",
   "ui.sandbox.detail": "bubblewrap のメッセージ: {detail}",
-  "ui.sandbox.unsupported": "サンドボックスでのゲーム実行は Linux でのみ利用できます。",
+  "ui.sandbox.unsupported": "サンドボックスでのゲーム実行は Linux と Windows でのみ利用できます。",
   "ui.sandbox.not_run": "Irori はサンドボックスなしでゲームを起動しませんでした。",
   "ui.sandbox.settings": "サンドボックスの設定",
   "ui.sandbox.close": "閉じる",
@@ -534,5 +534,18 @@
   "ui.steam_switch.remember_body": "アカウントを自動で切り替えるには、Steam で「パスワードを記憶する」にチェックを入れてこのアカウントに一度サインインしてください。",
   "ui.steam_switch.remember_body_named": "「{name}」は Steam で「パスワードを記憶する」にチェックが入っていません。アカウントを自動で切り替えるには、Steam を開いて「パスワードを記憶する」にチェックを入れてサインインしてください。",
   "ui.steam_switch.title": "Steam アカウントを切り替えられませんでした",
-  "ui.logs.fix_apply_gaming_profile": "Gaming プロファイルを適用"
+  "ui.logs.fix_apply_gaming_profile": "Gaming プロファイルを適用",
+  "ui.sandbox.windows_setup_title": "Windows サンドボックスを設定",
+  "ui.sandbox.windows_not_provisioned": "「{title}」はサンドボックスで実行する設定になっていますが、制限付きローカル Windows アカウント（irori-sandbox）が必要です。一度設定すればすぐに起動します。",
+  "ui.sandbox.windows_credentials_missing": "この PC に irori-sandbox アカウントは存在しますが、保存されたパスワードが見つかりません。Windows サンドボックスを再度設定してパスワードを再作成し、「{title}」を起動してください。",
+  "ui.sandbox.windows_provision_failed": "Irori は「{title}」用の Windows サンドボックスを準備できませんでした。",
+  "ui.sandbox.windows_detail": "詳細: {detail}",
+  "ui.sandbox.external_launcher_title": "このゲームは外部ランチャー経由で起動します",
+  "ui.sandbox.external_launcher": "「{title}」は Windows ショートカット、URI リンク、または外部ランチャーへの引き継ぎを指しており、その子プロセスはサンドボックス内で追跡したり安全に隔離したりできません。",
+  "ui.sandbox.run_without_sandbox": "サンドボックスなしで実行",
+  "ui.sandbox.windows_uac_note": "管理者権限のない非表示アカウント irori-sandbox を作成し、ランダムなパスワードを Windows 資格情報マネージャーに保存するため、Windows が一度だけ管理者権限を要求します。",
+  "ui.sandbox.setup_action": "Windows サンドボックスを設定",
+  "ui.sandbox.setting_up": "Windows サンドボックスを設定中",
+  "ui.sandbox.setting_up_detail": "Windows の権限確認を承認してください。設定が完了するとすぐにゲームが起動します。",
+  "ui.sandbox.setup_failed": "Windows サンドボックスを設定できませんでした"
 }

@@ -1125,5 +1125,7 @@
   "game.steam_bottle.cta_button": "Configurează sticla Steam pentru Windows",
   "game.hero.install_in_bottle": "Instalează în sticla Windows",
   "game.hero.install_in_bottle.tip": "Instalează versiunea pentru Windows în sticla Steam de pe macOS în locul clientului Steam nativ pentru macOS.",
-  "game.menu.install_in_bottle": "Instalează în sticla Windows"
+  "game.menu.install_in_bottle": "Instalează în sticla Windows",
+  "game.sandbox.can_game_windows": "Folderul său de instalare",
+  "game.menu.play_sandboxed": "Rulează în sandbox"
 }

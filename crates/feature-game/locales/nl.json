@@ -1125,5 +1125,7 @@
   "game.steam_bottle.cta_button": "Windows Steam-bottle instellen",
   "game.hero.install_in_bottle": "Installeren in Windows-bottle",
   "game.hero.install_in_bottle.tip": "Installeer de Windows-versie in je macOS Steam-bottle in plaats van de native macOS-versie van Steam.",
-  "game.menu.install_in_bottle": "Installeren in Windows-bottle"
+  "game.menu.install_in_bottle": "Installeren in Windows-bottle",
+  "game.sandbox.can_game_windows": "Zijn installatiemap",
+  "game.menu.play_sandboxed": "Uitvoeren in sandbox"
 }

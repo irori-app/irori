@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "A analisar pasta…",
   "library.sideload.prefix.found_executable": "Selecionado: {program}.",
   "library.sideload.prefix.error_title_first": "Introduza primeiro um título para o Irori poder dar nome ao prefixo Wine e à pasta do jogo.",
-  "library.sideload.prefix.error_create": "Não foi possível criar o prefixo Wine: {error}"
+  "library.sideload.prefix.error_create": "Não foi possível criar o prefixo Wine: {error}",
+  "library.sideload.sandbox.title": "Executar em sandbox",
+  "library.sideload.sandbox.help": "Isola o acesso à rede ou a pasta pessoal deste jogo ao arrancar.",
+  "library.sideload.sandbox.from_default": "A partir da predefinição Adicionado manualmente",
+  "library.sideload.sandbox.custom": "Personalizado para este jogo",
+  "library.sideload.sandbox.no_network": "Bloquear a rede",
+  "library.sideload.sandbox.no_home": "Ocultar pasta pessoal",
+  "library.sideload.sandbox.reset": "Repor"
 }

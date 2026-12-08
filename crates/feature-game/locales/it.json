@@ -1125,5 +1125,7 @@
   "game.steam_bottle.cta_button": "Configura bottiglia Steam Windows",
   "game.hero.install_in_bottle": "Installa nella bottiglia Windows",
   "game.hero.install_in_bottle.tip": "Installa la versione Windows nella tua bottiglia Steam su macOS invece che su Steam nativo per macOS.",
-  "game.menu.install_in_bottle": "Installa nella bottiglia Windows"
+  "game.menu.install_in_bottle": "Installa nella bottiglia Windows",
+  "game.sandbox.can_game_windows": "La sua cartella di installazione",
+  "game.menu.play_sandboxed": "Avvia in sandbox"
 }

@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Ordner wird durchsucht…",
   "library.sideload.prefix.found_executable": "{program} ausgewählt.",
   "library.sideload.prefix.error_title_first": "Gib zuerst einen Titel ein, damit Irori den Wine-Prefix und Spielordner benennen kann.",
-  "library.sideload.prefix.error_create": "Wine-Prefix konnte nicht erstellt werden: {error}"
+  "library.sideload.prefix.error_create": "Wine-Prefix konnte nicht erstellt werden: {error}",
+  "library.sideload.sandbox.title": "In Sandbox starten",
+  "library.sideload.sandbox.help": "Isoliert den Netzwerkzugriff oder den Home-Ordner dieses Spiels beim Start.",
+  "library.sideload.sandbox.from_default": "Von Standard „Manuell hinzugefügt“",
+  "library.sideload.sandbox.custom": "Für dieses Spiel angepasst",
+  "library.sideload.sandbox.no_network": "Netzwerk sperren",
+  "library.sideload.sandbox.no_home": "Home-Ordner verbergen",
+  "library.sideload.sandbox.reset": "Zurücksetzen"
 }

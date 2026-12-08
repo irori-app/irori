@@ -470,6 +470,19 @@ impl SandboxSettings {
     }
 }
 
+/// How the Windows sandbox firewall blocks network access when `noNetwork` is on
+/// (`iroriFirewallMode`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FirewallMode {
+    /// Install persistent SID-scoped WFP rules so subsequent launches require
+    /// no UAC prompts.
+    #[default]
+    Persistent,
+    /// Remove the SID-scoped WFP rules when the sandboxed game exits.
+    Temporary,
+}
+
 /// Lossless Scaling frame generation of one game (`iroriLsfg`), handed to
 /// lsfg-vk through its environment variables so its own configuration file
 /// stays the user's.

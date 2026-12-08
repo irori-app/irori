@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Skannar mapp…",
   "library.sideload.prefix.found_executable": "Valde {program}.",
   "library.sideload.prefix.error_title_first": "Ange en titel först så att Irori kan namnge Wine-prefixet och spelmappen.",
-  "library.sideload.prefix.error_create": "Kunde inte skapa Wine-prefixet: {error}"
+  "library.sideload.prefix.error_create": "Kunde inte skapa Wine-prefixet: {error}",
+  "library.sideload.sandbox.title": "Kör i sandlåda",
+  "library.sideload.sandbox.help": "Isolerar det här spelets nätverksåtkomst eller hemmapp vid start.",
+  "library.sideload.sandbox.from_default": "Från standard för Tillagt manuellt",
+  "library.sideload.sandbox.custom": "Anpassat för det här spelet",
+  "library.sideload.sandbox.no_network": "Blockera nätverk",
+  "library.sideload.sandbox.no_home": "Dölj hemmapp",
+  "library.sideload.sandbox.reset": "Återställ"
 }

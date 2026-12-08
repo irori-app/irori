@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Сканування теки…",
   "library.sideload.prefix.found_executable": "Вибрано: {program}.",
   "library.sideload.prefix.error_title_first": "Спочатку введіть назву, щоб Irori міг назвати префікс Wine і теку гри.",
-  "library.sideload.prefix.error_create": "Не вдалося створити префікс Wine: {error}"
+  "library.sideload.prefix.error_create": "Не вдалося створити префікс Wine: {error}",
+  "library.sideload.sandbox.title": "Запустити в пісочниці",
+  "library.sideload.sandbox.help": "Ізолює мережевий доступ або домашню теку цієї гри під час запуску.",
+  "library.sideload.sandbox.from_default": "Зі стандартних для «Додано вручну»",
+  "library.sideload.sandbox.custom": "Власні для цієї гри",
+  "library.sideload.sandbox.no_network": "Блокувати мережу",
+  "library.sideload.sandbox.no_home": "Приховати домашню теку",
+  "library.sideload.sandbox.reset": "Скинути"
 }

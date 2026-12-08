@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "フォルダーをスキャン中…",
   "library.sideload.prefix.found_executable": "{program} を選択しました。",
   "library.sideload.prefix.error_title_first": "Irori が Wine プレフィックスとゲームフォルダーに名前を付けられるよう、先にタイトルを入力してください。",
-  "library.sideload.prefix.error_create": "Wine プレフィックスを作成できませんでした: {error}"
+  "library.sideload.prefix.error_create": "Wine プレフィックスを作成できませんでした: {error}",
+  "library.sideload.sandbox.title": "サンドボックスで実行",
+  "library.sideload.sandbox.help": "起動時にこのゲームのネットワークアクセスまたはホームフォルダーを隔離します。",
+  "library.sideload.sandbox.from_default": "「手動で追加」の既定から",
+  "library.sideload.sandbox.custom": "このゲーム用にカスタム設定",
+  "library.sideload.sandbox.no_network": "ネットワークを遮断",
+  "library.sideload.sandbox.no_home": "ホームフォルダーを隠す",
+  "library.sideload.sandbox.reset": "リセット"
 }

@@ -38,7 +38,7 @@ use gpui_kit::{
     ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Task, Window, div, rems, transparent_black,
 };
-use irori_core::{GameId, GameMode, Runner, Store as _};
+use irori_core::{GameId, GameMode, Runner, SandboxSettings, Store as _};
 use irori_engines::Host;
 use irori_engines::bios::{FileState, SystemBios, SystemState};
 use irori_extras::shortcuts::{self, ShortcutTargets};
@@ -77,6 +77,7 @@ mod paths;
 mod prefix;
 mod render;
 mod rom_systems;
+mod sandbox;
 mod sections;
 #[cfg(test)]
 mod tests;
@@ -167,6 +168,9 @@ pub struct SideloadDialog {
     finding_prefix_exe: bool,
     /// Filename auto-filled by "Find executable", shown as inline feedback.
     prefix_found_exe: Option<SharedString>,
+    sandbox: SandboxSettings,
+    sandbox_default: SandboxSettings,
+    had_sandbox_override: bool,
     /// Whether the Compatibility disclosure card is expanded.
     compat_expanded: bool,
     /// Whether the "Launch & details" disclosure card is expanded.
@@ -210,19 +214,31 @@ impl SideloadDialog {
         } else {
             SideloadPlatform::default()
         };
-        let (initial_env, had_env_override) = match &editing {
+        let sandbox_default = backend(cx)
+            .settings
+            .app()
+            .store_sandbox_for(Runner::Sideload);
+        let (initial_env, had_env_override, initial_sandbox, had_sandbox_override) = match &editing
+        {
             Some(name) => {
                 let id = GameId::new(Runner::Sideload, name.as_str());
                 let b = backend(cx);
                 let overrides = b.settings.overrides(&id);
                 let effective = b.settings.game(&id);
-                if overrides.is_overridden("enviromentOptions") {
+                let (env, had_env) = if overrides.is_overridden("enviromentOptions") {
                     (format_env_vars(&effective.environment_options), true)
                 } else {
                     (String::new(), false)
-                }
+                };
+                let had_sandbox = overrides.is_overridden("iroriSandbox");
+                let initial_sandbox = sandbox::initial_sideload_sandbox(
+                    had_sandbox,
+                    effective.sandbox,
+                    sandbox_default,
+                );
+                (env, had_env, initial_sandbox, had_sandbox)
             }
-            None => (String::new(), false),
+            None => (String::new(), false, sandbox_default, false),
         };
         let user_overrides = editing.as_deref().and_then(|name| {
             let id = GameId::new(Runner::Sideload, name);
@@ -453,6 +469,9 @@ impl SideloadDialog {
             prefix_state: prefix::PrefixCreateState::Idle,
             finding_prefix_exe: false,
             prefix_found_exe: None,
+            sandbox: initial_sandbox,
+            sandbox_default,
+            had_sandbox_override,
             compat_expanded: false,
             more,
             art_url_editor: None,
@@ -568,6 +587,9 @@ impl SideloadDialog {
         let modes = super::chosen_modes(&self.known_modes, &self.modes);
         let setup = self.wine_setup(cx);
         let had_env_override = self.had_env_override;
+        let sandbox = self.sandbox;
+        let had_sandbox_override = self.had_sandbox_override;
+        let platform = self.platform;
         let replaces = self.replaces.clone();
         self.saving = true;
         self.error = None;
@@ -610,6 +632,17 @@ impl SideloadDialog {
                 }
             } else if had_env_override {
                 b.settings.set_game_value(&id, "enviromentOptions", None);
+            }
+            let store_default = b.settings.app().store_sandbox_for(Runner::Sideload);
+            if let Some(plan) = sandbox::plan_sideload_sandbox_override(
+                platform,
+                sandbox,
+                store_default,
+                had_sandbox_override,
+                irori_runtime::sandbox::applies_to(Runner::Sideload),
+            ) {
+                let value = plan.and_then(|sb| serde_json::to_value(sb).ok());
+                b.settings.set_game_value(&id, "iroriSandbox", value);
             }
             let mut own = b
                 .userdata

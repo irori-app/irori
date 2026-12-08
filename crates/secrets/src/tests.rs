@@ -523,3 +523,12 @@ fn os_keyring_round_trip() {
         Some(json!({"token": "hunter2"}))
     );
 }
+
+#[test]
+fn random_bytes_32_produces_distinct_nonzero_entropy() {
+    let a = crate::random_bytes_32();
+    let b = crate::random_bytes_32();
+    assert_ne!(a, [0u8; 32]);
+    assert_ne!(b, [0u8; 32]);
+    assert_ne!(a, b);
+}

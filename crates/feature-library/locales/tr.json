@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Klasör taranıyor…",
   "library.sideload.prefix.found_executable": "{program} seçildi.",
   "library.sideload.prefix.error_title_first": "Irori'nin Wine öneğini ve oyun klasörünü adlandırabilmesi için önce bir başlık girin.",
-  "library.sideload.prefix.error_create": "Wine öneki oluşturulamadı: {error}"
+  "library.sideload.prefix.error_create": "Wine öneki oluşturulamadı: {error}",
+  "library.sideload.sandbox.title": "Korumalı alanda çalıştır",
+  "library.sideload.sandbox.help": "Bu oyunun başlatılırken ağ erişimini veya ev klasörünü yalıtır.",
+  "library.sideload.sandbox.from_default": "Elle eklendi varsayılanından",
+  "library.sideload.sandbox.custom": "Bu oyun için özel",
+  "library.sideload.sandbox.no_network": "Ağı engelle",
+  "library.sideload.sandbox.no_home": "Ev klasörünü gizle",
+  "library.sideload.sandbox.reset": "Sıfırla"
 }

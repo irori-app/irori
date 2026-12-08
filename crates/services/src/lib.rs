@@ -103,6 +103,7 @@ pub mod vkbasalt;
 mod vndb;
 pub mod web_downloads;
 mod windows_files;
+pub mod windows_sandbox;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -202,6 +203,7 @@ pub use web_downloads::{
     WebDownloadSnapshot, WebDownloadState,
 };
 pub use windows_files::{can_open_windows_files_by_default, opens_windows_files};
+pub use windows_sandbox::SandboxStatus as WindowsSandboxStatus;
 
 /// Whether a store's library refresh reads only this computer while Irori
 /// works offline: these stores read local files and leave their network
@@ -503,6 +505,14 @@ impl Backend {
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {
             backend: backend.clone(),
         }));
+        if !isolated && cfg!(windows) {
+            let b = backend.clone();
+            backend
+                .settings
+                .set_firewall_reconcile(Arc::new(move |action| {
+                    b.reconcile_sandbox_firewall_async(action);
+                }));
+        }
         backend.spawn_background_tasks(interactive);
         Ok(backend)
     }

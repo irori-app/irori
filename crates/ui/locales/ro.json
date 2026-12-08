@@ -188,7 +188,7 @@
   "ui.sandbox.flatpak": "„{title}” este setat să ruleze într-un sandbox, dar Irori ca Flatpak nu poate porni unul: Flatpak nu le permite programelor din el să-și creeze propriile sandboxuri. Instalează pachetul nativ Irori ca să-l joci într-un sandbox.",
   "ui.sandbox.refused": "„{title}” este setat să ruleze într-un sandbox, dar acest sistem nu îi permite lui bubblewrap să creeze unul. Permite spațiile de nume de utilizator neprivilegiate (pe Ubuntu le restricționează AppArmor), apoi joacă din nou.",
   "ui.sandbox.detail": "bubblewrap spune: {detail}",
-  "ui.sandbox.unsupported": "Jocurile în sandbox sunt disponibile doar pe Linux.",
+  "ui.sandbox.unsupported": "Jocurile în sandbox sunt disponibile doar pe Linux și Windows.",
   "ui.sandbox.not_run": "Irori nu a pornit jocul fără sandbox.",
   "ui.sandbox.settings": "Setări sandbox",
   "ui.sandbox.close": "Închide",
@@ -534,5 +534,18 @@
   "ui.steam_switch.remember_body": "Conectează-te o dată la acest cont în Steam cu «Ține minte parola» bifat pentru a comuta automat conturile.",
   "ui.steam_switch.remember_body_named": "«{name}» nu are bifat «Ține minte parola» în Steam. Deschide Steam și conectează-te cu «Ține minte parola» bifat pentru a comuta automat conturile.",
   "ui.steam_switch.title": "Nu s-a putut comuta contul Steam",
-  "ui.logs.fix_apply_gaming_profile": "Aplică profilul Gaming"
+  "ui.logs.fix_apply_gaming_profile": "Aplică profilul Gaming",
+  "ui.sandbox.windows_setup_title": "Configurează sandbox Windows",
+  "ui.sandbox.windows_not_provisioned": "„{title}” este setat să ruleze în sandbox, ceea ce necesită contul local restricționat Windows (irori-sandbox). Configurează-l o singură dată și jocul va porni imediat.",
+  "ui.sandbox.windows_credentials_missing": "Contul irori-sandbox există pe acest PC, dar parola salvată lipsește. Configurează din nou sandbox-ul Windows pentru a o reseta și a porni „{title}”.",
+  "ui.sandbox.windows_provision_failed": "Irori nu a putut pregăti sandbox-ul Windows pentru „{title}”.",
+  "ui.sandbox.windows_detail": "Detalii: {detail}",
+  "ui.sandbox.external_launcher_title": "Acest joc pornește printr-un lansator extern",
+  "ui.sandbox.external_launcher": "„{title}” trimite către o comandă rapidă Windows, un link URI sau un transfer către un lansator extern al cărui proces secundar nu poate fi urmărit sau izolat în siguranță în sandbox.",
+  "ui.sandbox.run_without_sandbox": "Rulează fără sandbox",
+  "ui.sandbox.windows_uac_note": "Windows va cere o singură dată permisiunea de administrator pentru a crea contul ascuns fără drepturi de administrator irori-sandbox și a-i salva parola aleatorie în Managerul de acreditări Windows.",
+  "ui.sandbox.setup_action": "Configurează sandbox Windows",
+  "ui.sandbox.setting_up": "Se configurează sandbox-ul Windows",
+  "ui.sandbox.setting_up_detail": "Aprobă solicitarea de permisiune Windows. Jocul va porni imediat ce configurarea se încheie.",
+  "ui.sandbox.setup_failed": "Nu s-a putut configura sandbox-ul Windows"
 }

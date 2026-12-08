@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Scansione cartella…",
   "library.sideload.prefix.found_executable": "Selezionato: {program}.",
   "library.sideload.prefix.error_title_first": "Inserisci prima un titolo affinché Irori possa nominare il prefisso Wine e la cartella del gioco.",
-  "library.sideload.prefix.error_create": "Impossibile creare il prefisso Wine: {error}"
+  "library.sideload.prefix.error_create": "Impossibile creare il prefisso Wine: {error}",
+  "library.sideload.sandbox.title": "Avvia in sandbox",
+  "library.sideload.sandbox.help": "Isola l’accesso alla rete o la cartella home di questo gioco all’avvio.",
+  "library.sideload.sandbox.from_default": "Dal valore predefinito Aggiunto manualmente",
+  "library.sideload.sandbox.custom": "Personalizzato per questo gioco",
+  "library.sideload.sandbox.no_network": "Blocca la rete",
+  "library.sideload.sandbox.no_home": "Nascondi cartella home",
+  "library.sideload.sandbox.reset": "Ripristina"
 }
